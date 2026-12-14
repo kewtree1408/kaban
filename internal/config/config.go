@@ -99,8 +99,12 @@ type Config struct {
 	catalog                   Catalog
 	assistantWorkdirDefaulted bool
 
-	TicketsDir                   string                        `yaml:"tickets_dir"`
-	SecondaryTicketsDirs         []SecondaryTicketsDir         `yaml:"secondary_tickets_dirs"`
+	TicketsDir           string                `yaml:"tickets_dir"`
+	SecondaryTicketsDirs []SecondaryTicketsDir `yaml:"secondary_tickets_dirs"`
+	// NotesDirs lists directories whose recent Markdown files the dashboard
+	// sidebar shows. Default empty: the daemon must not scan a home directory
+	// unasked. Stored with ~ unexpanded, like the other directories.
+	NotesDirs                    []string                      `yaml:"notes_dirs,omitempty"`
 	BranchPrefix                 string                        `yaml:"branch_prefix"`
 	BranchNaming                 BranchNaming                  `yaml:"branch_naming"`
 	WorktreesDir                 string                        `yaml:"worktrees_dir"`

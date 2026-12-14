@@ -237,13 +237,14 @@ const settingsButton = (page, name) => settingsView(page).getByRole('button', { 
 const settingsWrites = fixture => fixture.mutations.filter(m => m.method === 'PUT' && m.path === '/api/config/raw');
 const appearanceTheme = page => settingsView(page).getByRole('group', { name: 'Color mode', exact: true });
 const themeOption = (page, mode) => appearanceTheme(page).getByRole('button', { name: mode[0].toUpperCase() + mode.slice(1), exact: true });
-const cycleTheme = page => page.getByRole('button', { name: 'Cycle theme', exact: true }).filter({ visible: true });
+const cycleTheme = page => page.getByRole('button', { name: 'Toggle theme', exact: true }).filter({ visible: true });
 const themeWrite = theme => ({ method: 'PUT', path: '/api/config/theme', body: { theme } });
 async function expectTheme(page, preference, palette = preference) {
+  // The light side of every preference renders as the notebook palette.
   const root = page.locator('html');
   await expect(root).toHaveAttribute('data-theme-preference', preference);
-  await expect(root).toHaveAttribute('data-theme', palette);
-  await expect(root).toHaveCSS('color-scheme', palette);
+  await expect(root).toHaveAttribute('data-theme', palette === 'light' ? 'notebook' : palette);
+  await expect(root).toHaveCSS('color-scheme', palette === 'light' ? 'light' : palette);
 }
 const settingsSearch = page => page.locator('#settings-search:visible, #settings-search-compact:visible');
 async function settingsSection(page, key) {
@@ -1436,10 +1437,10 @@ test('Machine identity distinguishes the board, remote ticket and tab at the com
     await expect(page).toHaveTitle(`${label} · kontora`);
     assert.match(await favicon(), /<rect .*fill='hsl\(202 100% 75%\)'/);
     await cycleTheme(page).click();
-    await expectTheme(page, 'system', 'dark');
-    await cycleTheme(page).click();
     await expectTheme(page, 'light');
-    assert.match(await favicon(), /<rect .*fill='hsl\(202 80% 35%\)'/);
+    assert.match(await favicon(), /<rect .*fill='hsl\(193 44% 33%\)'/);
+    await cycleTheme(page).click();
+    await expectTheme(page, 'dark');
 
     await routeTo(page, `#/s/${source}/t/${remote.id}`);
     const crumb = page.locator('.desktop-header nav[aria-label="Breadcrumb"]');
@@ -1478,16 +1479,16 @@ test('Machine identity color settings apply without a restart', async t => {
   });
 });
 
-test('Device theme cycles System → Light → Dark → System from the header', async t => {
+test('The header theme toggle flips between notebook and dark', async t => {
   await withPage(t, 1280, 'dark', async (page, fixture) => {
     await expectTheme(page, 'system', 'dark');
     const cycle = cycleTheme(page);
-    for (const [mode, palette] of [['light', 'light'], ['dark', 'dark'], ['system', 'dark']]) {
+    for (const [mode, palette] of [['light', 'light'], ['dark', 'dark'], ['light', 'light']]) {
       await cycle.click();
       await expectTheme(page, mode, palette);
       await expect(cycle).toBeEnabled();
     }
-    assert.deepEqual(fixture.mutations, ['light', 'dark', 'system'].map(themeWrite));
+    assert.deepEqual(fixture.mutations, ['light', 'dark', 'light'].map(themeWrite));
     assert.ok(!fixture.requests.includes('GET /api/config/raw'), 'Quick controls do not read raw YAML');
   }, {
     themePreference: 'system',
@@ -3100,7 +3101,7 @@ async function polishCardGeometry(page) {
 
 const pipePalettes = {
   dark: ['221 89% 72%', '202 100% 75%', '35 66% 64%', '89 51% 61%', '349 89% 72%', '261 85% 79%', '240 10% 55%'],
-  light: ['221 70% 45%', '202 80% 35%', '35 75% 38%', '89 60% 30%', '349 65% 45%', '261 60% 48%', '240 10% 35%'],
+  light: ['214 11% 40%', '193 44% 33%', '43 53% 39%', '95 29% 33%', '0 48% 32%', '285 25% 38%', '40 10% 45%'],
 };
 async function fixedColor(locator, property, value) {
   const colors = await locator.evaluate((el, { property, value }) => {
@@ -3796,7 +3797,7 @@ for (const theme of themes) test(`Done merged text meets 4.5:1 contrast in ${the
       const over = (top, bottom) => bottom.map((value, i) => top[i] * (top[3] ?? 1) + value * (1 - (top[3] ?? 1)));
       const lum = color => color.map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
         .reduce((n, c, i) => n + c * [0.2126, 0.7152, 0.0722][i], 0);
-      const labels = card.querySelectorAll('.merged-mark, .card-title, .card-pipe, .card-row1 .truncate, .break-all, [data-finished], [data-ago]');
+      const labels = card.querySelectorAll('.merged-mark, .card-title, .card-pipe, .card-meta .truncate, .break-all, [data-finished], [data-ago]');
       return [...labels].map(label => {
         const stack = [];
         for (let node = label; node; node = node.parentElement) stack.unshift(rgba(getComputedStyle(node).backgroundColor));
@@ -3915,7 +3916,7 @@ describe('custom execution activity', () => {
       await pending[0].fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Move rejected"}' });
       await expect.poll(() => page.evaluate(() => Alpine.$data(document.body).tickets.find(t => t.id === 'kon-live').status)).toBe('awaiting_data');
       await expect(page.locator('#col-awaiting_data [data-ticket-id="kon-live"]')).toHaveClass(/card-state-running/);
-      await expect(page.locator('.running-pill:visible').first()).toContainText('2');
+      await expect(page.locator('.today-line:visible').first()).toContainText('2 running');
       assert.equal(fixture.records.get('primary/kon-live').execution_active, true);
       await openTicket(page, active.id);
       await visible(page.getByRole('button', { name: 'Pause', exact: true }));
@@ -3993,7 +3994,7 @@ describe('custom execution activity', () => {
     const parked = ticket('kon-parked', 'Parked waiting ticket', { status: 'awaiting_data', execution_active: false });
     await withPage(t, width, 'dark', async (page, fixture) => {
       const phone = width < 768;
-      const running = phone ? phoneList(page).locator('.mobile-ios-home-status > span:nth-child(2)') : page.locator('.running-pill:visible').first();
+      const running = phone ? phoneList(page).locator('.mobile-ios-home-status > span:nth-child(2)') : page.locator('.today-line:visible').first();
       if (phone) await selectPhoneStatus(page, 'awaiting_data');
       const card = id => phone ? phoneRow(page, id) : page.locator(`#col-awaiting_data [data-ticket-id="${id}"]`);
       await visible(card(active.id)); await visible(card(parked.id));
@@ -4288,7 +4289,7 @@ describe('mobile desktop parity', () => {
         const code = stages.getByRole('button', { name: /^code:/ });
         const retired = stages.getByRole('button', { name: /^retired:/ });
         await readableStageLabel(stages.getByRole('button', { name: /^test:/ }));
-        const color = theme === 'dark' ? '35 66% 64%' : '35 75% 38%';
+        const color = theme === 'dark' ? '35 66% 64%' : '43 53% 39%';
         await fixedColor(code, 'color', `hsl(${color})`);
         await fixedColor(retired, 'color', `hsl(${pipePalettes[theme][3]})`);
         assert.match(await retired.getAttribute('aria-label'), /Recorded or earlier stage/);
@@ -4302,8 +4303,8 @@ describe('mobile desktop parity', () => {
         await visible(detail.getByText('kon-live retired fixture log revision 0', { exact: true }));
         if (captureDirectory) await mobileCapture(page, width, theme, 'parity-history-current-log');
         const record = fixture.records.get('primary/kon-live');
-        for (const [status, hue] of [['paused', theme === 'dark' ? '23 92% 70%' : '23 80% 40%'],
-          ['human_review', theme === 'dark' ? '261 85% 79%' : '261 60% 48%']]) {
+        for (const [status, hue] of [['paused', theme === 'dark' ? '23 92% 70%' : '25 45% 40%'],
+          ['human_review', theme === 'dark' ? '261 85% 79%' : '285 25% 38%']]) {
           record.status = status;
           await page.evaluate(record => window.__fixtureSSE.filter(stream => !stream.closed && stream.url === '/api/events').forEach(stream => stream.emit('ticket_updated', record)), record);
           await expect(statusWord).toHaveAttribute('data-status', status);
@@ -4345,9 +4346,8 @@ describe('mobile desktop parity', () => {
                 await expect(pipeline).toHaveText(names[i]);
                 await fixedColor(pipeline, 'color', `hsl(${pipePalettes[theme][i]})`);
               } else await expect(pipeline).toHaveCount(0);
-              const project = card.locator('.card-row1 > span:first-child');
+              const project = card.locator('.card-meta .truncate').first();
               await expect(project).toHaveText('a');
-              await fixedColor(project.locator('[data-pipe-color]'), 'backgroundColor', `hsl(${pipePalettes[theme][1]})`);
               await expect(card.locator('.card-title')).toHaveText('Independent title');
               const epic = card.getByRole('button', { name: 'Open epic: Palette epic, 0 of 7 done' });
               await fixedColor(epic.getByText('Palette epic', { exact: true }), 'color', 'rgb(var(--tx-3))');
@@ -4524,7 +4524,10 @@ describe('mobile polish presentation', { concurrency: 2 }, () => {
           await page.setViewportSize({ width: 1280, height: 900 });
           const desktop = page.locator('[data-ticket-id="kon-live"]');
           await expect(desktop).toBeVisible();
-          await expect(desktop.locator('.card-pipe:visible')).toHaveCount(enabled ? 1 : 0);
+          // kon-live's workflow equals the project default, so its card never
+          // carries a badge; the supervisor badge still follows the toggle.
+          await expect(desktop.locator('.card-pipe:visible')).toHaveCount(0);
+          await expect(page.locator(`[data-ticket-id="${supervisorID}"] .card-pipe:visible`)).toHaveCount(enabled ? 1 : 0);
           await expect(desktop.getByText(liveAgent, { exact: true })).toHaveCount(enabled ? 1 : 0);
           await page.setViewportSize({ width, height: 900 });
           await selectPhoneStatus(page, ':all');
@@ -7962,7 +7965,7 @@ describe('embedded responsive browser UI', { concurrency: 4 }, () => {
           await ready(page);
         });
         await t.test('header actions, theme and local assets', async () => {
-          for (const name of [width < 768 ? 'More' : 'Cycle theme', 'Assistant', 'New ticket']) {
+          for (const name of [width < 768 ? 'More' : 'Toggle theme', 'Assistant', 'New ticket']) {
             await inViewport(page.getByRole('button', { name, exact: true }).filter({ visible: true }));
           }
           await inViewport(width < 768 ? phoneSearch(page) : page.getByRole('textbox', { name: 'Search tickets', exact: true }));
@@ -10746,7 +10749,7 @@ describe('kon91cx core detail workflows', { concurrency: 2 }, () => {
       for (const { id: ticketID, status, path } of records) {
         const column = status === 'todo' ? 'in_progress' : status;
         const card = board.locator(`#col-${column} [data-ticket-id="${ticketID}"]`);
-        await expect(card.locator('.card-row1')).toContainText(path.split('/').at(-1));
+        await expect(card.locator('.card-meta')).toContainText(path.split('/').at(-1));
         await inViewport(card);
         await expect(card).toBeInViewport({ ratio: 0.99 });
       }
@@ -14865,7 +14868,7 @@ test('desktop board header controls are 30px and slash focuses the filter', asyn
     const filter = header.getByRole('textbox', { name: 'Search tickets', exact: true });
     await expect(filter).toBeVisible();
     assert.equal((await header.boundingBox()).height, 52);
-    for (const name of ['Open command palette', 'Filter', /^\d+ running$/, 'Assistant', 'Cycle theme', 'Upload', 'New ticket']) {
+    for (const name of ['Open command palette', 'Filter', /\d+ running/, 'Assistant', 'Toggle theme', 'Upload', 'New ticket']) {
       const button = header.getByRole('button', { name, exact: typeof name === 'string' });
       await expect(button).toBeVisible();
       assert.equal((await button.boundingBox()).height, 30, String(name));
@@ -14892,7 +14895,7 @@ for (const action of ['save & leave', 'discard changes']) test(`desktop running 
     await routeTo(page, '#/settings/general');
     await settingsSection(page, 'environment');
     await page.getByRole('textbox', { name: 'FIXTURE_MODE value', exact: true }).fill('changed');
-    await page.locator('.desktop-header').getByRole('button', { name: /^\d+ running$/ }).click();
+    await page.locator('.desktop-header').getByRole('button', { name: /\d+ running/ }).click();
     await page.getByRole('dialog', { name: 'Leave settings?' }).getByRole('button', { name: action, exact: true }).click();
     await expect(expanded).toBeVisible();
     await inViewport(expanded);
@@ -14936,7 +14939,7 @@ test('desktop running pill shows In progress and hidden statuses expand', async 
     await inViewport(expanded('open'));
     await page.setViewportSize({ width: 1800, height: 900 });
     await openTicket(page, 'kon-draft');
-    await page.locator('.desktop-header').getByRole('button', { name: /^\d+ running$/ }).click();
+    await page.locator('.desktop-header').getByRole('button', { name: /\d+ running/ }).click();
     await expect(expanded('in_progress')).toBeVisible();
     await expect(rail.getByRole('button', { name: 'Expand In progress column' })).toBeHidden();
     await expect(page.locator('#col-in_progress [data-ticket-id="kon-live"]')).toHaveCount(1);
@@ -14975,12 +14978,12 @@ describe('bb dashboard layout', () => {
         }
         await expect(header.getByRole('textbox', { name: 'Search tickets', exact: true })).toBeVisible();
         await expect(header.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
-        await expect(header.getByRole('button', { name: /^\d+ running$/ })).toBeVisible();
+        await expect(header.getByRole('button', { name: /\d+ running/ })).toBeVisible();
         await expect(header.getByRole('link', { name: 'Browser', exact: true })).toBeVisible();
-        for (const name of ['Show sidebar', 'Hide sidebar', 'Open command palette', 'Assistant', 'Cycle theme', 'New ticket', 'Upload']) {
+        for (const name of ['Show sidebar', 'Hide sidebar', 'Open command palette', 'Assistant', 'Toggle theme', 'New ticket', 'Upload']) {
           await expect(header.getByRole('button', { name, exact: true })).toHaveCount(0);
         }
-        await expect(header.getByText('kontora', { exact: true })).toBeHidden();
+        await expect(header.getByText('kaban', { exact: true })).toBeHidden();
         if (captureDirectory) await mobileCapture(page, 1280, theme, 'bb-board');
 
         assert.deepEqual(await app(page), { assistantOpen: false, sidebarHidden: false, storage: ['1', '1'] });
@@ -15036,10 +15039,10 @@ describe('bb dashboard layout', () => {
   test('an unknown hint value keeps the standalone layout and saved theme', async t => {
     await withPage(t, 1280, 'dark', async page => {
       await expect(page.locator('html')).not.toHaveAttribute('data-ui', /.*/);
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'notebook');
       await expect(page.locator('body')).not.toHaveAttribute('data-bb-desktop', /.*/);
       const header = page.locator('.desktop-header');
-      for (const name of ['Show sidebar', 'Open command palette', 'Assistant', 'Cycle theme', 'New ticket', 'Upload']) {
+      for (const name of ['Show sidebar', 'Open command palette', 'Assistant', 'Toggle theme', 'New ticket', 'Upload']) {
         await expect(header.getByRole('button', { name, exact: true })).toBeVisible();
       }
       await expect(header.getByRole('link', { name: 'Browser', exact: true })).toHaveCount(0);

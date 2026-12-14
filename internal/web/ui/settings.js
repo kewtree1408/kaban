@@ -161,7 +161,7 @@ const SETTINGS_NOTIFY_FIELDS = ['chat_id', 'channel', 'url', 'method'];
 const SETTINGS_FIELD_LABELS = {
   default_agent: 'Default agent', max_concurrent_agents: 'Worker limit',
   max_concurrent_epic_supervisors: 'Supervisor limit', auto_pick_up: 'Automatic pickup',
-  tickets_dir: 'Tickets directory', secondary_tickets_dirs: 'Secondary ticket directories',
+  tickets_dir: 'Tickets directory', secondary_tickets_dirs: 'Secondary ticket directories', notes_dirs: 'Notes directories',
   worktrees_dir: 'Worktrees directory', logs_dir: 'Logs directory', instance_name: 'Instance name', instance_color: 'Instance color',
   branch_prefix: 'Branch prefix', summary_model: 'Final summary model', summary_effort: 'Final summary effort',
   host: 'Listener address', port: 'Listener port', token: 'Access token',
@@ -209,6 +209,7 @@ const SETTINGS_FIELD_HELP = {
 const SETTINGS_GENERAL_FIELDS = [
   { key: 'tickets_dir', placeholder: '~/.kontora/tickets', help: 'Markdown tickets are read from and written to this directory.' },
   { key: 'secondary_tickets_dirs', placeholder: '~/org/team-tickets', help: 'To name or color a folder, edit secondary_tickets_dirs in YAML. Restart the daemon to apply.' },
+  { key: 'notes_dirs', placeholder: '~/work/mynotes', help: 'Folders whose five most recently edited Markdown files the board sidebar lists, one folder per line. Files under the tickets directory are skipped. Empty hides the block.' },
   { key: 'worktrees_dir', placeholder: '~/.kontora/worktrees', help: 'One git worktree per ticket lives here.' },
   { key: 'logs_dir', placeholder: '~/.kontora/logs', help: 'Per-stage agent output. The LOGS pane reads from here.' },
   { key: 'branch_prefix', placeholder: 'kontora', help: "Fallback when the ticket's project sets none." },
@@ -1635,7 +1636,7 @@ export function kontoraSettings() {
       const paths = group === 'execution'
         ? ['default_agent', 'max_concurrent_agents', 'max_concurrent_epic_supervisors', 'auto_pick_up']
         : group === 'paths'
-          ? ['tickets_dir', 'worktrees_dir', 'logs_dir', 'branch_prefix', 'instance_name', 'instance_color', 'secondary_tickets_dirs']
+          ? ['tickets_dir', 'worktrees_dir', 'logs_dir', 'branch_prefix', 'instance_name', 'instance_color', 'secondary_tickets_dirs', 'notes_dirs']
           : ['summary_model', 'summary_effort'];
       return this.settingsChangedPaths().filter(path => paths.includes(path)).length;
     },
@@ -1643,6 +1644,7 @@ export function kontoraSettings() {
     settingsGeneralSavedLabel(path) {
       if (path === 'summary_model' || path === 'summary_effort') return settingsPerAgentFlat(this.settingsBaseline?.[path]) || 'Agent default';
       if (path === 'secondary_tickets_dirs') return this.settingsPlural(this.settingsGeneralFolderCount(this.settingsBaseline), 'folder', 'folders');
+      if (path === 'notes_dirs') return this.settingsPlural(this.settingsGeneralNotesCount(this.settingsBaseline), 'folder', 'folders');
       const saved = this.settingsSavedField(path);
       return saved === true ? 'On' : saved === false ? 'Off' : saved || (path === 'instance_color' ? 'Automatic' : 'Not set');
     },
@@ -1687,6 +1689,10 @@ export function kontoraSettings() {
 
     settingsGeneralFolderCount(cfg = this.settingsConfig) {
       return (cfg?.general.secondary_tickets_dirs || '').split('\n').filter(line => line.trim()).length;
+    },
+
+    settingsGeneralNotesCount(cfg = this.settingsConfig) {
+      return (cfg?.general.notes_dirs || '').split('\n').filter(line => line.trim()).length;
     },
 
     settingsAgentsKindFilter: 'all',
@@ -2375,7 +2381,12 @@ export function kontoraSettings() {
       }
       if (this.currentView === 'bots' && view !== 'bots') this.botsLeave();
       if (this.currentView === 'stats' && view !== 'stats') this.closeStats();
-      if (this.currentView === 'today' && view !== 'today') this.closeToday();
+      if (this.currentView === 'today' && view !== 'today') {
+        this.closeToday();
+        // The app-level poll keeps feeding the header's "$X today"; a project
+        // filter left behind would silently scope that figure until reload.
+        if (this.todayProject) this.setTodayProject('');
+      }
       if (this.currentView === 'archive' && view !== 'archive') this.closeArchive();
       if (view !== 'board' && this.selectedTicket && this.epicIsAgent(this.selectedTicket)) this.closeDetail(false);
       if (view === 'automations') {
@@ -2724,6 +2735,7 @@ function settingsModel(raw, strings, webToken) {
   }
   for (const { key } of SETTINGS_GENERAL_FIELDS) {
     if (key === 'secondary_tickets_dirs') model.general[key] = (raw[key] || []).map(entry => typeof entry === 'string' ? entry : entry?.path).join('\n');
+    else if (key === 'notes_dirs') model.general[key] = (raw[key] || []).map(String).join('\n');
     else model.general[key] = str(key === 'default_agent' ? strings[key] : raw[key]);
   }
   for (const [k, v] of Object.entries(raw.environment || {})) model.environment[k] = str(v);
@@ -3347,6 +3359,10 @@ function settingsOpenPath(yaml, doc, root, keys) {
 function settingsNodeFor(path, cfg) {
   const parts = path.split('.');
   if (path === 'statuses') return { keys: ['statuses'], value: cfg.statuses.slice() };
+  if (path === 'notes_dirs') {
+    const dirs = cfg.general[path].split('\n').map(line => line.trim()).filter(Boolean);
+    return { keys: ['notes_dirs'], value: dirs.length ? dirs : null };
+  }
   if (path === 'auto_pick_up') return { keys: ['auto_pick_up'], value: cfg.auto_pick_up };
   if (path === 'max_concurrent_agents' || path === 'max_concurrent_epic_supervisors') {
     const raw = cfg.general[path].trim();

@@ -848,6 +848,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
             return json(route, { error: 'No config file' }, 501);
           }
           return json(route, { content: rawConfig });
+        case '/api/notes/recent': return readResponse(route, path, options.recentNotes || []);
         case '/api/today': {
           const project = url.searchParams.get('project') || '';
           const data = populatedToday(project);

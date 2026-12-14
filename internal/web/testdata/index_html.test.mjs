@@ -509,7 +509,7 @@ function kontoraContext(overrides = {}) {
       return { getPropertyValue: () => "" };
     },
     themeMediaQuery: () => null,
-    resolveTheme: (mode) => mode === 'light' ? 'light' : 'dark',
+    resolveTheme: (mode) => mode === 'light' ? 'notebook' : 'dark',
     applyTheme() {},
     window: {
       innerWidth: 1200,
@@ -3597,38 +3597,69 @@ test("a card's id carries a hover card only when the frontmatter names a relatio
   assert.match(html, /data-tip-e-body="under sta-epic · waits on sta-blk, sta-blk2 · related to sta-rel2"/);
 });
 
-test("_cardHTML separates machine, project, title and pipeline", () => {
+test("_cardHTML meta line: id · project · [pipeline] · age, chips on their own row", () => {
+  const projects = [{ name: 'duckdb-aws', path: '/work/duckdb-aws', resolved_path: '/work/duckdb-aws', pipeline: 'astra' }];
   const cases = [
-    { name: 'explicit project', title: '[api] Check it', project: 'api', pipeline: 'default' },
-    { name: 'repo fallback', title: 'Check it', project: 'repo', pipeline: 'default' },
-    { name: 'pipeline labels off', title: '[api] Check it', project: 'api', hidePipeline: true },
-    { name: 'supervisor label', title: 'Check it', project: 'repo', pipeline: 'supervisor', fields: { kind: 'epic', epic_execution: 'agent' } },
-    { name: 'secondary folder', title: 'Check it', project: 'repo', pipeline: 'default', fields: { source: 'team' } },
-    { name: 'secondary without other badges', title: 'Check it', hidePipeline: true, fields: { source: 'team', path: '' } },
+    { name: 'pipeline equals the project default: no badge', pipeline: 'astra', badge: false },
+    { name: 'pipeline differs from the project default: badge', pipeline: 'commit-no-push', badge: true },
+    { name: 'badges off: never a badge', pipeline: 'commit-no-push', hidePipeline: true, badge: false },
+    { name: 'config not loaded yet: treat unknown default as no badge', pipeline: 'commit-no-push', noConfig: true, badge: false },
   ];
   for (const c of cases) {
     const state = loadKontoraState();
     state.showPipelineBadges = !c.hidePipeline;
-    state.ticketSources = [{ id: 'team', path: '/mnt/team', name: 'studio' }];
-    const ticket = { id: 'sta-card', title: c.title, status: 'open', path: '/work/repo', pipeline: 'default', kontora: true, ...c.fields };
+    state.configCache = c.noConfig ? null : { projects, default_pipeline: 'standard' };
+    const ticket = { id: 'duc-xl4f', title: '[duckdb-aws] Define Redshift database selection behavior', status: 'open',
+      path: '/work/duckdb-aws', pipeline: c.pipeline, kontora: true, created_at: '2026-05-19T08:00:00Z' };
     const html = state._cardHTML(ticket, { key: 'open' });
-    const row = html.match(/<div class="card-row1\b[^>]*>(.*?)<\/div>/)?.[1];
-    assert.ok(row, c.name);
-    if (c.project) {
-      assert.ok(row.includes(`data-pipe-color="${state.pipelineColorByName(c.project)}"`), c.name);
-      assert.ok(row.includes(`>${c.project}</span>`), c.name);
-    }
-    assert.match(html, /<p class="card-title\b[^>]*>Check it<\/p>/, c.name);
-    if (c.pipeline) assert.ok(row.includes(`class="card-pipe" title="Workflow">${c.pipeline}</span>`), c.name);
-    else assert.doesNotMatch(row, /class="card-pipe"/, c.name);
-    const idClasses = html.match(/<span class="([^"]+)"[^>]*>sta-card<\/span>/)?.[1].split(/\s+/);
-    assert.ok(idClasses?.includes('shrink-0'), c.name);
-    assert.ok(!idClasses.includes('truncate'), c.name);
-    if (ticket.source) assert.match(row, /^<span[^>]*><button[^>]*class="machine-tag"[^>]*title="From \/mnt\/team\.[^"]*"[^>]*>.*>studio<\/span>/, c.name);
-    else assert.doesNotMatch(row, /class="machine-tag"/, c.name);
-    assert.doesNotMatch(html, /card-source/, c.name);
+    assert.doesNotMatch(html, /card-row1/, c.name);
+    const meta = html.match(/<div class="card-meta\b[^>]*>([\s\S]*?)<\/div>\s*(?:<div|<\/div>)/)?.[1] ?? html;
+    assert.match(html, /<p class="card-title font-serif\b[^>]*>Define Redshift database selection behavior<\/p>/, c.name);
+    assert.match(meta, />duc-xl4f<\/span>/, c.name);
+    assert.match(meta, />duckdb-aws<\/span>/, c.name + ': project sits in the meta line');
+    if (c.badge) assert.ok(meta.includes('class="card-pipe" title="Workflow">' + c.pipeline + '</span>'), c.name);
+    else assert.doesNotMatch(html, /card-pipe/, c.name);
+    assert.match(html, /data-ago="2026-05-19T08:00:00Z"/, c.name + ': age keeps its slot');
   }
 });
+
+test("_cardHTML supervisor badge and machine chip keep working in the new layout", () => {
+  const state = loadKontoraState();
+  state.ticketSources = [{ id: 'team', path: '/mnt/team', name: 'studio' }];
+  const supervisor = state._cardHTML(
+    { id: 'sta-sup', title: 'Check it', status: 'in_progress', kontora: true, kind: 'epic', epic_execution: 'agent', pipeline: 'default' },
+    { key: 'in_progress' },
+  );
+  assert.ok(supervisor.includes('class="card-pipe" title="Workflow">supervisor</span>'), 'supervisor badge always carries');
+
+  const secondary = state._cardHTML(
+    { id: 'sta-sec', title: 'Check it', status: 'open', source: 'team', kontora: true },
+    { key: 'open' },
+  );
+  assert.match(secondary, /class="machine-tag"[^>]*title="From \/mnt\/team\.[^"]*"/, 'machine chip moved to the chips row');
+  assert.match(secondary, />studio<\/span>/);
+});
+
+test("_cardHTML running card meta: duckling, stage, elapsed; no project, no age", () => {
+  const state = loadKontoraState();
+  state.configCache = { projects: [{ name: 'duckdb-httpfs', path: '/work/duckdb-httpfs', resolved_path: '/work/duckdb-httpfs', pipeline: 'standard' }] };
+  state.now = Date.parse('2026-05-19T10:12:00Z');
+  const html = state._cardHTML(
+    { id: 'duc-ca0b', title: '[duckdb-httpfs] Trace DuckDB system calls', status: 'in_progress', kontora: true,
+      path: '/work/duckdb-httpfs', pipeline: 'standard', stage: 'self-review', started_at: '2026-05-19T10:00:00Z',
+      created_at: '2026-03-01T08:00:00Z' },
+    { key: 'in_progress' },
+  );
+  assert.match(html, /class="card-duck"/, 'the duckling glyph marks the running card');
+  assert.match(html, /" title="self-review">self-review<\/span>/);
+  assert.match(html, /data-since="2026-05-19T10:00:00Z"[^>]*>12m<\/span>/, 'elapsed time keeps data-since for the 30s tick');
+  assert.doesNotMatch(html, /＞duckdb-httpfs</);
+  assert.equal(html.includes('>duckdb-httpfs</span>'), false, 'no project name on a running card');
+  assert.doesNotMatch(html, /data-ago=/, 'no age on a running card');
+  assert.doesNotMatch(html, /data-finished=/);
+  assert.match(html, /class="[^"]*\bcard-state-running\b/);
+});
+
 
 test("_cardHTML shows compact review age and updates it as time passes", () => {
   const finished = '2026-05-19T09:00:00Z';
@@ -3793,8 +3824,53 @@ test("_emptyStateHTML keeps the .empty-state class for Sortable's filter", () =>
   const state = loadKontoraState();
   const html = state._emptyStateHTML({ key: "open", emptyText: "Nothing Here" });
 
-  assert.match(html, /class="empty-state/);
-  assert.match(html, /∅ nothing here/);
+  assert.match(html, /class="empty-state font-serif italic/);
+  assert.match(html, /nothing here/);
+  assert.doesNotMatch(html, /∅|border-dashed/, "an empty column is quiet, not a warning box");
+  assert.match(state._emptyStateHTML({ key: "open", emptyText: "x" }, false, true), /∅ nothing matches these filters/);
+});
+
+test("a ticket seen running then in human_review gets the homecoming class once", () => {
+  const classes = new Map();
+  const classList = id => {
+    if (!classes.has(id)) classes.set(id, new Set());
+    const set = classes.get(id);
+    return { add: c => set.add(c), has: c => set.has(c) };
+  };
+  const running = { id: 'duc-ca0b', title: 'Trace', status: 'in_progress', kontora: true, execution_active: true, stage: 'self-review' };
+  // A ticket already in review keeps the column non-empty, so the arrival goes
+  // through the incremental patch (innerHTML-built fake nodes have no classList).
+  const parked = { id: 'duc-parked', title: 'Waiting', status: 'human_review', kontora: true };
+  const { board, state } = renderedBoard([running, parked]);
+  for (const key of ['in_progress', 'human_review']) {
+    for (const node of board.els['col-' + key].children) node.classList = classList(node.dataset.ticketId);
+  }
+  state._cardNode = t => Object.assign(board.node(t.id), { classList: classList(t.id) });
+
+  state.tickets = [{ ...running, status: 'human_review', execution_active: false }, parked];
+  state.recomputeBoard();
+  assert.ok(classes.get('duc-ca0b').has('homecoming'), 'the card coming home animates');
+  assert.equal(classes.get('duc-parked')?.has('homecoming') ?? false, false, 'a ticket never seen running does not animate');
+
+  // A later rebuild of the same card does not animate again.
+  classes.set('duc-ca0b', new Set());
+  state.tickets = [{ ...running, status: 'human_review', execution_active: false, title: 'Trace, renamed' }, parked];
+  state.recomputeBoard();
+  assert.equal(classes.get('duc-ca0b').has('homecoming'), false, 'homecoming plays once per trip');
+});
+
+test("homecoming is not applied under prefers-reduced-motion", () => {
+  const classes = new Set();
+  const running = { id: 'duc-rm', title: 'T', status: 'in_progress', kontora: true, execution_active: true };
+  const { board, state } = renderedBoard([running], {
+    window: { innerWidth: 1200, addEventListener() {}, removeEventListener() {},
+      matchMedia: query => ({ matches: query === '(prefers-reduced-motion: reduce)' }) },
+  });
+  state._cardNode = t => Object.assign(board.node(t.id), { classList: { add: c => classes.add(c), has: c => classes.has(c) } });
+  state.tickets = [{ ...running, status: 'human_review', execution_active: false }];
+  state.recomputeBoard();
+  assert.equal(board.ids('human_review').includes('duc-rm'), true);
+  assert.equal(classes.has('homecoming'), false);
 });
 
 test("Sortable excludes non-draggable board controls and busy cards", () => {
@@ -11670,7 +11746,7 @@ test("an empty palette query lists the recent tickets then the navigation comman
   assert.deepEqual(groupLabels(state), ["Recent", "Go to"]);
   assert.deepEqual(rowIds(groupIn(state, "Recent").items), ["ticket:kon-2", "ticket:gol-3"]);
   assert.deepEqual(rowTitles(groupIn(state, "Go to").items),
-    ["Go to board", "Stats", "Archive", "New ticket", "Settings", "Bots", "Toggle sidebar", "Cycle theme"]);
+    ["Go to board", "Stats", "Archive", "New ticket", "Settings", "Bots", "Toggle sidebar", "Toggle theme"]);
 });
 
 test("the open ticket leads the root list with its actions and its live logs", () => {
@@ -11703,7 +11779,7 @@ test("a query narrows the navigation commands by label", () => {
   state.recomputePalette();
 
   assert.deepEqual(groupLabels(state), ["Go to"]);
-  assert.deepEqual(rowTitles(groupIn(state, "Go to").items), ["Cycle theme"]);
+  assert.deepEqual(rowTitles(groupIn(state, "Go to").items), ["Toggle theme"]);
 });
 
 test("a query that matches nothing leaves no rows to render", () => {
@@ -24612,3 +24688,40 @@ for (const [selected, arriving] of [['archived', 'abandoned'], ['tombstone', 'cl
     assert.deepEqual(Array.from(state.mobileTickets(), t => t.id), ['new']);
   });
 }
+
+test("the header today line reads date · running · spend", () => {
+  const state = loadKontoraState();
+  state.now = Date.parse("2026-12-12T12:00:00");
+  state.runningAgents = 1;
+  assert.equal(state.todayHeaderLine(), "Sat 12 Dec · 1 running", "no spend segment before /api/today answers");
+  state.today = { spend: { shipped: { micro_usd: 500000 }, other: { micro_usd: 300000 }, automations: { micro_usd: 40000 } } };
+  assert.equal(state.todayHeaderLine(), "Sat 12 Dec · 1 running · $0.84 today");
+  state.today = { spend: {} };
+  assert.equal(state.todayHeaderLine(), "Sat 12 Dec · 1 running · $0.00 today", "zero spend keeps the segment, no layout shift");
+});
+
+test("boar precedence: review beats awake beats asleep", () => {
+  const state = loadKontoraState();
+  state.tickets = [{ id: "boar-1", status: "human_review" }, { id: "boar-2", status: "in_progress" }];
+  state.runningAgents = 1;
+  assert.equal(state.boarState(), "review");
+  state.tickets = [{ id: "boar-2", status: "in_progress" }];
+  assert.equal(state.boarState(), "awake");
+  state.runningAgents = 0;
+  assert.equal(state.boarState(), "asleep");
+});
+
+test("fetchToday fills the header while the board view is open", async () => {
+  const today = { start: "2026-12-13T00:00:00Z", end: "2026-12-14T00:00:00Z", updated_at: "2026-12-13T12:00:00Z",
+    spend: { shipped: { micro_usd: 840000, priced: 1 } } };
+  const state = loadKontoraState({
+    fetch: async url => {
+      assert.equal(url, "/api/today");
+      return { ok: true, status: 200, json: async () => structuredClone(today) };
+    },
+  });
+  state.currentView = "board";
+  await state.fetchToday();
+  assert.equal(state.todayError, "");
+  assert.equal(state.todayHeaderSpend(), "$0.84 today");
+});

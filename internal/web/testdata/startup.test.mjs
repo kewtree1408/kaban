@@ -9,30 +9,32 @@ import { scopedQueries } from './browser_queries.mjs';
 const bundle = fs.readFileSync(process.env.KONTORA_BUNDLE, 'utf8');
 const themeScript = fs.readFileSync(new URL('../static/theme.js', import.meta.url), 'utf8');
 
+// The light side of every preference renders as the notebook palette, with
+// color-scheme kept at light so form controls follow.
 for (const [preference, prefersDark, palette, search = '', ui] of [
-  [undefined, false, 'light'],
-  ['system', false, 'light'],
+  [undefined, false, 'notebook'],
+  ['system', false, 'notebook'],
   ['system', true, 'dark'],
   ['system', undefined, 'dark'],
-  ['light', true, 'light'],
+  ['light', true, 'notebook'],
   ['dark', false, 'dark'],
   // bb follows the device and ignores the saved theme.
   ['light', true, 'dark', '?ui=bb', 'bb'],
-  ['dark', false, 'light', '?q=x&ui=bb', 'bb'],
-  ['light', true, 'light', '?ui=other'],
+  ['dark', false, 'notebook', '?q=x&ui=bb', 'bb'],
+  ['light', true, 'notebook', '?ui=other'],
   ['dark', false, 'dark', '?ui=BB'],
 ]) {
   test(`before Alpine: ${preference} with device dark=${prefersDark} and search "${search}" applies ${palette}`, () => {
     const root = { dataset: { themePreference: preference }, style: {} };
     const globals = { document: { documentElement: root }, location: { search }, URLSearchParams,
-      localStorage: { getItem: () => palette === 'light' ? 'dark' : 'light' } };
+      localStorage: { getItem: () => palette === 'notebook' ? 'dark' : 'light' } };
     if (prefersDark !== undefined) globals.matchMedia = query => {
       assert.equal(query, '(prefers-color-scheme: dark)');
       return { matches: prefersDark };
     };
     vm.runInNewContext(themeScript, globals);
     assert.equal(root.dataset.theme, palette);
-    assert.equal(root.style.colorScheme, palette);
+    assert.equal(root.style.colorScheme, palette === 'notebook' ? 'light' : palette);
     assert.equal(root.dataset.ui, ui);
   });
 }
@@ -114,7 +116,7 @@ function harness({ status = 200, preference = 'system', dark = true, width = 120
     },
     getComputedStyle(el) {
       return { getPropertyValue: name => ({ '--st-review': '20 80% 50%', '--st-progress': '110 80% 50%',
-        '--pipe-h': { mauve: '261 85% 79%', cyan: root.dataset.theme === 'light' ? '202 80% 35%' : '202 100% 75%' }[el.dataset.pipeColor] }[name] || '0 0 0') };
+        '--pipe-h': { mauve: '261 85% 79%', cyan: root.dataset.theme === 'notebook' ? '202 80% 35%' : '202 100% 75%' }[el.dataset.pipeColor] }[name] || '0 0 0') };
     },
     document: { documentElement: root, getElementById(id) { return id === 'machine-favicon-color' ? faviconColor : null; },
       querySelector: selector => selector === 'link[rel="icon"]' ? favicon : null, querySelectorAll() { return []; },
@@ -150,6 +152,8 @@ function harness({ status = 200, preference = 'system', dark = true, width = 120
         assert.equal(options?.method ?? 'GET', 'GET');
         return json(boardActivityFixture(tickets, config));
       case '/api/config': return json(config);
+      case '/api/today': return json({ start: '2026-01-01T00:00:00Z', end: '2026-01-02T00:00:00Z',
+        updated_at: '2026-01-01T10:00:00Z', running: 0, slots: 3, spend: {} });
       case '/api/bots': return json({ available: true, bots: [] });
       case '/api/assistant/threads': return json({ threads: [] });
       case '/api/whats-new?since=': return json({});
@@ -573,7 +577,7 @@ for (const [view, width, windows] of [
     h.streams[0].emit('open');
     await init;
     await h.flushWork();
-    assert.deepEqual(h.requests.filter(url => url !== LOOKUP), ['/api/config', '/api/bots', '/api/assistant/threads', ACTIVITY, BOARD, '/api/whats-new?since=']);
+    assert.deepEqual(h.requests.filter(url => url !== LOOKUP), ['/api/config', '/api/bots', '/api/assistant/threads', ACTIVITY, BOARD, '/api/whats-new?since=', '/api/today']);
     assert.equal(h.boardRequests[0].view, view);
     assert.deepEqual(h.boardRequests[0].windows, windows);
     assert.equal(h.state.loading, false);
@@ -587,7 +591,7 @@ test('a phone column deep link starts with a grouped query instead of Home', asy
   const h = harness({ hash: '#/column/open', width: 390 });
   await openStartup(h);
   await h.flushWork();
-  assert.deepEqual(h.requests.filter(url => url !== LOOKUP), ['/api/config', '/api/bots', '/api/assistant/threads', ACTIVITY, BOARD, '/api/whats-new?since=']);
+  assert.deepEqual(h.requests.filter(url => url !== LOOKUP), ['/api/config', '/api/bots', '/api/assistant/threads', ACTIVITY, BOARD, '/api/whats-new?since=', '/api/today']);
   const [{ view, column, group_by, day, time_zone, windows }] = h.boardRequests;
   assert.deepEqual([view, column, group_by], ['phone-column', 'open', 'day']);
   assert.match(day, /^\d{4}-\d{2}-\d{2}$/);
@@ -605,7 +609,7 @@ for (const [name, hash, endpoint, verify] of [
     const h = harness({ hash });
     await openStartup(h);
     await h.flushWork();
-    assert.deepEqual(h.requests, ['/api/config', '/api/bots', '/api/assistant/threads', ACTIVITY, endpoint, '/api/whats-new?since=']);
+    assert.deepEqual(h.requests, ['/api/config', '/api/bots', '/api/assistant/threads', ACTIVITY, endpoint, '/api/whats-new?since=', '/api/today']);
     assert.equal(h.state.scopedBoard, null);
     verify(h);
   });
@@ -798,33 +802,38 @@ test('the bb layout follows the device without saving a theme and opens Browser 
   h.state.initTheme();
   assert.equal(h.root.dataset.theme, 'dark');
   h.media.change(false);
-  assert.equal(h.root.dataset.theme, 'light');
+  assert.equal(h.root.dataset.theme, 'notebook');
   h.state.applyConfigTheme({ theme: 'dark', revision: 2 });
   assert.equal(h.state.themePreference, 'dark', 'Settings still shows the saved theme');
-  assert.equal(h.root.dataset.theme, 'light');
+  assert.equal(h.root.dataset.theme, 'notebook');
   await h.state.toggleTheme();
   assert.equal(h.writes.length, 0);
   assert.equal(h.state.standaloneURL(), 'http://localhost/?q=fix#/t/kon-1');
   h.state.destroy();
 });
 
-test('quick theme cycles the saved mode even when the device already shows that palette', async () => {
+test('quick theme flips to the opposite palette, so notebook and dark alternate', async () => {
   const h = harness({ dark: false });
   assert.equal(h.state.lightTheme, true);
+  assert.equal(h.root.dataset.theme, 'notebook');
   const saving = h.state.toggleTheme();
   await h.state.toggleTheme();
   await saving;
   assert.equal(h.writes.length, 1, 'only one theme save may be in flight');
-  assert.equal(h.state.themePreference, 'light');
-  h.media.change(true);
-  assert.equal(h.root.dataset.theme, 'light');
-  await h.state.toggleTheme();
+  assert.equal(h.state.themePreference, 'dark');
   assert.equal(h.root.dataset.theme, 'dark');
+  assert.equal(h.state.lightTheme, false);
+  h.media.change(false);
+  assert.equal(h.root.dataset.theme, 'dark', 'an explicit preference ignores the device');
   await h.state.toggleTheme();
-  assert.equal(h.state.themePreference, 'system');
+  assert.equal(h.state.themePreference, 'light');
+  assert.equal(h.root.dataset.theme, 'notebook');
+  assert.equal(h.root.style.colorScheme, 'light');
+  await h.state.toggleTheme();
+  assert.equal(h.state.themePreference, 'dark');
   assert.equal(h.root.dataset.theme, 'dark');
   assert.deepEqual(h.writes.map(request => [request.method, JSON.parse(request.body)]), [
-    ['PUT', { theme: 'light' }], ['PUT', { theme: 'dark' }], ['PUT', { theme: 'system' }],
+    ['PUT', { theme: 'dark' }], ['PUT', { theme: 'light' }], ['PUT', { theme: 'dark' }],
   ]);
   assert.equal(h.count('/api/config/raw'), 0);
 });
@@ -870,7 +879,7 @@ test('a stalled resolved-config read does not hold the theme controls', async ()
 
 for (const [name, duringSave, expected, nextMode] of [
   ['a pre-commit config read cannot hide a successful theme save', { theme: 'system', revision: 1 }, 'light', 'dark'],
-  ['a late theme save response does not replace a newer running theme', { theme: 'dark', revision: 3 }, 'dark', 'system'],
+  ['a late theme save response does not replace a newer running theme', { theme: 'dark', revision: 3 }, 'dark', 'light'],
   ['a newer reload can restore the original preference', { theme: 'system', revision: 3 }, 'system', 'light'],
 ]) {
   test(name, async () => {

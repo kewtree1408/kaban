@@ -28,11 +28,13 @@ import { kontoraDetailMarkup } from './detail_markup.js';
 import { kontoraLifecycle } from './lifecycle.js';
 import { kontoraEpics } from './epics.js';
 import { kontoraFilter } from './filter.js';
+import { kontoraIntention } from './intention.js';
 import { kontoraMarkdown } from './markdown.js';
 import { kontoraMobile } from './mobile.js';
 import { kontoraNotes } from './notes.js';
 import { kontoraNotify } from './notify.js';
 import { kontoraPalette } from './palette.js';
+import { kontoraPond } from './pond.js';
 import { kontoraRelations } from './relations.js';
 import { kontoraRunConfirm } from './run_confirm.js';
 import { kontoraSettings } from './settings.js';
@@ -86,8 +88,10 @@ function kontora() {
     kontoraBoardFilters(),
     kontoraBoardQuery(),
     kontoraFilter(),
+    kontoraIntention(),
     kontoraTerminal(),
     kontoraPalette(),
+    kontoraPond(),
     kontoraMarkdown(),
     kontoraNotes(),
     kontoraNotify(),

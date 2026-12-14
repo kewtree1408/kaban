@@ -2,6 +2,8 @@ import { statsCompact, statsDuration } from './stats.js';
 
 const TODAY_POLL_MS = 30_000;
 const DATE = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+// en-GB puts the day before the month ("Sat 13 Dec"), the notebook header's shape.
+const HEADER_DATE = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 const USD = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' });
 const money = micro => USD.format(micro / 1e6);
 const clock = timestamp => timestamp?.slice(11, 16) || '';
@@ -91,14 +93,28 @@ export function kontoraToday() {
     todayRewriteError: '',
     todayFollowupContext: null,
 
+    // The poll is app-level, not view-level: the header's today line needs the
+    // data while the board is open. Idempotent, so openToday cannot double it.
+    todayStartPoll() {
+      if (timer) return;
+      timer = setInterval(() => { if (!read) void this.fetchToday(); }, TODAY_POLL_MS);
+      void this.fetchToday();
+    },
+
+    todayStopPoll() {
+      clearInterval(timer);
+      timer = null;
+    },
+
     openToday() {
       this.closeToday();
       void this.fetchToday();
-      timer = setInterval(() => { if (!read) void this.fetchToday(); }, TODAY_POLL_MS);
+      this.todayStartPoll();
     },
 
+    // Leaves the Today view: aborts the view's requests but keeps the
+    // app-level poll running for the header.
     closeToday() {
-      clearInterval(timer);
       read?.abort();
       rewrite?.abort();
       read = rewrite = null;
@@ -126,8 +142,38 @@ export function kontoraToday() {
       return this.todayProject ? '?project=' + encodeURIComponent(this.todayProject) : '';
     },
 
+    todayHeaderDate() {
+      return HEADER_DATE.format(new Date(this.now));
+    },
+
+    // Running comes from the live board counters, not the API's `running`,
+    // which can be a poll behind.
+    todayHeaderRunning() {
+      return (this.runningAgents + this.automationsRunningCount()) + ' running';
+    },
+
+    // Today's spend summed across shipped, other and automations, or '' until
+    // /api/today has answered. Zero spend still reads "$0.00 today".
+    todayHeaderSpend() {
+      const spend = this.today?.spend;
+      if (!spend) return '';
+      const total = (spend.shipped?.micro_usd || 0) + (spend.other?.micro_usd || 0) + (spend.automations?.micro_usd || 0);
+      return money(total) + ' today';
+    },
+
+    todayHeaderLine() {
+      return [this.todayHeaderDate(), this.todayHeaderRunning(), this.todayHeaderSpend()].filter(Boolean).join(' · ');
+    },
+
+    // Boar states, by attention: something waiting on a human beats ducklings
+    // being out, beats everyone home asleep.
+    boarState() {
+      if (this.tickets.some(t => t.status === 'human_review')) return 'review';
+      return this.runningAgents + this.automationsRunningCount() > 0 ? 'awake' : 'asleep';
+    },
+
     async fetchToday() {
-      if (this.currentView !== 'today' || this._appDestroyed) return;
+      if (this._appDestroyed) return;
       read?.abort();
       const request = read = new AbortController();
       this.todayLoading = !this.today;
@@ -135,7 +181,7 @@ export function kontoraToday() {
       try {
         const res = await fetch('/api/today' + this.todayQuery(), { signal: request.signal });
         if (read !== request) return;
-        if (res.status === 401) { this.closeToday(); this.needsAuth = true; return; }
+        if (res.status === 401) { this.todayStopPoll(); this.closeToday(); this.needsAuth = true; return; }
         if (res.status === 400 && this.todayProject && !this.todayProjectOptions().includes(this.todayProject)) {
           this.setTodayProject('');
           return;
@@ -174,11 +220,12 @@ export function kontoraToday() {
 
     async todayOpenBoard(row) {
       const columnKey = this.isMobile && row.key !== 'running' ? row.column : undefined;
+      const project = this.todayProject; // navigation resets the filter
       const result = this.navigateDestination({ view: 'board', ...(columnKey && { columnKey }) });
       const seq = this._navigationSeq;
       if (await result === false || seq !== this._navigationSeq) return;
       const tokens = ['is:' + row.flag];
-      if (this.todayProject) tokens.push('project:=' + this._quoteFilterValue(this.todayProject));
+      if (project) tokens.push('project:=' + this._quoteFilterValue(project));
       this.searchQuery = this.isMobile ? tokens.join(' ') : '';
       this.mobileStatusFilter = ':all';
       this.mobileProjectFilter = this.mobileAgentFilter = this.sourceFilter = '';
