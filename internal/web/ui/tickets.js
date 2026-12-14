@@ -468,6 +468,8 @@ export function kontoraTickets() {
       this.scopedBoardQueryChanged();
       if (opensBoard) this.epicRefreshLookup?.();
       void this.whatsNewLoad?.();
+      // The header's today line needs /api/today on every view, not just Today.
+      this.todayStartPoll?.();
       // The board DOM (column containers) is created by Alpine once loading
       // flips false; render cards into it on the next tick, then bind the one
       // delegated handler that drives card select / menu interactions.

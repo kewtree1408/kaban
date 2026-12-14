@@ -409,6 +409,7 @@ pipelines:
 |-------|----------|---------|-------------|
 | `tickets_dir` | no | `~/.kontora/tickets` | Directory containing ticket markdown files. Overridden by `$TICKETS_DIR`, then `$KONTORA_TICKETS_DIR`, then `--tickets-dir` (see [environment variables](cli.md#environment-variables)). |
 | `secondary_tickets_dirs` | no | `[]` | Additional folders for browsing, editing, and changing idle tickets to non-running statuses. Each entry is a path string or a mapping with `path` and optional `name` and `color` strings. Kontora ignores entries that match the primary folder. Requires restart. See [secondary folders](#secondary-ticket-folders). |
+| `notes_dirs` | no | `[]` | Directories whose five most recently modified `*.md` files the dashboard sidebar lists under "from mynotes". Plain path strings; `~` expands on the daemon host. Files under the resolved `tickets_dir` and dot-directories are skipped. Empty hides the block and the daemon scans nothing. |
 | `branch_prefix` | no | `kontora` | Git branch prefix. A project can override it (see [projects](#projects)). |
 | `branch_naming` | no | `mode: slug` | How the daemon names a ticket with an empty `branch` field (see [branch naming](#branch-naming)). |
 | `worktrees_dir` | no | `~/.kontora/worktrees` | Where git worktrees are created. |
@@ -504,7 +505,7 @@ web:
 | `enabled` | no | `true` | Start the web server when the daemon runs. |
 | `host` | no | `127.0.0.1` | Bind address. Set to a tailnet IP to allow remote access. |
 | `port` | no | `8080` | Listen port from 1 to 65535. `0` selects the default. |
-| `theme` | no | `system` | Dashboard theme preference. Accepts `system`, `light`, or `dark` (lowercase). Reloads live. |
+| `theme` | no | `system` | Dashboard theme preference. Accepts `system`, `light`, or `dark` (lowercase). The light side renders as the notebook palette (paper, ink, pencil status hues). Reloads live. |
 | `allowed_hosts` | no | `[]` | Extra `Host` header values the server answers. |
 | `bb_origin` | no | `""` | Exact loopback bb origin that can embed the dashboard. Empty disables embedding. See [Embed Kontora in bb Desktop](#embed-kontora-in-bb-desktop). |
 | `token` | no | `""` | Daemon token as a literal string or a [file reference](#web-token-file). At startup, a nonblank `KONTORA_WEB_TOKEN` overrides either form. |
@@ -540,6 +541,19 @@ The dashboard saves the theme preference to `web.theme` in `config.yaml`, so
 it is shared by all browsers connected to the daemon. With `system`, each
 browser follows its own device appearance without changing the file. The
 dashboard ignores old browser-local theme choices. Theme saves preserve the surrounding formatting for ordinary block-style edits; more complex YAML layouts may be re-emitted.
+
+The stored preference stays `system`/`light`/`dark`, but whenever the light
+side applies, the board draws the `notebook` palette: paper surfaces, ink text
+and accent, desaturated pencil status hues, and a Charter serif for the
+wordmark, column headings and card titles. The header's theme button flips
+between notebook and dark. Under the notebook theme the left sidebar opens by
+default; it holds the pond gauge (one duckling per worker slot, filled while
+out on a ticket) and, when `notes_dirs` is set, the "from mynotes" list of
+recently edited Markdown files.
+
+The intention line under the header ("today I want to…") is personal: it is
+kept in the browser's local storage keyed by the local date, so it resets at
+midnight and never reaches the daemon or the config file.
 
 ### Web token file
 

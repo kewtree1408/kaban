@@ -216,13 +216,21 @@ export function kontoraApp() {
     deleteSubmitting: false,
     uploadDragging: false,
     themePreference: document.documentElement?.dataset?.themePreference || 'system',
-    lightTheme: document.documentElement?.dataset?.theme === 'light',
+    lightTheme: document.documentElement?.dataset?.theme === 'notebook',
     themeSaving: false,
     // theme.js sets data-ui from the page URL before paint; it is never stored.
     uiBB: document.documentElement?.dataset?.ui === 'bb',
     // bb has no sidebar toggle, so its navigation stays visible without reading the standalone choice.
+    // Under the notebook theme the sidebar (pond, recent notes) defaults open;
+    // an explicit stored choice still wins.
     sidebarHidden: document.documentElement?.dataset?.ui === 'bb' ? false
-      : (function() { try { return localStorage.getItem('kontora-sidebar-hidden') !== '0'; } catch (e) { return true; } })(),
+      : (function() {
+        try {
+          var v = localStorage.getItem('kontora-sidebar-hidden');
+          if (v === null) return document.documentElement?.dataset?.theme !== 'notebook';
+          return v !== '0';
+        } catch (e) { return true; }
+      })(),
     // Columns collapsed to a vertical rail. Cancelled starts collapsed unless
     // the user has saved their own set.
     collapsedCols: (function() {
@@ -272,15 +280,15 @@ export function kontoraApp() {
     _projectIndexSrc: null,
 
     _builtinColumns: [
-      { key: 'open', statuses: ['open'], dropStatus: 'open', label: 'Open', color: 'bg-accent', tint: 'var(--st-open)', tip: 'Scheduled drafts can move to Queued when due. Other drafts wait for Run or Queue.', emptyText: 'Create a ticket to get started',
+      { key: 'open', statuses: ['open'], dropStatus: 'open', label: 'Open', color: 'bg-accent', tint: 'var(--st-open)', tip: 'Scheduled drafts can move to Queued when due. Other drafts wait for Run or Queue.', emptyText: 'nothing waiting at the pond',
         emptyIcon: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M9 15h6"/><path d="M12 18v-6"/>' },
-      { key: 'in_progress', statuses: ['todo', 'in_progress', 'paused'], dropStatus: 'todo', label: 'In progress', color: 'bg-ok', tint: 'var(--st-progress)', tip: 'Queued, running or paused tickets. Queued does not guarantee automatic pickup.', emptyText: 'No active tickets',
+      { key: 'in_progress', statuses: ['todo', 'in_progress', 'paused'], dropStatus: 'todo', label: 'In progress', color: 'bg-ok', tint: 'var(--st-progress)', tip: 'Queued, running or paused tickets. Queued does not guarantee automatic pickup.', emptyText: 'all ducklings napping',
         emptyIcon: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>' },
-      { key: 'human_review', statuses: ['human_review'], dropStatus: 'human_review', label: 'Human review', color: 'bg-review', tint: 'var(--st-review)', tip: 'Waiting for review. Age uses the recorded finish time, or the last update or creation time if no finish was recorded.', emptyText: 'No tickets waiting for review',
+      { key: 'human_review', statuses: ['human_review'], dropStatus: 'human_review', label: 'Human review', color: 'bg-review', tint: 'var(--st-review)', tip: 'Waiting for review. Age uses the recorded finish time, or the last update or creation time if no finish was recorded.', emptyText: 'nothing waiting on you',
         emptyIcon: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>' },
-      { key: 'done', statuses: ['done'], dropStatus: 'done', label: 'Done', color: 'bg-ok', tint: 'var(--st-done)', tip: 'Finished tickets.', emptyText: 'No completed tickets yet',
+      { key: 'done', statuses: ['done'], dropStatus: 'done', label: 'Done', color: 'bg-ok', tint: 'var(--st-done)', tip: 'Finished tickets.', emptyText: 'no duckling has come home yet',
         emptyIcon: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>' },
-      { key: 'cancelled', statuses: ['cancelled'], dropStatus: 'cancelled', label: 'Cancelled', color: 'bg-surface-600', tint: 'var(--st-cancel)', tip: 'Stopped manually. Drag to In progress to run it again.', emptyText: 'No cancelled tickets',
+      { key: 'cancelled', statuses: ['cancelled'], dropStatus: 'cancelled', label: 'Cancelled', color: 'bg-surface-600', tint: 'var(--st-cancel)', tip: 'Stopped manually. Drag to In progress to run it again.', emptyText: 'nothing called off',
         emptyIcon: '<path d="m15 9-6 6"/><path d="m9 9 6 6"/><circle cx="12" cy="12" r="10"/>' },
     ],
 
@@ -343,6 +351,7 @@ export function kontoraApp() {
       this.destroySettingsHistory?.();
       if (this._routeListener) window.removeEventListener('hashchange', this._routeListener);
       this.closeStats();
+      this.todayStopPoll?.();
       this.closeToday();
       this.automationsDispose();
       this.botsLeave();
@@ -428,7 +437,7 @@ export function kontoraApp() {
       this.themePreference = mode;
       const root = document.documentElement;
       root.dataset.themePreference = mode;
-      this.lightTheme = palette === 'light';
+      this.lightTheme = palette === 'notebook';
       if (root.dataset.theme === palette) return;
       applyTheme(palette);
       if (termState.term) this._applyTerminalTheme();
@@ -441,9 +450,12 @@ export function kontoraApp() {
       this.applyThemePreference(config.theme);
     },
 
+    // The toggle flips to the opposite palette rather than cycling the three
+    // modes, so a `system` preference also gets a deterministic switch. The
+    // saved mode is still only light or dark; light renders as notebook.
     toggleTheme() {
       if (this.uiBB) return;
-      return this.saveThemePreference(THEME_MODES[(THEME_MODES.indexOf(this.themePreference) + 1) % THEME_MODES.length]);
+      return this.saveThemePreference(resolveTheme(this.themePreference) === 'notebook' ? 'dark' : 'light');
     },
 
     // Read on activation: filters and ticket navigation rewrite the URL after render.

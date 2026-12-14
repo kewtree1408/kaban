@@ -298,6 +298,17 @@
       --st-cancel:   349 70% 45%;
       --st-error:    349 75% 42%;
     }
+    /* Notebook: desaturated pencil tones. Open graphite, progress ochre,
+       review plum, done moss. */
+    [data-theme='notebook'] {
+      --st-open:     214 11% 40%;
+      --st-progress: 43 53% 39%;
+      --st-paused:   25 45% 40%;
+      --st-review:   285 25% 38%;
+      --st-done:     95 29% 33%;
+      --st-cancel:   0 48% 32%;
+      --st-error:    0 52% 35%;
+    }
 
     /* per-pipeline color hue, applied via [data-pipe-color="..."] on cards/tags */
     [data-pipe-color="indigo"] { --pipe-h: 221 89% 72%; }
@@ -314,6 +325,13 @@
     [data-theme='light'] [data-pipe-color="rose"]   { --pipe-h: 349 65% 45%; }
     [data-theme='light'] [data-pipe-color="mauve"]  { --pipe-h: 261 60% 48%; }
     [data-theme='light'] [data-pipe-color="none"]   { --pipe-h: 240 10% 35%; }
+    [data-theme='notebook'] [data-pipe-color="indigo"] { --pipe-h: 214 11% 40%; }
+    [data-theme='notebook'] [data-pipe-color="cyan"]   { --pipe-h: 193 44% 33%; }
+    [data-theme='notebook'] [data-pipe-color="amber"]  { --pipe-h: 43 53% 39%; }
+    [data-theme='notebook'] [data-pipe-color="green"]  { --pipe-h: 95 29% 33%; }
+    [data-theme='notebook'] [data-pipe-color="rose"]   { --pipe-h: 0 48% 32%; }
+    [data-theme='notebook'] [data-pipe-color="mauve"]  { --pipe-h: 285 25% 38%; }
+    [data-theme='notebook'] [data-pipe-color="none"]   { --pipe-h: 40 10% 45%; }
 
     .hidden-rail { width:36px; flex:none; height:100%; display:flex; flex-direction:column; background:rgba(var(--surface-rail),1); border:1px solid rgba(var(--surface-700),1); border-radius:9px; overflow:hidden auto; }
     .hidden-rail-item { position:relative; flex:none; min-width:0; display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px 0; border-radius:0; border-bottom:1px solid rgba(var(--surface-700),1); overflow:hidden; cursor:pointer; }
@@ -345,6 +363,30 @@
       font-variant-numeric: tabular-nums;
     }
     .col-head-note { font-family:'JetBrains Mono', monospace; font-size:10.5px; color:rgba(var(--warn),1); font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .col-head-dot { display: none; }
+    /* Notebook column header: small-caps serif label over a ruled double
+       hairline; the status tint moves from the bar into the dot. */
+    [data-theme='notebook'] .col-head {
+      position: relative;
+      border-bottom: 1px solid rgba(var(--tx-3), 1);
+    }
+    [data-theme='notebook'] .col-head::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: -4px;
+      border-bottom: 1px solid rgba(var(--surface-700), 1);
+    }
+    [data-theme='notebook'] .col-head-label {
+      font-family: Charter, 'Iowan Old Style', Georgia, serif;
+      font-variant-caps: small-caps;
+      text-transform: none;
+      font-size: 15px;
+      font-weight: 500;
+      letter-spacing: .07em;
+      color: rgba(var(--tx-hi), 1);
+    }
+    [data-theme='notebook'] .col-head-dot {
+      display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+      background: hsl(var(--col-tint)); flex: none;
+    }
 
     /* Pipeline tag badge: colored text over a 10% tint fill and 26% tint border. */
     .pipe-tag {
@@ -538,24 +580,25 @@
     .kt-card.menu-open { overflow: visible; content-visibility: visible; z-index: 12; }
     .kt-card.menu-open .card-menu { display: block; }
     .kt-card:is(:hover, :focus-within, .menu-open) .card-menu-btn { opacity:1; }
-    .card-row1 { min-height:16px; }
     .card-title { margin:0; text-wrap:pretty; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
-    .card-pipe { flex-shrink:0; max-width:60%; overflow:hidden; text-overflow:ellipsis; font-size:10px; letter-spacing:.05em; text-transform:uppercase; white-space:nowrap; color:hsl(var(--pipe-h, 240 10% 55%)); transition:opacity .15s; }
-    /* Fade the pipeline label without moving it. On coarse pointers, reserve room for both controls. */
-    .kt-card.has-menu .card-row1:not(:has(.card-pipe)) { padding-right:28px; }
-    .kt-card.has-menu:is(:hover, :focus-within, .menu-open) .card-pipe { opacity:0; }
+    /* The kebab floats over the title line's right edge; keep the first line clear of it. */
+    .kt-card.has-menu .card-title-block { padding-right:24px; }
+    .card-pipe { flex-shrink:0; max-width:60%; overflow:hidden; text-overflow:ellipsis; font-size:10px; letter-spacing:.05em; text-transform:uppercase; white-space:nowrap; color:hsl(var(--pipe-h, 240 10% 55%)); border:1px solid hsl(var(--pipe-h, 240 10% 55%) / .3); border-radius:3px; padding:0 4px; line-height:15px; }
     @media (pointer:coarse) {
       .kt-card.has-menu .card-menu-btn { opacity:1; }
-      .kt-card.has-menu .card-row1 { padding-right:28px; }
-      .kt-card.has-menu:is(:hover, :focus-within, .menu-open) .card-pipe { opacity:1; }
     }
+    /* Running card: progress-colored left rule and the duckling out working. */
+    .kt-card.card-state-running { border-color: hsl(var(--st-progress) / .5); box-shadow: inset 2px 0 0 hsl(var(--st-progress)); }
+    .card-duck { width:13px; height:13px; flex:none; fill:currentColor; stroke:currentColor; stroke-width:1.6; stroke-linejoin:round; }
+    .card-duck .duck-eye { fill: rgba(var(--surface-900), 1); stroke: none; }
+    .card-duck .duck-legs { stroke-linecap: round; }
     .card-stage { display:flex; flex:1 1 auto; align-items:center; gap:8px; min-width:0; font-family:'JetBrains Mono', monospace; font-size:10.5px; line-height:16px; }
     .card-stage-track { flex:1; display:flex; gap:3px; min-width:40px; }
     .card-seg { flex:1; height:3px; border-radius:9999px; background:rgba(var(--surface-700),1); }
     .card-seg[data-state="done"] { background:hsl(var(--st-progress) / 0.45); }
     .card-seg[data-state="current"] { background:hsl(var(--st-progress)); }
 
-    /* "running" pill in the top header */
+    /* "running" pill in the mobile app bar */
     .running-pill {
       display: inline-flex; align-items: center; gap: 7px;
       height: 27px; padding: 0 12px;
@@ -566,16 +609,84 @@
       font-size: 11px;
       color: rgba(var(--tx-2), 1);
     }
-    .desktop-header .running-pill { height:30px; font-family:'DM Sans', sans-serif; font-size:12.5px; color:rgba(var(--tx-3),1); cursor:pointer; transition:border-color .15s; }
-    .desktop-header .running-pill:hover { border-color:rgba(var(--edge-hover),1); }
-    .running-pill-count { font-family:'JetBrains Mono', monospace; font-size:11.5px; color:rgba(var(--tx-hi),1); }
-    .running-pill-dot {
-      width: 7px; height: 7px; border-radius: 9999px;
-      background: hsl(var(--st-progress));
+
+    /* Desktop header today line: date · N running · $X today. The running
+       segment clicks through to the In progress column. */
+    .today-line {
+      display: inline-flex; align-items: center; gap: 7px; height: 30px;
+      font-family: 'JetBrains Mono', monospace; font-size: 11.5px;
+      color: rgba(var(--tx-3), 1); cursor: pointer; white-space: nowrap;
+      background: none; border: 0; padding: 0 4px;
     }
-    .running-pill.is-idle .running-pill-dot {
-      background: rgba(var(--surface-600), 1);
+    .today-line:hover { color: rgba(var(--tx-2), 1); }
+    .today-line b { font-weight: 500; color: rgba(var(--tx-2), 1); }
+    .today-line-dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(var(--tx-4), 1); flex: none; }
+    .today-line-dot.is-live { background: hsl(var(--st-progress)); }
+
+    /* Boar in the header brand. The state changes only the eye and a dot:
+       asleep a closed eye, awake an open eye, review an open eye plus a plum
+       dot above the head. No animation. */
+    .boar-mark { width: 38px; height: 24px; color: rgba(var(--tx-hi), 1); flex: none; }
+    .boar-mark .boar-eye-open, .boar-mark .boar-eye-closed, .boar-mark .boar-review-dot { display: none; }
+    .boar-mark[data-boar="asleep"] .boar-eye-closed { display: block; }
+    .boar-mark[data-boar="awake"] .boar-eye-open, .boar-mark[data-boar="review"] .boar-eye-open { display: block; }
+    .boar-mark[data-boar="review"] .boar-review-dot { display: block; fill: hsl(var(--st-review)); }
+
+    /* Intention line under the header: serif italic over a dashed underline. */
+    .intention-row {
+      display: flex; align-items: center; gap: 12px;
+      padding: 5px 20px 6px;
+      background: rgba(var(--surface-frame), 1);
+      border-bottom: 1px solid rgba(var(--surface-700), 0.6);
     }
+    .intention-label {
+      font-family: 'JetBrains Mono', monospace; font-size: 10.5px;
+      letter-spacing: .08em; text-transform: uppercase;
+      color: rgba(var(--tx-4), 1); flex: none;
+    }
+    .intention-input {
+      flex: 1; min-width: 0;
+      font-family: Charter, 'Iowan Old Style', Georgia, serif;
+      font-style: italic; font-size: 15px; line-height: 1.3;
+      color: rgba(var(--tx-2), 1);
+      background: none; border: 0; outline: none;
+      border-bottom: 1px dashed rgba(var(--surface-700), 1);
+      padding: 2px 0 3px; border-radius: 0;
+    }
+    .intention-input::placeholder { color: rgba(var(--tx-4), 1); font-style: italic; }
+    .intention-input:focus-visible { border-bottom-color: rgba(var(--tx-3), 1); }
+    .intention-hint {
+      font-family: 'JetBrains Mono', monospace; font-size: 10.5px;
+      color: rgba(var(--tx-4), 1); flex: none;
+    }
+
+    /* Sidebar pond and "from mynotes" blocks. */
+    .pond-block { padding: 12px 20px 0; }
+    .pond-head {
+      display: flex; justify-content: space-between; align-items: baseline;
+      padding-bottom: 6px; margin-bottom: 8px;
+      border-bottom: 1px solid rgba(var(--surface-700), 1);
+      font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: .1em; color: rgba(var(--tx-log), 1);
+    }
+    [data-theme='notebook'] .pond-head {
+      font-family: Charter, 'Iowan Old Style', Georgia, serif;
+      font-variant-caps: small-caps; text-transform: none;
+      font-size: 13px; font-weight: 500; letter-spacing: .06em;
+      color: rgba(var(--tx-3), 1);
+    }
+    .pond-count { font-family: 'JetBrains Mono', monospace; font-variant-caps: normal; letter-spacing: 0; font-size: 10.5px; font-weight: 400; color: rgba(var(--tx-4), 1); text-transform: none; }
+    .pond-slots { display: flex; gap: 10px; align-items: flex-end; padding: 2px 0 6px; }
+    .pond-duck { width: 22px; height: 22px; fill: none; stroke: rgba(var(--tx-3), 1); stroke-width: 1.6; stroke-linejoin: round; flex: none; }
+    .pond-duck .duck-eye { fill: rgba(var(--tx-3), 1); stroke: none; }
+    .pond-duck .duck-legs { stroke-linecap: round; }
+    .pond-duck.is-out { fill: rgba(var(--tx-hi), 1); stroke: rgba(var(--tx-hi), 1); }
+    .pond-duck.is-out .duck-eye { fill: rgba(var(--surface-900), 1); }
+    .pond-caption { font-size: 12px; color: rgba(var(--tx-3), 1); overflow-wrap: anywhere; }
+    .mynotes-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+    .mynotes-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: baseline; }
+    .mynotes-name { color: rgba(var(--tx-2), 1); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mynotes-folder, .mynotes-age { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: rgba(var(--tx-4), 1); }
 
     /* Status pill (detail headers). One hue per status from --st-*;
        statuses without a rule (todo, custom statuses) keep the neutral base. */
@@ -1918,9 +2029,19 @@
     <!-- The wordmark is the second way back to the board, next to the "board"
          crumb. On the board itself there is nowhere to go, so it stays inert. -->
     <h1 x-show="!uiBB" class="m-0 mr-[10px] leading-none shrink-0">
-      <button type="button" @click="closeDetail()" :disabled="!selectedTicket" class="group flex text-left">
-        <span class="font-mono font-bold text-[16px] text-tx-hi leading-none transition-colors"
-              :class="selectedTicket ? 'group-hover:text-accent' : ''">kontora</span>
+      <button type="button" @click="closeDetail()" :disabled="!selectedTicket" class="group flex items-center gap-2 text-left">
+        <!-- The boar herds the ducklings: asleep when none are out, awake while
+             agents run, and marked with a plum dot when something waits on you. -->
+        <svg class="boar-mark" :data-boar="boarState()" viewBox="0 0 64 40" fill="currentColor" stroke="currentColor"
+             stroke-width="1" stroke-linejoin="round" role="img" :aria-label="'Boar: ' + boarState()" :title="'Boar: ' + boarState()">
+          <path d="M3 21 C3 19 5 17.5 9 17 C13 13.5 17 11 23 10.5 L25.5 5.5 L28.5 10 L31.5 4.5 L34.5 10 L37.5 5 L40.5 10 L43.5 6 L46 10.5 C52 11 57 14 58.5 19 L62.5 16.5 L61 21 C61 25 59 28 55 30 L56.5 37 L52.5 37 L50.5 30.5 L44 30.5 L45 37 L41 37 L39.5 30.5 L26 30.5 L27 37 L23 37 L21.5 30.5 L18 30.5 L19 37 L15 37 L13.5 30 C9 29 5 27 3.5 25 Z"/>
+          <circle class="boar-eye-open" cx="15" cy="19.5" r="1.7" fill="rgba(var(--surface-900),1)" stroke="none"/>
+          <path class="boar-eye-closed" d="M13.3 19.8 L16.7 19.8" fill="none" stroke="rgba(var(--surface-900),1)" stroke-width="1.4" stroke-linecap="round"/>
+          <circle class="boar-review-dot" cx="12" cy="11" r="2.4" stroke="none"/>
+          <path d="M8.5 26.5 C7.2 25 7.5 22.8 9.5 22" fill="none" stroke="rgba(var(--surface-900),1)" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+        <span class="font-serif font-medium text-[19px] text-tx-hi leading-none tracking-[-0.01em] transition-colors"
+              :class="selectedTicket ? 'group-hover:text-accent' : ''">kaban</span>
       </button>
     </h1>
     <span x-show="!uiBB && localMachineLabel()" class="machine-identity" :data-pipe-color="localMachineHue()"
@@ -2049,12 +2170,16 @@
           <span class="text-tx-3" x-text="filteredTicketCount()"></span> matched
         </span>
       </template>
-      <button type="button" class="running-pill" :class="runningAgents + automationsRunningCount() === 0 ? 'is-idle' : ''"
-              @click="showInProgress()" aria-description="Show the In progress column"
+      <button type="button" class="today-line" @click="showInProgress()"
+              aria-description="Show the In progress column"
               :data-tip="(runningAgents + automationsRunningCount()) + ' running · show In progress'">
-        <span class="running-pill-dot" :class="runningAgents + automationsRunningCount() > 0 ? 'pulse-dot' : ''" aria-hidden="true"></span>
-        <span class="running-pill-count num" x-text="runningAgents + automationsRunningCount()"></span>
-        <span>running</span>
+        <b class="num" x-text="todayHeaderDate()"></b>
+        <span aria-hidden="true">·</span>
+        <span class="today-line-dot" :class="runningAgents + automationsRunningCount() > 0 ? 'is-live pulse-dot' : ''" aria-hidden="true"></span>
+        <span class="num" x-text="todayHeaderRunning()"></span>
+        <template x-if="todayHeaderSpend()">
+          <span class="contents"><span aria-hidden="true">·</span><span class="num" x-text="todayHeaderSpend()"></span></span>
+        </template>
       </button>
       <button type="button" id="assistant-trigger" x-show="!uiBB && assistantFloatingAvailable()" @click="toggleAssistant()" data-pipe-color="mauve"
               :aria-expanded="assistantOpen" :aria-controls="assistantOpen ? 'assistant-pane' : null"
@@ -2068,7 +2193,7 @@
       </button>
       <button type="button" x-show="!uiBB" @click="toggleTheme()"
               class="w-[30px] h-[30px] rounded-[7px] border border-edge-input text-tx-4 hover:text-tx-2 hover:border-edge-hover transition-colors flex items-center justify-center"
-              :disabled="themeSaving" aria-label="Cycle theme" title="Cycle theme: System, Light, Dark (press c then t)">
+              :disabled="themeSaving" aria-label="Toggle theme" title="Toggle notebook / dark (press c then t)">
         <svg x-show="!lightTheme" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
         <svg x-show="lightTheme" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
@@ -2257,6 +2382,16 @@
     </div>
   </header>
 
+  <!-- Daily intention. Per-browser, per-day; resets at midnight (intention.js).
+       Board only: detail and editor pages keep their full height. -->
+  <div x-show="!isMobile && !uiBB && !sessionFocused() && currentView === 'board' && !boardDetailOpen() && !epicPageOpen()" class="intention-row">
+    <label class="intention-label" for="intention-input">intention</label>
+    <input id="intention-input" class="intention-input" type="text" maxlength="200"
+           :value="intentionText()" @change="intentionSave($event.target.value)"
+           :placeholder="intentionPlaceholder">
+    <span class="intention-hint" aria-hidden="true">kept on this machine · resets at midnight</span>
+  </div>
+
   <template x-if="moveRunTicket">
     <div class="move-run-layer" :class="isMobile ? 'is-phone' : ''" :data-dialog-layer="moveRunModal ? 'move-run' : null"
          @click.self="if (moveRunModal && !claimSubmitting) closeMoveRun(true)">
@@ -2387,7 +2522,7 @@
       <div class="mobile-app-bar">
         <div class="mobile-wordmark">
           <span x-text="({ board: 'Tickets', new: 'New ticket', settings: 'Settings', stats: 'Stats', archive: 'Archive', automations: 'Automations' })[currentView]"></span>
-          <span class="running-pill mobile-running-pill" :class="runningAgents + automationsRunningCount() === 0 ? 'is-idle' : ''" :aria-label="(runningAgents + automationsRunningCount()) + ' running'">
+          <span class="running-pill mobile-running-pill" :aria-label="(runningAgents + automationsRunningCount()) + ' running'">
             <span style="color:rgba(var(--tx),1);" x-text="runningAgents + automationsRunningCount()"></span>
             <span class="mobile-running-label" style="color:rgba(var(--surface-600),1);">running</span>
           </span>
@@ -2545,6 +2680,34 @@
             </button>
           </template>
         </div>
+      </div>
+
+      <!-- Pond: one duckling per worker slot, filled while out on a ticket. -->
+      <div class="pond-block" x-show="pondSlots() > 0" x-effect="sidebarHidden ? mynotesInvalidate() : mynotesFetch()">
+        <div class="pond-head">pond <span class="pond-count" x-text="pondSummary()"></span></div>
+        <div class="pond-slots">
+          <template x-for="(out, i) in pondDucks()" :key="i">
+            <svg class="pond-duck" :class="out ? 'is-out' : ''" viewBox="0 0 32 32" aria-hidden="true">
+              <path d="M9 10 C9 6.5 11.5 4.5 14.5 4.5 C17.5 4.5 19.5 6.5 19.5 9.5 L19.5 13.5 C23 14 26 16.5 26.5 20 C27 24.5 23.5 28 18 28 L12 28 C7.5 28 4.5 25 4.5 21 C4.5 17.5 6.5 15 9.5 14 Z"/>
+              <path d="M19.2 9 L25.5 10.5 L19.2 12 Z"/>
+              <circle class="duck-eye" cx="15.5" cy="8.5" r="1.3"/>
+              <path class="duck-legs" d="M11 28 L10 31 M12.5 28 L12.5 31 M17 28 L16 31 M18.5 28 L18.5 31"/>
+            </svg>
+          </template>
+        </div>
+        <div class="pond-caption" x-text="pondCaption()"></div>
+      </div>
+      <!-- Recent files from the configured notes_dirs; hidden when the list is empty. -->
+      <div class="pond-block" x-show="mynotesList.length" x-cloak>
+        <div class="pond-head">from mynotes <span class="pond-count">last 5</span></div>
+        <ul class="mynotes-list">
+          <template x-for="note in mynotesList" :key="note.path">
+            <li class="mynotes-row">
+              <span class="mynotes-name"><span class="mynotes-folder" x-text="mynotesFolder(note)"></span><span x-text="note.name"></span></span>
+              <span class="mynotes-age" x-text="mynotesAge(note)"></span>
+            </li>
+          </template>
+        </ul>
       </div>
 
       <div class="mt-auto px-[18px] pt-2.5 pb-3 border-t border-surface-700/50 font-mono text-[10px] text-tx-log leading-[1.7]">
@@ -2766,6 +2929,7 @@
                :style="'--col-tint: ' + (col.tint || '240 10% 55%')"
                x-data="{ colHover: false }" @mouseenter="colHover = true" @mouseleave="colHover = false">
             <div class="col-head" tabindex="-1" role="group" :aria-label="col.label + ' column'" :data-status="col.key">
+              <span class="col-head-dot" aria-hidden="true"></span>
               <span class="col-head-label" :data-tip="col.tip" x-text="col.label"></span>
               <span class="col-head-count num" x-text="colCount(col.key)"></span>
               <button x-show="col.key === 'open' && colHover"
@@ -6013,6 +6177,28 @@
                           </div>
                           <p id="settings-general-secondary-help" class="settings-help">Read tickets from other folders too, one folder per line. A ticket here can depend on a unique match in another folder. Use <strong>Run here</strong> to move a ticket in.</p>
                           <p class="settings-help">To name or color a folder, edit <code>secondary_tickets_dirs</code> in YAML. For example, use <code>- {path: ~/org/team-tickets, name: studio, color: mauve}</code>.</p>
+                        </div>
+                      </div>
+                      <div class="settings-row">
+                        <div>
+                          <div class="general-inline">
+                            <label for="gen-notes_dirs" class="settings-label">Notes directories</label>
+                            <span class="settings-chip" data-tone="accent" x-show="settingsPathDirty('notes_dirs')">Modified</span>
+                          </div>
+                          <code class="settings-key">notes_dirs</code>
+                        </div>
+                        <div class="general-field-body">
+                          <textarea id="gen-notes_dirs" x-model="settingsConfig.general.notes_dirs" rows="3"
+                                    placeholder="~/work/mynotes" class="settings-input" :data-modified="settingsPathDirty('notes_dirs') || null"
+                                    spellcheck="false" autocapitalize="off" aria-describedby="settings-general-notes-help"></textarea>
+                          <div class="general-inline" x-show="settingsPathDirty('notes_dirs')">
+                            <p class="settings-help">Saved value <code x-text="settingsGeneralSavedLabel('notes_dirs')"></code></p>
+                            <button type="button" class="settings-button" aria-label="Reset notes directories"
+                                    @click="settingsGeneralReset('notes_dirs')">
+                              <svg class="settings-icon" aria-hidden="true"><use href="#settings-icon-rotate-ccw"></use></svg>Reset
+                            </button>
+                          </div>
+                          <p id="settings-general-notes-help" class="settings-help">Folders whose five most recently edited Markdown files the board sidebar lists, one folder per line. Files under the tickets directory are skipped. Empty hides the block.</p>
                         </div>
                       </div>
                     </div>
