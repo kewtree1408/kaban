@@ -2173,12 +2173,12 @@
       <button type="button" class="today-line" @click="showInProgress()"
               aria-description="Show the In progress column"
               :data-tip="(runningAgents + automationsRunningCount()) + ' running · show In progress'">
-        <b class="num" x-text="todayHeaderDate()"></b>
-        <span aria-hidden="true">·</span>
+        <b class="num today-line-date" x-text="todayHeaderDate()"></b>
+        <span class="today-line-date" aria-hidden="true">·</span>
         <span class="today-line-dot" :class="runningAgents + automationsRunningCount() > 0 ? 'is-live pulse-dot' : ''" aria-hidden="true"></span>
         <span class="num" x-text="todayHeaderRunning()"></span>
         <template x-if="todayHeaderSpend()">
-          <span class="contents"><span aria-hidden="true">·</span><span class="num" x-text="todayHeaderSpend()"></span></span>
+          <span class="contents today-line-spend"><span aria-hidden="true">·</span><span class="num" x-text="todayHeaderSpend()"></span></span>
         </template>
       </button>
       <button type="button" id="assistant-trigger" x-show="!uiBB && assistantFloatingAvailable()" @click="toggleAssistant()" data-pipe-color="mauve"

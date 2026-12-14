@@ -14962,9 +14962,9 @@ describe('bb dashboard layout', () => {
     test(`desktop sidebar and header follow the ${theme} device and keep standalone preferences`, async t => {
       await withPage(t, 1280, theme, async (page, fixture) => {
         await expect(page.locator('html')).toHaveAttribute('data-ui', 'bb');
-        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme === 'light' ? 'notebook' : theme);
         await expect(page.locator('body')).toHaveAttribute('data-bb-desktop', '');
-        assert.equal(await token(page, '--surface-950'), theme === 'dark' ? '36,39,58' : '232,234,241');
+        assert.equal(await token(page, '--surface-950'), theme === 'dark' ? '36,39,58' : '239,233,219');
 
         const sidebar = page.locator('[data-assistant-sidebar]');
         const header = page.locator('.desktop-header');
