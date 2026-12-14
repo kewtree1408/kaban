@@ -10,6 +10,8 @@
 @theme inline {
   --font-sans: var(--font-body);
   --font-mono: var(--font-technical);
+  /* Charter ships with macOS and iOS; nothing is vendored, the UI stays offline. */
+  --font-serif: Charter, 'Iowan Old Style', Georgia, serif;
   /* Keep these heights when a component overrides the utility's font size. */
   --text-xs--line-height: 1rem;
   --text-sm--line-height: 1.25rem;
@@ -176,6 +178,40 @@
   --tx-faint:138,144,164;
 }
 
+/* Notebook: the paper-and-ink palette the light preference renders as. The
+   stock light tokens above stay untouched so upstream merges stay clean. */
+:root[data-theme="notebook"] {
+  --chat-new-divider:122,43,43;
+  --surface-deep:243,238,227;
+  --surface-950:239,233,219;
+  --surface-frame:246,241,230;
+  --surface-rail:250,247,240;
+  --surface-900:250,247,240;
+  --surface-850:240,234,220;
+  --surface-800:246,241,230;
+  --surface-700:216,207,191;
+  --surface-600:166,155,141;
+  --edge-card:216,207,191;
+  --edge-input:205,195,175;
+  --edge-hover:166,155,141;
+  --edge-faint:201,191,174;
+  --accent:30,26,21;
+  --accent-dim:78,70,61;
+  --accent-bright:58,51,43;
+  --accent-fg:250,247,240;
+  --ok:79,107,59;
+  --warn:154,123,47;
+  --err:122,43,43;
+  --review:110,74,122;
+  --tx:62,55,47;
+  --tx-hi:30,26,21;
+  --tx-2:78,70,61;
+  --tx-3:106,97,87;
+  --tx-4:166,155,141;
+  --tx-log:106,97,87;
+  --tx-faint:166,155,141;
+}
+
 /* ?ui=bb in dark: surfaces and text sampled from bb's window so Kontora sits
    inside it without a darker frame. Accent and status hues stay Kontora's,
    and light keeps Kontora's palette. */
@@ -200,6 +236,17 @@
   --tx-4:128,135,162;
   --tx-log:147,154,183;
   --tx-faint:110,115,141;
+}
+
+/* Homecoming: one duckling returns. A single 1s settle when a ticket moves
+   from in_progress to human_review during the session. */
+@media (prefers-reduced-motion: no-preference) {
+  .kt-card.homecoming { animation: homecoming 1s ease-out; }
+  @keyframes homecoming {
+    from { transform: translateX(14px); opacity: .3; box-shadow: inset 2px 0 0 hsl(var(--st-review)); }
+    60% { box-shadow: inset 2px 0 0 hsl(var(--st-review)); }
+    to { transform: none; opacity: 1; }
+  }
 }
 
 .loading-spinner { width:18px; height:18px; flex:none; border:2px solid rgb(var(--surface-700)); border-top-color:rgb(var(--accent)); border-radius:50%; animation:loading-spin .8s linear infinite; }
@@ -1060,6 +1107,13 @@ body.app-shell[data-bb-desktop] { --bb-sidebar-width:233px; padding-left:calc(va
   --settings-warning:128,79,8;
   --settings-error:166,34,62;
   --settings-success:60,105,22;
+}
+:root[data-theme="notebook"] {
+  --settings-edge:166,155,141;
+  --settings-help:78,70,61;
+  --settings-warning:122,94,24;
+  --settings-error:122,43,43;
+  --settings-success:79,107,59;
 }
 #settings-view { font:400 14px/1.55 var(--font-body); color:rgb(var(--tx)); overflow-wrap:anywhere; }
 #settings-view .settings-content-pane { --settings-gutter:clamp(16px,3vw,40px); }

@@ -9,6 +9,12 @@ const KEY_SEQ_MS = 800;
 const SCHED_CLOCK_SVG = '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>';
 const BRANCH_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>';
 const MERGE_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>';
+// The duckling that marks a running card, same drawing as the sidebar pond.
+const CARD_DUCK_SVG = '<svg class="card-duck" viewBox="0 0 32 32" aria-hidden="true">'
+  + '<path d="M9 10 C9 6.5 11.5 4.5 14.5 4.5 C17.5 4.5 19.5 6.5 19.5 9.5 L19.5 13.5 C23 14 26 16.5 26.5 20 C27 24.5 23.5 28 18 28 L12 28 C7.5 28 4.5 25 4.5 21 C4.5 17.5 6.5 15 9.5 14 Z"/>'
+  + '<path d="M19.2 9 L25.5 10.5 L19.2 12 Z"/>'
+  + '<circle class="duck-eye" cx="15.5" cy="8.5" r="1.3"/>'
+  + '<path class="duck-legs" d="M11 28 L10 31 M12.5 28 L12.5 31 M17 28 L16 31 M18.5 28 L18.5 31"/></svg>';
 
 function mergeRank(ticket) {
   return ticket.merge_state === 'unmerged' ? 0 : ticket.merge_state === 'merged' ? 2 : 1;
@@ -178,6 +184,10 @@ export function kontoraBoard() {
   let removeGlobalEvents = null;
   let removeBoardEvents = null;
   let epicHoverTrigger = null;
+  // Ticket keys seen running in this session. When one of them renders in
+  // human_review its card plays the homecoming animation once. A reload
+  // clears the set, so a ticket already in review never animates.
+  let homecomingOut = new Set();
   return {
     boardHoveredEpic: '',
 
@@ -220,11 +230,13 @@ export function kontoraBoard() {
       return parts.join(' \u00b7 ');
     },
 
-    // Keep .empty-state so Sortable ignores both placeholders.
+    // Keep .empty-state so Sortable ignores both placeholders. No box: an
+    // empty column is quiet, not a warning. The filter message
+    // keeps its ∅ so "empty because filtered" stays distinguishable.
     _emptyStateHTML(col, loading = false, filtering = false) {
-      const message = filtering ? 'nothing matches these filters' : col.emptyText.toLowerCase();
-      return '<div class="empty-state font-mono text-center text-[12px] text-surface-600 border border-dashed border-surface-700/60 rounded-lg py-7 px-4 mt-1">'
-        + this._escapeHtml(loading ? 'Loading archived tickets…' : '∅ ' + message) + '</div>';
+      const message = filtering ? '∅ nothing matches these filters' : col.emptyText.toLowerCase();
+      return '<div class="empty-state font-serif italic text-center text-[13px] text-tx-4 py-7 px-4 mt-1">'
+        + this._escapeHtml(loading ? 'Loading archived tickets…' : message) + '</div>';
     },
 
     showInProgress() {
@@ -281,6 +293,15 @@ export function kontoraBoard() {
       return ticket.finished_at ? 'Finished' : ticket.updated_at ? 'Updated' : 'Created';
     },
 
+    // Whether the ticket's workflow deserves a badge: only when it is not what
+    // the project default would have resolved to. An unknown default (config
+    // not loaded yet) counts as not differing; _cardSig carries the resolved
+    // default, so the card re-renders when the config arrives.
+    _cardPipelineDiffers(ticket) {
+      if (!ticket.pipeline || !this.configCache) return false;
+      return ticket.pipeline !== (this.projectDefaultsFor(ticket.path, !!ticket.epic_child).pipeline || '');
+    },
+
     // Build one card's HTML. Every interpolated string is escaped.
     _cardHTML(ticket, col) {
       var esc = (s) => this._escapeHtml(s);
@@ -311,13 +332,9 @@ export function kontoraBoard() {
       if (hasMenu) cls.push('has-menu');
 
       var pt = this.parseTitleTag(ticket);
-      var project = pt.tag
-        ? '<span class="flex items-center gap-1.5 min-w-0 text-tx-3">'
-          + '<span class="w-1.5 h-1.5 rounded-full shrink-0" data-pipe-color="' + esc(this.pipelineColorByName(pt.tag)) + '" style="background: hsl(var(--pipe-h))" aria-hidden="true"></span>'
-          + '<span class="truncate">' + esc(pt.tag) + '</span></span>'
-        : '';
       var pipeName = supervisor ? 'supervisor' : ticket.pipeline;
-      var pipe = this.showPipelineBadges && pipeName ? '<span class="card-pipe" title="Workflow">' + esc(pipeName) + '</span>' : '';
+      var pipe = this.showPipelineBadges && pipeName && (supervisor || this._cardPipelineDiffers(ticket))
+        ? '<span class="card-pipe" title="Workflow">' + esc(pipeName) + '</span>' : '';
       var sourceRestriction = '';
       var sourceChip = '', ownerChip = '';
       var machine = secondary ? this.sourceName(ticket) : '';
@@ -338,22 +355,8 @@ export function kontoraBoard() {
         ownerChip = '<span class="remote-owner-tag" title="' + ownerLabel + '">'
           + this.machineIcon() + '<span class="truncate">' + ownerLabel + '</span></span>';
       }
-      var left = sourceChip || ownerChip ? '<span class="flex items-center gap-2 min-w-0">'
-        + sourceChip + ownerChip + project + '</span>' : project || '<span></span>';
-      var row1 = secondary || remoteOwner || project || pipe || canControl ? '<div class="card-row1 flex items-center justify-between gap-2 min-w-0 font-mono text-[11px] leading-4">' + left + pipe + '</div>' : '';
-
       var status = '';
-      if (running) {
-        var sp = this.cardStageProgress(ticket);
-        var segs = sp ? sp.segments.map(s => '<span class="card-seg" data-state="' + esc(s) + '"></span>').join('') : '';
-        var stage = supervisor ? 'supervising' : (ticket.stage || '');
-        status = '<span class="card-stage card-glyph-running">'
-          + '<span class="w-[5px] h-[5px] rounded-full pulse-dot shrink-0" style="background: hsl(var(--st-progress))" aria-hidden="true"></span>'
-          + '<span class="truncate min-w-0" title="' + esc(stage) + '">' + esc(stage) + '</span>'
-          + (sp ? '<span class="shrink-0 text-tx-4">' + (sp.index + 1) + '/' + sp.total + '</span>'
-                + '<span class="card-stage-track" role="img" aria-label="' + esc(sp.label) + '" title="' + esc(sp.label) + '">' + segs + '</span>' : '')
-          + '</span>';
-      } else if (inProgressCol && ticket.status === 'paused') {
+      if (inProgressCol && ticket.status === 'paused') {
         status = '<span class="card-stage card-glyph-paused"><span aria-hidden="true">⏸</span><span>' + esc(supervisor ? 'paused' : (ticket.stage || 'paused')) + '</span></span>';
       } else if (inProgressCol && ticket.status === 'todo') {
         status = '<span class="card-stage text-warn"><span aria-hidden="true">◌</span><span>Queued' + (!supervisor && ticket.stage ? ' · ' + esc(ticket.stage) : '') + '</span></span>';
@@ -386,7 +389,10 @@ export function kontoraBoard() {
         ? '<span class="px-1.5 py-px rounded-full border border-warn/20 bg-warn/10 text-warn text-[10px] font-mono shrink-0">not a kontora ticket</span>'
         : '';
 
-      var chips = notKontoraBadge + scheduled + waiting;
+      var retry = (ticket.attempt > 0 && ticket.status !== 'done' && ticket.status !== 'cancelled')
+        ? '<span class="px-1.5 py-px rounded text-[10px] bg-err/15 text-err">' + esc('retry ' + ticket.attempt) + '</span>'
+        : '';
+      var chips = sourceChip + ownerChip + notKontoraBadge + scheduled + waiting + retry;
       var mergeLabel = '';
       if (col.key === 'done' && ticket.branch && ticket.merge_target) {
         if (ticket.merge_state === 'unmerged') {
@@ -403,24 +409,21 @@ export function kontoraBoard() {
       var statusRow = status || chips ? '<div class="flex items-center gap-2 flex-wrap min-w-0">' + status + chips + '</div>' : '';
 
       var agent = this.showAgentMeta && ticket.agent
-        ? '<span class="text-edge-faint shrink-0" aria-hidden="true">·</span><span class="truncate min-w-0">' + esc(ticket.agent) + '</span>'
-        : '';
-      var retry = (ticket.attempt > 0 && ticket.status !== 'done' && ticket.status !== 'cancelled')
-        ? '<span class="px-1.5 py-px rounded text-[10px] bg-err/15 text-err">' + esc('retry ' + ticket.attempt) + '</span>'
+        ? '<span class="truncate min-w-0">' + esc(ticket.agent) + '</span>'
         : '';
       // data-since / data-ago let _updateCardTimers patch the text in place on
-      // the 30s tick without rebuilding the card.
+      // the 30s tick without rebuilding the card. A running card carries no
+      // age; its elapsed time lives in the stage segment below.
       var timeSpan = '';
       var reviewAt = this.reviewFinishedAt(ticket);
-      if (running && ticket.started_at) {
-        timeSpan = '<span data-since="' + esc(ticket.started_at) + '" data-tip-t="' + esc('Started: ' + this.formatAbsDate(ticket.started_at)) + '">'
-          + esc(this.formatDuration(ticket)) + '</span>';
-      } else if (reviewAt) {
-        timeSpan = '<span data-finished="' + esc(reviewAt) + '" data-tip-t="' + esc(this._cardReviewTimeKind(ticket) + ': ' + this.formatAbsDate(reviewAt)) + '">'
-          + esc(this.timeAgo(reviewAt)) + '</span>';
-      } else if (ticket.created_at) {
-        timeSpan = '<span data-ago="' + esc(ticket.created_at) + '" data-tip-t="' + esc(this.formatAbsDate(ticket.created_at)) + '">'
-          + esc(this.timeAgo(ticket.created_at)) + '</span>';
+      if (!running) {
+        if (reviewAt) {
+          timeSpan = '<span data-finished="' + esc(reviewAt) + '" data-tip-t="' + esc(this._cardReviewTimeKind(ticket) + ': ' + this.formatAbsDate(reviewAt)) + '">'
+            + esc(this.timeAgo(reviewAt)) + '</span>';
+        } else if (ticket.created_at) {
+          timeSpan = '<span data-ago="' + esc(ticket.created_at) + '" data-tip-t="' + esc(this.formatAbsDate(ticket.created_at)) + '">'
+            + esc(this.timeAgo(ticket.created_at)) + '</span>';
+        }
       }
 
       // Only the kebab button ships with the card. The menu itself is built on
@@ -429,7 +432,7 @@ export function kontoraBoard() {
       var menu = hasMenu ? '<div class="absolute top-1.5 right-1.5 z-[2] flex items-center">'
         + '<button type="button" class="card-menu-btn w-6 h-6 rounded-md border border-surface-700/40 bg-surface-900/70 text-tx-4 hover:bg-surface-850 hover:text-tx-2 hover:border-edge-hover transition-colors flex items-center justify-center text-[13px] leading-none opacity-0" aria-haspopup="menu" aria-expanded="false" aria-label="More actions">⋯</button>'
         + '</div>' : '';
-      var titleCls = 'card-title text-[13.5px] text-tx-hi leading-[1.42]' + (ticket.status === 'cancelled' ? ' line-through decoration-surface-600/60' : '');
+      var titleCls = 'card-title font-serif text-[14px] text-tx-hi leading-[1.38]' + (ticket.status === 'cancelled' ? ' line-through decoration-surface-600/60' : '');
 
       // The card's id carries a hover card only when the frontmatter names a
       // relation: the title and the status are already on the card and in the
@@ -447,6 +450,30 @@ export function kontoraBoard() {
           + BRANCH_SVG + '<span class="shrink-0">PR #' + esc(pr.number) + '</span>'
           + (pr.base ? '<span class="truncate text-tx-log">→ ' + esc(pr.base) + '</span>' : '') + '</a>'
         : '<span class="shrink-0 max-w-full break-all text-tx-3"' + idTip + '>' + esc(ticket.id) + '</span>';
+
+      // The second line: id · project · [pipeline] · age. A running card swaps
+      // project and age for the duckling, the stage and the elapsed time.
+      var sep = '<span class="text-edge-faint shrink-0" aria-hidden="true">·</span>';
+      var metaL = [footerRef];
+      if (running) {
+        var sp = this.cardStageProgress(ticket);
+        var segs = sp ? sp.segments.map(s => '<span class="card-seg" data-state="' + esc(s) + '"></span>').join('') : '';
+        var stage = supervisor ? 'supervising' : (ticket.stage || '');
+        var elapsed = ticket.started_at
+          ? '<span class="shrink-0" data-since="' + esc(ticket.started_at) + '" data-tip-t="' + esc('Started: ' + this.formatAbsDate(ticket.started_at)) + '">'
+            + esc(this.formatDuration(ticket)) + '</span>'
+          : '';
+        metaL.push('<span class="card-stage card-glyph-running">' + CARD_DUCK_SVG
+          + '<span class="truncate min-w-0" title="' + esc(stage) + '">' + esc(stage) + '</span>'
+          + (sp ? '<span class="shrink-0 text-tx-4">' + (sp.index + 1) + '/' + sp.total + '</span>'
+                + '<span class="card-stage-track" role="img" aria-label="' + esc(sp.label) + '" title="' + esc(sp.label) + '">' + segs + '</span>' : '')
+          + (elapsed ? sep + elapsed : '')
+          + '</span>');
+      } else if (pt.tag) {
+        metaL.push('<span class="truncate min-w-0">' + esc(pt.tag) + '</span>');
+      }
+      if (pipe) metaL.push(pipe);
+      if (agent) metaL.push(agent);
 
       var epicBreadcrumb = '';
       if (epic) {
@@ -472,17 +499,14 @@ export function kontoraBoard() {
         + ' aria-label="' + esc((supervisor ? 'Supervisor ' : 'Ticket ') + ticket.id + ': ' + (ticket.title || '') + mergeLabel) + '"'
         + (secondary ? ' aria-description="' + sourceRestriction + '"' : '') + '>'
         + menu
-        + row1
-        + '<div class="flex flex-col gap-[3px]">'
+        + '<div class="card-title-block flex flex-col gap-[3px]">'
         +   epicBreadcrumb + '<p class="' + titleCls + '">' + esc(pt.rest) + '</p>'
         + '</div>'
-        + statusRow
-        + '<div class="flex items-center justify-between gap-2 font-mono text-[11px] leading-4 text-tx-log">'
-        +   '<div class="flex items-center gap-1.5 min-w-0">'
-        +     footerRef + agent
-        +   '</div>'
-        +   '<div class="flex items-center gap-2 shrink-0 num">' + retry + timeSpan + '</div>'
+        + '<div class="card-meta flex items-center justify-between gap-2 font-mono text-[11px] leading-4 text-tx-log">'
+        +   '<div class="flex items-center gap-1.5 min-w-0">' + metaL.join(sep) + '</div>'
+        +   (timeSpan ? '<div class="flex items-center gap-2 shrink-0 num">' + timeSpan + '</div>' : '')
         + '</div>'
+        + statusRow
         + '</div>';
     },
 
@@ -523,6 +547,9 @@ export function kontoraBoard() {
               progress?.index, progress?.total, progress?.segments.join(','),
               this._cardRelationSummary(ticket), prSig,
               ticket.kind, ticket.epic_execution, epicSig,
+              // The resolved project default decides the pipeline badge, so a
+              // late-arriving config or an edited project re-renders the card.
+              this.configCache ? (this.projectDefaultsFor(ticket.path, !!ticket.epic_child).pipeline || '') : null,
               this.showPipelineBadges ? 1 : 0, this.showAgentMeta ? 1 : 0].join('\u0001');
     },
 
@@ -645,6 +672,28 @@ export function kontoraBoard() {
       if (!dirty && prev && !prev.empty && this._sameCards(prev, ids, sigs)) return;
       this._patchColumn(el, list, col, prev, sigs);
       this._rendered[key] = { empty: false, ids: ids, sigs: sigs };
+      this._markHomecomings(el, key, list);
+    },
+
+    // The duckling coming home: a ticket tracked out of the in_progress column
+    // that now renders in human_review gets the homecoming class exactly once;
+    // the one-shot CSS animation consumes it. Reduced motion opts out.
+    _markHomecomings(el, key, list) {
+      if (key === 'in_progress') {
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].status === 'in_progress') homecomingOut.add(this.ticketKey(list[i]));
+        }
+        return;
+      }
+      if (key !== 'human_review' || !homecomingOut.size) return;
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+        homecomingOut.clear();
+        return;
+      }
+      for (const node of el.children) {
+        var id = node.dataset && node.dataset.ticketId;
+        if (id && homecomingOut.delete(id)) node.classList?.add('homecoming');
+      }
     },
 
     // True when the column renders the same cards, in the same order, with the

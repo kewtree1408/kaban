@@ -691,10 +691,13 @@ type ConfigInfo struct {
 	Hostname              string `json:"hostname,omitempty"`
 	InstanceColor         string `json:"instance_color,omitempty"`
 	TicketsDir            string `json:"tickets_dir,omitempty"`
-	TmuxSession           string `json:"tmux_session,omitempty"`
-	TmuxSocket            string `json:"tmux_socket,omitempty"`
-	Theme                 string `json:"theme"`
-	Revision              int64  `json:"revision"`
+	// NotesDirs is the configured notes_dirs list, ~ unexpanded. Empty hides
+	// the sidebar's "from mynotes" block.
+	NotesDirs   []string `json:"notes_dirs,omitempty"`
+	TmuxSession string   `json:"tmux_session,omitempty"`
+	TmuxSocket  string   `json:"tmux_socket,omitempty"`
+	Theme       string   `json:"theme"`
+	Revision    int64    `json:"revision"`
 
 	Settings *ConfigSettings `json:"settings,omitempty"`
 

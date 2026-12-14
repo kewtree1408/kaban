@@ -622,6 +622,7 @@ func (d *Daemon) GetConfig() web.ConfigInfo {
 		InstanceName:    d.instanceName,
 		HomeDir:         homeDir,
 		TicketsDir:      ticketsDir,
+		NotesDirs:       cfg.NotesDirs,
 		TmuxSession:     d.tmuxSession,
 		TmuxSocket:      socket,
 		Theme:           cfg.Web.ThemePreference(),
