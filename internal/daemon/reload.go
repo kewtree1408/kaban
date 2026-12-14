@@ -15,16 +15,16 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/bot"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/configload"
-	"github.com/worksonmyai/kontora/internal/plugin/catalog"
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/watcher"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/bot"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/configload"
+	"github.com/kewtree1408/kaban/internal/plugin/catalog"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/watcher"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // errNoConfigPath is returned when a reload is requested but the daemon was
@@ -249,7 +249,7 @@ func (d *Daemon) pluginReloadFailed(err error) {
 // exporter, and the directories used by the watcher, initial scan, and plugins.
 // Config saves and reloads resolve relative plugin paths against the running
 // plugins_dir. The log directory is pinned for a different reason: nothing
-// freezes it, but `kontora logs` reads it live, so a
+// freezes it, but `kaban logs` reads it live, so a
 // change would strand every existing log file. Applying half of one of these
 // settings, writing new tickets to a directory nothing watches for example, is
 // worse than ignoring it.

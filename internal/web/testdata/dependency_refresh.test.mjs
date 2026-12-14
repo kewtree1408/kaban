@@ -25,9 +25,9 @@ function setup({ status, dep = prerequisite, chainLoaded = true, ready = false, 
     return frameId;
   };
   globalThis.cancelAnimationFrame = id => frames.delete(id);
-  const ticket = { id: 'subject', kontora: true, status, body: 'Current body', deps: [dep],
+  const ticket = { id: 'subject', kaban: true, status, body: 'Current body', deps: [dep],
     blockers: ready ? [] : [dep.id], ready };
-  const app = globalThis.kontora();
+  const app = globalThis.kaban();
   Object.assign(app, {
     selectedTicket: { ...ticket }, tickets: [app.boardEntry(ticket)], editing,
     chain: chainLoaded ? { id: ticket.id, nodes: ready ? [] : [chainNode(dep)] } : null,

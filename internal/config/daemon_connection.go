@@ -102,7 +102,7 @@ func projectDaemonConnection(root *yaml.Node) *yaml.Node {
 
 func (c *Config) applyDaemonConnectionDefaults() {
 	if c.TicketsDir == "" {
-		c.TicketsDir = "~/.kontora/tickets"
+		c.TicketsDir = "~/.kaban/tickets"
 	}
 	if c.Web.Enabled == nil {
 		c.Web.Enabled = new(true)

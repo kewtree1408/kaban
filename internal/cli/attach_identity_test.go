@@ -16,10 +16,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 func loadAttachTestConfig(t *testing.T, board string) *config.Config {
@@ -34,7 +34,7 @@ func loadAttachTestConfig(t *testing.T, board string) *config.Config {
 }
 
 func TestRecordedAttachmentAndDebugShellReservation(t *testing.T) {
-	if path := os.Getenv("KONTORA_TEST_NATIVE_ATTACH_CONFIG"); path != "" {
+	if path := os.Getenv("KABAN_TEST_NATIVE_ATTACH_CONFIG"); path != "" {
 		cfg, err := config.Load(path)
 		require.NoError(t, err)
 		require.NoError(t, Attach(cfg, "tst-001", false))
@@ -85,7 +85,7 @@ func TestRecordedAttachmentAndDebugShellReservation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestRecordedAttachmentAndDebugShellReservation$")
-	cmd.Env = append(os.Environ(), "TERM=xterm", "KONTORA_TEST_NATIVE_ATTACH_CONFIG="+filepath.Join(filepath.Dir(cfg.DaemonLockPath()), "config.yaml"))
+	cmd.Env = append(os.Environ(), "TERM=xterm", "KABAN_TEST_NATIVE_ATTACH_CONFIG="+filepath.Join(filepath.Dir(cfg.DaemonLockPath()), "config.yaml"))
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 80, Rows: 24})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ptmx.Close() })
@@ -105,7 +105,7 @@ func TestRecordedAttachmentAndDebugShellReservation(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("native attach client not found")
 		case <-time.After(30 * time.Millisecond):
-			out, err := exec.Command("tmux", "-S", id.SocketPath, "list-clients", "-f", "#{m:kontora-native-view-*,#{session_name}}", "-F", "#{client_tty} #{window_id}").Output()
+			out, err := exec.Command("tmux", "-S", id.SocketPath, "list-clients", "-f", "#{m:kaban-native-view-*,#{session_name}}", "-F", "#{client_tty} #{window_id}").Output()
 			fields := strings.Fields(string(out))
 			if err == nil && len(fields) == 2 && fields[1] == id.WindowID {
 				client = fields[0]
@@ -119,7 +119,7 @@ func TestRecordedAttachmentAndDebugShellReservation(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("native attach did not exit after detach")
 	}
-	out, err := exec.Command("tmux", "-S", id.SocketPath, "list-sessions", "-f", "#{m:kontora-native-view-*,#{session_name}}", "-F", "#{session_id}").Output()
+	out, err := exec.Command("tmux", "-S", id.SocketPath, "list-sessions", "-f", "#{m:kaban-native-view-*,#{session_name}}", "-F", "#{session_id}").Output()
 	require.NoError(t, err)
 	assert.Empty(t, out, "native attach must clean up its viewer after detach")
 
@@ -133,7 +133,7 @@ func TestRecordedAttachmentAndDebugShellReservation(t *testing.T) {
 	call("-S", id.SocketPath, "set-hook", "-gu", "after-new-session")
 	require.ErrorIs(t, err, launchjournal.ErrChanged)
 	require.ErrorIs(t, err, os.ErrNotExist)
-	out, err = exec.Command("tmux", "-S", id.SocketPath, "list-sessions", "-f", "#{m:kontora-native-view-*,#{session_name}}", "-F", "#{session_id}").Output()
+	out, err = exec.Command("tmux", "-S", id.SocketPath, "list-sessions", "-f", "#{m:kaban-native-view-*,#{session_name}}", "-F", "#{session_id}").Output()
 	require.NoError(t, err)
 	assert.Empty(t, out, "refusing attachment must clean up the viewer")
 	present, err := tmux.InspectWindowIdentity(id)

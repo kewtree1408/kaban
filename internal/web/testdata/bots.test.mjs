@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { botMemoryDiff, kontoraBots, parseBotsRoute } from '../ui/bots.js';
+import { botMemoryDiff, kabanBots, parseBotsRoute } from '../ui/bots.js';
 
 for (const [id, options, path, pick, expected] of [
   ['', { mode: 'new' }, '/bots/new', 'botsMode', 'new'],
@@ -11,7 +11,7 @@ for (const [id, options, path, pick, expected] of [
   ['scout', { run: { automation_id: 'a', run: 2 } }, '/bots/scout/runs/a/2', 'botsRun', { automation_id: 'a', run: '2' }],
 ]) {
   test(`Bots route ${path} round trips`, () => {
-    assert.equal(kontoraBots().botsHash(id, options), '#' + path);
+    assert.equal(kabanBots().botsHash(id, options), '#' + path);
     assert.deepEqual(parseBotsRoute(path)[pick], expected);
   });
 }

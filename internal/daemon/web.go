@@ -19,19 +19,19 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/event"
-	"github.com/worksonmyai/kontora/internal/frontmatter"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/frontmatter"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 func (d *Daemon) webListenerToken() string {
@@ -68,7 +68,7 @@ func (d *Daemon) startWebServer(cfg config.Web, pocketID *web.PocketID) (func(),
 		// Not transient: the UI baked into this binary does not compile,
 		// and nothing about running on will change that. Carrying on would
 		// leave the web port refusing connections for the whole run while
-		// `kontora doctor` reports the free port as healthy.
+		// `kaban doctor` reports the free port as healthy.
 		return nil, fmt.Errorf("building the web UI: %w", err)
 	}
 	if err := srv.Start(); err != nil {
@@ -137,7 +137,7 @@ func (d *Daemon) GetTicket(id string) (web.TicketInfo, error) {
 }
 
 func runPreviewSnapshot(t *ticket.Ticket) *ticket.Ticket {
-	if t.Kontora && t.Kind != ticket.KindEpic && t.Status == ticket.StatusOpen && t.ScheduledAt == "" {
+	if t.Kaban && t.Kind != ticket.KindEpic && t.Status == ticket.StatusOpen && t.ScheduledAt == "" {
 		return t.Clone()
 	}
 	return nil
@@ -969,7 +969,7 @@ func (d *Daemon) runTicketRequest(ctx context.Context, id string) error {
 		if t.HasWorkflowWaitAuthority() || d.workflowProbeActiveLocked(id) {
 			return fmt.Errorf("%w: workflow wait owns the next transition; use retry after its probe stops", web.ErrInvalidState)
 		}
-		if !t.Kontora {
+		if !t.Kaban {
 			return fmt.Errorf("%w: ticket is not initialized", web.ErrInvalidState)
 		}
 		// d.running is registered when the scheduler claims the ticket, before the
@@ -1040,7 +1040,7 @@ func (d *Daemon) runTicketRequest(ctx context.Context, id string) error {
 		_, err := svc.Init(id, app.InitRequest{Status: string(ticket.StatusTodo)})
 		return mapAppError(err)
 	}
-	(&daemonRuntime{d: d}).Enqueue(&ticket.Ticket{ID: id, Kontora: true})
+	(&daemonRuntime{d: d}).Enqueue(&ticket.Ticket{ID: id, Kaban: true})
 	d.broadcastTicketUpdateLocking(id)
 	d.signalSchedule()
 	return nil
@@ -1103,7 +1103,7 @@ func (d *Daemon) changeTicketStage(ctx context.Context, id string, target *strin
 					kind = web.StagePipelineGraph
 				}
 				if expectedKind != "" && expectedKind != kind {
-					return fmt.Errorf("%w: expected a %s pipeline, but the daemon has a %s pipeline; check kontora view and retry after config reload", web.ErrInvalidState, expectedKind, kind)
+					return fmt.Errorf("%w: expected a %s pipeline, but the daemon has a %s pipeline; check kaban view and retry after config reload", web.ErrInvalidState, expectedKind, kind)
 				}
 				if graph {
 					graphChanged, err = d.overrideWorkflowStageLocked(cfg, scoped, st, target)
@@ -1435,7 +1435,7 @@ func (d *Daemon) setSummary(ctx context.Context, id, text string) error {
 	})
 }
 
-// InitTicket initializes a non-kontora ticket: sets pipeline, path, kontora=true,
+// InitTicket initializes a non-kaban ticket: sets pipeline, path, kaban=true,
 // status=todo, stage to the first pipeline stage, and enqueues it.
 func (d *Daemon) InitTicket(id string, req web.InitTicketRequest) error {
 	return d.initTicket(context.Background(), id, req)
@@ -2347,7 +2347,7 @@ func (d *Daemon) PutRawConfig(content string) error {
 // atomicWriteFile writes data to a temp file in the same directory and renames
 // it over path, so a crash or concurrent reader never sees a half-written file.
 func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".kontora-config-*.tmp")
+	f, err := os.CreateTemp(filepath.Dir(path), ".kaban-config-*.tmp")
 	if err != nil {
 		return err
 	}

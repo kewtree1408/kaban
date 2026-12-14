@@ -3,14 +3,14 @@ package daemon
 import (
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestBoardContinuationAfterWindowChange(t *testing.T) {
 	row := func(id string) boardRow {
-		return boardRow{source: "primary", info: web.TicketInfo{ID: id, Title: id, Status: "open", Kontora: true, CanControl: true}}
+		return boardRow{source: "primary", info: web.TicketInfo{ID: id, Title: id, Status: "open", Kaban: true, CanControl: true}}
 	}
 	q := web.BoardQueryRequest{View: "phone-column", Column: "open", GroupBy: "project",
 		Windows: []web.BoardWindow{{Column: ":eligible", Limit: 1}}, Excluded: []string{"a", "b", "nonmatching"}}
@@ -47,7 +47,7 @@ func TestBoardContinuationAfterWindowChange(t *testing.T) {
 	}
 
 	q = web.BoardQueryRequest{View: "phone-home", Text: "custom runner", Windows: []web.BoardWindow{{Column: ":results", Limit: 1}}}
-	runner := boardRow{source: "primary", info: web.TicketInfo{ID: "runner", Title: "Custom runner", Status: "custom", Kontora: true, ExecutionActive: true}}
+	runner := boardRow{source: "primary", info: web.TicketInfo{ID: "runner", Title: "Custom runner", Status: "custom", Kaban: true, ExecutionActive: true}}
 	home := query(row("a"), runner)
 	assert.Equal(t, 1, home.Columns[":progress"].Total)
 	assert.Zero(t, home.Columns["in_progress"].Total)

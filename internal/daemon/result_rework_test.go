@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestReworkFinalizationReplay(t *testing.T) {
@@ -42,12 +42,12 @@ func TestReworkFinalizationReplay(t *testing.T) {
 			reviewFile := filepath.Join(h.cfg.Plannotator.ReviewsDir, "tst-rework-replay.md")
 			require.NoError(t, os.WriteFile(reviewFile, []byte("Please add a test."), 0o644))
 			if tc.failWrite {
-				h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Name: "fail-ticket-write", Run: `chmod 444 "$KONTORA_TICKET_FILE"`}}}
+				h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Name: "fail-ticket-write", Run: `chmod 444 "$KABAN_TICKET_FILE"`}}}
 			}
-			md := strings.Replace(h.taskMD("tst-rework-replay", "todo", "one-stage"), "kontora: true\n", "kontora: true\nstage: rework\n", 1)
+			md := strings.Replace(h.taskMD("tst-rework-replay", "todo", "one-stage"), "kaban: true\n", "kaban: true\nstage: rework\n", 1)
 			if tc.supervised {
 				h.writeTicket("epc-parent.md", h.agentEpicMD("epc-parent", "paused"))
-				md = strings.Replace(md, "kontora: true\n", "kontora: true\nparent: epc-parent\n", 1)
+				md = strings.Replace(md, "kaban: true\n", "kaban: true\nparent: epc-parent\n", 1)
 			}
 			path := h.writeTicket("tst-rework-replay.md", md)
 			tkt := h.readTask("tst-rework-replay.md")
@@ -66,10 +66,10 @@ func TestReworkFinalizationReplay(t *testing.T) {
 				}
 				assert.Equal(t, tc.supervised, p.RequireTermination)
 				if tc.supervised {
-					_, err := session.PublishResult(p.Env["KONTORA_RESULT_FILE"], session.Result{Outcome: tc.report, Summary: "Feedback inspected", NextStep: "Provide evidence"})
+					_, err := session.PublishResult(p.Env["KABAN_RESULT_FILE"], session.Result{Outcome: tc.report, Summary: "Feedback inspected", NextStep: "Provide evidence"})
 					require.NoError(t, err)
 				} else {
-					assert.Empty(t, p.Env["KONTORA_RESULT_FILE"])
+					assert.Empty(t, p.Env["KABAN_RESULT_FILE"])
 				}
 				fresh := h.readTask("tst-rework-replay.md")
 				require.NoError(t, fresh.SetField("summary", "Feedback inspected"))
@@ -160,7 +160,7 @@ func TestReworkFinalizationReplay(t *testing.T) {
 				assert.FileExists(t, reviewFile)
 			}
 			assert.Equal(t, 1, calls)
-			metric, ok := collect()["kontora.stage.runs"]
+			metric, ok := collect()["kaban.stage.runs"]
 			require.True(t, ok, "replayed rework must record its validated run")
 			assert.Equal(t, map[string]int64{tc.outcome: 1}, sumByAttr(t, metric, "outcome"))
 			assert.Equal(t, map[string]int64{config.ReworkStageName: 1}, sumByAttr(t, metric, "stage"))
@@ -177,7 +177,7 @@ func TestPlannotatorHuntReworkSummaryRespectsBoardControl(t *testing.T) {
 		return "Completed implementation and review", nil
 	}))
 	const id = "tst-hunt-review-managed-summary"
-	path := h.writeTicket(id+".md", h.reviewTaskMD(id, "human_review", "kontora/"+id))
+	path := h.writeTicket(id+".md", h.reviewTaskMD(id, "human_review", "kaban/"+id))
 	current := h.readTask(id + ".md")
 	current.SetBody(current.Body + "\nTicket goal for the summary.\n")
 	require.NoError(t, current.SetField("stage", config.ReworkStageName))
@@ -186,7 +186,7 @@ func TestPlannotatorHuntReworkSummaryRespectsBoardControl(t *testing.T) {
 		{Stage: config.ReworkStageName, Agent: "agent1", Summary: "Reviewed tests"},
 	}))
 	require.GreaterOrEqual(t, len(eligibleFinalSummaryRuns(current)), finalSummaryMinRuns)
-	control := filepath.Join(h.tasksDir, ".kontora")
+	control := filepath.Join(h.tasksDir, ".kaban")
 	require.NoError(t, os.MkdirAll(control, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(control, "fixture-control-state"), nil, 0o600))
 	require.ErrorIs(t, ticket.CheckBoardControl(h.tasksDir), ticket.ErrManaged)
@@ -243,7 +243,7 @@ func TestSupervisedReworkOutcomes(t *testing.T) {
 				return process.Result{StartedAt: now, ExitedAt: now, ExitCode: tc.exit}, nil
 			}), WithFinalSummarySpawner(func(context.Context, FinalSummaryParams) (string, error) { return "Summary", nil }))
 			h.writeTicket("epc-parent.md", h.agentEpicMD("epc-parent", "paused"))
-			md := strings.Replace(h.taskMD("tst-child", "todo", "one-stage"), "kontora: true\n", "kontora: true\nparent: epc-parent\nstage: rework\n", 1)
+			md := strings.Replace(h.taskMD("tst-child", "todo", "one-stage"), "kaban: true\n", "kaban: true\nparent: epc-parent\nstage: rework\n", 1)
 			h.writeTicket("tst-child.md", md)
 			require.NoError(t, d.initialScan(h.tasksDir))
 			d.runTicket(context.Background(), "tst-child")

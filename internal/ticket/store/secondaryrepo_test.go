@@ -7,16 +7,16 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/frontmatter"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/frontmatter"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
 	"gopkg.in/yaml.v3"
 )
 
 const secondaryFixture = `---
 id: tst-001
-kontora: true
+kaban: true
 status: %s
 running_status: awaiting_data
 kind: epic
@@ -148,7 +148,7 @@ func TestSecondaryRepoEditsEveryStatusPreserveProtectedFields(t *testing.T) {
 
 func TestSecondaryRepoRejectsProtectedChanges(t *testing.T) {
 	changes := map[string]any{
-		"status": "done", "running_status": "other", "kontora": false, "kind": "", "epic_execution": "",
+		"status": "done", "running_status": "other", "kaban": false, "kind": "", "epic_execution": "",
 		"stage": "implement", "attempt": 0, "started_at": nil, "completed_at": nil,
 		"created": nil, "claimed_by": "", "invocation_id": "", "annotation_return_status": "",
 		"scheduled_at": "", "archived_from": "", "archived_at": nil, "archived_by": "",
@@ -259,8 +259,8 @@ func TestSecondaryRepoRetainsDiskProtections(t *testing.T) {
 				}
 				writeTestTicket(t, dir, id, "---\nid: "+id+"\nmanaged: null\n---\n# Managed\n")
 			case "board control":
-				require.NoError(t, os.MkdirAll(filepath.Join(dir, ".kontora"), 0o755))
-				require.NoError(t, os.WriteFile(filepath.Join(dir, ".kontora", "authority.json"), []byte("{}"), 0o600))
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, ".kaban"), 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, ".kaban", "authority.json"), []byte("{}"), 0o600))
 			}
 			before, beforeErr := os.ReadFile(path)
 			err = repo.Save(st)
@@ -291,7 +291,7 @@ func TestSecondaryRepoComparesSerializedFields(t *testing.T) {
 			switch mode {
 			case "typed lifecycle only":
 				st.Ticket.Status = ticket.StatusDone
-				st.Ticket.Kontora = true
+				st.Ticket.Kaban = true
 				st.Ticket.Stage = "review"
 				st.Ticket.InvocationID = "fake-run"
 			case "protected YAML rewrite":
@@ -314,7 +314,7 @@ func TestSecondaryRepoComparesSerializedFields(t *testing.T) {
 			fresh, err := ticket.ParseBytes(out)
 			require.NoError(t, err)
 			require.Equal(t, ticket.StatusTodo, fresh.Status)
-			require.False(t, fresh.Kontora)
+			require.False(t, fresh.Kaban)
 			require.Empty(t, fresh.Stage)
 			require.Empty(t, fresh.InvocationID)
 			if mode == "remove editable fields" {

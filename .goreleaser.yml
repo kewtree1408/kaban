@@ -1,8 +1,8 @@
 version: 2
 builds:
-  - id: kontora
-    main: ./cmd/kontora
-    binary: kontora
+  - id: kaban
+    main: ./cmd/kaban
+    binary: kaban
     env:
       - CGO_ENABLED=0
     goos: ["linux", "darwin"]

@@ -12,12 +12,12 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/orchestrator"
-	controlstore "github.com/worksonmyai/kontora/internal/orchestrator/store"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/orchestrator"
+	controlstore "github.com/kewtree1408/kaban/internal/orchestrator/store"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 const ticketProjectionKind = "managed_ticket_projection"
@@ -201,7 +201,7 @@ func (b ticketBranchEnrollment) existing() (worktree.BranchOwnership, bool, erro
 	if err != nil {
 		return worktree.BranchOwnership{}, false, err
 	}
-	data, err := os.ReadFile(filepath.Join(common, "kontora", "branches.json"))
+	data, err := os.ReadFile(filepath.Join(common, "kaban", "branches.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return worktree.BranchOwnership{}, false, nil
 	}

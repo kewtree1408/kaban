@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 func startAuthTestServer(t *testing.T, svc TicketService, token string) *Server {
@@ -152,7 +152,7 @@ func TestAuth_QueryTokenOnStaticSetsCookieAndRedirects(t *testing.T) {
 			cookie = c
 		}
 	}
-	require.NotNil(t, cookie, "expected kontora_token cookie to be set")
+	require.NotNil(t, cookie, "expected kaban_token cookie to be set")
 	assert.NotEqual(t, "secret", cookie.Value)
 	assert.Equal(t, int(tokenCookieMaxAge.Seconds()), cookie.MaxAge)
 	assert.True(t, cookie.HttpOnly)

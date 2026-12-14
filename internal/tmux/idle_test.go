@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/process"
 )
 
 // stubTmux records what the loop typed and lets the test release each wait, so
@@ -158,7 +158,7 @@ func (s *stubTmux) sent() []string {
 func TestIdleLoop(t *testing.T) {
 	const (
 		ticketID = "tst-idle"
-		session  = "kontora-idletest"
+		session  = "kaban-idletest"
 	)
 	const channel, compactChannel = "this-launch-idle", "this-launch-compact"
 
@@ -389,7 +389,7 @@ func TestRunRequiresLaunchIdleChannel(t *testing.T) {
 func TestIdleLoopCompactErrorReachesNextDecision(t *testing.T) {
 	const (
 		ticketID = "tst-idle-err"
-		session  = "kontora-idletest"
+		session  = "kaban-idletest"
 	)
 	channel := ChannelName(session, ticketID)
 	compactChannel := CompactChannelName(session, ticketID, "")
@@ -439,7 +439,7 @@ func TestIdleLoopCompactErrorReachesNextDecision(t *testing.T) {
 func TestIdleLoopWindowGone(t *testing.T) {
 	const (
 		ticketID = "tst-idle-gone"
-		session  = "kontora-idletest"
+		session  = "kaban-idletest"
 	)
 	tm := newStubTmux()
 	tm.noWindow = true
@@ -461,7 +461,7 @@ func TestIdleLoopWindowGone(t *testing.T) {
 func TestIdleLoopMinDuration(t *testing.T) {
 	const (
 		ticketID = "tst-idle-fast"
-		session  = "kontora-idletest"
+		session  = "kaban-idletest"
 	)
 	channel := ChannelName(session, ticketID)
 	tm := newStubTmux(channel)
@@ -615,7 +615,7 @@ func TestWaitForChecksRecordedServer(t *testing.T) {
 func TestIdleLoopDrainsALatchedCompactSignal(t *testing.T) {
 	const (
 		ticketID = "tst-idle-latch"
-		session  = "kontora-idletest"
+		session  = "kaban-idletest"
 	)
 	channel := ChannelName(session, ticketID)
 	compactChannel := CompactChannelName(session, ticketID, "")
@@ -661,12 +661,12 @@ func TestIdleLoopDrainsALatchedCompactSignal(t *testing.T) {
 }
 
 // TestIdleLoopWindowGoneAfterHook covers the window disappearing while a hook
-// signal is in hand: the agent was killed or crashed, and kontora did not end
+// signal is in hand: the agent was killed or crashed, and kaban did not end
 // the run, so it is not a success.
 func TestIdleLoopWindowGoneAfterHook(t *testing.T) {
 	const (
 		ticketID = "tst-idle-hookgone"
-		session  = "kontora-idletest"
+		session  = "kaban-idletest"
 	)
 	channel := ChannelName(session, ticketID)
 	tm := newStubTmux(channel)

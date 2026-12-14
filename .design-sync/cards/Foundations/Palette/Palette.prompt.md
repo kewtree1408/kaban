@@ -1,6 +1,6 @@
-Reference card for the kontora color tokens. Not an importable component.
+Reference card for the kaban color tokens. Not an importable component.
 
-Kontora ships no React components. This card renders every color token in both
+Kaban ships no React components. This card renders every color token in both
 themes so you can see the palette. Use the tokens through the Tailwind classes
 listed in the project README, or directly:
 

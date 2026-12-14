@@ -16,10 +16,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestWorkflowReleaseFlags(t *testing.T) {
@@ -84,7 +84,7 @@ func TestWorkflowInitSelection(t *testing.T) {
 func TestWorkflowViewUsesActualTransitions(t *testing.T) {
 	cfg := cliWorkflowConfig()
 	cfg.TicketsDir = t.TempDir()
-	tkt, err := ticket.ParseBytes([]byte("---\nid: graph-1\nkontora: true\npipeline: graph\nstage: write\nstatus: paused\nattempt: 1\nlast_error: inspected\n---\n# Graph\n"))
+	tkt, err := ticket.ParseBytes([]byte("---\nid: graph-1\nkaban: true\npipeline: graph\nstage: write\nstatus: paused\nattempt: 1\nlast_error: inspected\n---\n# Graph\n"))
 	require.NoError(t, err)
 	require.NoError(t, tkt.SetField("graph_state", &ticket.GraphState{
 		Version: 1, ExecutionID: "execution", Revision: 9, DefinitionFingerprint: "fingerprint",
@@ -134,7 +134,7 @@ func TestWorkflowWaitDisplay(t *testing.T) {
 			PrintWorkflow(&out, "graph-1", "", nil, &app.GraphExecutionView{ExecutionID: "exec", Revision: 7, WakeCount: 1, Wait: wait})
 			if wait.ProbeError != "" {
 				assert.Contains(t, out.String(), "probe error: plugin unavailable")
-				assert.NotContains(t, out.String(), "kontora release")
+				assert.NotContains(t, out.String(), "kaban release")
 				assert.Contains(t, out.String(), "Probe output was truncated to fit the 16 KiB limit.")
 				assert.NotContains(t, out.String(), "output:    truncated")
 				assert.NotContains(t, out.String(), "inspect the probe log")
@@ -170,12 +170,12 @@ func TestWorkflowPluginReleaseDisplay(t *testing.T) {
 			wait := &ticket.WorkflowWait{ID: "wait", NodeID: "ci", Kind: "github/checks", Phase: tc.phase, Disarmed: tc.disarmed, Deadline: time.Now().Add(tc.deadlineIn)}
 			PrintWorkflow(&out, "graph-1", "", def, &app.GraphExecutionView{ExecutionID: "exec", Revision: 7, Wait: wait})
 			if tc.wantHint {
-				assert.Contains(t, out.String(), "release template: kontora release --execution-id 'exec' --wait-id 'wait' --revision 7 --request-id REQUEST --reason REASON --port PORT -- 'graph-1'")
+				assert.Contains(t, out.String(), "release template: kaban release --execution-id 'exec' --wait-id 'wait' --revision 7 --request-id REQUEST --reason REASON --port PORT -- 'graph-1'")
 				assert.Contains(t, out.String(), "ports:     pass, fail, timeout\n")
 				assert.Contains(t, out.String(), "Choose a listed port for PORT.\nReplace REQUEST with a unique request ID.\nReplace REASON with a shell-quoted reason.")
 				assert.NotContains(t, out.String(), "--url")
 			} else {
-				assert.NotContains(t, out.String(), "kontora release")
+				assert.NotContains(t, out.String(), "kaban release")
 			}
 		})
 	}
@@ -288,7 +288,7 @@ func TestWorkflowRetainedWaitEvidence(t *testing.T) {
 	} {
 		assert.Contains(t, got, want)
 	}
-	for _, live := range []string{"Waiting:", "next poll:", "progress:", "kontora release"} {
+	for _, live := range []string{"Waiting:", "next poll:", "progress:", "kaban release"} {
 		assert.NotContains(t, got, live)
 	}
 }

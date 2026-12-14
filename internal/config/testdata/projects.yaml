@@ -22,8 +22,8 @@ pipelines:
       on_failure: pause
 
 projects:
-  kontora:
-    path: ~/projects/kontora
+  kaban:
+    path: ~/projects/kaban
     pipeline: implement
     epic_child_pipeline: epic-child
     agent: claude

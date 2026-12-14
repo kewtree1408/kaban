@@ -6,7 +6,7 @@ const THEME_MODES = ['system', 'light', 'dark'];
 
 // Component core: the state every other mixin reads, the app-wide bits
 // (auth, routing, toast, theme) and the date formatting the templates call.
-export function kontoraApp() {
+export function kabanApp() {
   let configTheme;
   return {
     tickets: [],
@@ -22,7 +22,7 @@ export function kontoraApp() {
     _boardColumnTotals: Object.create(null),
     _columns: null,
     _columnsSignature: '',
-    // Global kontora status counts from the last recomputeBoard pass, used by
+    // Global kaban status counts from the last recomputeBoard pass, used by
     // updateFavicon. Tallied ignoring searchQuery (the favicon reflects all
     // tickets, not the filtered view).
     // needsInput is camelCase because a status is [a-z][a-z0-9_]* and so
@@ -58,7 +58,7 @@ export function kontoraApp() {
     // itself is printed by the daemon host's binary, so the UI hands over a
     // request rather than instructions of its own, which would drift from the
     // installed version.
-    agentSetupRequest: 'Run `kontora setup --agent` on the Kontora daemon host and follow its instructions.',
+    agentSetupRequest: 'Run `kaban setup --agent` on the Kaban daemon host and follow its instructions.',
     initModal: false,
     initSubmitting: false,
     // The init modal's own error line. Separate from `error`, which drives the
@@ -158,7 +158,7 @@ export function kontoraApp() {
     // Last 3 opened ticket ids, most recent first.
     recentTickets: (function() {
       try {
-        var v = JSON.parse(localStorage.getItem('kontora-recent-tickets'));
+        var v = JSON.parse(localStorage.getItem('kaban-recent-tickets'));
         return Array.isArray(v) ? v.slice(0, 3) : [];
       } catch (e) { return []; }
     })(),
@@ -226,7 +226,7 @@ export function kontoraApp() {
     sidebarHidden: document.documentElement?.dataset?.ui === 'bb' ? false
       : (function() {
         try {
-          var v = localStorage.getItem('kontora-sidebar-hidden');
+          var v = localStorage.getItem('kaban-sidebar-hidden');
           if (v === null) return document.documentElement?.dataset?.theme !== 'notebook';
           return v !== '0';
         } catch (e) { return true; }
@@ -235,15 +235,15 @@ export function kontoraApp() {
     // the user has saved their own set.
     collapsedCols: (function() {
       try {
-        var v = localStorage.getItem('kontora-collapsed-cols');
+        var v = localStorage.getItem('kaban-collapsed-cols');
         if (v === null) return ['cancelled'];
         var parsed = JSON.parse(v);
         return Array.isArray(parsed) ? parsed : ['cancelled'];
       } catch (e) { return ['cancelled']; }
     })(),
     // Card display toggles (column ⋯ menu): pipeline badge row and agent meta.
-    showPipelineBadges: (function() { try { return localStorage.getItem('kontora-show-badges') !== '0'; } catch (e) { return true; } })(),
-    showAgentMeta: (function() { try { return localStorage.getItem('kontora-show-agent-meta') !== '0'; } catch (e) { return true; } })(),
+    showPipelineBadges: (function() { try { return localStorage.getItem('kaban-show-badges') !== '0'; } catch (e) { return true; } })(),
+    showAgentMeta: (function() { try { return localStorage.getItem('kaban-show-agent-meta') !== '0'; } catch (e) { return true; } })(),
     colMenuOpen: null,
     currentView: 'board',
     // Only the current navigation may suppress hash writes. An older route can
@@ -273,7 +273,7 @@ export function kontoraApp() {
     _dragging: false,
     _renderHeld: false,
     _boardInit: false,
-    // agent name -> running kontora ticket count, filled by recomputeBoard.
+    // agent name -> running kaban ticket count, filled by recomputeBoard.
     _agentRunning: Object.create(null),
     // Memo behind _projectIndex(), with the projects array it was built from.
     _projectByPath: null,
@@ -301,10 +301,10 @@ export function kontoraApp() {
       if (this.epicCanStart(ticket)) return { id: 'start', label: 'Start epic…', accent: true };
       if (ticket.kind === 'epic' && !this.epicIsAgent(ticket)) return null;
       if (this.executionActive(ticket)) return { id: 'pause', label: this.epicIsAgent(ticket) ? 'Pause supervisor' : 'Pause' };
-      if (ticket.kontora && ticket.status === 'todo') {
+      if (ticket.kaban && ticket.status === 'todo') {
         return this._lifecycleMoveStatuses(ticket).includes('open') ? { id: 'move:open', label: 'Unqueue' } : null;
       }
-      if (!ticket.kontora || ticket.status === 'open') return { id: 'run', label: 'Run…', accent: true };
+      if (!ticket.kaban || ticket.status === 'open') return { id: 'run', label: 'Run…', accent: true };
       if (ticket.status === 'human_review' && !this.isGraphTicket(ticket) &&
           ((ticket.id in this.plannotatorInFlight && Object.hasOwn(this.plannotatorInFlight, ticket.id)) ||
             this._lifecycleAllowed(ticket, { kind: 'review' }))) {
@@ -321,7 +321,7 @@ export function kontoraApp() {
       const primary = this.detailPrimaryAction(ticket)?.id;
       const items = [];
       if (this.canSkipStage(ticket)) items.push({ id: 'skip', label: 'Skip stage' });
-      if (primary !== 'retry' && ticket.kontora && this._lifecycleActionID(ticket) === 'retry') {
+      if (primary !== 'retry' && ticket.kaban && this._lifecycleActionID(ticket) === 'retry') {
         items.push({ id: 'retry', label: this.lifecycleCommand(ticket, 'retry').label });
       }
       if (primary === 'move:open') items.push({ id: 'start', label: 'Run now' });
@@ -388,7 +388,7 @@ export function kontoraApp() {
     },
 
     needsLiveInput(ticket) {
-      return !this.isSecondary(ticket) && !!ticket?.kontora && !!ticket.waiting_for_input && this.executionActive(ticket)
+      return !this.isSecondary(ticket) && !!ticket?.kaban && !!ticket.waiting_for_input && this.executionActive(ticket)
         && (ticket.kind !== 'epic' || this.epicIsAgent(ticket));
     },
 
@@ -496,10 +496,10 @@ export function kontoraApp() {
         });
         if (this._appDestroyed) return;
         if (res.status === 204) {
-          const revision = Number(res.headers.get('X-Kontora-Config-Revision'));
+          const revision = Number(res.headers.get('X-Kaban-Config-Revision'));
           // A read during the save may see either side of the reload.
           if (configTheme === themeReadBeforeSave || !(configTheme?.revision > revision)) {
-            this.applyThemePreference(res.headers.get('X-Kontora-Theme') || mode);
+            this.applyThemePreference(res.headers.get('X-Kaban-Theme') || mode);
           }
         } else {
           mayHaveWritten = ![400, 401, 403, 409, 415, 501].includes(res.status);

@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/plugin/catalog"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/plugin/catalog"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 )
 
 func TestShowConfigNotificationStatusIntent(t *testing.T) {
@@ -104,7 +104,7 @@ func TestShowConfig(t *testing.T) {
 		Web:        config.Web{Token: config.WebTokenSource{Literal: "web-token-value"}},
 		Notifications: config.Notifications{
 			Channels: map[string]config.NotifyChannel{
-				"tg": {Type: config.NotifyTelegram, SecretEnv: "KONTORA_TELEGRAM_TOKEN", ChatID: "42"},
+				"tg": {Type: config.NotifyTelegram, SecretEnv: "KABAN_TELEGRAM_TOKEN", ChatID: "42"},
 				"hook": {
 					Type:    config.NotifyWebhook,
 					URL:     "https://hooks.example.com/services/T000/B111/xoxb-url-secret",
@@ -124,7 +124,7 @@ func TestShowConfig(t *testing.T) {
 
 	// A channel names where its credential lives; the value is resolved by the
 	// daemon and never enters the struct this prints.
-	assert.Contains(t, got, "KONTORA_TELEGRAM_TOKEN")
+	assert.Contains(t, got, "KABAN_TELEGRAM_TOKEN")
 	assert.NotContains(t, got, "secret:", "the rejected-by-name field must not read as one to fill in")
 
 	// A header is where a bearer token or an API key is written, and the path

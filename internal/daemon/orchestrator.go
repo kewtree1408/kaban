@@ -11,8 +11,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/orchestrator"
-	controlstore "github.com/worksonmyai/kontora/internal/orchestrator/store"
+	"github.com/kewtree1408/kaban/internal/orchestrator"
+	controlstore "github.com/kewtree1408/kaban/internal/orchestrator/store"
 )
 
 type plannerEvent struct {

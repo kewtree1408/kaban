@@ -48,7 +48,7 @@ function scheduleBodyError(body, futureOnly) {
   return '';
 }
 
-export function kontoraLifecycle() {
+export function kabanLifecycle() {
   let reconciliationSequence = 0;
   const reconciliationReads = new Map();
   return {
@@ -275,7 +275,7 @@ export function kontoraLifecycle() {
       // Compare only the execution state used for lifecycle commands.
       const { transitions, wait_history, previous_executions, ...graph } = ticket.graph_execution || {};
       return JSON.stringify([key, this._lifecycleReviewEpochs[key] || 0, ticket.status, this.executionActive(ticket),
-        !!ticket.kontora, ticket.kind || '', ticket.stage || '', ticket.attempt || 0, ticket.pipeline || '',
+        !!ticket.kaban, ticket.kind || '', ticket.stage || '', ticket.attempt || 0, ticket.pipeline || '',
         ticket.can_control !== false, ticket.can_annotate === true,
         ticket.epic_execution || '', ticket.scheduled_at || '', ticket.invocation_id || '',
         ticket.claimed_by || '', ticket.running_status || '', ticket.graph_execution ? graph : null, ticket.move_statuses || null]);
@@ -333,7 +333,7 @@ export function kontoraLifecycle() {
       if (ticket.graph_execution?.at_end) return '';
       if (this.executionActive(ticket)) return 'pause';
       if (this.workflowWaiting?.(ticket) && !ticket.graph_execution.wait.disarmed) return '';
-      if (!ticket.kontora || ['open', 'todo'].includes(ticket.status)) {
+      if (!ticket.kaban || ['open', 'todo'].includes(ticket.status)) {
         return ticket.graph_execution?.wait_authority ? '' : 'start';
       }
       return 'retry';
@@ -345,7 +345,7 @@ export function kontoraLifecycle() {
     },
 
     _lifecycleCanQueueSaved(ticket) {
-      return !this.lifecycleNeedsReconciliation(ticket) && ticket?.kontora === true && ticket.kind !== 'epic' &&
+      return !this.lifecycleNeedsReconciliation(ticket) && ticket?.kaban === true && ticket.kind !== 'epic' &&
         ticket.status === 'open' && !ticket.scheduled_at && this._lifecycleActionID(ticket) === 'start';
     },
 
@@ -372,7 +372,7 @@ export function kontoraLifecycle() {
         case 'move': return this._lifecycleMoveStatuses(ticket).includes(command.status);
         case 'start': return this._lifecycleActionID(ticket) === 'start';
         case 'queue-saved': return this._lifecycleCanQueueSaved(ticket);
-        case 'retry': return !ticket.graph_execution?.at_end && ((!ticket.kontora && !this.executionActive(ticket)) || this._lifecycleActionID(ticket) === 'retry') &&
+        case 'retry': return !ticket.graph_execution?.at_end && ((!ticket.kaban && !this.executionActive(ticket)) || this._lifecycleActionID(ticket) === 'retry') &&
           (!this.workflowWaiting?.(ticket) || ticket.graph_execution.wait.disarmed);
         case 'pause': return this.executionActive(ticket) || this.workflowWaiting?.(ticket);
         case 'skip': return this.canSkipStage(ticket);
@@ -696,7 +696,7 @@ export function kontoraLifecycle() {
       try {
         const options = { method };
         if (body !== undefined) { options.headers = { 'Content-Type': 'application/json' }; options.body = JSON.stringify(body); }
-        if (method === 'DELETE') options.headers = { 'X-Kontora-Confirm': 'delete-ticket-file' };
+        if (method === 'DELETE') options.headers = { 'X-Kaban-Confirm': 'delete-ticket-file' };
         const response = await fetch(this.ticketURL(key, endpoint ? '/' + endpoint : '', method), options);
         this.checkTicketWriteAuth?.(response);
         if (!response.ok) {

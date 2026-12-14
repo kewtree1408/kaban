@@ -6,9 +6,9 @@ import (
 	"maps"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 func (d *Daemon) runCheckNode(ctx context.Context, cfg *config.Config, t *ticket.Ticket, node config.WorkflowNode, rec *executionRecord, path, worktree string) agentRun {

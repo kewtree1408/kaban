@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/compaction"
+	"github.com/kewtree1408/kaban/internal/compaction"
 )
 
 // CompactionReport holds the values rendered by the estimator command.

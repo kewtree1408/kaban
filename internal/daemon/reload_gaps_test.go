@@ -14,11 +14,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestReload_SaveRawConfig(t *testing.T) {
@@ -232,7 +232,7 @@ func TestReload_SaveRawConfig_ReloadFailure(t *testing.T) {
 			require.NoError(t, readErr)
 			assert.Equal(t, updated, string(onDisk))
 			assert.Same(t, before, d.config(), "reload failure must not publish the saved configuration")
-			assert.Equal(t, "kontora", d.config().BranchPrefix)
+			assert.Equal(t, "kaban", d.config().BranchPrefix)
 			if mode == "symlink" {
 				target, readErr := os.Readlink(d.configPath)
 				require.NoError(t, readErr)
@@ -443,7 +443,7 @@ func TestReload_NotificationChannels(t *testing.T) {
 			d.observe(tkt, notify.OriginObserved)
 			secretEnv := ""
 			if mode == "failed secret" {
-				secretEnv = "KONTORA_TEST_RELOAD_MISSING_SECRET"
+				secretEnv = "KABAN_TEST_RELOAD_MISSING_SECRET"
 				t.Setenv(secretEnv, "")
 			}
 			h.writeConfig(t, content(b.URL, mode != "disable", secretEnv))

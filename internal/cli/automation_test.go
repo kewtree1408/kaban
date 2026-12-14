@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/cli/remote"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/cli/remote"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 const automationTestID = "aut-0123456789abcdef0123456789abcdef"
@@ -631,9 +631,9 @@ func TestWriteAutomationLogs(t *testing.T) {
 	var b bytes.Buffer
 	require.NoError(t, WriteAutomationLogs(&b, []automation.LogLine{
 		{At: time.Date(2026, time.November, 11, 14, 15, 16, 0, time.UTC), Source: "agent", Kind: "text", Text: "First\nSecond"},
-		{Source: "kontora", Kind: "lifecycle", Text: "stopping"},
+		{Source: "kaban", Kind: "lifecycle", Text: "stopping"},
 	}))
-	require.Equal(t, "2026-11-11T14:15:16Z [agent] [text] First\nSecond\nunknown [kontora] [lifecycle] stopping\n", b.String())
+	require.Equal(t, "2026-11-11T14:15:16Z [agent] [text] First\nSecond\nunknown [kaban] [lifecycle] stopping\n", b.String())
 	b.Reset()
 	require.NoError(t, WriteAutomationLogs(&b, nil))
 	require.Empty(t, b.String())

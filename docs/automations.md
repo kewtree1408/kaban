@@ -6,7 +6,7 @@ Automations share the daemon's agent capacity with tickets. They work with `auto
 
 ## Creating and controlling an automation
 
-Open Automations in the dashboard, use `kontora automation`, or edit `automations:` in the daemon's YAML configuration.
+Open Automations in the dashboard, use `kaban automation`, or edit `automations:` in the daemon's YAML configuration.
 The CLI, dashboard, and [HTTP API](api.md#automations) write the same configuration file through the daemon.
 Omitting `enabled` in YAML or API requests leaves automatic runs disabled. The CLI also defaults to disabled.
 Review the schedule preview, event triggers, and agent permissions before enabling automatic runs.
@@ -19,17 +19,17 @@ Duplicate creates a separate definition. Delete removes the configuration entry 
 Pause disables scheduled runs and event triggers. It does not cancel accepted runs.
 Run now also works while paused. Stop targets a specific run, including a queued run.
 Resume does not replay missed schedule slots or events.
-Use `kontora attach <automation-id>` for the current terminal. Attachment is read-only unless you select read-write mode.
+Use `kaban attach <automation-id>` for the current terminal. Attachment is read-only unless you select read-write mode.
 
 Prompts do not enforce permissions. For example, “do not edit files” does not make an agent read-only.
 Configure the agent's permissions for the task.
 
 ## CLI workflows
 
-All `kontora automation` commands use the daemon API, including local reads and schedule preview. There is no offline storage fallback.
+All `kaban automation` commands use the daemon API, including local reads and schedule preview. There is no offline storage fallback.
 Use `--url URL` to select a remote daemon without local configuration. `--path` names a repository on the daemon host.
 Each child accepts `--config`, `--url`, `--token`, and `--operator-token`.
-Credentials default to `KONTORA_TOKEN` and `KONTORA_OPERATOR_TOKEN`; HTTP and terminal connections send both independently.
+Credentials default to `KABAN_TOKEN` and `KABAN_OPERATOR_TOKEN`; HTTP and terminal connections send both independently.
 Parent and child help work without configuration or a daemon.
 
 References accept full automation IDs or exact configuration keys only. Display names and abbreviated IDs are not accepted.
@@ -37,16 +37,16 @@ Keys resolve from active definitions. After deletion, use the original full ID t
 A new definition with the same key has a different ID.
 
 ```bash
-kontora automation preview --schedule '0 9 * * 1-5' --timezone Europe/Berlin
-kontora automation new --name 'Morning report' --key morning-report \
+kaban automation preview --schedule '0 9 * * 1-5' --timezone Europe/Berlin
+kaban automation new --name 'Morning report' --key morning-report \
   --prompt-file ./report.md --path /srv/projects/app --agent claude \
   --schedule '0 9 * * 1-5' --timezone Europe/Berlin
-kontora automation ls --state paused --query report
-kontora automation view morning-report
-kontora automation update morning-report --model '' --enabled=false
-kontora automation duplicate morning-report --name 'Report experiment'
-kontora automation resume morning-report
-kontora automation pause morning-report
+kaban automation ls --state paused --query report
+kaban automation view morning-report
+kaban automation update morning-report --model '' --enabled=false
+kaban automation duplicate morning-report --name 'Report experiment'
+kaban automation resume morning-report
+kaban automation pause morning-report
 ```
 
 Creation and duplication disable automatic runs by default. `--enabled` enables them; `--enabled=false` sets false explicitly.
@@ -55,13 +55,13 @@ Update, delete, pause, and resume use revision checks. `--revision N` supplies a
 A conflict fails without an automatic retry. Inspect the current definition before repeating a mutation.
 
 ```bash
-kontora automation run morning-report
-kontora automation runs morning-report --offset 0 --limit 20
-kontora automation logs morning-report --run 1 --raw
-kontora automation terminal morning-report --run 1 --json
-kontora automation attach morning-report --run 1
-kontora automation stop morning-report --run 1
-kontora automation delete morning-report --yes
+kaban automation run morning-report
+kaban automation runs morning-report --offset 0 --limit 20
+kaban automation logs morning-report --run 1 --raw
+kaban automation terminal morning-report --run 1 --json
+kaban automation attach morning-report --run 1
+kaban automation stop morning-report --run 1
+kaban automation delete morning-report --yes
 ```
 
 Stop, logs, and terminal inspection require an exact positive run number. Attach selects the current run unless `--run N` is supplied.
@@ -122,25 +122,25 @@ Revision checks and conditional writes refuse stale edits rather than overwrite 
 ## Attach a bot
 
 Select a bot in the automation editor, set `bot_id: scout` in the YAML, or run
-`kontora automation update morning-report --bot-id scout`. The automation keeps
+`kaban automation update morning-report --bot-id scout`. The automation keeps
 its own agent, repository, prompt, and schedule. Each accepted run receives a
 copy of the bot's brief and current learned notes. Edits affect later runs.
 Custom launchers for attached runs must read the prompt from standard input.
 
 Attaching a bot does not grant board writes. Enable **Allow unattended board
 changes** or set `unattended: true` on the attached definition. From the CLI, run
-`kontora automation update morning-report --unattended=true` after attaching the
+`kaban automation update morning-report --unattended=true` after attaching the
 bot. A duplicate or a changed attachment starts without a grant. Removing the
 grant denies subsequent bot tool writes from already running jobs. Editing the
 definition also invalidates its running jobs' grant. The grant limits bot tools.
 It does not restrict what the agent process can access on the host. A skipped
 slot does not run an agent.
 
-A run can use `kontora bot-tool` to call the board. It can read its frozen notes,
+A run can use `kaban bot-tool` to call the board. It can read its frozen notes,
 but cannot change them. To record a question, use:
 
 ```sh
-kontora bot-tool question.submit '{"text":"Which branch should I report on?"}'
+kaban bot-tool question.submit '{"text":"Which branch should I report on?"}'
 ```
 
 If you omit `--request-id`, the command prints one to standard error before
@@ -185,7 +185,7 @@ For a one-time ticket delay, use [`scheduled_at`](tickets.md#scheduled-pickup) i
 
 ## Event triggers
 
-Use `on` to start an enabled automation when Kontora observes a ticket lifecycle event. A schedule is optional. In this example, `path` sets the repository for the run.
+Use `on` to start an enabled automation when Kaban observes a ticket lifecycle event. A schedule is optional. In this example, `path` sets the repository for the run.
 It does not filter events, so the report runs for matching tickets from any project.
 
 ```yaml
@@ -211,9 +211,9 @@ Each definition accepts up to 16 triggers:
 
 | `event` | When it matches |
 |---------|-----------------|
-| `ticket_created` | Kontora first observes a ticket after startup. Existing tickets do not trigger runs during startup. |
-| `status_changed` | Kontora observes a change to a ticket's status. |
-| `worktree_removed` | Kontora removes a ticket's worktree. |
+| `ticket_created` | Kaban first observes a ticket after startup. Existing tickets do not trigger runs during startup. |
+| `status_changed` | Kaban observes a change to a ticket's status. |
+| `worktree_removed` | Kaban removes a ticket's worktree. |
 
 Use `from` and `to` only with `status_changed`. Each is a list of known statuses and matches any status in that list.
 Omitting a list leaves that side of the change unrestricted. Set `project` to match only events from one configured project.
@@ -240,7 +240,7 @@ Uncertain termination blocks another launch, even after an overlap policy change
 ## Workspaces, prompts, and results
 
 `workspace: worktree` creates a fresh worktree at the repository's current commit.
-The branch is `auto/<key>-<n>`. Kontora removes a clean, unchanged worktree after the run.
+The branch is `auto/<key>-<n>`. Kaban removes a clean, unchanged worktree after the run.
 Worktrees with commits or uncommitted changes remain available for inspection.
 `workspace: repo` runs directly in the repository checkout. Its changes remain there.
 Automation hooks receive automation and run identities without a synthetic ticket identity.
@@ -263,7 +263,7 @@ Ticket and epic template contexts are not available.
 A run freezes its definition, agent command, environment, hooks, timeout, and workspace paths when accepted.
 Later configuration changes apply to new runs.
 
-The agent must publish an explicit result with `kontora result --input-file <absolute-json-file> <automation-id>`.
+The agent must publish an explicit result with `kaban result --input-file <absolute-json-file> <automation-id>`.
 The JSON contains `outcome` (`complete` or `blocked`), `summary`, and `next_step` when blocked.
 A zero process exit alone is not completion. Missing or invalid results, blocked results, nonzero exits, and timeouts produce failed runs.
 Cancellation before a queued run starts produces `skipped`. Cancellation after execution starts, including during preparation, produces `failed` once termination is confirmed.
@@ -281,11 +281,11 @@ The API and CLI JSON output also expose retained run input. Do not put secrets i
 Cost is nullable. Missing usage or pricing is unknown, not zero.
 Definition statistics report priced and tracked runs so partial spend coverage remains visible.
 
-Structured logs combine Kontora lifecycle events with agent text and tool activity.
-Download raw logs from run history or use `kontora automation logs REF --run N --raw`.
+Structured logs combine Kaban lifecycle events with agent text and tool activity.
+Download raw logs from run history or use `kaban automation logs REF --run N --raw`.
 The server resolves the live terminal target; clients cannot select arbitrary sessions.
 
-At restart, Kontora inspects unfinished runs and their saved terminal identities.
+At restart, Kaban inspects unfinished runs and their saved terminal identities.
 Interrupted execution is not automatically launched again. Uncertain termination remains `recovery_required` and blocks overlap.
 Use Stop to request termination, then check the run phase and outcome. Do not
 remove state files to bypass the block.
@@ -298,10 +298,10 @@ Automations cannot guarantee exactly-once external effects.
 Definitions live in the daemon's YAML configuration. Runtime state is machine-local and scoped to that configuration path:
 
 ```text
-~/.kontora/automations/<scope-hash>/state.json
+~/.kaban/automations/<scope-hash>/state.json
 ```
 
-`KONTORA_AUTOMATIONS_ROOT` overrides the state root. Keep it stable across restarts.
+`KABAN_AUTOMATIONS_ROOT` overrides the state root. Keep it stable across restarts.
 A daemon without a configuration path falls back to its primary ticket directory as the scope.
 One local daemon owns a scope's lock. A separate lock protects the automation log namespace from another owner.
 Lock contention or invalid snapshots makes Automations unavailable without disabling ordinary tickets.

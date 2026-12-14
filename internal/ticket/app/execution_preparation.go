@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 // PreparedExecutionSettings contains Git identities resolved outside a mutation

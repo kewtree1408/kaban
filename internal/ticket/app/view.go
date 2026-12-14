@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // View is the domain-level projection of a ticket.
@@ -21,7 +21,7 @@ type View struct {
 	Title           string
 	Status          string
 	ExecutionActive bool
-	Kontora         bool
+	Kaban           bool
 	Stage           string
 	Pipeline        string
 	Template        string
@@ -443,7 +443,7 @@ func ResolveViewAgent(cfg *config.Config, t *ticket.Ticket) string {
 			}
 			return cfg.DefaultAgent
 		}
-	} else if t.Kontora && t.Pipeline == "" && !t.IsPassiveEpic() {
+	} else if t.Kaban && t.Pipeline == "" && !t.IsPassiveEpic() {
 		return cfg.DefaultAgent
 	}
 	return ""
@@ -463,7 +463,7 @@ func BuildView(cfg *config.Config, t *ticket.Ticket, detail bool) View {
 		Title:           t.Title(),
 		Status:          string(t.Status),
 		ExecutionActive: t.IsRunning() && !t.IsPassiveEpic(),
-		Kontora:         t.Kontora,
+		Kaban:           t.Kaban,
 		Stage:           t.Stage,
 		Pipeline:        t.Pipeline,
 		Template:        t.Template,
@@ -513,7 +513,7 @@ func BuildView(cfg *config.Config, t *ticket.Ticket, detail bool) View {
 	}
 	// A passive epic gets neither the default agent nor a stage ribbon: it has no
 	// pipeline because it is not work, not because its pipeline is implied.
-	if t.Kontora && t.Pipeline == "" && len(v.Stages) == 0 && !t.IsPassiveEpic() {
+	if t.Kaban && t.Pipeline == "" && len(v.Stages) == 0 && !t.IsPassiveEpic() {
 		v.Stages = []string{"default"}
 		if t.IsAgentEpic() {
 			v.Stage = "default"

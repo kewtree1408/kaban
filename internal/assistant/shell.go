@@ -65,7 +65,7 @@ func classifyCall(call *syntax.CallExpr) Decision {
 		return DecisionUnknown
 	}
 	// Only the installed command found on the trusted PATH gets verb-based approval.
-	if binary, ok := staticWord(call.Args[0]); !ok || binary != "kontora" {
+	if binary, ok := staticWord(call.Args[0]); !ok || binary != "kaban" {
 		return DecisionUnknown
 	}
 	fields := make([]string, len(call.Args)-1)
@@ -98,9 +98,9 @@ func classifyCall(call *syntax.CallExpr) Decision {
 		default:
 			return DecisionUnknown
 		}
-	case kontoraReadVerbs[verb]:
+	case kabanReadVerbs[verb]:
 		return DecisionRead
-	case kontoraWriteVerbs[verb]:
+	case kabanWriteVerbs[verb]:
 		return DecisionWrite
 	default:
 		return DecisionUnknown

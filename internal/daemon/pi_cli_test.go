@@ -14,13 +14,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/assistant"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/headless"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/tmux"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/assistant"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/headless"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestPiTmuxArgs(t *testing.T) {
@@ -45,13 +45,13 @@ func TestPiTmuxArgs(t *testing.T) {
 	}
 }
 
-// KONTORA_PI_TEST_BIN points to node_modules/.bin/pi under a temporary npm prefix.
+// KABAN_PI_TEST_BIN points to node_modules/.bin/pi under a temporary npm prefix.
 // The only provider is a local extension that returns scripted responses in-process.
 func piCLIFixture(t *testing.T) (agent config.Agent, dir string, env map[string]string) {
 	t.Helper()
-	bin := os.Getenv("KONTORA_PI_TEST_BIN")
+	bin := os.Getenv("KABAN_PI_TEST_BIN")
 	if bin == "" {
-		t.Skip("set KONTORA_PI_TEST_BIN to an isolated Pi CLI installation")
+		t.Skip("set KABAN_PI_TEST_BIN to an isolated Pi CLI installation")
 	}
 	require.Equal(t, "pi", filepath.Base(bin))
 	require.True(t, filepath.IsAbs(bin))
@@ -75,7 +75,7 @@ func offlinePiProvider(t *testing.T) string {
 	return provider
 }
 
-const piFixtureModel = "kontora-fixture/offline"
+const piFixtureModel = "kaban-fixture/offline"
 const piFixtureReply = "Offline reply with Unicode: 雪\u2028next line."
 
 func TestPiInstalledCLI(t *testing.T) {
@@ -85,13 +85,13 @@ func TestPiInstalledCLI(t *testing.T) {
 		version := piCLIVersion(t, agent.Binary, dir, env)
 		t.Logf("Pi %s", version)
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "fixture.txt"), []byte("offline input\n"), 0o600))
-		gateEnv := map[string]string{assistantURLEnv: "https://kontora.invalid", assistantThreadEnv: "offline-thread"}
+		gateEnv := map[string]string{assistantURLEnv: "https://kaban.invalid", assistantThreadEnv: "offline-thread"}
 		gateFile := filepath.Join(dir, "assistant-gate.mjs")
 		require.NoError(t, os.WriteFile(gateFile, []byte(renderAssistantExtension(gateEnv, "offline-nonce")), 0o600))
 		sessionDir := filepath.Join(dir, "sessions")
 		spec := assistant.TurnSpec{Prompt: "Read the fixture.", SessionID: "offline-thread", SessionDir: sessionDir, GateFile: gateFile, Stream: true}
 
-		env["KONTORA_PI_TEST_CASE"] = "assistant"
+		env["KABAN_PI_TEST_CASE"] = "assistant"
 		text, tools, failure := runPiFixtureTurn(t, agent, dir, env, spec)
 		require.NoError(t, failure)
 		assert.Equal(t, piFixtureReply, text)
@@ -115,7 +115,7 @@ func TestPiInstalledCLI(t *testing.T) {
 		}
 		assert.Equal(t, logfmt.Usage{Input: 40, Output: 20, CacheCreate: 6, CacheRead: wantCacheRead}, tape.Totals)
 
-		env["KONTORA_PI_TEST_CASE"] = "resume"
+		env["KABAN_PI_TEST_CASE"] = "resume"
 		spec.Prompt, spec.Resume = "Continue the same session.", true
 		text, tools, failure = runPiFixtureTurn(t, agent, dir, env, spec)
 		require.NoError(t, failure)
@@ -125,7 +125,7 @@ func TestPiInstalledCLI(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, sessionFile, resumed)
 
-		env["KONTORA_PI_TEST_CASE"] = "length"
+		env["KABAN_PI_TEST_CASE"] = "length"
 		spec.Prompt = "Return a truncated response."
 		text, _, failure = runPiFixtureTurn(t, agent, dir, env, spec)
 		require.ErrorContains(t, failure, "the model reached its output token limit")
@@ -137,12 +137,12 @@ func TestPiInstalledCLI(t *testing.T) {
 		if piCLIVersion(t, agent.Binary, dir, env) == "0.84.4" {
 			t.Skip("Pi 0.84.4 lacks the bot's context_with_system hook and --no-mcp flag")
 		}
-		env["KONTORA_PI_TEST_CASE"] = "bot"
-		env["KONTORA_BOT_URL"] = "https://kontora.invalid"
-		env["KONTORA_BOT_TOKEN"] = "offline-token"
-		env["KONTORA_BOT_CONTEXT_FILE"] = filepath.Join(dir, "context.txt")
+		env["KABAN_PI_TEST_CASE"] = "bot"
+		env["KABAN_BOT_URL"] = "https://kaban.invalid"
+		env["KABAN_BOT_TOKEN"] = "offline-token"
+		env["KABAN_BOT_CONTEXT_FILE"] = filepath.Join(dir, "context.txt")
 		const private = "offline private bot context"
-		require.NoError(t, os.WriteFile(env["KONTORA_BOT_CONTEXT_FILE"], []byte(private), 0o600))
+		require.NoError(t, os.WriteFile(env["KABAN_BOT_CONTEXT_FILE"], []byte(private), 0o600))
 		toolFile, err := writeBotChatToolFile(config.AgentKindPi, env)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = os.Remove(toolFile) })
@@ -201,7 +201,7 @@ func TestPiInstalledPlanner(t *testing.T) {
 	}
 	adapter := headless.Adapter{Runner: func(ctx context.Context, in headless.Invocation) (headless.ProcessResult, error) {
 		in.Args = append([]string{"-e", offlinePiProvider(t)}, in.Args...)
-		in.Env = append(in.Env, "KONTORA_PI_TEST_CASE=planner")
+		in.Env = append(in.Env, "KABAN_PI_TEST_CASE=planner")
 		return headless.DirectRunner(ctx, in)
 	}}
 	const decision = `{"version":1,"turn_id":"turn-1","snapshot_id":"snapshot-1","actions":[]}`
@@ -218,7 +218,7 @@ func TestPiInstalledTodayBriefing(t *testing.T) {
 	agent, _, env := piCLIFixture(t)
 	d := todayBriefingTestDaemon(t, func(ctx context.Context, in headless.Invocation) (headless.ProcessResult, error) {
 		in.Args = append([]string{"-e", offlinePiProvider(t)}, in.Args...)
-		in.Env = append(in.Env, "KONTORA_PI_TEST_CASE=today", "PATH="+env["PATH"])
+		in.Env = append(in.Env, "KABAN_PI_TEST_CASE=today", "PATH="+env["PATH"])
 		return headless.DirectRunner(ctx, in)
 	})
 	d.agentLookup = func(string) (string, error) { return agent.Binary, nil }
@@ -244,7 +244,7 @@ func TestPiInstalledTmux(t *testing.T) {
 	out, err := start.CombinedOutput()
 	require.NoError(t, err, "%s", out)
 
-	env["KONTORA_PI_TEST_CASE"] = "tmux"
+	env["KABAN_PI_TEST_CASE"] = "tmux"
 	sessionDir := filepath.Join(dir, "sessions")
 	args := append(agent.ArgsWith(piFixtureModel, ""), "--session-dir", sessionDir, "Show the fixture transcript.")
 	p := RunnerParams{Binary: agent.Binary, Args: args, Dir: dir, SessionName: "offline", TicketID: "pi-fixture",

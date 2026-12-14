@@ -18,7 +18,7 @@ func TestPagerCommand(t *testing.T) {
 
 	cases := []struct {
 		name     string
-		kontora  string
+		kaban    string
 		ticket   string
 		pager    string
 		cfgPager string
@@ -28,8 +28,8 @@ func TestPagerCommand(t *testing.T) {
 		{"config only", unset, unset, unset, "glow -p", "glow -p"},
 		{"PAGER beats config", unset, unset, "less", "glow", "less"},
 		{"TICKET_PAGER beats PAGER", unset, "glow -p", "less", "", "glow -p"},
-		{"KONTORA_PAGER beats both", "bat", "glow -p", "less", "", "bat"},
-		{"blank KONTORA_PAGER turns paging off", "", "glow -p", "less", "glow", ""},
+		{"KABAN_PAGER beats both", "bat", "glow -p", "less", "", "bat"},
+		{"blank KABAN_PAGER turns paging off", "", "glow -p", "less", "glow", ""},
 		{"whitespace turns paging off", "   ", "glow -p", "less", "glow", ""},
 		{"args survive whole", "glow -p -w 100", unset, unset, "", "glow -p -w 100"},
 	}
@@ -38,7 +38,7 @@ func TestPagerCommand(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Every var is always handled, so an exported value cannot leak in.
 			for name, v := range map[string]string{
-				PagerEnvVar:       tc.kontora,
+				PagerEnvVar:       tc.kaban,
 				TicketPagerEnvVar: tc.ticket,
 				"PAGER":           tc.pager,
 			} {
@@ -121,7 +121,7 @@ func TestPageSpawns(t *testing.T) {
 			name:  "pager exits non-zero",
 			body:  `cat > "$1"; exit 3`,
 			write: "paged output",
-			// The output already arrived; the pager's status is not kontora's.
+			// The output already arrived; the pager's status is not kaban's.
 			wantFile: "paged output",
 		},
 		{

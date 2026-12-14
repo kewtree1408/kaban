@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/process"
 )
 
 func TestInspectWindowIdentityEmptyServer(t *testing.T) {

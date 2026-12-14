@@ -16,10 +16,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/assistant"
-	"github.com/worksonmyai/kontora/internal/bot"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/assistant"
+	"github.com/kewtree1408/kaban/internal/bot"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestBotChatScopedAdmission(t *testing.T) {
@@ -35,10 +35,10 @@ func TestBotChatScopedAdmission(t *testing.T) {
 		"scout": {Name: "Scout", Brief: "Operator brief", Agent: "bot-runtime"},
 		"other": {Name: "Other", Brief: "Other brief", Agent: "bot-runtime"},
 	}
-	t.Setenv("KONTORA_TOKEN", webToken)
+	t.Setenv("KABAN_TOKEN", webToken)
 	t.Setenv("LEGACY_TOKEN_ALIAS", webToken)
-	t.Setenv("KONTORA_CONFIG", "/secret/board/config.yaml")
-	t.Setenv("KONTORA_ASSISTANT_NONCE", "ordinary-nonce")
+	t.Setenv("KABAN_CONFIG", "/secret/board/config.yaml")
+	t.Setenv("KABAN_ASSISTANT_NONCE", "ordinary-nonce")
 
 	runtimeReady := make(chan TurnParams, 1)
 	unblock := make(chan struct{})
@@ -95,17 +95,17 @@ func TestBotChatScopedAdmission(t *testing.T) {
 	require.Equal(t, "original-model", flagValue(p.Args, "--model"))
 	require.Equal(t, "high", flagValue(p.Args, "--thinking"))
 	require.Contains(t, p.Args, "--no-tools")
-	privateContextPath := p.Env["KONTORA_BOT_CONTEXT_FILE"]
+	privateContextPath := p.Env["KABAN_BOT_CONTEXT_FILE"]
 	privateContext, err := os.ReadFile(privateContextPath)
 	require.NoError(t, err)
 	require.Contains(t, string(privateContext), "private learned rule")
-	require.Empty(t, p.Env["KONTORA_TOKEN"])
+	require.Empty(t, p.Env["KABAN_TOKEN"])
 	require.Contains(t, p.Env, "LEGACY_TOKEN_ALIAS")
 	require.Empty(t, p.Env["LEGACY_TOKEN_ALIAS"])
-	require.Empty(t, p.Env["KONTORA_URL"])
-	require.Empty(t, p.Env["KONTORA_CONFIG"])
+	require.Empty(t, p.Env["KABAN_URL"])
+	require.Empty(t, p.Env["KABAN_CONFIG"])
 	require.Empty(t, p.Env[assistantNonceEnv])
-	require.True(t, d.CheckBotToken(p.Env["KONTORA_BOT_TOKEN"]))
+	require.True(t, d.CheckBotToken(p.Env["KABAN_BOT_TOKEN"]))
 	rows, err := d.ListBots()
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
@@ -131,7 +131,7 @@ func TestBotChatScopedAdmission(t *testing.T) {
 	require.False(t, rows[1].Running)
 	require.False(t, rows[1].ChatRunning)
 	require.NoFileExists(t, privateContextPath)
-	require.False(t, d.CheckBotToken(p.Env["KONTORA_BOT_TOKEN"]))
+	require.False(t, d.CheckBotToken(p.Env["KABAN_BOT_TOKEN"]))
 	turns, err := store.Turns(created.ID)
 	require.NoError(t, err)
 	require.Len(t, turns, 1)
@@ -247,13 +247,13 @@ func TestBotChatRuntimeEditKeepsTranscript(t *testing.T) {
 
 func TestClaudeBotMCPConfig(t *testing.T) {
 	file, err := writeBotChatToolFile(config.AgentKindClaude, map[string]string{
-		"KONTORA_BOT_URL": "http://127.0.0.1:1234", "KONTORA_BOT_TOKEN": "scoped-token", "KONTORA_TOKEN": "operator-token",
+		"KABAN_BOT_URL": "http://127.0.0.1:1234", "KABAN_BOT_TOKEN": "scoped-token", "KABAN_TOKEN": "operator-token",
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.Remove(file) })
 	data, err := os.ReadFile(file)
 	require.NoError(t, err)
-	require.JSONEq(t, `{"mcpServers":{"kontora":{"type":"http","url":"http://127.0.0.1:1234/api/bot-mcp","headers":{"Authorization":"Bearer scoped-token"}}}}`, string(data))
+	require.JSONEq(t, `{"mcpServers":{"kaban":{"type":"http","url":"http://127.0.0.1:1234/api/bot-mcp","headers":{"Authorization":"Bearer scoped-token"}}}}`, string(data))
 	info, err := os.Stat(file)
 	require.NoError(t, err)
 	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
@@ -283,7 +283,7 @@ func TestPiBotExtensionActionContract(t *testing.T) {
 	file, err := writeBotChatToolFile(config.AgentKindPi, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.Remove(file) })
-	promptFile, err := writeTempFile("kontora-bot-test-context-*.txt", "private notes")
+	promptFile, err := writeTempFile("kaban-bot-test-context-*.txt", "private notes")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.Remove(promptFile) })
 	source, err := os.ReadFile(file)
@@ -297,12 +297,12 @@ let tool, active;
 const events = {};
 configure({on: (name, fn) => { events[name] = fn }, registerTool: t => { tool = t }, setActiveTools: names => { active = names }});
 assert.equal(events.tool_call, undefined);
-assert.equal(tool.name, 'kontora_action');
+assert.equal(tool.name, 'kaban_action');
 events.session_start();
-assert.deepEqual(active, ['kontora_action']);
+assert.deepEqual(active, ['kaban_action']);
 const original = {role: 'system', content: 'brief'};
 const {messages} = events.context_with_system({messages: [original]});
-assert.equal(messages[0].sections.kontora_bot_context, 'private notes');
+assert.equal(messages[0].sections.kaban_bot_context, 'private notes');
 assert.equal(original.sections, undefined);
 const result = await tool.execute('id', {name:'ticket.queue', request_id:'req-1', arguments:'{"id":"test-123"}'});
 assert.equal(result.isError, true);
@@ -311,7 +311,7 @@ assert.match(result.content[0].text, /operator skipped/);
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, node, "--input-type=module", "-e", script)
-	cmd.Env = []string{"KONTORA_BOT_URL=" + srv.URL, "KONTORA_BOT_TOKEN=scoped-test", "KONTORA_BOT_CONTEXT_FILE=" + promptFile}
+	cmd.Env = []string{"KABAN_BOT_URL=" + srv.URL, "KABAN_BOT_TOKEN=scoped-test", "KABAN_BOT_CONTEXT_FILE=" + promptFile}
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", out)
 	select {

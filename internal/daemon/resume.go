@@ -9,14 +9,14 @@ import (
 	"slices"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
-// Agent kinds Kontora knows how to resume. Any other agent always starts a new
+// Agent kinds Kaban knows how to resume. Any other agent always starts a new
 // conversation, because its resume flags are unknown.
 // The values are the config package's kind names because they are persisted in
 // resume records: reusing them keeps an old record readable.
@@ -37,7 +37,7 @@ const (
 type resumeRecord = session.Record
 
 // resumeAgentKind reports which resume flags apply to an agent, or "" when
-// Kontora cannot resume it. An agent with `resume: false` is never resumable.
+// Kaban cannot resume it. An agent with `resume: false` is never resumable.
 func resumeAgentKind(agentCfg config.Agent) string {
 	if agentCfg.Resume != nil && !*agentCfg.Resume {
 		return ""
@@ -70,7 +70,7 @@ func piSessionDir(cfg *config.Config, ticketID, stageName string) string {
 
 // runSessionRef names the session JSONL a finished run wrote, in the
 // machine-independent form ticket history stores: the Claude session UUID
-// Kontora minted, or the pi session file's path relative to the ticket's log
+// Kaban minted, or the pi session file's path relative to the ticket's log
 // directory. It returns two empty strings for an agent that writes neither.
 //
 // A Claude run records its ID whether or not the glob finds the file. A run
@@ -170,7 +170,7 @@ func (d *Daemon) promoteResumeRecord(p spawnAgentParams) {
 	from := resumeRecordPath(p.cfg, p.ticketID, p.stageName)
 	err := os.Rename(from, completedRecordPath(p.cfg, p.ticketID, p.stageName))
 	if err == nil || os.IsNotExist(err) {
-		// A missing record is the normal case for an agent Kontora cannot resume.
+		// A missing record is the normal case for an agent Kaban cannot resume.
 		return
 	}
 	// Only the annotation run reads the completed-session record, so losing it

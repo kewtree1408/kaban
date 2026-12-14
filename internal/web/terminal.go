@@ -15,7 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/creack/pty/v2"
 
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 const (
@@ -93,7 +93,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleRenderedTerminal(ctx context.Context, conn *websocket.Conn, id string, target tmux.WindowIdentity, cols, rows uint16, rw bool) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	view, err := createRenderedViewer(ctx, target, "kontora-view-", cols, rows)
+	view, err := createRenderedViewer(ctx, target, "kaban-view-", cols, rows)
 	if err != nil {
 		s.log.Error("linked session create failed", "err", err, "ticket", id)
 		conn.Close(websocket.StatusInternalError, "failed to create viewer session")

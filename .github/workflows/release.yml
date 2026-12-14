@@ -45,14 +45,14 @@ jobs:
 
       - name: Package binary
         run: |
-          cd dist/kontora_*/
-          tar czf ../../kontora_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz kontora
+          cd dist/kaban_*/
+          tar czf ../../kaban_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz kaban
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: kontora_${{ matrix.goos }}_${{ matrix.goarch }}
-          path: kontora_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz
+          name: kaban_${{ matrix.goos }}_${{ matrix.goarch }}
+          path: kaban_${{ matrix.goos }}_${{ matrix.goarch }}.tar.gz
 
   release:
     needs: build
@@ -120,8 +120,8 @@ jobs:
           TAG: ${{ github.ref_name }}
           REVISION: ${{ github.sha }}
         run: |
-          sed -i "s/tag: \"v[^\"]*\"/tag: \"${TAG}\"/" Formula/kontora.rb
-          sed -i "s/revision: \"[^\"]*\"/revision: \"${REVISION}\"/" Formula/kontora.rb
+          sed -i "s/tag: \"v[^\"]*\"/tag: \"${TAG}\"/" Formula/kaban.rb
+          sed -i "s/revision: \"[^\"]*\"/revision: \"${REVISION}\"/" Formula/kaban.rb
           # The section the release job generated from the tag. Inserting a
           # version the file already has is a no-op, so a re-run of this job
           # cannot duplicate it.
@@ -135,7 +135,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
-          git add Formula/kontora.rb CHANGELOG.md
+          git add Formula/kaban.rb CHANGELOG.md
           git diff --cached --quiet && exit 0
           BRANCH="update-formula-${TAG}"
           git push origin --delete "$BRANCH" 2>/dev/null || true

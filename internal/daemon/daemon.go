@@ -29,29 +29,29 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/noop"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/bot"
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/configload"
-	"github.com/worksonmyai/kontora/internal/event"
-	"github.com/worksonmyai/kontora/internal/hook"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/metrics"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/pipeline"
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/prompt"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
-	"github.com/worksonmyai/kontora/internal/tmux"
-	"github.com/worksonmyai/kontora/internal/watcher"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/bot"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/configload"
+	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/hook"
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/metrics"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/pipeline"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/prompt"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/watcher"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 const defaultPromptTemplate = "Work on this ticket: {{ .Ticket.ID }} — {{ .Ticket.Title }}\n\n{{ .Ticket.Description }}"
@@ -89,20 +89,20 @@ const defaultResumePrompt = "Your previous run on ticket {{ .Ticket.ID }} — {{
 // ones rejectSelfMove refuses, said here in the same terms so the refusal is not
 // a surprise the agent argues with.
 var defaultStageBrief = template.Must(template.New("stage-brief").Parse(
-	`You are running as stage "{{ .Stage }}" of Kontora ticket {{ .Ticket }}, in a
-git worktree Kontora created for it.
+	`You are running as stage "{{ .Stage }}" of Kaban ticket {{ .Ticket }}, in a
+git worktree Kaban created for it.
 
-Kontora decides the ticket's next status when you exit. Exit 0 when the stage's
+Kaban decides the ticket's next status when you exit. Exit 0 when the stage's
 work is done and non-zero when it is not; the pipeline reads that and moves the
 ticket itself.
 
-Do not set the status yourself. The kontora verbs done, cancel, move, pause,
+Do not set the status yourself. The kaban verbs done, cancel, move, pause,
 retry, skip, set-stage and schedule are refused on {{ .Ticket }} while you are
 its stage, and editing the ticket file by hand races the daemon, which owns it.
 
 Record what you did using the shared handoff instructions in the run prompt.
-Run "kontora skills list" for the reference topics and
-"kontora skills show <topic>" for one.`))
+Run "kaban skills list" for the reference topics and
+"kaban skills show <topic>" for one.`))
 
 // stageBrief renders the brief one run is given. An override replaces it whole
 // and is used verbatim: a user who writes their own brief has said what they
@@ -340,7 +340,7 @@ func WithPocketIDConfig(path string) Option {
 // fn to the starting config and every reload applies it again, so the running
 // config and a freshly loaded one never disagree about a flag.
 //
-// `kontora start --address` and `--port` set fields that are never written to
+// `kaban start --address` and `--port` set fields that are never written to
 // the config file. Without this, a reload would drop them: the daemon would
 // keep serving on the flag's address, because the web listener is pinned, while
 // warning on every reload that the file says otherwise.
@@ -634,7 +634,7 @@ type Daemon struct {
 	botActions                sync.Map
 
 	// webAddr is the address the web server listens on, so an assistant turn
-	// can tell its agent where to send its own kontora calls. Empty until the
+	// can tell its agent where to send its own kaban calls. Empty until the
 	// server starts, and empty for a daemon running without one.
 	webAddr atomic.Pointer[string]
 
@@ -744,7 +744,7 @@ func New(cfg *config.Config, opts ...Option) *Daemon {
 		assistant:           newAssistantState(),
 		companion:           newCompanionState(),
 		automationWake:      make(chan struct{}, 1),
-		automationRoot:      os.Getenv("KONTORA_AUTOMATIONS_ROOT"),
+		automationRoot:      os.Getenv("KABAN_AUTOMATIONS_ROOT"),
 		stats:               newStatsCache(),
 	}
 	d.initialConfigRevision = time.Now().UnixMicro()
@@ -1185,7 +1185,7 @@ func (d *Daemon) initialScan(dir string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, t := range scanned {
-		if !t.Kontora || t.Status != ticket.StatusTodo {
+		if !t.Kaban || t.Status != ticket.StatusTodo {
 			continue
 		}
 		if len(d.blockersLocked(t)) == 0 {
@@ -1208,14 +1208,14 @@ func (d *Daemon) recoverInitialTicketLocked(cfg *config.Config, t *ticket.Ticket
 		if t.IsPassiveEpic() || (!t.IsRunning() && t.InvocationID == "" && (!started || t.GraphState != nil)) {
 			return
 		}
-		if !t.IsRunning() || !t.Kontora {
+		if !t.IsRunning() || !t.Kaban {
 			if d.journalRunner && inactiveLegacyRunCommitted(t) {
 				return
 			}
 			epicID, scopeErr := d.supervision(t, t.AnnotationReturnStatus != "")
 			if epicID == "" && scopeErr == nil {
 				// A legacy status override can be saved before the worker stops.
-				if d.journalRunner && (t.Kontora || t.ClaimedBy == d.instanceName) &&
+				if d.journalRunner && (t.Kaban || t.ClaimedBy == d.instanceName) &&
 					(t.Status == ticket.StatusPaused || t.Status == ticket.StatusTodo) {
 					d.confirmRecoveryTerminationLocked(t)
 				}
@@ -1362,7 +1362,7 @@ func (d *Daemon) adoptObservedTicket(t *ticket.Ticket, path string, observed os.
 	}
 
 	d.cancelChangedExecutionLocked(t)
-	if !t.Kontora {
+	if !t.Kaban {
 		return
 	}
 
@@ -1716,7 +1716,7 @@ func (d *Daemon) reconcileDependenciesLocked(id string) {
 			continue
 		}
 		t := ts.ticket
-		if !t.Kontora || t.Status != ticket.StatusTodo {
+		if !t.Kaban || t.Status != ticket.StatusTodo {
 			continue
 		}
 		if _, running := d.running[candidate]; running {
@@ -1771,7 +1771,7 @@ func (d *Daemon) enqueueLocked(t *ticket.Ticket, explicit bool) {
 }
 
 func (d *Daemon) enqueueReadyLocked(t *ticket.Ticket, explicit bool) {
-	if t == nil || !t.Kontora || d.checkTransferAdmissionLocked(t.ID) != nil || t.HasOwnershipMetadata() || ticket.CheckBoardControl(expandTilde(d.config().TicketsDir)) != nil {
+	if t == nil || !t.Kaban || d.checkTransferAdmissionLocked(t.ID) != nil || t.HasOwnershipMetadata() || ticket.CheckBoardControl(expandTilde(d.config().TicketsDir)) != nil {
 		return
 	}
 	// Passive epic statuses summarize children, not an execution request.
@@ -1835,8 +1835,8 @@ func (d *Daemon) claimablePickupLocked(ticketID string, log *slog.Logger, explic
 	if d.checkTransferAdmissionLocked(ticketID) != nil || ts.ticket.HasOwnershipMetadata() || ticket.CheckBoardControl(expandTilde(d.config().TicketsDir)) != nil {
 		return nil, false
 	}
-	// The ticket must still be managed by Kontora and in a state to process.
-	if !ts.ticket.Kontora || ts.ticket.Status != ticket.StatusTodo {
+	// The ticket must still be managed by Kaban and in a state to process.
+	if !ts.ticket.Kaban || ts.ticket.Status != ticket.StatusTodo {
 		return nil, false
 	}
 	if ts.ticket.IsPassiveEpic() {
@@ -2318,7 +2318,7 @@ type exitGuardParams struct {
 // whether this instance may still act on that exit. It is called again after
 // the stage_end hooks, because those run for as long as their timeout allows:
 // a user or another instance can move in that window, and a hook holding
-// KONTORA_TICKET_FILE can rewrite the file the daemon is about to write back.
+// KABAN_TICKET_FILE can rewrite the file the daemon is about to write back.
 func (d *Daemon) readTicketForExit(p exitGuardParams) (*ticket.Ticket, bool) {
 	t2, err := ticket.ParseFile(p.filePath)
 	if err != nil {
@@ -2444,7 +2444,7 @@ func (d *Daemon) handleAgentExit(ctx, taskCtx context.Context, p handleExitParam
 	}
 
 	// The hooks can take as long as their timeout allows, and one of them can
-	// write the ticket itself through KONTORA_TICKET_FILE, so the read the
+	// write the ticket itself through KABAN_TICKET_FILE, so the read the
 	// pipeline evaluates is taken after them.
 	t2, guardOK := d.readTicketForExit(guard)
 	if !guardOK {
@@ -2774,7 +2774,7 @@ type agentRun struct {
 	Effort string
 	// SessionKind and SessionRef locate the session JSONL this invocation
 	// wrote, in the form ticket history stores. Both are empty for an agent
-	// that writes no session Kontora can point at.
+	// that writes no session Kaban can point at.
 	SessionKind     string
 	SessionRef      string
 	RawLogID        string
@@ -3229,23 +3229,23 @@ func buildOperationalAppendix(taskID, filePath, wtPath string, isPipeline bool, 
 	fmt.Fprintf(&b, "- Ticket ID: %s\n", taskID)
 	fmt.Fprintf(&b, "- Ticket file: %s\n", filePath)
 	fmt.Fprintf(&b, "- Worktree: %s\n", wtPath)
-	fmt.Fprintf(&b, "- `kontora view %s` — prints ticket contents to stdout\n", taskID)
-	fmt.Fprintf(&b, "- `kontora view --last 5 %s` prints recent notes and any later sections\n", taskID)
-	fmt.Fprintf(&b, "- `kontora view --notes %s` prints only the notes, for a ticket too long to read at once\n", taskID)
+	fmt.Fprintf(&b, "- `kaban view %s` — prints ticket contents to stdout\n", taskID)
+	fmt.Fprintf(&b, "- `kaban view --last 5 %s` prints recent notes and any later sections\n", taskID)
+	fmt.Fprintf(&b, "- `kaban view --notes %s` prints only the notes, for a ticket too long to read at once\n", taskID)
 	b.WriteString("- Do not search $HOME for tickets or config; use the paths above.\n")
 	b.WriteString("\n## Handoff instructions\n")
-	b.WriteString("Prefer `kontora_note` and `kontora_summary` when available. These tools are bound to the current ticket; pass the text in their `text` field.\n")
+	b.WriteString("Prefer `kaban_note` and `kaban_summary` when available. These tools are bound to the current ticket; pass the text in their `text` field.\n")
 	b.WriteString("If native tools are unavailable, write the note and summary with your file-writing tool.\n")
 	b.WriteString("Use unique scratch paths outside the repository.\n")
 	b.WriteString("Replace the example paths below with those absolute paths, then submit each file through stdin:\n")
-	fmt.Fprintf(&b, "  kontora note %s < /absolute/path/note.md\n", taskID)
-	fmt.Fprintf(&b, "  kontora summary %s < /absolute/path/summary.txt\n", taskID)
+	fmt.Fprintf(&b, "  kaban note %s < /absolute/path/note.md\n", taskID)
+	fmt.Fprintf(&b, "  kaban summary %s < /absolute/path/summary.txt\n", taskID)
 	b.WriteString("Do not put payload text in shell arguments. Do not create these files with `echo`, `printf`, or other payload-bearing shell commands.\n")
-	fmt.Fprintf(&b, "If submission fails or lacks acknowledgement, read `kontora view %s` to check the outcome.\n", taskID)
+	fmt.Fprintf(&b, "If submission fails or lacks acknowledgement, read `kaban view %s` to check the outcome.\n", taskID)
 	b.WriteString("Do not retry blindly or switch transports automatically.\n")
 	b.WriteString("If the save remains unresolved, report the failure and stop dependent work.\n")
 	b.WriteString("\n## User clarifications\n")
-	fmt.Fprintf(&b, "Before asking clarification questions, read the current ticket with `kontora view %s`.\n", taskID)
+	fmt.Fprintf(&b, "Before asking clarification questions, read the current ticket with `kaban view %s`.\n", taskID)
 	b.WriteString("Reuse applicable recorded answers. Ask only about missing, conflicting, or changed requirements, or approval, access, or evidence you need to continue.\n")
 	b.WriteString("Immediately after receiving a user answer, save each question and its user answer together on the current ticket.\n")
 	b.WriteString("Preserve selected options and free-text details. Distinguish user answers from agent assumptions; do not substitute assumptions for answers.\n")
@@ -3268,10 +3268,10 @@ func buildOperationalAppendix(taskID, filePath, wtPath string, isPipeline bool, 
 		b.WriteString("2. Prepare a note listing changed files, decisions, test results, unresolved issues, and the next phase.\n")
 		b.WriteString("3. Submit a durable `phase-N:` note using the shared handoff instructions above.\n")
 		if checkpointKind == config.AgentKindClaude {
-			fmt.Fprintf(&b, "4. Only after the note succeeds, run `kontora phase-complete %s --completed \"<the phase that just finished>\" --next \"<the phase to begin next>\"`, then end your turn. Do not start the next phase yourself: kontora compacts the context if it needs to and then prompts you to continue.\n", taskID)
+			fmt.Fprintf(&b, "4. Only after the note succeeds, run `kaban phase-complete %s --completed \"<the phase that just finished>\" --next \"<the phase to begin next>\"`, then end your turn. Do not start the next phase yourself: kaban compacts the context if it needs to and then prompts you to continue.\n", taskID)
 			b.WriteString("Do not run the command after the final phase.\n")
 		} else {
-			b.WriteString("4. Only after the note succeeds, call `kontora_phase_complete` with `completed_phase` and `next_phase`.\n")
+			b.WriteString("4. Only after the note succeeds, call `kaban_phase_complete` with `completed_phase` and `next_phase`.\n")
 			b.WriteString("Do not call the tool after the final phase.\n")
 		}
 	}
@@ -3282,10 +3282,10 @@ func buildOperationalAppendix(taskID, filePath, wtPath string, isPipeline bool, 
 // For Claude agents, --settings configures Stop and Notification (idle_prompt)
 // to signal this launch's idle channel. PostCompact uses the separate optional
 // compactChannel. --session-id names the session JSONL log.
-// For pi agents it injects -e with the Kontora extension that handles clean
+// For pi agents it injects -e with the Kaban extension that handles clean
 // shutdown on agent_settled and, when checkpointEligible is true and the agent
 // carries a positive CheckpointCompactionTokens, registers the
-// kontora_phase_complete tool for phase-boundary compaction. A non-empty
+// kaban_phase_complete tool for phase-boundary compaction. A non-empty
 // waitFile also has it publish the marker the daemon polls while the agent is
 // blocked on a question tool.
 // A non-nil rec attaches the run to the session that record names instead of
@@ -3364,7 +3364,7 @@ func resumeCheckpointKind(p spawnAgentParams) string {
 }
 
 // checkpointKind reports which agent's phase-checkpoint protocol a run follows:
-// pi drives it from an extension, claude from the `kontora phase-complete`
+// pi drives it from an extension, claude from the `kaban phase-complete`
 // command and the daemon's idle decision point. It returns "" when the agent
 // has no positive threshold, or is one that carries no protocol at all.
 func checkpointKind(agentCfg config.Agent) string {
@@ -3415,19 +3415,19 @@ func (d *Daemon) buildRunnerParams(cfg *config.Config, agentCfg config.Agent, st
 // agentEnv merges the agent's environment over the top-level one. An agent entry
 // with an empty value unsets the variable rather than setting it to "".
 //
-// configPath is exported as KONTORA_CONFIG first, so the `kontora note` and
-// `kontora summary` calls the prompt asks for reach the same config the daemon
+// configPath is exported as KABAN_CONFIG first, so the `kaban note` and
+// `kaban summary` calls the prompt asks for reach the same config the daemon
 // runs on. Without it they re-derive a path from the worktree and $HOME, which
 // is the wrong file whenever the daemon was started with --config. A user who
 // sets the variable in their own environment config still wins.
 //
 // The resolved tickets dir is exported for the same reason one step further on:
 // the config file alone does not say which store the daemon settled on once
-// KONTORA_TICKETS_DIR or --tickets-dir has had its say, so an agent that only
+// KABAN_TICKETS_DIR or --tickets-dir has had its say, so an agent that only
 // read the file would write into the wrong one.
 //
 // agentName, stageName and ticketID are exported for the same reason again: an
-// agent's own `kontora note` has no other way to learn which name it is running
+// agent's own `kaban note` has no other way to learn which name it is running
 // as, and a note it signs with that name is what tells a reader an agent wrote
 // it. The ticket ID additionally lets the CLI refuse a lifecycle command aimed
 // at the ticket the calling process is a stage of, which the daemon would read
@@ -3650,7 +3650,7 @@ func stageRunIndex(t *ticket.Ticket, stageName string) int {
 	return n
 }
 
-// appendSystemNote writes one of the daemon's own notes, signed kontora. A note
+// appendSystemNote writes one of the daemon's own notes, signed kaban. A note
 // that cannot be written is dropped: it accompanies a status change that has
 // already been decided, and refusing that change over a note would be worse.
 func appendSystemNote(t *ticket.Ticket, text string) {

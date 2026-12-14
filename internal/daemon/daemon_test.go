@@ -26,18 +26,18 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/testutil"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/tmux"
-	"github.com/worksonmyai/kontora/internal/watcher"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/testutil"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/watcher"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 func testLogger(t *testing.T) *slog.Logger {
@@ -109,7 +109,7 @@ var tmuxNameUnsafe = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
 func newHarness(t *testing.T) *testHarness {
 	t.Helper()
-	t.Setenv("KONTORA_AUTOMATIONS_ROOT", t.TempDir())
+	t.Setenv("KABAN_AUTOMATIONS_ROOT", t.TempDir())
 	tasksDir := t.TempDir()
 	wtDir := t.TempDir()
 	logsDir := t.TempDir()
@@ -120,7 +120,7 @@ func newHarness(t *testing.T) *testHarness {
 	// address a developer's running agents, and the cleanup below can never
 	// tear down a sibling test's session. The name comes from the test name
 	// because t.TempDir's last element is "001" for every test.
-	session := fmt.Sprintf("kontora-test-%d-%s", os.Getpid(), tmuxNameUnsafe.ReplaceAllString(t.Name(), "-"))
+	session := fmt.Sprintf("kaban-test-%d-%s", os.Getpid(), tmuxNameUnsafe.ReplaceAllString(t.Name(), "-"))
 	t.Cleanup(func() { _ = exec.Command("tmux", "kill-session", "-t", "="+session).Run() })
 
 	h := &testHarness{
@@ -142,7 +142,7 @@ func newHarness(t *testing.T) *testHarness {
 func (h *testHarness) defaultConfig(agent1Binary, agent2Binary string) *config.Config {
 	return &config.Config{
 		TicketsDir:          h.tasksDir,
-		BranchPrefix:        "kontora",
+		BranchPrefix:        "kaban",
 		WorktreesDir:        h.wtDir,
 		LogsDir:             h.logsDir,
 		DefaultAgent:        "agent1",
@@ -311,7 +311,7 @@ func initRepo(t *testing.T) string {
 func (h *testHarness) taskMD(id, status, pipeline string) string {
 	return fmt.Sprintf(`---
 id: %s
-kontora: true
+kaban: true
 status: %s
 pipeline: %s
 path: %s
@@ -324,7 +324,7 @@ created: 2026-01-01T00:00:00Z
 func simpleTaskMD(id, status, repoPath string) string {
 	return fmt.Sprintf(`---
 id: %s
-kontora: true
+kaban: true
 status: %s
 path: %s
 created: 2026-01-01T00:00:00Z
@@ -523,7 +523,7 @@ func TestTicketBaseBranch(t *testing.T) {
 			}
 			h.writeTicket("tst-base.md", fmt.Sprintf(`---
 id: tst-base
-kontora: true
+kaban: true
 status: todo
 pipeline: one-stage
 path: %s
@@ -637,7 +637,7 @@ func TestStartupScan(t *testing.T) {
 	require.NoError(t, <-errCh)
 }
 
-func TestKontoraGuard(t *testing.T) {
+func TestKabanGuard(t *testing.T) {
 	h := newHarness(t)
 	d := h.newDaemon(h.cfg)
 
@@ -646,7 +646,7 @@ func TestKontoraGuard(t *testing.T) {
 
 	errCh := runDaemonReady(ctx, t, d)
 
-	// Ticket without kontora: true should be ignored.
+	// Ticket without kaban: true should be ignored.
 	h.writeTicket("tst-guard.md", `---
 id: tst-guard
 status: todo
@@ -662,19 +662,19 @@ created: 2026-01-01T00:00:00Z
 
 	// The unguarded ticket should still be todo — daemon never touched it.
 	result := h.readTask("tst-guard.md")
-	assert.Equal(t, ticket.StatusTodo, result.Status, "ticket without kontora:true should not be processed")
+	assert.Equal(t, ticket.StatusTodo, result.Status, "ticket without kaban:true should not be processed")
 
 	// But it should be visible via GetTicket (tracked for display).
 	info, err := d.GetTicket("tst-guard")
-	require.NoError(t, err, "non-kontora ticket should be visible via GetTicket")
+	require.NoError(t, err, "non-kaban ticket should be visible via GetTicket")
 	assert.Equal(t, "todo", info.Status)
-	assert.False(t, info.Kontora, "non-kontora ticket should have kontora=false")
+	assert.False(t, info.Kaban, "non-kaban ticket should have kaban=false")
 
 	cancel()
 	require.NoError(t, <-errCh)
 }
 
-func TestDaemonEnqueueAndRunTicketRejectNonKontora(t *testing.T) {
+func TestDaemonEnqueueAndRunTicketRejectNonKaban(t *testing.T) {
 	h := newHarness(t)
 	d := h.newDaemon(h.cfg)
 	path := h.writeTicket("tst-guard.md", `---
@@ -1000,17 +1000,17 @@ func TestBuildOperationalAppendix(t *testing.T) {
 		{
 			name:       "standalone task includes a results note without pipeline wording",
 			taskID:     "tst-1234",
-			filePath:   "/home/user/.kontora/tasks/tst-1234.md",
-			wtPath:     "/home/user/.kontora/worktrees/tst-1234",
+			filePath:   "/home/user/.kaban/tasks/tst-1234.md",
+			wtPath:     "/home/user/.kaban/worktrees/tst-1234",
 			isPipeline: false,
 			wantAll: []string{
 				"## Operational Context",
 				"Ticket ID: tst-1234",
-				"Ticket file: /home/user/.kontora/tasks/tst-1234.md",
-				"Worktree: /home/user/.kontora/worktrees/tst-1234",
-				"kontora note tst-1234",
-				"kontora view tst-1234",
-				"kontora view --last 5 tst-1234",
+				"Ticket file: /home/user/.kaban/tasks/tst-1234.md",
+				"Worktree: /home/user/.kaban/worktrees/tst-1234",
+				"kaban note tst-1234",
+				"kaban view tst-1234",
+				"kaban view --last 5 tst-1234",
 				"Do not search $HOME",
 			},
 			wantNone: []string{
@@ -1029,9 +1029,9 @@ func TestBuildOperationalAppendix(t *testing.T) {
 				"Ticket ID: pip-abcd",
 				"Ticket file: /tasks/pip-abcd.md",
 				"Worktree: /worktrees/pip-abcd",
-				"kontora note pip-abcd",
-				"kontora view pip-abcd",
-				"kontora view --last 5 pip-abcd",
+				"kaban note pip-abcd",
+				"kaban view pip-abcd",
+				"kaban view --last 5 pip-abcd",
 				"Do not search $HOME",
 				"IMPORTANT: When you finish your work",
 				"next stage of the pipeline",
@@ -1050,15 +1050,15 @@ func TestBuildOperationalAppendix(t *testing.T) {
 			wantAll: []string{
 				"## Phase checkpoints",
 				"Run the tests for the completed phase",
-				"kontora note chk-1234",
+				"kaban note chk-1234",
 				"changed files, decisions, test results, unresolved issues, and the next phase",
-				"`kontora_phase_complete`",
+				"`kaban_phase_complete`",
 				"completed_phase",
 				"next_phase",
 				"Do not call the tool after the final phase",
 			},
 			wantNone: []string{
-				"kontora phase-complete",
+				"kaban phase-complete",
 			},
 		},
 		{
@@ -1071,13 +1071,13 @@ func TestBuildOperationalAppendix(t *testing.T) {
 			wantAll: []string{
 				"## Phase checkpoints",
 				"Run the tests for the completed phase",
-				"kontora phase-complete chk-9012 --completed",
+				"kaban phase-complete chk-9012 --completed",
 				"--next",
 				"end your turn",
 				"Do not run the command after the final phase",
 			},
 			wantNone: []string{
-				"`kontora_phase_complete`",
+				"`kaban_phase_complete`",
 			},
 		},
 		{
@@ -1089,7 +1089,7 @@ func TestBuildOperationalAppendix(t *testing.T) {
 			checkpointKind: config.AgentKindPi,
 			wantAll: []string{
 				"## Phase checkpoints",
-				"`kontora_phase_complete`",
+				"`kaban_phase_complete`",
 			},
 			wantNone: []string{
 				"next stage of the pipeline",
@@ -1120,22 +1120,22 @@ func assertSafeHandoff(t *testing.T, got, taskID string, isPipeline bool) {
 	t.Helper()
 	for _, want := range []string{
 		"## Handoff instructions",
-		"Prefer `kontora_note` and `kontora_summary` when available",
-		"`kontora view --notes " + taskID + "` prints only the notes",
+		"Prefer `kaban_note` and `kaban_summary` when available",
+		"`kaban view --notes " + taskID + "` prints only the notes",
 		"bound to the current ticket",
 		"file-writing tool",
 		"unique scratch paths outside the repository",
-		"kontora note " + taskID + " < /absolute/path/note.md",
-		"kontora summary " + taskID + " < /absolute/path/summary.txt",
+		"kaban note " + taskID + " < /absolute/path/note.md",
+		"kaban summary " + taskID + " < /absolute/path/summary.txt",
 		"Do not put payload text in shell arguments",
 		"Do not create these files with `echo`, `printf`, or other payload-bearing shell commands",
 		"a few-line summary",
 		"the outcome, decisions and their reasons, open problems, and test status",
 		"Do not restate the ticket or earlier notes",
-		"If submission fails or lacks acknowledgement, read `kontora view " + taskID + "` to check the outcome",
+		"If submission fails or lacks acknowledgement, read `kaban view " + taskID + "` to check the outcome",
 		"Do not retry blindly or switch transports automatically",
 		"If the save remains unresolved, report the failure and stop dependent work",
-		"Before asking clarification questions, read the current ticket with `kontora view " + taskID + "`",
+		"Before asking clarification questions, read the current ticket with `kaban view " + taskID + "`",
 		"Reuse applicable recorded answers",
 		"Ask only about missing, conflicting, or changed requirements",
 		"Immediately after receiving a user answer, save each question and its user answer together on the current ticket",
@@ -1157,8 +1157,8 @@ func assertSafeHandoff(t *testing.T, got, taskID string, isPipeline bool) {
 	}
 	assert.NotContains(t, got, "Include all relevant details")
 	for _, absent := range []string{
-		"kontora note " + taskID + " \"",
-		"kontora summary " + taskID + " \"",
+		"kaban note " + taskID + " \"",
+		"kaban summary " + taskID + " \"",
 		"your results here",
 	} {
 		assert.NotContains(t, got, absent)
@@ -1375,7 +1375,7 @@ func TestPiCheckpointExtension(t *testing.T) {
 			}
 			if tc.wantCheckpoint {
 				assert.Contains(t, promptContent, "## Phase checkpoints")
-				assert.Contains(t, promptContent, "kontora_phase_complete")
+				assert.Contains(t, promptContent, "kaban_phase_complete")
 			} else {
 				assert.NotContains(t, promptContent, "## Phase checkpoints")
 			}
@@ -1581,7 +1581,7 @@ func TestAgentEnvironmentOverride(t *testing.T) {
 		WithLockPath(h.lockPath),
 		WithRunner(capturingRunner),
 		WithSkipOrphanCleanup(),
-		WithConfigPath("/etc/kontora/config.yaml"),
+		WithConfigPath("/etc/kaban/config.yaml"),
 	)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -1597,9 +1597,9 @@ func TestAgentEnvironmentOverride(t *testing.T) {
 	assert.Equal(t, "from-agent", captured.Env["SHARED_VAR"], "agent env should override global env")
 	_, unsetPresent := captured.Env["UNSET_ME"]
 	assert.False(t, unsetPresent, "empty string in agent env should unset global key")
-	// The prompt tells the agent to run bare `kontora note`, which only reaches
+	// The prompt tells the agent to run bare `kaban note`, which only reaches
 	// the daemon's own config through this variable.
-	assert.Equal(t, "/etc/kontora/config.yaml", captured.Env[config.PathEnvVar])
+	assert.Equal(t, "/etc/kaban/config.yaml", captured.Env[config.PathEnvVar])
 	// The config file alone does not say which store the daemon settled on once
 	// the environment or --tickets-dir has had its say, so the resolved dir is
 	// exported too.
@@ -1882,7 +1882,7 @@ func TestNonCanonicalFilesIgnored(t *testing.T) {
 	h.writeTicket("tst-cc.md", h.taskMD("tst-cc", "done", "one-stage"))
 	h.writeTicket("tst-cc 2.md", h.taskMD("tst-cc", "in_progress", "one-stage"))
 
-	// Foreign tickets (no kontora frontmatter) get the same protection: a
+	// Foreign tickets (no kaban frontmatter) get the same protection: a
 	// stale conflict copy shares the id and must not shadow the canonical
 	// file's content.
 	h.writeTicket("for-1.md", "---\nid: for-1\nstatus: open\n---\n# Real foreign body\n")
@@ -2108,9 +2108,9 @@ func (h *testHarness) waitForWorktreeGone(ticketID string, timeout time.Duration
 
 func TestTicketBranch(t *testing.T) {
 	cfg := &config.Config{
-		BranchPrefix: "kontora",
+		BranchPrefix: "kaban",
 		Projects: map[string]config.Project{
-			"kontora":    {Path: "/repos/kontora", BranchPrefix: "feature"},
+			"kaban":      {Path: "/repos/kaban", BranchPrefix: "feature"},
 			"widget-api": {Path: "/repos/widget-api"},
 		},
 	}
@@ -2122,22 +2122,22 @@ func TestTicketBranch(t *testing.T) {
 	}{
 		{
 			name: "project prefix",
-			tkt:  ticket.Ticket{ID: "tst-1", Path: "/repos/kontora"},
+			tkt:  ticket.Ticket{ID: "tst-1", Path: "/repos/kaban"},
 			want: "feature/tst-1",
 		},
 		{
 			name: "project without a prefix falls back",
 			tkt:  ticket.Ticket{ID: "tst-2", Path: "/repos/widget-api"},
-			want: "kontora/tst-2",
+			want: "kaban/tst-2",
 		},
 		{
 			name: "unconfigured repository falls back",
 			tkt:  ticket.Ticket{ID: "tst-3", Path: "/repos/other"},
-			want: "kontora/tst-3",
+			want: "kaban/tst-3",
 		},
 		{
 			name: "branch already set wins",
-			tkt:  ticket.Ticket{ID: "tst-4", Path: "/repos/kontora", Branch: "mine/tst-4"},
+			tkt:  ticket.Ticket{ID: "tst-4", Path: "/repos/kaban", Branch: "mine/tst-4"},
 			want: "mine/tst-4",
 		},
 	}
@@ -2150,7 +2150,7 @@ func TestTicketBranch(t *testing.T) {
 }
 
 func TestGeneratedTicketBranch(t *testing.T) {
-	cfg := &config.Config{BranchPrefix: "kontora"}
+	cfg := &config.Config{BranchPrefix: "kaban"}
 	tests := []struct {
 		name string
 		tkt  ticket.Ticket
@@ -2161,17 +2161,17 @@ func TestGeneratedTicketBranch(t *testing.T) {
 			name: "title slug and ticket ID",
 			tkt: ticket.Ticket{
 				ID:   "kon-a3f2",
-				Path: "/repos/kontora",
-				Body: "# [kontora] Fix the retry double count\n",
+				Path: "/repos/kaban",
+				Body: "# [kaban] Fix the retry double count\n",
 			},
-			want: "kontora/fix-retry-double-count-kon-a3f2",
+			want: "kaban/fix-retry-double-count-kon-a3f2",
 			ok:   true,
 		},
 		{
 			name: "empty slug",
 			tkt: ticket.Ticket{
 				ID:   "kon-a3f2",
-				Path: "/repos/kontora",
+				Path: "/repos/kaban",
 				Body: "# !!!\n",
 			},
 		},
@@ -2190,7 +2190,7 @@ func TestGeneratedTicketBranch(t *testing.T) {
 // would produce, for both naming modes and for a title that yields no slug.
 func TestAutoTicketBranch(t *testing.T) {
 	cfg := &config.Config{
-		BranchPrefix: "kontora",
+		BranchPrefix: "kaban",
 		BranchNaming: config.BranchNaming{Mode: config.BranchNamingModeSlug},
 		Projects: map[string]config.Project{
 			"api":    {Path: "/repos/api", BranchPrefix: "feature"},
@@ -2208,15 +2208,15 @@ func TestAutoTicketBranch(t *testing.T) {
 	}{
 		{
 			name:     "slug mode names the branch after the title",
-			tkt:      ticket.Ticket{ID: "api-a3f2", Path: "/repos/api", Body: "# [kontora] Fix the retry double count\n"},
+			tkt:      ticket.Ticket{ID: "api-a3f2", Path: "/repos/api", Body: "# [kaban] Fix the retry double count\n"},
 			want:     "feature/fix-retry-double-count-api-a3f2",
 			wantInfo: "feature/fix-retry-double-count-api-a3f2",
 		},
 		{
 			name:     "a project with naming off falls back to the ID",
 			tkt:      ticket.Ticket{ID: "leg-1", Path: "/repos/legacy", Body: "# Fix the retry double count\n"},
-			want:     "kontora/leg-1",
-			wantInfo: "kontora/leg-1",
+			want:     "kaban/leg-1",
+			wantInfo: "kaban/leg-1",
 		},
 		{
 			name:     "a title with no slug falls back to the ID",
@@ -2258,18 +2258,18 @@ func TestBranchNamingAtPickup(t *testing.T) {
 			id:                 "tst-custom",
 			mode:               config.BranchNamingModeSlug,
 			pipeline:           "one-stage",
-			title:              "[kontora] Fix the retry double count",
+			title:              "[kaban] Fix the retry double count",
 			presetBranch:       "my/custom-branch",
 			wantBranch:         "my/custom-branch",
-			wantNoGeneratedRef: "kontora/fix-retry-double-count-tst-custom",
+			wantNoGeneratedRef: "kaban/fix-retry-double-count-tst-custom",
 		},
 		{
 			name:       "off mode uses ticket ID",
 			id:         "tst-off",
 			mode:       config.BranchNamingModeOff,
 			pipeline:   "one-stage",
-			title:      "[kontora] Fix the retry double count",
-			wantBranch: "kontora/tst-off",
+			title:      "[kaban] Fix the retry double count",
+			wantBranch: "kaban/tst-off",
 		},
 		{
 			name:       "empty slug uses ticket ID",
@@ -2277,14 +2277,14 @@ func TestBranchNamingAtPickup(t *testing.T) {
 			mode:       config.BranchNamingModeSlug,
 			pipeline:   "one-stage",
 			title:      "!!!",
-			wantBranch: "kontora/tst-empty",
+			wantBranch: "kaban/tst-empty",
 		},
 		{
 			name:       "simple ticket gets generated branch",
 			id:         "tst-simple",
 			mode:       config.BranchNamingModeSlug,
-			title:      "[kontora] Fix the retry double count",
-			wantBranch: "kontora/fix-retry-double-count-tst-simple",
+			title:      "[kaban] Fix the retry double count",
+			wantBranch: "kaban/fix-retry-double-count-tst-simple",
 		},
 	}
 
@@ -2304,7 +2304,7 @@ func TestBranchNamingAtPickup(t *testing.T) {
 			}
 			h.writeTicket(tt.id+".md", fmt.Sprintf(`---
 id: %s
-kontora: true
+kaban: true
 status: todo
 %s%sbase_branch: main
 path: %s
@@ -2345,17 +2345,17 @@ func TestGeneratedBranchCleanupOnDone(t *testing.T) {
 	}))
 
 	const id = "tst-clean"
-	const wantBranch = "kontora/fix-retry-cleanup-tst-clean"
+	const wantBranch = "kaban/fix-retry-cleanup-tst-clean"
 	path := h.writeTicket(id+".md", fmt.Sprintf(`---
 id: %s
-kontora: true
+kaban: true
 status: todo
 pipeline: one-stage
 base_branch: main
 path: %s
 created: 2026-01-01T00:00:00Z
 ---
-# [kontora] Fix retry cleanup
+# [kaban] Fix retry cleanup
 `, id, h.repoDir))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -2404,11 +2404,11 @@ func TestGeneratedBranchClaimWriteFailureDoesNotLaunch(t *testing.T) {
 
 	tkt, err := ticket.ParseBytes(fmt.Appendf(nil, `---
 id: tst-write
-kontora: true
+kaban: true
 status: todo
 path: %s
 ---
-# [kontora] Fix retry persistence
+# [kaban] Fix retry persistence
 `, h.repoDir))
 	require.NoError(t, err)
 
@@ -2430,13 +2430,13 @@ path: %s
 	assert.Empty(t, d.runningBranches)
 	assert.Empty(t, d.executions)
 	assert.Empty(t, tkt.Branch)
-	assert.False(t, gitBranchExists(h.repoDir, "kontora/fix-retry-persistence-tst-write"))
+	assert.False(t, gitBranchExists(h.repoDir, "kaban/fix-retry-persistence-tst-write"))
 }
 
 func TestWorktreeCleanupPreservesCheckoutAfterReservedBranchRenamed(t *testing.T) {
 	h := newHarness(t)
 	d := New(h.cfg, WithLockPath(h.lockPath), WithLogger(testLogger(t)))
-	const id, oldBranch, newBranch = "tst-shell", "kontora/old", "kontora/renamed"
+	const id, oldBranch, newBranch = "tst-shell", "kaban/old", "kaban/renamed"
 	path, _, err := d.worktrees.Create(worktree.CreateOpts{
 		RepoPath: h.repoDir, RepoName: h.repoName, TaskID: id, Branch: oldBranch,
 	})
@@ -2486,7 +2486,7 @@ func TestWorktreeCleanupOnComplete(t *testing.T) {
 }
 
 // TestWorktreeCleanupOnClose tests that setting a ticket to done (via file edit,
-// simulating `kontora done`) triggers worktree cleanup through handleFileChanged.
+// simulating `kaban done`) triggers worktree cleanup through handleFileChanged.
 // Uses a ticket that already completed through runTicket (worktree exists) and was
 // then set to done externally via a second write.
 func TestWorktreeCleanupOnClose(t *testing.T) {
@@ -2500,7 +2500,7 @@ func TestWorktreeCleanupOnClose(t *testing.T) {
 
 	// Manually create a worktree to simulate a ticket that had one.
 	wtPath := filepath.Join(h.wtDir, h.repoName, "tst-wt2")
-	cmd := exec.Command("git", "worktree", "add", "-b", "kontora/tst-wt2", wtPath, "main")
+	cmd := exec.Command("git", "worktree", "add", "-b", "kaban/tst-wt2", wtPath, "main")
 	cmd.Dir = h.repoDir
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "git worktree add: %s", out)
@@ -2509,7 +2509,7 @@ func TestWorktreeCleanupOnClose(t *testing.T) {
 	h.writeTicket("tst-wt2.md", h.taskMD("tst-wt2", "open", "one-stage"))
 	time.Sleep(200 * time.Millisecond)
 
-	// Set status to done (simulating `kontora done`). No self-writes to interfere.
+	// Set status to done (simulating `kaban done`). No self-writes to interfere.
 	doneContent := strings.Replace(
 		h.taskMD("tst-wt2", "open", "one-stage"),
 		"status: open",
@@ -2525,7 +2525,7 @@ func TestWorktreeCleanupOnClose(t *testing.T) {
 }
 
 // TestWorktreeCleanupOnArchive tests that setting a ticket to archived via a
-// file edit (simulating `kontora archive`) triggers the same terminal cleanup
+// file edit (simulating `kaban archive`) triggers the same terminal cleanup
 // path as done/cancelled through handleFileChanged.
 func TestWorktreeCleanupOnArchive(t *testing.T) {
 	h := newHarness(t)
@@ -2537,7 +2537,7 @@ func TestWorktreeCleanupOnArchive(t *testing.T) {
 	errCh := runDaemonReady(ctx, t, d)
 
 	wtPath := filepath.Join(h.wtDir, h.repoName, "tst-arch")
-	cmd := exec.Command("git", "worktree", "add", "-b", "kontora/tst-arch", wtPath, "main")
+	cmd := exec.Command("git", "worktree", "add", "-b", "kaban/tst-arch", wtPath, "main")
 	cmd.Dir = h.repoDir
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "git worktree add: %s", out)
@@ -2565,7 +2565,7 @@ func TestDaemon_ListTickets_HidesNonBoardStatuses(t *testing.T) {
 	d := h.newDaemon(h.cfg)
 
 	parse := func(id, status string) *ticketState {
-		md := fmt.Sprintf("---\nid: %s\nkontora: true\nstatus: %s\n---\n# %s\n", id, status, id)
+		md := fmt.Sprintf("---\nid: %s\nkaban: true\nstatus: %s\n---\n# %s\n", id, status, id)
 		tk, err := ticket.ParseBytes([]byte(md))
 		require.NoError(t, err)
 		return &ticketState{ticket: tk, filePath: filepath.Join(h.tasksDir, id+".md")}
@@ -2598,7 +2598,7 @@ func TestDaemon_Relations(t *testing.T) {
 	d := h.newDaemon(h.cfg)
 
 	add := func(id, status, fm, title string) {
-		md := fmt.Sprintf("---\nid: %s\nkontora: true\nstatus: %s\n%s---\n# %s\n", id, status, fm, title)
+		md := fmt.Sprintf("---\nid: %s\nkaban: true\nstatus: %s\n%s---\n# %s\n", id, status, fm, title)
 		tk, err := ticket.ParseBytes([]byte(md))
 		require.NoError(t, err)
 		d.tickets[id] = &ticketState{ticket: tk, filePath: filepath.Join(h.tasksDir, id+".md")}
@@ -2682,7 +2682,7 @@ func TestDaemon_ListTickets_OmitsDetailFields(t *testing.T) {
 
 	md := "---\n" +
 		"id: t-detail\n" +
-		"kontora: true\n" +
+		"kaban: true\n" +
 		"status: human_review\n" +
 		"last_error: boom\n" +
 		"last_log: /tmp/t-detail/stage.log\n" +
@@ -2715,7 +2715,7 @@ func TestDaemon_UpdatedAt_ReflectsFileModTime(t *testing.T) {
 	h := newHarness(t)
 	d := h.newDaemon(h.cfg)
 
-	md := "---\nid: t-mtime\nkontora: true\nstatus: todo\n---\n# t-mtime\n"
+	md := "---\nid: t-mtime\nkaban: true\nstatus: todo\n---\n# t-mtime\n"
 	path := h.writeTicket("t-mtime.md", md)
 	tk, err := ticket.ParseFile(path)
 	require.NoError(t, err)
@@ -2771,7 +2771,7 @@ func TestSimpleTaskBranchOverride(t *testing.T) {
 
 	md := fmt.Sprintf(`---
 id: tst-br01
-kontora: true
+kaban: true
 status: todo
 branch: my-custom-branch
 path: %s
@@ -2835,7 +2835,7 @@ func TestSimpleTaskOperationalAppendix(t *testing.T) {
 
 	found := false
 	for _, arg := range captured {
-		if strings.Contains(arg, "kontora note tst-sapp") {
+		if strings.Contains(arg, "kaban note tst-sapp") {
 			found = true
 			break
 		}
@@ -3034,8 +3034,8 @@ func TestPipelinePausesOnPiProviderError(t *testing.T) {
 	cfg := h.defaultConfig("pi", "pi")
 	cfg.Agents["agent1"] = config.Agent{Binary: "pi", FailurePatterns: []string{}}
 	cfg.Hooks = config.Hooks{
-		config.HookStageStart: {appendHook("before", eventLog, "$KONTORA_EVENT")},
-		config.HookStageEnd:   {appendHook("after", eventLog, "$KONTORA_EVENT ${KONTORA_EXIT_CODE}")},
+		config.HookStageStart: {appendHook("before", eventLog, "$KABAN_EVENT")},
+		config.HookStageEnd:   {appendHook("after", eventLog, "$KABAN_EVENT ${KABAN_EXIT_CODE}")},
 	}
 
 	d := New(cfg,
@@ -3461,7 +3461,7 @@ func TestAgentOverride_Pipeline(t *testing.T) {
 	// Ticket with agent override — should use "opus" instead of pipeline's "agent1".
 	h.writeTicket("tst-ao1.md", fmt.Sprintf(`---
 id: tst-ao1
-kontora: true
+kaban: true
 status: todo
 pipeline: one-stage
 agent: opus
@@ -3512,7 +3512,7 @@ func TestAgentOverride_SimpleTask(t *testing.T) {
 	// Simple ticket (no pipeline) with agent override.
 	h.writeTicket("tst-ao2.md", fmt.Sprintf(`---
 id: tst-ao2
-kontora: true
+kaban: true
 status: todo
 agent: opus
 path: %s
@@ -3540,7 +3540,7 @@ func TestAgentOverride_UnknownAgent(t *testing.T) {
 	// Ticket with unknown agent should be paused.
 	h.writeTicket("tst-ao3.md", fmt.Sprintf(`---
 id: tst-ao3
-kontora: true
+kaban: true
 status: todo
 pipeline: one-stage
 agent: nonexistent
@@ -3569,7 +3569,7 @@ func TestAgentOverride_UnknownAgent_SimpleTask(t *testing.T) {
 	// Simple ticket with unknown agent should be paused.
 	h.writeTicket("tst-ao4.md", fmt.Sprintf(`---
 id: tst-ao4
-kontora: true
+kaban: true
 status: todo
 agent: nonexistent
 path: %s
@@ -3776,8 +3776,8 @@ func TestStageRunRecordsTheAgentThatRan(t *testing.T) {
 	h.cfg.Agents["other"] = config.Agent{Binary: "pi", Effort: "low"}
 	h.cfg.Hooks = config.Hooks{config.HookStageEnd: {config.Hook{
 		Name: "rename",
-		Run: `edited=$(awk '/^kontora: true$/ { print; print "agent: other"; next } { print }' "$KONTORA_TICKET_FILE")` +
-			`; printf '%s\n' "$edited" > "$KONTORA_TICKET_FILE"`,
+		Run: `edited=$(awk '/^kaban: true$/ { print; print "agent: other"; next } { print }' "$KABAN_TICKET_FILE")` +
+			`; printf '%s\n' "$edited" > "$KABAN_TICKET_FILE"`,
 	}}}
 
 	d := h.newDaemon(h.cfg, WithRunner(func(_ context.Context, _ RunnerParams) (process.Result, error) {
@@ -3859,7 +3859,7 @@ func TestStageOverrideUnsupportedAgentPauses(t *testing.T) {
 
 			h.writeTicket("tst-smu.md", fmt.Sprintf(`---
 id: tst-smu
-kontora: true
+kaban: true
 status: todo
 pipeline: one-stage
 agent: %s
@@ -3892,7 +3892,7 @@ func TestBuildTicketInfo_AgentOverride(t *testing.T) {
 	// Pipeline ticket with agent override.
 	h.writeTicket("tst-bi1.md", fmt.Sprintf(`---
 id: tst-bi1
-kontora: true
+kaban: true
 status: open
 pipeline: one-stage
 agent: agent2
@@ -3924,7 +3924,7 @@ func TestPauseTicketNoPathWritesReasonNote(t *testing.T) {
 	// Ticket without path triggers "resolve path failed" pauseTicket path.
 	h.writeTicket("tst-pr2.md", `---
 id: tst-pr2
-kontora: true
+kaban: true
 status: todo
 pipeline: one-stage
 created: 2026-01-01T00:00:00Z
@@ -4319,7 +4319,7 @@ func TestSchedulerRejectsConcurrentSameBranch(t *testing.T) {
 	ticketMD := func(id string) string {
 		return fmt.Sprintf(`---
 id: %s
-kontora: true
+kaban: true
 status: todo
 pipeline: one-stage
 branch: feat/stacked
@@ -4798,7 +4798,7 @@ func TestMaterializeSessionEvents(t *testing.T) {
 }
 
 // TestHistoryRecordsTheSession covers what a stage run leaves in history for
-// each agent kind, and that an agent Kontora cannot locate a session for adds
+// each agent kind, and that an agent Kaban cannot locate a session for adds
 // no keys to the file at all.
 func TestHistoryRecordsTheSession(t *testing.T) {
 	tests := []struct {
@@ -4807,7 +4807,7 @@ func TestHistoryRecordsTheSession(t *testing.T) {
 		run     func(t *testing.T, p RunnerParams)
 		wantKey string
 		// wantRef is the reference the row must carry. It takes the params the
-		// run finished with, because a Claude reference is the ID Kontora
+		// run finished with, because a Claude reference is the ID Kaban
 		// minted for that run and a pi one is the file the runner wrote.
 		wantRef func(p RunnerParams) string
 	}{
@@ -4930,7 +4930,7 @@ func TestClaudeCheckpointWiring(t *testing.T) {
 					capturedParams.Env[cli.CheckpointFileEnvVar])
 				assert.NotNil(t, capturedParams.OnIdle)
 				assert.Contains(t, prompt, "## Phase checkpoints")
-				assert.Contains(t, prompt, "kontora phase-complete tst-ccw --completed")
+				assert.Contains(t, prompt, "kaban phase-complete tst-ccw --completed")
 			} else {
 				assert.NotContains(t, settings, "PostCompact")
 				assert.NotContains(t, capturedParams.Env, cli.CheckpointFileEnvVar)

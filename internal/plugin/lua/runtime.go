@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/event"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
-	"github.com/worksonmyai/kontora/internal/process"
+	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/process"
 	glua "github.com/yuin/gopher-lua"
 	"github.com/yuin/gopher-lua/parse"
 )
@@ -339,8 +339,8 @@ func (v *vm) openLibraries(opts Options) *glua.LTable {
 	k := L.NewTable()
 	L.SetGlobal("require", L.NewFunction(func(L *glua.LState) int {
 		name := L.CheckString(1)
-		if name != "kontora" {
-			L.RaiseError("require supports only %q; got %q", "kontora", name)
+		if name != "kaban" {
+			L.RaiseError("require supports only %q; got %q", "kaban", name)
 		}
 		L.Push(k)
 		return 1

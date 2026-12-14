@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
 	glua "github.com/yuin/gopher-lua"
 )
 
@@ -128,7 +128,7 @@ func TestDoctorRowValidation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := "doctor.lua"
-			source := `local k = require('kontora')
+			source := `local k = require('kaban')
 return k.plugin {name='ci', doctor=function()
   return {{level='ok', name='first', detail='valid'}, ` + tc.row + `}
 end}`
@@ -289,11 +289,11 @@ func TestBlockedLogDoesNotHoldPlugin(t *testing.T) {
 }
 
 func TestProbeRejectsChangedDescriptorOnReset(t *testing.T) {
-	t.Setenv("KONTORA_LUA_TEST_PORT", "pass")
+	t.Setenv("KABAN_LUA_TEST_PORT", "pass")
 	path := "reset.lua"
 	p, _, err := Load(t.Context(), scriptFS(path, `
-		local k = require('kontora')
-		local port = os.getenv('KONTORA_LUA_TEST_PORT')
+		local k = require('kaban')
+		local port = os.getenv('KABAN_LUA_TEST_PORT')
 		return k.plugin {name = 'ci', waits = {{mode = 'build', default_poll = '1s', ports = {port},
 			probe = function(input)
 				if input.settings.job == 'spin' then while true do end end
@@ -306,10 +306,10 @@ func TestProbeRejectsChangedDescriptorOnReset(t *testing.T) {
 	defer cancel()
 	_, err = p.Probe(ctx, probeInput("spin"))
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	t.Setenv("KONTORA_LUA_TEST_PORT", "fail")
+	t.Setenv("KABAN_LUA_TEST_PORT", "fail")
 	_, err = p.Probe(t.Context(), probeInput("counter"))
 	require.ErrorContains(t, err, "descriptor changed during VM reset; reload the plugin")
-	t.Setenv("KONTORA_LUA_TEST_PORT", "pass")
+	t.Setenv("KABAN_LUA_TEST_PORT", "pass")
 	result, err := p.Probe(t.Context(), probeInput("counter"))
 	require.NoError(t, err)
 	assert.Equal(t, "pass", result.Port)
@@ -322,7 +322,7 @@ func TestCoroutinesUseCurrentCallContext(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := `
-				local k = require('kontora')
+				local k = require('kaban')
 				local function body(run)
 					while true do
 						if run then while true do end end
@@ -367,7 +367,7 @@ func TestCoroutineResults(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := "coroutine.lua"
-			source := `local k = require('kontora')
+			source := `local k = require('kaban')
 local function invoke(body) return coroutine.wrap(body)() end
 return k.plugin {name = 'ci', waits = {{mode = 'build', default_poll = '1s', probe = function()
 ` + tc.body + `

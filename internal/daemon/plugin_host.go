@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/pluginwire"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 type pluginHost struct {

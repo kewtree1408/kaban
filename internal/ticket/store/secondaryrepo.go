@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/frontmatter"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/frontmatter"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 	"gopkg.in/yaml.v3"
 )
 

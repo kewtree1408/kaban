@@ -5,7 +5,7 @@ export PYTHONDONTWRITEBYTECODE=1
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 GENERATOR="$ROOT/hack/update-model-prices.py"
 FIXTURES="$ROOT/hack/testdata"
-TMP=${TMPDIR:-/tmp}/kontora-model-prices-test.$$
+TMP=${TMPDIR:-/tmp}/kaban-model-prices-test.$$
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 mkdir -p "$TMP"
 

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { kontoraAutomations } from '../ui/automations.js';
-import { kontoraDetail } from '../ui/detail.js';
+import { kabanAutomations } from '../ui/automations.js';
+import { kabanDetail } from '../ui/detail.js';
 import { deferred } from './settings_fixtures.mjs';
 
 function previewState() {
-  const state = kontoraAutomations();
+  const state = kabanAutomations();
   Object.assign(state, { automationsAvailable: true, automationsEditing: true,
     automationsNotify() {}, automationsSelect: async () => false });
   Object.assign(state.automationsDraft, { name: 'Report', path: '/repo', agent: 'coder', prompt: 'Report changes' });
@@ -265,7 +265,7 @@ function harness() {
     },
     removeEventListener(type, listener) { listeners.get(type)?.delete(listener); },
   };
-  const state = Object.assign({}, kontoraDetail(), kontoraAutomations(), {
+  const state = Object.assign({}, kabanDetail(), kabanAutomations(), {
     currentView: 'automations', _navigationSeq: 0, selectedTicket: null, selectedEpic: null,
     automations: rows.map(row => ({ ...row })),
     closeAgentPicker() {}, closeTerminal() {}, automationsDraftChanged() {},
@@ -430,10 +430,10 @@ test('Duplicate opens an unsaved paused definition without copying runtime ident
 
 test('automation rail retains configuration, timezone, copy values and cost coverage', () => {
   const h = harness();
-  h.state.configCache = { config_path: '/config/kontora.yaml', logs_dir: '/logs/' };
+  h.state.configCache = { config_path: '/config/kaban.yaml', logs_dir: '/logs/' };
   const row = { id: 'auto-a', key: 'a', path: '/repo', timezone: 'Europe/Berlin', created_at: '2026-01-01T00:00:00Z' };
   const details = Object.fromEntries(h.state.automationsRailDetails(row));
-  assert.equal(details.config, '/config/kontora.yaml');
+  assert.equal(details.config, '/config/kaban.yaml');
   assert.equal(details.timezone, 'Europe/Berlin');
   assert.equal(details.logs, '/logs/automations/a/');
   assert.equal(details.id, 'auto-a');

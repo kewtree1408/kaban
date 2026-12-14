@@ -9,10 +9,10 @@ import (
 	"os"
 	"slices"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/configload"
-	"github.com/worksonmyai/kontora/internal/pipeline"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/configload"
+	"github.com/kewtree1408/kaban/internal/pipeline"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 type WorkflowSimulationOptions struct {

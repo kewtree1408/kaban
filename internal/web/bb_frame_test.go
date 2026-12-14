@@ -96,7 +96,7 @@ func TestBBFrameResponse(t *testing.T) {
 
 func TestBBFrameWithToken(t *testing.T) {
 	const bbOrigin = "http://127.0.0.1:38886"
-	srv := newBBFrameTokenServer(t, bbOrigin, "secret", []string{"kontora.example.test"})
+	srv := newBBFrameTokenServer(t, bbOrigin, "secret", []string{"kaban.example.test"})
 	handler := srv.httpSrv.Handler
 
 	for _, tc := range []struct {
@@ -106,10 +106,10 @@ func TestBBFrameWithToken(t *testing.T) {
 		wantSameSite             http.SameSite
 		wantPartitioned          bool
 	}{
-		{name: "allowed host from a remote peer", url: "https://kontora.example.test" + bbFramePath + "?ui=bb", remote: "192.0.2.1:5544", wantStatus: 200},
-		{name: "HTTPS sign-in sets a cross-site cookie", url: "https://kontora.example.test" + bbFramePath + "?ui=bb&token=secret", remote: "192.0.2.1:5544", proto: "https", wantStatus: 303, wantLocation: bbFramePath + "?ui=bb", wantSameSite: http.SameSiteNoneMode, wantPartitioned: true},
+		{name: "allowed host from a remote peer", url: "https://kaban.example.test" + bbFramePath + "?ui=bb", remote: "192.0.2.1:5544", wantStatus: 200},
+		{name: "HTTPS sign-in sets a cross-site cookie", url: "https://kaban.example.test" + bbFramePath + "?ui=bb&token=secret", remote: "192.0.2.1:5544", proto: "https", wantStatus: 303, wantLocation: bbFramePath + "?ui=bb", wantSameSite: http.SameSiteNoneMode, wantPartitioned: true},
 		{name: "HTTP loopback sign-in keeps a Lax cookie", url: "http://127.0.0.1:8080" + bbFramePath + "?token=secret", wantStatus: 303, wantLocation: bbFramePath, wantSameSite: http.SameSiteLaxMode},
-		{name: "wrong token serves the sign-in page", url: "https://kontora.example.test" + bbFramePath + "?token=wrong", remote: "192.0.2.1:5544", proto: "https", wantStatus: 200},
+		{name: "wrong token serves the sign-in page", url: "https://kaban.example.test" + bbFramePath + "?token=wrong", remote: "192.0.2.1:5544", proto: "https", wantStatus: 200},
 		{name: "unknown host still refused", url: "https://other.example.test" + bbFramePath, remote: "192.0.2.1:5544", wantStatus: 403},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -170,10 +170,10 @@ func TestBrowserAuthAcceptsAnyValidSessionCookie(t *testing.T) {
 }
 
 func TestBBFrameBrowser(t *testing.T) {
-	if os.Getenv("KONTORA_TEST_BROWSER") != "1" {
-		t.Skip("set KONTORA_TEST_BROWSER=1 to run the Playwright browser suite")
+	if os.Getenv("KABAN_TEST_BROWSER") != "1" {
+		t.Skip("set KABAN_TEST_BROWSER=1 to run the Playwright browser suite")
 	}
-	t.Setenv("KONTORA_WEB_DIR", "")
+	t.Setenv("KABAN_WEB_DIR", "")
 	parent := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "<!doctype html><title>Frame host</title>")
 	})
@@ -192,8 +192,8 @@ func TestBBFrameBrowser(t *testing.T) {
 	t.Run("chromium", func(t *testing.T) {
 		cmd := exec.CommandContext(t.Context(), "node", "--test", "testdata/bb_frame_browser.test.mjs")
 		cmd.Env = append(cmd.Environ(),
-			"KONTORA_FRAME_URL="+srv.URL+bbFramePath+"?ui=bb", "KONTORA_ALLOWED_PARENT="+allowed.URL, "KONTORA_OTHER_PARENT="+other.URL,
-			"KONTORA_TOKEN_FRAME_URL="+tokenSrv.URL+bbFramePath+"?ui=bb", "KONTORA_TOKEN_PARENT="+tokenParent)
+			"KABAN_FRAME_URL="+srv.URL+bbFramePath+"?ui=bb", "KABAN_ALLOWED_PARENT="+allowed.URL, "KABAN_OTHER_PARENT="+other.URL,
+			"KABAN_TOKEN_FRAME_URL="+tokenSrv.URL+bbFramePath+"?ui=bb", "KABAN_TOKEN_PARENT="+tokenParent)
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, "%s", out)
 	})

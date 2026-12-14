@@ -1,6 +1,6 @@
-The canonical kontora surface pattern. Not an importable component.
+The canonical kaban surface pattern. Not an importable component.
 
-Kontora ships no React components, so copy this markup rather than importing
+Kaban ships no React components, so copy this markup rather than importing
 anything. It shows the house style: a token-backed surface, a 1px edge, a
 strong title over a mono metadata line, and a status pill tinted from the
 matching lifecycle hue.

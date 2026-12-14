@@ -13,10 +13,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestDaemonReloadsPluginScripts(t *testing.T) {
@@ -27,7 +27,7 @@ func TestDaemonReloadsPluginScripts(t *testing.T) {
 	script := func(summary string) []byte {
 		return fmt.Appendf(nil, `
 local count = 0
-return require('kontora').plugin {
+return require('kaban').plugin {
   name = 'example', version = '1',
   waits = {{mode = 'build', default_poll = '1m', min_poll = '1s', ports = {'pass'},
     probe = function()
@@ -160,7 +160,7 @@ return require('kontora').plugin {
 func TestPluginReloadDiagnosticsForConfigFailure(t *testing.T) {
 	h := newReloadHarness(t)
 	path := filepath.Join(t.TempDir(), "ci.lua")
-	source := []byte(`return require('kontora').plugin {name='example', version='1', api_version=1,
+	source := []byte(`return require('kaban').plugin {name='example', version='1', api_version=1,
   settings={{name='label', type='string', default='unset'}},
   doctor=function(p) return {{level='ok', name='label', detail=p.settings.label}} end,
 }`)
@@ -220,7 +220,7 @@ func TestPluginReloadFailureAttribution(t *testing.T) {
 			h := newReloadHarness(t)
 			dir := t.TempDir()
 			path := filepath.Join(dir, "ci.lua")
-			require.NoError(t, os.WriteFile(path, []byte(`return require('kontora').plugin {
+			require.NoError(t, os.WriteFile(path, []byte(`return require('kaban').plugin {
   name='example', version='1', settings={{name='label', type='string'}},
 }`), 0o600))
 			initial := fmt.Sprintf("plugins_dir: %q\nplugins: {ci: {path: ci.lua}, other: {path: ci.lua}}\n", dir)
@@ -265,7 +265,7 @@ func TestPluginReloadFailureAttribution(t *testing.T) {
 			require.NoError(t, d.ReloadPlugin(t.Context(), "ci"))
 			require.Equal(t, before, d.ListPlugins())
 			stop()
-			reloads := collect()["kontora.plugin.reloads"]
+			reloads := collect()["kaban.plugin.reloads"]
 			if tc.legacyNamed {
 				require.Equal(t, map[string]int64{"ci": 2, "other": 1}, sumByAttr(t, reloads, "plugin"))
 				require.EqualValues(t, 1, sumByAttr(t, reloads, "result")["error"])
@@ -361,7 +361,7 @@ func TestPluginReloadWatchesLatestDraft(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 
 	path := filepath.Join(t.TempDir(), "publish.lua")
-	require.NoError(t, os.WriteFile(path, []byte(`return require('kontora').plugin {name='example', version='1'}`), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte(`return require('kaban').plugin {name='example', version='1'}`), 0o600))
 	h.writeConfigAtomic(t, h.yaml(configOpts{extra: fmt.Sprintf(`plugins: {active: {path: %q}}
 notifications:
   channels:
@@ -376,7 +376,7 @@ notifications:
 	d.reloadMu.Unlock()
 	require.NotContains(t, watched, abandonedDir)
 
-	require.NoError(t, atomicWriteFile(path, []byte(`return require('kontora').plugin {
+	require.NoError(t, atomicWriteFile(path, []byte(`return require('kaban').plugin {
   name='example', version='1', channels={{type='post', deliver=function() end}},
 }`), 0o600))
 	require.Eventually(t, func() bool {
@@ -386,7 +386,7 @@ notifications:
 }
 
 func versionedPluginScript(version string) []byte {
-	return fmt.Appendf(nil, `return require('kontora').plugin {name='example', version=%q,
+	return fmt.Appendf(nil, `return require('kaban').plugin {name='example', version=%q,
   waits={{mode='build', default_poll='1m', min_poll='1s', ports={'pass'}, probe=function() return {summary=%q} end}},
 }`, version, version)
 }

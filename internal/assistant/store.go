@@ -22,7 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/worksonmyai/kontora/internal/bot"
+	"github.com/kewtree1408/kaban/internal/bot"
 )
 
 // Thread is one chat. Ordinary chats pin one agent session. Bot chats

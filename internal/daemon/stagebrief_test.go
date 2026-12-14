@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
 )
 
 func TestStageBrief(t *testing.T) {
@@ -26,8 +26,8 @@ func TestStageBrief(t *testing.T) {
 			assert.Contains(t, got, verb, "the brief must name every verb rejectSelfMove refuses")
 		}
 		assert.Contains(t, got, "shared handoff instructions in the run prompt")
-		assert.NotContains(t, got, "kontora note")
-		assert.NotContains(t, got, "kontora summary")
+		assert.NotContains(t, got, "kaban note")
+		assert.NotContains(t, got, "kaban summary")
 	})
 
 	t.Run("an override replaces it whole and is not a template", func(t *testing.T) {

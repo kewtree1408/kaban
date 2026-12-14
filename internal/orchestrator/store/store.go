@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/worksonmyai/kontora/internal/orchestrator"
+	"github.com/kewtree1408/kaban/internal/orchestrator"
 )
 
 var (

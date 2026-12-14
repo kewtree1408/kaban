@@ -11,13 +11,13 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/lipgloss/table"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
 )
 
-// ListItem is one row of `kontora ls`, in local and in remote mode. It is also
+// ListItem is one row of `kaban ls`, in local and in remote mode. It is also
 // the `--json` object, so it carries the relations and the derived readiness
 // but never the ticket body: a listing is for choosing a ticket, not reading it.
 type ListItem struct {
@@ -25,7 +25,7 @@ type ListItem struct {
 	Title           string     `json:"title"`
 	Status          string     `json:"status"`
 	ExecutionActive bool       `json:"execution_active"`
-	Kontora         bool       `json:"kontora"`
+	Kaban           bool       `json:"kaban"`
 	Path            string     `json:"path,omitempty"`
 	Project         string     `json:"project,omitempty"`
 	Pipeline        string     `json:"pipeline,omitempty"`
@@ -50,18 +50,18 @@ type ListItem struct {
 	WaitingTool     string     `json:"waiting_tool,omitempty"`
 	WaitingQuestion string     `json:"waiting_question,omitempty"`
 	// Ready and Blockers are derived from the whole set, not stored. Ready is
-	// meaningful only for a kontora ticket in todo; Blockers names the
+	// meaningful only for a kaban ticket in todo; Blockers names the
 	// dependency ids that are not closed.
 	Ready    bool     `json:"ready"`
 	Blockers []string `json:"blockers"`
 }
 
-// ListOpts are the filters and the output mode `kontora ls` takes.
+// ListOpts are the filters and the output mode `kaban ls` takes.
 type ListOpts struct {
 	Status  string
 	Project string
 	Path    string
-	// Ready and Blocked select kontora tickets in todo, and are mutually
+	// Ready and Blocked select kaban tickets in todo, and are mutually
 	// exclusive.
 	Ready     bool
 	Blocked   bool
@@ -187,7 +187,7 @@ func FilterList(items []ListItem, opts ListOpts) Listing {
 			continue
 		}
 		if opts.Ready || opts.Blocked {
-			if !it.Kontora || it.Status != string(ticket.StatusTodo) {
+			if !it.Kaban || it.Status != string(ticket.StatusTodo) {
 				continue
 			}
 			if it.Ready != opts.Ready {
@@ -307,7 +307,7 @@ func renderListTable(items []ListItem) string {
 			}
 			it := items[row]
 			status := ticket.Status(it.Status)
-			if !it.Kontora || status == ticket.StatusDone || status == ticket.StatusCancelled {
+			if !it.Kaban || status == ticket.StatusDone || status == ticket.StatusCancelled {
 				return base.Faint(true)
 			}
 			switch col {
@@ -325,8 +325,8 @@ func renderListTable(items []ListItem) string {
 
 	for _, it := range items {
 		marker := ""
-		if !it.Kontora {
-			marker = "not a kontora ticket"
+		if !it.Kaban {
+			marker = "not a kaban ticket"
 		}
 		tbl.Row(it.ID, it.Status, dashIfEmpty(it.Title), dashIfEmpty(it.Project),
 			dashIfEmpty(it.Stage), dashIfEmpty(it.Agent), dashIfEmpty(strings.Join(it.Blockers, ", ")), marker)
@@ -377,7 +377,7 @@ func listItem(cfg *config.Config, t *ticket.Ticket) ListItem {
 		Title:           t.Title(),
 		Status:          string(t.Status),
 		ExecutionActive: t.IsRunning() && !t.IsPassiveEpic(),
-		Kontora:         t.Kontora,
+		Kaban:           t.Kaban,
 		Path:            t.Path,
 		Project:         project,
 		Pipeline:        t.Pipeline,
@@ -398,16 +398,16 @@ func listItem(cfg *config.Config, t *ticket.Ticket) ListItem {
 	}
 }
 
-// displayStage names the stage column. A non-epic Kontora ticket with no pipeline runs
+// displayStage names the stage column. A non-epic Kaban ticket with no pipeline runs
 // standalone rather than having no stage.
 func displayStage(t *ticket.Ticket) string {
-	if t.Stage == "" && t.Pipeline == "" && t.Kontora && t.Kind != ticket.KindEpic {
+	if t.Stage == "" && t.Pipeline == "" && t.Kaban && t.Kind != ticket.KindEpic {
 		return "standalone"
 	}
 	return t.Stage
 }
 
-// List prints the ticket listing for `kontora ls` in local mode.
+// List prints the ticket listing for `kaban ls` in local mode.
 func List(cfg *config.Config, w io.Writer, opts ListOpts) error {
 	if err := opts.Validate(); err != nil {
 		return err

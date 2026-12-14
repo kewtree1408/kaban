@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 type GraphCompletion struct {
@@ -134,7 +134,7 @@ func selectGraphCursor(graph *config.WorkflowGraph, stage string, state *ticket.
 	case skip:
 		return GraphSelection{}, fmt.Errorf("cannot skip node %q directly to an executable or end node; use set-stage", source.ID)
 	default:
-		return GraphSelection{}, fmt.Errorf("node %q is not an executable node in this workflow; use kontora view to list nodes", target)
+		return GraphSelection{}, fmt.Errorf("node %q is not an executable node in this workflow; use kaban view to list nodes", target)
 	}
 	s := a.State
 	if s.Wait != nil {

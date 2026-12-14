@@ -9,14 +9,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func testTickets() []web.TicketInfo {
 	return []web.TicketInfo{
-		{ID: "tst-001", Title: "In progress ticket", Status: "in_progress", Kontora: true, Stage: "plan", Agent: "claude"},
-		{ID: "tst-002", Title: "Todo ticket", Status: "todo", Kontora: true, Stage: "implement", Agent: "claude"},
-		{ID: "tst-003", Title: "Done ticket", Status: "done", Kontora: true, Stage: "review", Agent: "claude"},
+		{ID: "tst-001", Title: "In progress ticket", Status: "in_progress", Kaban: true, Stage: "plan", Agent: "claude"},
+		{ID: "tst-002", Title: "Todo ticket", Status: "todo", Kaban: true, Stage: "implement", Agent: "claude"},
+		{ID: "tst-003", Title: "Done ticket", Status: "done", Kaban: true, Stage: "review", Agent: "claude"},
 	}
 }
 
@@ -124,9 +124,9 @@ func TestListModel_SortOrder(t *testing.T) {
 	m.width = 100
 	m.height = 30
 	tasks := []web.TicketInfo{
-		{ID: "tst-003", Title: "Done", Status: "done", Kontora: true},
-		{ID: "tst-001", Title: "In Progress", Status: "in_progress", Kontora: true},
-		{ID: "tst-002", Title: "Todo", Status: "todo", Kontora: true},
+		{ID: "tst-003", Title: "Done", Status: "done", Kaban: true},
+		{ID: "tst-001", Title: "In Progress", Status: "in_progress", Kaban: true},
+		{ID: "tst-002", Title: "Todo", Status: "todo", Kaban: true},
 	}
 	m.setTickets(tasks, 1)
 
@@ -144,10 +144,10 @@ func TestListModel_VirtualScroll(t *testing.T) {
 	tasks := make([]web.TicketInfo, 0, 20)
 	for i := range 20 {
 		tasks = append(tasks, web.TicketInfo{
-			ID:      fmt.Sprintf("tst-%03d", i),
-			Title:   fmt.Sprintf("Ticket %d", i),
-			Status:  "todo",
-			Kontora: true,
+			ID:     fmt.Sprintf("tst-%03d", i),
+			Title:  fmt.Sprintf("Ticket %d", i),
+			Status: "todo",
+			Kaban:  true,
 		})
 	}
 	m.setTickets(tasks, 0)
@@ -168,9 +168,9 @@ func TestListModel_GoToTopBottom(t *testing.T) {
 	m.height = 30
 
 	tasks := []web.TicketInfo{
-		{ID: "tst-001", Title: "A", Status: "todo", Kontora: true},
-		{ID: "tst-002", Title: "B", Status: "todo", Kontora: true},
-		{ID: "tst-003", Title: "C", Status: "todo", Kontora: true},
+		{ID: "tst-001", Title: "A", Status: "todo", Kaban: true},
+		{ID: "tst-002", Title: "B", Status: "todo", Kaban: true},
+		{ID: "tst-003", Title: "C", Status: "todo", Kaban: true},
 	}
 	m.setTickets(tasks, 0)
 
@@ -187,7 +187,7 @@ func TestListModel_UpdateTicket(t *testing.T) {
 	m.height = 30
 	m.setTickets(testTickets(), 1)
 
-	m.updateTicket(web.TicketInfo{ID: "tst-001", Title: "Updated", Status: "paused", Kontora: true})
+	m.updateTicket(web.TicketInfo{ID: "tst-001", Title: "Updated", Status: "paused", Kaban: true})
 	for _, ti := range m.filtered {
 		if ti.ID == "tst-001" {
 			assert.Equal(t, "Updated", ti.Title)
@@ -195,7 +195,7 @@ func TestListModel_UpdateTicket(t *testing.T) {
 		}
 	}
 
-	m.updateTicket(web.TicketInfo{ID: "tst-004", Title: "New task", Status: "todo", Kontora: true})
+	m.updateTicket(web.TicketInfo{ID: "tst-004", Title: "New task", Status: "todo", Kaban: true})
 	assert.Len(t, m.filtered, 4)
 }
 
@@ -207,29 +207,29 @@ func TestListModel_ScheduledCardLine(t *testing.T) {
 	m.width = 100
 	m.height = 30
 	m.setTickets([]web.TicketInfo{
-		{ID: "kon-001", Title: "Scheduled", Status: "open", Kontora: true, ScheduledAt: at.Format(time.RFC3339)},
-		{ID: "ext-001", Title: "External", Status: "open", Kontora: false},
+		{ID: "kon-001", Title: "Scheduled", Status: "open", Kaban: true, ScheduledAt: at.Format(time.RFC3339)},
+		{ID: "ext-001", Title: "External", Status: "open", Kaban: false},
 	}, 0)
 
 	view := m.View()
 	assert.Contains(t, view, "starts "+at.Local().Format("Jan 02 15:04"))
-	assert.Contains(t, view, "not a kontora ticket")
+	assert.Contains(t, view, "not a kaban ticket")
 }
 
-func TestListModel_NonKontoraVisibility(t *testing.T) {
+func TestListModel_NonKabanVisibility(t *testing.T) {
 	m := newListModel()
 	m.width = 100
 	m.height = 30
 	m.setTickets([]web.TicketInfo{
-		{ID: "ext-001", Title: "External open", Status: "open", Kontora: false},
-		{ID: "ext-002", Title: "External todo", Status: "todo", Kontora: false},
-		{ID: "kon-001", Title: "Kontora todo", Status: "todo", Kontora: true},
+		{ID: "ext-001", Title: "External open", Status: "open", Kaban: false},
+		{ID: "ext-002", Title: "External todo", Status: "todo", Kaban: false},
+		{ID: "kon-001", Title: "Kaban todo", Status: "todo", Kaban: true},
 	}, 0)
 
 	assert.Len(t, m.filtered, 3)
-	assert.Contains(t, m.View(), "not a kontora ticket")
+	assert.Contains(t, m.View(), "not a kaban ticket")
 
-	m.updateTicket(web.TicketInfo{ID: "ext-001", Title: "External open", Status: "done", Kontora: false})
+	m.updateTicket(web.TicketInfo{ID: "ext-001", Title: "External open", Status: "done", Kaban: false})
 	assert.Len(t, m.filtered, 3)
 	var columnIDs []string
 	for _, col := range m.columns {
@@ -245,9 +245,9 @@ func TestListModel_ArchivedHidden(t *testing.T) {
 	m.width = 100
 	m.height = 30
 	m.setTickets([]web.TicketInfo{
-		{ID: "a", Status: "in_progress", Kontora: true},
-		{ID: "b", Status: "done", Kontora: true},
-		{ID: "arch", Status: "archived", Kontora: true},
+		{ID: "a", Status: "in_progress", Kaban: true},
+		{ID: "b", Status: "done", Kaban: true},
+		{ID: "arch", Status: "archived", Kaban: true},
 	}, 1)
 
 	// setTickets drops the archived ticket entirely.
@@ -272,13 +272,13 @@ func TestListModel_UpdateToArchivedRemoves(t *testing.T) {
 	m.width = 100
 	m.height = 30
 	m.setTickets([]web.TicketInfo{
-		{ID: "a", Status: "done", Kontora: true},
-		{ID: "b", Status: "todo", Kontora: true},
+		{ID: "a", Status: "done", Kaban: true},
+		{ID: "b", Status: "todo", Kaban: true},
 	}, 0)
 	require.Len(t, m.tickets, 2)
 
 	// A ticket transitioning to archived is dropped from client state.
-	m.updateTicket(web.TicketInfo{ID: "a", Status: "archived", Kontora: true})
+	m.updateTicket(web.TicketInfo{ID: "a", Status: "archived", Kaban: true})
 	ids := make([]string, 0, len(m.tickets))
 	for _, ti := range m.tickets {
 		ids = append(ids, ti.ID)
@@ -286,7 +286,7 @@ func TestListModel_UpdateToArchivedRemoves(t *testing.T) {
 	assert.Equal(t, []string{"b"}, ids)
 
 	// An archived ticket never enters the board, even if not previously tracked.
-	m.updateTicket(web.TicketInfo{ID: "c", Status: "archived", Kontora: true})
+	m.updateTicket(web.TicketInfo{ID: "c", Status: "archived", Kaban: true})
 	assert.Len(t, m.tickets, 1)
 }
 
@@ -311,7 +311,7 @@ func TestListModel_View(t *testing.T) {
 	m.setTickets(testTickets(), 1)
 
 	view := m.View()
-	assert.Contains(t, view, "kontora")
+	assert.Contains(t, view, "kaban")
 	assert.Contains(t, view, "1 running")
 	assert.Contains(t, view, "connected")
 	assert.Contains(t, view, "tst-001")
@@ -326,11 +326,11 @@ func TestListModel_BuildColumns(t *testing.T) {
 	m.width = 100
 	m.height = 30
 	m.setTickets([]web.TicketInfo{
-		{ID: "a", Status: "in_progress", Kontora: true},
-		{ID: "b", Status: "todo", Kontora: true},
-		{ID: "c", Status: "paused", Kontora: true},
-		{ID: "d", Status: "todo", Kontora: true},
-		{ID: "e", Status: "done", Kontora: true},
+		{ID: "a", Status: "in_progress", Kaban: true},
+		{ID: "b", Status: "todo", Kaban: true},
+		{ID: "c", Status: "paused", Kaban: true},
+		{ID: "d", Status: "todo", Kaban: true},
+		{ID: "e", Status: "done", Kaban: true},
 	}, 1)
 
 	// Done hidden by default
@@ -346,9 +346,9 @@ func TestListModel_ShowDoneToggle(t *testing.T) {
 	m.width = 100
 	m.height = 30
 	m.setTickets([]web.TicketInfo{
-		{ID: "a", Status: "in_progress", Kontora: true},
-		{ID: "b", Status: "done", Kontora: true},
-		{ID: "c", Status: "cancelled", Kontora: true},
+		{ID: "a", Status: "in_progress", Kaban: true},
+		{ID: "b", Status: "done", Kaban: true},
+		{ID: "c", Status: "cancelled", Kaban: true},
 	}, 1)
 
 	assert.Len(t, m.columns, 1) // in_progress only
@@ -369,10 +369,10 @@ func TestListModel_ColumnNavigation(t *testing.T) {
 	m.width = 100
 	m.height = 30
 	m.setTickets([]web.TicketInfo{
-		{ID: "a", Status: "todo", Kontora: true},
-		{ID: "b", Status: "todo", Kontora: true},
-		{ID: "c", Status: "todo", Kontora: true},
-		{ID: "d", Status: "in_progress", Kontora: true},
+		{ID: "a", Status: "todo", Kaban: true},
+		{ID: "b", Status: "todo", Kaban: true},
+		{ID: "c", Status: "todo", Kaban: true},
+		{ID: "d", Status: "in_progress", Kaban: true},
 	}, 1)
 
 	// todo column has 3 tickets, in_progress has 1
@@ -399,10 +399,10 @@ func TestListModel_ColumnClampOnSwitch(t *testing.T) {
 	m.width = 100
 	m.height = 30
 	m.setTickets([]web.TicketInfo{
-		{ID: "a", Status: "todo", Kontora: true},
-		{ID: "b", Status: "in_progress", Kontora: true},
-		{ID: "c", Status: "in_progress", Kontora: true},
-		{ID: "d", Status: "in_progress", Kontora: true},
+		{ID: "a", Status: "todo", Kaban: true},
+		{ID: "b", Status: "in_progress", Kaban: true},
+		{ID: "c", Status: "in_progress", Kaban: true},
+		{ID: "d", Status: "in_progress", Kaban: true},
 	}, 3)
 
 	// Move to in_progress column
@@ -421,7 +421,7 @@ func TestListModel_EmptyColumnsHidden(t *testing.T) {
 	m.width = 100
 	m.height = 30
 	m.setTickets([]web.TicketInfo{
-		{ID: "a", Status: "in_progress", Kontora: true},
+		{ID: "a", Status: "in_progress", Kaban: true},
 	}, 1)
 
 	// Only in_progress column should exist
@@ -446,25 +446,25 @@ func TestListModel_EmptyBoardGuidance(t *testing.T) {
 		{
 			name:      "first render before the fetch resolves",
 			skipFetch: true,
-			notWant:   []string{"to create a ticket", "to start the daemon", "kontora setup --agent"},
+			notWant:   []string{"to create a ticket", "to start the daemon", "kaban setup --agent"},
 		},
 		{
 			name:      "empty board with the daemon running",
 			connected: true,
-			want:      []string{"to create a ticket", "kontora setup --agent"},
+			want:      []string{"to create a ticket", "kaban setup --agent"},
 			notWant:   []string{"to start the daemon"},
 		},
 		{
 			name:    "empty board without a daemon",
-			want:    []string{"to start the daemon", "kontora setup --agent"},
+			want:    []string{"to start the daemon", "kaban setup --agent"},
 			notWant: []string{"to create a ticket"},
 		},
 		{
 			name:      "filter hides every ticket",
-			tickets:   []web.TicketInfo{{ID: "a", Title: "alpha", Status: "todo", Kontora: true}},
+			tickets:   []web.TicketInfo{{ID: "a", Title: "alpha", Status: "todo", Kaban: true}},
 			connected: true,
 			filter:    "zzz",
-			notWant:   []string{"to create a ticket", "to start the daemon", "kontora setup --agent"},
+			notWant:   []string{"to create a ticket", "to start the daemon", "kaban setup --agent"},
 		},
 	}
 
@@ -500,8 +500,8 @@ func TestListModel_FilterEmptiesColumn(t *testing.T) {
 	m.width = 100
 	m.height = 30
 	m.setTickets([]web.TicketInfo{
-		{ID: "a", Title: "alpha", Status: "todo", Kontora: true},
-		{ID: "b", Title: "beta", Status: "in_progress", Kontora: true},
+		{ID: "a", Title: "alpha", Status: "todo", Kaban: true},
+		{ID: "b", Title: "beta", Status: "in_progress", Kaban: true},
 	}, 1)
 
 	assert.Len(t, m.columns, 2)

@@ -1,5 +1,5 @@
 {
-  "name": "kontora-browser-tests",
+  "name": "kaban-browser-tests",
   "private": true,
   "type": "module",
   "description": "Opt-in browser tests only; not needed by Go builds or ordinary tests.",

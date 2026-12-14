@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // detachedRepository keeps rejected edits away from repository-owned pointers.

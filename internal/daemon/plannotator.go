@@ -15,14 +15,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/hook"
-	"github.com/worksonmyai/kontora/internal/metrics"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/hook"
+	"github.com/kewtree1408/kaban/internal/metrics"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 // Sentinel strings emitted by `plannotator review` on stdout. Plannotator
@@ -430,7 +430,7 @@ func (d *Daemon) runReworkStage(ctx, taskCtx context.Context, cfg *config.Config
 		log.Error("rework: agent binary lookup failed", "binary", agentCfg.Binary, "err", err)
 		// spawnAgentRun records a failed run for the same case, so this path does
 		// too: a rework stage broken at the config level must not be invisible in
-		// kontora.stage.runs.
+		// kaban.stage.runs.
 		d.recordReworkRun(taskCtx, agentName, t.Pipeline, process.Result{}, err, 0)
 		d.pauseExecution(taskCtx, t, filePath, fmt.Sprintf("rework: agent binary unavailable: %s", err))
 		return
@@ -520,7 +520,7 @@ func (d *Daemon) runReworkStage(ctx, taskCtx context.Context, cfg *config.Config
 	if hookErr := d.runHooks(taskCtx, cfg, log, stageStartCtx); hookErr != nil {
 		// The stage is over before the agent ran. Every other way this path ends
 		// records a run, so a rework blocked by its own hook must not be the one
-		// case missing from kontora.stage.runs.
+		// case missing from kaban.stage.runs.
 		d.recordReworkRun(taskCtx, agentName, t.Pipeline, process.Result{}, hookErr, 0)
 		d.pauseReworkUnlessCancelled(taskCtx, t, filePath, hookErr)
 		return
@@ -647,7 +647,7 @@ func (d *Daemon) checkReworkRunnerExit(taskCtx context.Context, cfg *config.Conf
 // than a silent success.
 //
 // The rework stage does not go through handleAgentExit, so it produces no
-// kontora.stage.transitions; its outcome is the whole record of what it did.
+// kaban.stage.transitions; its outcome is the whole record of what it did.
 func (d *Daemon) recordReworkRun(taskCtx context.Context, agentName, pipelineName string, result process.Result, runnerErr error, elapsed time.Duration) {
 	outcome := metrics.OutcomeFailure
 	switch {
@@ -722,7 +722,7 @@ func setupPlannotatorWorktree(log *slog.Logger, repoPath, branch, base string) (
 		return "", nil, plannotatorDiff{}, err
 	}
 
-	auxDir, err := os.MkdirTemp("", "kontora-plannotator-")
+	auxDir, err := os.MkdirTemp("", "kaban-plannotator-")
 	if err != nil {
 		return "", nil, plannotatorDiff{}, fmt.Errorf("create review directory: %w", err)
 	}

@@ -23,7 +23,7 @@ const automationsSpec = draft => {
 };
 const automationsID = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('');
 
-export function kontoraAutomations() {
+export function kabanAutomations() {
   return {
     automations: [],
     automationsInitialized: false,

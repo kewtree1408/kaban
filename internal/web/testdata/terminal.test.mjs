@@ -4,7 +4,7 @@ import { FitAddon } from '../static/vendor/addon-fit@0.11.0/addon-fit.mjs';
 import { Unicode11Addon } from '../static/vendor/addon-unicode11@0.9.0/addon-unicode11.mjs';
 import { WebglAddon } from '../static/vendor/addon-webgl@0.19.0/addon-webgl.mjs';
 import { Terminal } from '../static/vendor/xterm@6.0.0/xterm.mjs';
-import { kontoraTerminal, termState } from '../ui/terminal.js';
+import { kabanTerminal, termState } from '../ui/terminal.js';
 
 test('vendored xterm modules import and initialize without a browser', t => {
   const term = new Terminal({ allowProposedApi: true });
@@ -58,7 +58,7 @@ function terminal(t) {
     },
   };
   Object.assign(termState, { term, fit: { proposeDimensions: () => null } });
-  const state = Object.assign(kontoraTerminal(), {
+  const state = Object.assign(kabanTerminal(), {
     isMobile: true, currentView: 'board', detailTab: 'terminal',
     selectedTicket: { id: 'live', status: 'in_progress', waiting_question: 'Which branch?' },
     _terminalSeq: 1, _ticketDetailSeq: 1, _navigationSeq: 1,

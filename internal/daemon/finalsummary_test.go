@@ -15,14 +15,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 func historyTicket(t *testing.T, entries ...ticket.HistoryEntry) *ticket.Ticket {
 	t.Helper()
-	tkt, err := ticket.ParseBytes([]byte("---\nid: fs-001\nkontora: true\nstatus: done\n---\n# ticket\n"))
+	tkt, err := ticket.ParseBytes([]byte("---\nid: fs-001\nkaban: true\nstatus: done\n---\n# ticket\n"))
 	require.NoError(t, err)
 	require.NoError(t, tkt.SetField("history", entries))
 	return tkt
@@ -575,7 +575,7 @@ func TestDefaultFinalSummarySpawner(t *testing.T) {
 		},
 		{
 			name:   "arguments and environment reach the agent",
-			script: "echo \"$1 $KONTORA_TEST_ENV\"\n",
+			script: "echo \"$1 $KABAN_TEST_ENV\"\n",
 			want:   "--print value\n",
 		},
 		{
@@ -620,7 +620,7 @@ func TestDefaultFinalSummarySpawner(t *testing.T) {
 			out, err := defaultFinalSummarySpawner(ctx, FinalSummaryParams{
 				Binary:  writeScript(t, tc.script),
 				Args:    []string{"--print"},
-				Env:     map[string]string{"KONTORA_TEST_ENV": "value"},
+				Env:     map[string]string{"KABAN_TEST_ENV": "value"},
 				Timeout: timeout,
 			})
 			if tc.wantErr != "" {
@@ -826,7 +826,7 @@ func mustRead(t *testing.T, path string) []byte {
 }
 
 // stageSummaryRunner stands in for an agent that ends its run with
-// `kontora summary`: it writes "<stage> summary" into the ticket file.
+// `kaban summary`: it writes "<stage> summary" into the ticket file.
 func stageSummaryRunner(t *testing.T, ticketPath string) RunnerFunc {
 	t.Helper()
 	return func(_ context.Context, p RunnerParams) (process.Result, error) {
@@ -963,7 +963,7 @@ func TestFinalSummaryTerminalStates(t *testing.T) {
 				h.cfg.Stages[last.Stage] = config.Stage{Prompt: "finish the ticket"}
 			}
 			if tc.hookPauses {
-				h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Run: `test "$KONTORA_STAGE" != step2`, OnFailure: "pause"}}}
+				h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Run: `test "$KABAN_STAGE" != step2`, OnFailure: "pause"}}}
 			}
 			ticketPath := filepath.Join(h.tasksDir, "tst-fin.md")
 			runner := stageSummaryRunner(t, ticketPath)

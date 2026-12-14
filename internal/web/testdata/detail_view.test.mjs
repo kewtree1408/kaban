@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { kontoraDetailView } from '../ui/detail_view.js';
-import { kontoraSources } from '../ui/sources.js';
-import { kontoraBoard } from '../ui/board.js';
-import { kontoraDetail } from '../ui/detail.js';
-import { kontoraMobile } from '../ui/mobile.js';
-import { kontoraActivity } from '../ui/activity.js';
-import { kontoraTickets } from '../ui/tickets.js';
+import { kabanDetailView } from '../ui/detail_view.js';
+import { kabanSources } from '../ui/sources.js';
+import { kabanBoard } from '../ui/board.js';
+import { kabanDetail } from '../ui/detail.js';
+import { kabanMobile } from '../ui/mobile.js';
+import { kabanActivity } from '../ui/activity.js';
+import { kabanTickets } from '../ui/tickets.js';
 
 function app() {
   const scroller = { scrollTop: 85, getClientRects: () => [1] };
@@ -18,7 +18,7 @@ function app() {
   globalThis.requestAnimationFrame = fn => fn();
   globalThis.Alpine = { watch: () => () => {} };
   const calls = [];
-  const state = Object.assign(kontoraSources(), kontoraDetailView(), {
+  const state = Object.assign(kabanSources(), kabanDetailView(), {
     selectedTicket: { id: 'kon-test', status: 'paused', history: [
       { stage: 'code', run: 0 }, { stage: 'code', run: 0 },
     ] },
@@ -27,7 +27,7 @@ function app() {
     _activityExplicit: true, logFollow: false, logViewStage: 'code',
     $nextTick: fn => { fn?.(); return Promise.resolve(); },
     mobileHasRun: t => !!t.history?.length, executionActive: t => t?.status === 'in_progress',
-    hasLiveTerminal: kontoraTickets().hasLiveTerminal,
+    hasLiveTerminal: kabanTickets().hasLiveTerminal,
     runningRun: () => null, editorCanEdit: () => false,
     mobileSwitchTab(mode) { this.detailTab = mode; calls.push(['mobile', mode]); },
     switchTab(mode) { this.activeTab = mode; calls.push(['desktop', mode]); },
@@ -126,7 +126,7 @@ function integratedApp() {
   const fixture = app();
   const { state, scroller } = fixture;
   const ticks = [], frames = [], watches = new Set(), reads = [];
-  for (const mixin of [kontoraBoard(), kontoraDetail(), kontoraMobile(), kontoraActivity()]) {
+  for (const mixin of [kabanBoard(), kabanDetail(), kabanMobile(), kabanActivity()]) {
     Object.defineProperties(state, Object.getOwnPropertyDescriptors(mixin));
   }
   Object.assign(state, {
@@ -234,7 +234,7 @@ for (const isMobile of [false, true]) test(`live session hands off to action Act
     isMobile, activeTab: 'session', detailTab: 'terminal', terminalOpen: true, terminalRW: true,
     selectedTicket: { ...previous, stage: 'publish', history: [{ stage: 'publish' }],
       graph_definition: { nodes: [{ id: 'publish', type: 'action' }] } },
-    activityTarget: kontoraActivity().activityTarget,
+    activityTarget: kabanActivity().activityTarget,
     closeTerminal() { this.terminalOpen = false; },
     openTerminal() { assert.fail('an action cannot open a terminal'); },
     fetchActivity(stage, run) { reads.push([stage, run]); },

@@ -15,10 +15,10 @@ func TestLookupBinary(t *testing.T) {
 	require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755))
 
 	// Seed a fallback candidate by pointing HOME at a temp dir that contains
-	// ~/.local/bin/kontora-testbin. LookupBinary consults $PATH first, so we
+	// ~/.local/bin/kaban-testbin. LookupBinary consults $PATH first, so we
 	// use a binary name that won't collide with anything real.
 	fakeHome := t.TempDir()
-	fallbackBin := filepath.Join(fakeHome, ".local", "bin", "kontora-fallback-bin")
+	fallbackBin := filepath.Join(fakeHome, ".local", "bin", "kaban-fallback-bin")
 	require.NoError(t, os.MkdirAll(filepath.Dir(fallbackBin), 0o755))
 	require.NoError(t, os.WriteFile(fallbackBin, []byte("#!/bin/sh\n"), 0o755))
 
@@ -34,7 +34,7 @@ func TestLookupBinary(t *testing.T) {
 		{name: "absolute missing", binary: filepath.Join(dir, "nope"), wantErr: true},
 		{name: "relative not found", binary: "definitely-not-a-real-binary-xyz", wantErr: true},
 		{name: "on PATH", binary: "sh", want: "/bin/sh"},
-		{name: "fallback ~/.local/bin", binary: "kontora-fallback-bin", home: fakeHome, want: fallbackBin},
+		{name: "fallback ~/.local/bin", binary: "kaban-fallback-bin", home: fakeHome, want: fallbackBin},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

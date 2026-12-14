@@ -17,9 +17,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestNewSourceBoardIdentity(t *testing.T) {
@@ -55,7 +55,7 @@ func TestNewSourceBoardIdentity(t *testing.T) {
 		{name: "file is not a directory", advertised: file, diagnostic: "cannot compare daemon board"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("KONTORA_TOKEN", "env-token")
+			t.Setenv("KABAN_TOKEN", "env-token")
 			wantAuth := "Bearer env-token"
 			if tc.configToken.Literal != "" {
 				wantAuth = "Bearer configured-token"
@@ -143,7 +143,7 @@ func TestVerifiedSourcePreservesOwnershipGuard(t *testing.T) {
 	src := newSource(&config.Config{TicketsDir: dir, Web: config.Web{Host: "127.0.0.1", Port: srv.Listener.Addr().(*net.TCPAddr).Port}})
 	require.True(t, src.Connected())
 	require.NoError(t, src.PauseTicket("tst-001"))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, ".kontora", "authority.json"), []byte("persisted ownership"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".kaban", "authority.json"), []byte("persisted ownership"), 0o600))
 	require.ErrorIs(t, src.PauseTicket("tst-001"), ticket.ErrManaged)
 	assert.EqualValues(t, 1, writes.Load())
 }
@@ -183,12 +183,12 @@ func TestModelIdentityActions(t *testing.T) {
 					m.width, m.height = 160, 40
 					m.list.width, m.list.height = 160, 40
 					m.list.setTickets([]web.TicketInfo{
-						{ID: "tst-001", Title: "First", Status: "todo", Kontora: true},
-						{ID: "tst-002", Title: "Second", Status: "todo", Kontora: true},
+						{ID: "tst-001", Title: "First", Status: "todo", Kaban: true},
+						{ID: "tst-002", Title: "Second", Status: "todo", Kaban: true},
 					}, 0)
 					m.list.rowIdx = 1
 					if view == viewDetail {
-						m, _ = m.openDetail(web.TicketInfo{ID: "tst-001", Status: "todo", Kontora: true})
+						m, _ = m.openDetail(web.TicketInfo{ID: "tst-001", Status: "todo", Kaban: true})
 					}
 					result, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
 					got := result.(model)

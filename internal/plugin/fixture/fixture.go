@@ -12,7 +12,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/worksonmyai/kontora/internal/plugin/lua"
+	"github.com/kewtree1408/kaban/internal/plugin/lua"
 )
 
 const maxSize = 4 << 20

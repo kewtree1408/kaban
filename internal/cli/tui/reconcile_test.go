@@ -14,8 +14,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/cli/remote"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/cli/remote"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func applyReconcileMsg(m *model, msg tea.Msg) tea.Cmd {
@@ -59,7 +59,7 @@ func TestReconnectReconcilesListAndOpenDetail(t *testing.T) {
 			var opens, lists, details atomic.Int32
 			var changed atomic.Bool
 			gate, returned, allowReconnect := make(chan struct{}), make(chan struct{}), make(chan struct{})
-			seed := web.TicketInfo{ID: "subject", Status: "in_progress", Body: "old body", Kontora: true}
+			seed := web.TicketInfo{ID: "subject", Status: "in_progress", Body: "old body", Kaban: true}
 			current := func() web.TicketInfo {
 				info := seed
 				if changed.Load() {
@@ -182,7 +182,7 @@ func TestReconnectReconcilesListAndOpenDetail(t *testing.T) {
 }
 
 func TestReconnectSnapshotPreservesEventsDuringDecode(t *testing.T) {
-	seed := web.TicketInfo{ID: "subject", Status: "in_progress", Body: "old body", Kontora: true}
+	seed := web.TicketInfo{ID: "subject", Status: "in_progress", Body: "old body", Kaban: true}
 	gone := web.TicketInfo{ID: "deleted", Status: "open"}
 	archived := web.TicketInfo{ID: "archived", Status: "open"}
 	added := web.TicketInfo{ID: "added", Status: "open"}
@@ -278,7 +278,7 @@ func TestReconnectDiscardsPreConnectionList(t *testing.T) {
 	for _, previous := range []string{"absent", "stale", "failure"} {
 		for _, detailFirst := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/detail first=%t", previous, detailFirst), func(t *testing.T) {
-				seed := web.TicketInfo{ID: "subject", Title: "Before", Status: "in_progress", Body: "old body", Kontora: true}
+				seed := web.TicketInfo{ID: "subject", Title: "Before", Status: "in_progress", Body: "old body", Kaban: true}
 				restored := seed
 				restored.Title, restored.Status, restored.Body = "Restored", "done", "restored body"
 				var lists atomic.Int32

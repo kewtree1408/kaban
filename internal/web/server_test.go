@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 func TestServer_Index(t *testing.T) {
@@ -26,7 +26,7 @@ func TestServer_Index(t *testing.T) {
 
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
-	assert.Contains(t, string(body), "kontora")
+	assert.Contains(t, string(body), "kaban")
 }
 
 func TestServer_StartShutdown(t *testing.T) {

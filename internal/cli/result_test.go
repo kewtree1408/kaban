@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/session"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/session"
 )
 
 func TestReportResult(t *testing.T) {
@@ -107,7 +107,7 @@ func TestReportResultRejects(t *testing.T) {
 		{name: "prefix not accepted", ticket: "kon-t"},
 		{name: "relative file", ticket: "kon-test", file: "result.json"},
 		{name: "dash is not a file", ticket: "kon-test", file: "-"},
-		{name: "missing file", ticket: "kon-test", file: "/nonexistent/kontora/result.json"},
+		{name: "missing file", ticket: "kon-test", file: "/nonexistent/kaban/result.json"},
 		{name: "invalid json", ticket: "kon-test", payload: `{}`},
 		{name: "oversized", ticket: "kon-test", payload: strings.Repeat("x", session.MaxResultBytes+1)},
 		{name: "read failure", ticket: "kon-test", readError: true},

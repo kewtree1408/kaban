@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestSupervisedResultLifecycle(t *testing.T) {
@@ -32,7 +32,7 @@ func TestSupervisedResultLifecycle(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newEpicAgentHarness(t)
-			h.cfg.Environment = map[string]string{"KONTORA_RESULT_VERSION": "spoof", "KONTORA_RESULT_FILE": "/tmp/spoof", "KONTORA_INVOCATION_ID": "spoof"}
+			h.cfg.Environment = map[string]string{"KABAN_RESULT_VERSION": "spoof", "KABAN_RESULT_FILE": "/tmp/spoof", "KABAN_INVOCATION_ID": "spoof"}
 			var worktree string
 			calls := 0
 			d := h.newDaemon(h.cfg, WithRunner(func(_ context.Context, p RunnerParams) (process.Result, error) {
@@ -58,7 +58,7 @@ func TestSupervisedResultLifecycle(t *testing.T) {
 			if tc.standalone {
 				md = simpleTaskMD("tst-child", "todo", h.repoDir)
 			}
-			md = strings.Replace(md, "kontora: true\n", "kontora: true\nparent: epc-parent\n", 1)
+			md = strings.Replace(md, "kaban: true\n", "kaban: true\nparent: epc-parent\n", 1)
 			h.writeTicket("tst-child.md", md)
 			require.NoError(t, d.initialScan(h.tasksDir))
 			d.runTicket(context.Background(), "tst-child")
@@ -99,7 +99,7 @@ func TestSupervisedQuickBlockedResumeDoesNotFallback(t *testing.T) {
 	})
 	rd.plantRecord(t, agentKindClaude, nil)
 	rd.h.writeTicket("epc-parent.md", rd.h.agentEpicMD("epc-parent", "paused"))
-	md := strings.Replace(rd.h.taskMD(resumeTicketID, "todo", "one-stage"), "kontora: true\n", "kontora: true\nparent: epc-parent\n", 1)
+	md := strings.Replace(rd.h.taskMD(resumeTicketID, "todo", "one-stage"), "kaban: true\n", "kaban: true\nparent: epc-parent\n", 1)
 	rd.runWith(t, md, ticket.StatusPaused)
 	require.Len(t, rd.invocations(t), 1)
 	got := rd.h.readTask(resumeTicketID + ".md")

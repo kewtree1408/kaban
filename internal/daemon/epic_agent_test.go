@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
 )
 
 func (h *testHarness) agentEpicMD(id, status string, children ...string) string {
@@ -357,20 +357,20 @@ func TestEpicAgentRoleSurvivesFreshAndCustomResumePrompts(t *testing.T) {
 			got := renderedPrompt(spawns[0])
 			for _, clause := range []string{
 				"## Epic supervisor", "in short turns", "Do not poll, sleep, or wait for children inside a turn.",
-				"\n  kontora skills show tickets Epics\n  kontora skills show tickets \"Epic supervision\"\n",
+				"\n  kaban skills show tickets Epics\n  kaban skills show tickets \"Epic supervision\"\n",
 				"## Supervised local delivery", "## Supervisor turn\nTurn 1. Started because: explicit run.",
 				"### Operator decisions", "### Publication decision", "None recorded. Keep delivery local",
 				"### Children\n- epc-c1", ": done", "## Supervisor turn result",
-				"kontora supervisor inspect", "kontora supervisor create", "kontora supervisor set-base", "kontora supervisor start",
+				"kaban supervisor inspect", "kaban supervisor create", "kaban supervisor set-base", "kaban supervisor start",
 				"Serialize integration-branch writes.", "Dependency readiness does not mean prerequisite code exists in a child's Git base.",
 				"Never rebase children or modify a running child's worktree.",
 				"Leave durable workflow waits and an intentional child review to the workflow.",
-				"kontora supervisor retry once", "Kontora refuses a second automatic retry.",
-				"kontora supervisor takeover", "no wait or recovery restriction",
+				"kaban supervisor retry once", "Kaban refuses a second automatic retry.",
+				"kaban supervisor takeover", "no wait or recovery restriction",
 				"Ask at most one question, and only when the answer changes required work.",
-				"Do not ask about delivery.", "kontora supervisor publish",
+				"Do not ask about delivery.", "kaban supervisor publish",
 				"Without a recorded pull_request publication decision, keep the combined result local.",
-				"Do not push or run gh yourself.", "Kontora moves a validated complete result to human_review.",
+				"Do not push or run gh yourself.", "Kaban moves a validated complete result to human_review.",
 				"cancelled and archived children do not count",
 			} {
 				assert.Contains(t, got, clause)
@@ -430,7 +430,7 @@ func TestSupervisedInstructions(t *testing.T) {
 		"Read the epic brief and notes before asking",
 		"record them in assumption: notes on your ticket",
 		"Do not substitute emulation for required real-device evidence",
-		"kontora supervisor publish", "recorded pull_request publication decision",
+		"kaban supervisor publish", "recorded pull_request publication decision",
 		"Notes and chat answers do not grant publication approval",
 	}
 	cases := []struct {
@@ -439,7 +439,7 @@ func TestSupervisedInstructions(t *testing.T) {
 		want, not  []string
 	}{
 		{name: "child", want: []string{
-			"kontora_result", "kontora result --input-file /absolute/path/result.json TICKET_ID",
+			"kaban_result", "kaban result --input-file /absolute/path/result.json TICKET_ID",
 			"complete", "blocked", "summary is required", "blocked also requires next_step",
 			"current stage's assigned work, not the whole ticket",
 			"review stage can be complete while the ticket still needs fixes",
@@ -448,7 +448,7 @@ func TestSupervisedInstructions(t *testing.T) {
 			"Retry requires explicit operator action", "Saving an answer", "dismissing attention",
 		}},
 		{name: "supervisor", supervisor: true,
-			want: []string{"except the one automatic retry", "Kontora queues your next turn when the operator answers"},
+			want: []string{"except the one automatic retry", "Kaban queues your next turn when the operator answers"},
 			not:  []string{"## Mandatory supervised result", "Saving an answer"}},
 	}
 	for _, tc := range cases {
@@ -457,7 +457,7 @@ func TestSupervisedInstructions(t *testing.T) {
 			for _, clause := range append(slices.Clone(shared), tc.want...) {
 				assert.Contains(t, got, clause)
 			}
-			for _, clause := range append([]string{"rebase local branches owned by this epic", "kontora retry TICKET_ID",
+			for _, clause := range append([]string{"rebase local branches owned by this epic", "kaban retry TICKET_ID",
 				"Never publish or write to external services", "decision: kickoff note"}, tc.not...) {
 				assert.NotContains(t, got, clause)
 			}

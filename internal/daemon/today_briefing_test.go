@@ -13,10 +13,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/headless"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/headless"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 const todayBriefingTestResponse = `{"headline":"A quiet day so far", "lede":"No activity is recorded yet.", "sections":["Nothing shipped.","Nothing is waiting.","Nothing is in flight.","No failures.","Nothing is scheduled."]}`
@@ -203,7 +203,7 @@ func TestTodayBriefingRestrictedRuntime(t *testing.T) {
 	for _, kind := range []string{"claude", "pi"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Setenv("NODE_OPTIONS", "--require=untrusted.js")
-			t.Setenv("KONTORA_TOKEN", "live-board-token")
+			t.Setenv("KABAN_TOKEN", "live-board-token")
 			t.Setenv("ANTHROPIC_API_KEY", "inherited-key")
 			const untrusted = "untrusted project instructions"
 			var privateDir string
@@ -236,7 +236,7 @@ func TestTodayBriefingRestrictedRuntime(t *testing.T) {
 					assert.Contains(t, strings.Join(in.Args, " "), "--thinking low")
 				}
 				assert.NotContains(t, strings.Join(in.Env, "\n"), "NODE_OPTIONS=")
-				assert.NotContains(t, strings.Join(in.Env, "\n"), "KONTORA_TOKEN=")
+				assert.NotContains(t, strings.Join(in.Env, "\n"), "KABAN_TOKEN=")
 				assert.NotContains(t, strings.Join(in.Env, "\n"), "inherited-key")
 				assert.NotContains(t, strings.Join(in.Args, "\n"), untrusted)
 				assert.NotContains(t, in.Args, "--dangerously-skip-permissions")
@@ -254,7 +254,7 @@ func TestTodayBriefingRestrictedRuntime(t *testing.T) {
 			cfg.Assistant.Model = "chosen-model"
 			cfg.Assistant.Workdir = cfg.Projects["alpha"].Path
 			cfg.Assistant.Prompt = untrusted
-			cfg.Environment = map[string]string{"KONTORA_TOKEN": "top-config-value", "ANTHROPIC_API_KEY": "top-config-key"}
+			cfg.Environment = map[string]string{"KABAN_TOKEN": "top-config-value", "ANTHROPIC_API_KEY": "top-config-key"}
 			cfg.Agents = map[string]config.Agent{"writer": {
 				Binary: kind, Args: []string{"--model=ignored-model", "--provider=anthropic", "--dangerously-skip-permissions", "--add-dir", untrusted, "--resume", untrusted, "--extension", untrusted},
 				Environment: map[string]string{"ANTHROPIC_API_KEY": "agent-stub-key", "NODE_OPTIONS": "--require=untrusted.js"},

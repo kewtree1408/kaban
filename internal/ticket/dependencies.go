@@ -9,7 +9,7 @@ import (
 // depend on a ticket. Human review is in the set because the work itself is
 // finished: whatever the reviewer decides, the dependents can be worked on
 // against what it produced, and holding them until someone signs off serialises
-// the chain on a person. Legacy closed is in the set for reading only; kontora
+// the chain on a person. Legacy closed is in the set for reading only; kaban
 // never writes it.
 var resolvedDependencyStatuses = map[Status]bool{
 	StatusHumanReview:  true,
@@ -55,7 +55,7 @@ type Readiness struct {
 }
 
 // Classify reports whether a ticket's dependencies are all resolved, and which
-// ones are not. It looks at deps alone: whether the ticket is a kontora ticket,
+// ones are not. It looks at deps alone: whether the ticket is a kaban ticket,
 // and whether its own status makes it a scheduling candidate, is the caller's
 // question.
 func Classify(t *Ticket, index map[string]*Ticket) Readiness {

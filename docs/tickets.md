@@ -4,7 +4,7 @@ Tickets are markdown files with YAML frontmatter. They live in the directory spe
 
 For your first ticket and run, follow [Getting started](getting-started.md). This page describes the ticket file format and lifecycle.
 
-Kontora lists every valid ticket file that has an `id`, even when the file does not have `kontora: true`. Files without an `id` are treated as ordinary notes and are hidden. Tickets without `kontora: true` are shown with a `not a kontora ticket` marker and must be initialized before Kontora will run an agent for them.
+Kaban lists every valid ticket file that has an `id`, even when the file does not have `kaban: true`. Files without an `id` are treated as ordinary notes and are hidden. Tickets without `kaban: true` are shown with a `not a kaban ticket` marker and must be initialized before Kaban will run an agent for them.
 
 Deleting the markdown file removes the ticket from the daemon and web UI, but does not clean up any git worktree. If you want the normal cleanup path, cancel the ticket before deleting its file.
 
@@ -13,19 +13,19 @@ Deleting the markdown file removes the ticket from the daemon and web UI, but do
 ```yaml
 ---
 id: kon-q88f
-kontora: true
+kaban: true
 status: todo
-path: ~/projects/kontora
+path: ~/projects/kaban
 created: 2026-02-25T19:39:45Z
 ---
-# Add GoReleaser to kontora
+# Add GoReleaser to kaban
 
 Automate GitHub Releases with zig cc cross-compilation.
 ```
 
 ## Description editing
 
-The ordinary ticket editor and epic brief editor change only the text before the first `## Notes` line. Surrounding whitespace on that line is ignored. The editors show everything from that heading onward as read-only content, including later sections. Use note actions to change notes. Use `kontora update TICKET_ID --body-file FILE` to edit later sections or intentionally replace the entire body, including notes.
+The ordinary ticket editor and epic brief editor change only the text before the first `## Notes` line. Surrounding whitespace on that line is ignored. The editors show everything from that heading onward as read-only content, including later sections. Use note actions to change notes. Use `kaban update TICKET_ID --body-file FILE` to edit later sections or intentionally replace the entire body, including notes.
 
 Description saves merge with the current stored tail inside a transaction. They preserve note formatting and identities even if the browser has not received a note event. Saves for the same ticket remain ordered when its editor closes and reopens. Acknowledgements do not replace text typed after submission. Failed drafts remain in the current browser page; reloading the page loses them. Separate browser sessions do not detect conflicting description edits.
 
@@ -63,7 +63,7 @@ destination folder.
 
 If the saved workflow is not configured here, select a workflow in the dialog or
 use **Move & set up** to choose one after the move. Tickets that are not enrolled
-in Kontora also use **Move & set up**. Epics offer **Move here** only.
+in Kaban also use **Move & set up**. Epics offer **Move here** only.
 
 The browser saves the editor first. If saving fails, the move stops and the draft
 is kept. The move requires the revision the browser reviewed and refuses:
@@ -96,7 +96,7 @@ retain recoverable files, exclude the destination identity from execution, and l
 the transfer location for investigation. Do not remove these backups before resolving
 the conflict.
 
-All local writers must use an updated Kontora binary for coordination. Older binaries,
+All local writers must use an updated Kaban binary for coordination. Older binaries,
 arbitrary editors, and independently synced machines can bypass the locks. The move
 checks stored markers, not remote process health; manually clearing runtime markers
 can defeat that protection.
@@ -105,7 +105,7 @@ can defeat that protection.
 
 ### User-defined fields
 
-Set these fields when creating a ticket, manually or with `kontora new`. Both `kontora new` and `kontora update` accept `--notify` and `--notify-channels`. The dashboard, [API](#notifications), and hand edits also support these fields.
+Set these fields when creating a ticket, manually or with `kaban new`. Both `kaban new` and `kaban update` accept `--notify` and `--notify-channels`. The dashboard, [API](#notifications), and hand edits also support these fields.
 
 | Field | Required | Default | Description |
 |-------|----------|---------|-------------|
@@ -115,9 +115,9 @@ Set these fields when creating a ticket, manually or with `kontora new`. Both `k
 | `epic_execution` | no | — | Empty for a passive epic; `agent` after explicit activation. Invalid on ordinary tickets. See [Epics](#epics). |
 | `pipeline` | no | — | Configured pipeline name, stored at creation or initialization using the [default precedence](configuration.md#projects). Empty means standalone execution with the ticket's agent or `default_agent`. |
 | `agent` | no | — | Override the agent for this ticket. Applies to standalone tickets or overrides the pipeline's agent at every stage. Filled in at creation from a matching [project](configuration.md#projects) when one is configured and no agent is given. |
-| `path` | yes | — | Path to the repository (supports `~`, e.g., `~/projects/kontora`). |
+| `path` | yes | — | Path to the repository (supports `~`, e.g., `~/projects/kaban`). |
 | `base_branch` | no | — | Branch the ticket's work branch starts from. Empty means the repository's default branch. See [Base branch](#base-branch). |
-| `created` | no | — | RFC 3339 timestamp. Set automatically by `kontora new`. |
+| `created` | no | — | RFC 3339 timestamp. Set automatically by `kaban new`. |
 | `scheduled_at` | no | — | RFC 3339 instant at which the daemon moves an `open` ticket to `todo`. See [Scheduled pickup](#scheduled-pickup). |
 | `deps` | no | — | Ids of the tickets this one waits on. The scheduler holds the ticket back until every one of them is resolved; see [Relations](#relations). |
 | `links` | no | — | Ids of related tickets. See [Relations](#relations). |
@@ -130,7 +130,7 @@ Set these fields when creating a ticket, manually or with `kontora new`. Both `k
 
 `deps`, `links` and `parent` name other tickets. On the **Ticket** tab, **Depends on** shows what the ticket is waiting for and how many direct dependencies are done. **Related** shows `links`, and **Unblocks** shows the derived `blocks`. Select a known ticket to open it. On desktop the parent appears in the breadcrumb between **Board** and the open ticket’s ID.
 
-`deps` and `links` are written by [`kontora dep`, `kontora undep`, `kontora link` and `kontora unlink`](cli.md#relations). `parent` is written by `kontora new` with a parent flag, by the epic page, or by hand. Only `deps` controls scheduling, through [dependency-aware scheduling](#dependency-aware-scheduling). `parent` supplies epic context and can select a creation or initialization default; it does not set execution order.
+`deps` and `links` are written by [`kaban dep`, `kaban undep`, `kaban link` and `kaban unlink`](cli.md#relations). `parent` is written by `kaban new` with a parent flag, by the epic page, or by hand. Only `deps` controls scheduling, through [dependency-aware scheduling](#dependency-aware-scheduling). `parent` supplies epic context and can select a creation or initialization default; it does not set execution order.
 
 ```yaml
 deps: [kon-a1b2]
@@ -152,18 +152,18 @@ An epic starts passive, with no `epic_execution` value. A passive epic runs no a
 
 ```yaml
 id: kon-e7c1
-kontora: true
+kaban: true
 kind: epic
 status: in_progress      # derived, written back by the daemon
-path: ~/projects/kontora
+path: ~/projects/kaban
 children: [kon-b12e, kon-c04d, kon-9b31]   # order only
 ```
 
 Create an epic and an open child:
 
 ```bash
-kontora new --kind epic --status open "Add authentication"
-kontora new --parent EPIC_ID --status open "Implement the login API"
+kaban new --kind epic --status open "Add authentication"
+kaban new --parent EPIC_ID --status open "Implement the login API"
 ```
 
 Replace `EPIC_ID` with the ID printed by the first command. To file an existing ticket under an epic, use `POST /api/tickets/{id}/parent`. Both child creation and reparenting require an existing epic. Epics do not nest: setting `parent` on a ticket whose `kind` is `epic` is refused.
@@ -181,7 +181,7 @@ Pipeline precedence at creation or initialization is:
 5. Global `default_pipeline`.
 6. Standalone execution.
 
-Kontora stores the resolved pipeline in the ticket, not a live link to a default.
+Kaban stores the resolved pipeline in the ticket, not a live link to a default.
 Config changes, reparenting and detail-path edits do not replace stored pipelines. `none` stores a blank, not a
 separate opt-out flag. The desktop ticket page’s **Run…** confirmation uses the
 managed draft’s saved settings. If you open the full setup form instead, for
@@ -196,18 +196,18 @@ It is not frontmatter or authoritative default resolution. Browser inheritance o
 `pipeline`; explicit standalone sends `none`. Creation and initialization resolve the
 current default at submission.
 
-For a child ticket, Kontora adds the epic id, title and a brief-reading command to each non-empty agent prompt. This includes pipeline stages, standalone runs and resumed runs. The agent is instructed to run `kontora view --body EPIC_ID` before starting and keep its work scoped to the child. The brief and notes are not copied into the prompt. Missing parents and parents that are not epics add no context.
+For a child ticket, Kaban adds the epic id, title and a brief-reading command to each non-empty agent prompt. This includes pipeline stages, standalone runs and resumed runs. The agent is instructed to run `kaban view --body EPIC_ID` before starting and keep its work scoped to the child. The brief and notes are not copied into the prompt. Missing parents and parents that are not epics add no context.
 
 The daemon rewrites a passive epic's status whenever its children change. Archived children are ignored. Any child in `todo`, `in_progress`, `paused` or `human_review`, or active in a custom status, gives `in_progress`. Otherwise, terminal children with at least one `done` or legacy `closed` give `done`. All remaining children `cancelled` gives `cancelled`; anything else, including no children, gives `open`.
 
 A passive epic's brief stays editable in every status. Manual status changes, pause, retry, skip and schedule are refused. Archiving stops status derivation; restoring resumes it.
 
-Open the epic from the Board sidebar and select **start epic**, or select **Start epic…** on its ticket page. Submit the setup form with **Start epic**. From the CLI, use `kontora run EPIC_ID` or `kontora init EPIC_ID --status todo`. Activation writes `epic_execution: agent` and queues the epic. Creating an epic, editing its brief or changing its children does not activate it. The epic and every child must name the same Git repository. Linked worktrees and symlink paths to that repository are allowed. Passive epics can group different repositories until activation.
+Open the epic from the Board sidebar and select **start epic**, or select **Start epic…** on its ticket page. Submit the setup form with **Start epic**. From the CLI, use `kaban run EPIC_ID` or `kaban init EPIC_ID --status todo`. Activation writes `epic_execution: agent` and queues the epic. Creating an epic, editing its brief or changing its children does not activate it. The epic and every child must name the same Git repository. Linked worktrees and symlink paths to that repository are allowed. Passive epics can group different repositories until activation.
 
 Before activation, set `epic_child_pipeline` on the epic's project. Choose a
 pipeline that commits locally without publishing. Activation and the epic's Run
 and Retry paths retarget `open` or `todo` children with no recorded run activity
-or pending annotation. Kontora resets initialized children to the pipeline entry
+or pending annotation. Kaban resets initialized children to the pipeline entry
 stage and clears the stage on uninitialized children. It records each change in a
 system note. Other children keep their pipelines. Local Move and Plannotator rework
 do not retarget children.
@@ -222,7 +222,7 @@ integrates children, and ends with one result: `yield`, `complete` or `blocked`.
 A `yield` parks the epic: its status is `paused` with no `last_error`, and
 `supervisor_state.wait` names the children it watches and the open question, if
 any. A parked epic uses no supervisor slot. It keeps its branch and worktree, and
-no other ticket can claim that branch while it waits. Kontora queues the next turn
+no other ticket can claim that branch while it waits. Kaban queues the next turn
 in the same worktree when the operator answers the question or a watched child
 reaches an outcome: it pauses, reaches `human_review`, `done`, `cancelled` or
 `archived`, leaves the epic, or its dependencies become ready. Starting a child,
@@ -232,7 +232,7 @@ turns run with `auto_pick_up: false`, like an explicit Run.
 The epic page has a Supervisor tab. It shows why the epic waits, the questions and
 answers, the watched children and the publication decision. Answer the open
 question there; the same answer sent twice is saved once, and an answer to an
-older question is refused. Kontora records turn state in the epic's
+older question is refused. Kaban records turn state in the epic's
 `supervisor_state` field; do not edit it by hand.
 
 Pausing an agent epic stops only its supervisor. Children already running continue; pause those children separately if needed. Pause also disarms a parked or queued turn: a reply sent after Pause is saved but starts nothing until an explicit Resume or Retry. A turn whose runner did not confirm termination keeps its reservation, and no new turn starts until recovery ends. Each turn must inspect saved decisions, existing child results, worktrees, dirty files, and interrupted Git operations before continuing. Agent epics use ordinary edit restrictions while running or terminal.
@@ -242,7 +242,7 @@ next explicit Run, Retry or rework. The first turn reads earlier decisions from
 the epic's notes. A pull request approval that exists only in a note is not a
 publication decision; record one on the epic page.
 
-A complete supervisor result with clean execution, confirmed termination, and successful final validation sends the epic to `human_review`, never directly to `done`. Kontora requires at least one child, with every child `done`, legacy `closed` or `human_review`. Cancelled and archived children do not satisfy that check. The result must also cite evidence: the epic branch head, the verification that ran, and for each counted child either a commit contained in that head or a disposition. Kontora checks the head and the commits with Git. It does not prove test claims, and a child's `human_review` does not mean human acceptance. Review the combined epic diff. Plannotator feedback starts another supervisor run for rework. Supervisor runs record history, summaries, logs, activity and session references on the epic.
+A complete supervisor result with clean execution, confirmed termination, and successful final validation sends the epic to `human_review`, never directly to `done`. Kaban requires at least one child, with every child `done`, legacy `closed` or `human_review`. Cancelled and archived children do not satisfy that check. The result must also cite evidence: the epic branch head, the verification that ran, and for each counted child either a commit contained in that head or a disposition. Kaban checks the head and the commits with Git. It does not prove test claims, and a child's `human_review` does not mean human acceptance. Review the combined epic diff. Plannotator feedback starts another supervisor run for rework. Supervisor runs record history, summaries, logs, activity and session references on the epic.
 
 Git integration remains agent work. Dependencies control scheduling; they do not put prerequisite commits into a child's base branch. Set `base_branch` before first execution where needed. Changing it later does not rebase an existing worktree. The supervisor must serialize integration writes and must not modify a running child's worktree.
 
@@ -285,14 +285,14 @@ Supervisors and children choose reversible defaults and record them in
 Children ask only about obstacles that would otherwise stop required work. They
 submit `blocked` only if these steps cannot resolve the obstacle.
 
-The supervisor changes children only through `kontora supervisor`, which acts on
+The supervisor changes children only through `kaban supervisor`, which acts on
 this epic's children and nothing else. Each write carries a request ID, and the
 epic records a receipt, so a repeated request does not act twice. A supervisor
-may retry a stopped, failed child run once; Kontora refuses a second retry of the
+may retry a stopped, failed child run once; Kaban refuses a second retry of the
 same child in every later turn. Durable waits belong to the workflow. If the
 retried run also fails and the child has no wait or recovery restriction, the
 supervisor may finish and verify its work on the integration branch and record a
-takeover with the integrating commit. Kontora then marks the child `done`.
+takeover with the integrating commit. Kaban then marks the child `done`.
 
 A local environment failure is not a code or test failure. Record the limitation
 once; retry the unavailable setup only after the environment changes. Inspect
@@ -316,11 +316,11 @@ children, annotations, and assistant-only runs retain their existing
 requirements. Graph agent nodes independently require version 2 results, or version 3 with `wake`.
 See [Supervised results](cli.md#supervised-results) for schema and transports.
 
-Only the supervisor may publish the epic branch, and only through `kontora
+Only the supervisor may publish the epic branch, and only through `kaban
 supervisor publish`. It needs a `pull_request` publication decision recorded on
 the epic page: remote, repository (`owner/name`), head (the epic branch) and base.
 Recording the decision does not start a turn, and saves the remote's current URL.
-Before it pushes, Kontora checks the completion rules, that the remote still has
+Before it pushes, Kaban checks the completion rules, that the remote still has
 that URL and points at the approved repository, and that the head is the epic
 branch. If the remote URL changes, record the decision again. It reuses the pull request it opened before for
 the same destination, or an open one for the same head and base, and opens one
@@ -331,7 +331,7 @@ other off-machine write needs specific approval for the action and destination. 
 pipeline name, stage prompt or activation does not grant approval. Read-only
 lookups remain allowed.
 
-Kontora enforces the destination and completion checks only on the `kontora
+Kaban enforces the destination and completion checks only on the `kaban
 supervisor publish` path. The other limits are agent instructions, not runtime
 enforcement or an OS security boundary. The supervisor's worktree still has `git`
 and `gh`, it can edit its own epic file, and with no web token configured it can
@@ -345,30 +345,30 @@ Upgrade every daemon and client sharing the ticket directory before activating a
 
 `children` orders the sub-tickets and nothing else. Membership is what each child's `parent` says, so an id here that names no child is ignored on read, and a child the list does not name sorts after every child it does, by `created`. Dragging a row on the epic page writes this one list, and writes no child file.
 
-Deleting an epic through the dashboard or API, including CLI remote mode, clears each child's `parent`. Local `kontora delete` and direct file deletion leave those references unchanged. No child file is deleted or archived.
+Deleting an epic through the dashboard or API, including CLI remote mode, clears each child's `parent`. Local `kaban delete` and direct file deletion leave those references unchanged. No child file is deleted or archived.
 
 #### Base branch
 
-Kontora normally cuts a ticket's worktree from the repository's default branch. Set `base_branch` to start it somewhere else:
+Kaban normally cuts a ticket's worktree from the repository's default branch. Set `base_branch` to start it somewhere else:
 
 ```yaml
 base_branch: develop
 ```
 
-The value must name a branch. Kontora looks it up as a local branch first (`refs/heads/develop`) and then as a remote-tracking branch (`refs/remotes/origin/develop`), so both `develop` and `origin/develop` work. Tags, raw commit SHAs, and revision expressions such as `HEAD~1` are rejected, even when the name looks like a branch: a `v1.0` tag does not resolve unless a `v1.0` branch also exists.
+The value must name a branch. Kaban looks it up as a local branch first (`refs/heads/develop`) and then as a remote-tracking branch (`refs/remotes/origin/develop`), so both `develop` and `origin/develop` work. Tags, raw commit SHAs, and revision expressions such as `HEAD~1` are rejected, even when the name looks like a branch: a `v1.0` tag does not resolve unless a `v1.0` branch also exists.
 
-For tickets without a pull request input, Kontora does not run `git fetch`, so `base_branch: develop` uses the local refs. A branch that exists only on the remote does not resolve.
+For tickets without a pull request input, Kaban does not run `git fetch`, so `base_branch: develop` uses the local refs. A branch that exists only on the remote does not resolve.
 
 The base applies once, when the worktree is first created. Changing `base_branch` afterwards does not move, recreate, or rebase the work branch, because that could discard the agent's work. It does change how later human reviews are built: the review diff is measured from the merge-base of the work branch and the resolved base, so a ticket based on `develop` shows only the agent's commits and not `develop`'s.
 
 `base_branch` must not name the ticket's own work branch. That combination fails worktree creation and pauses the ticket. Without the check, git would silently check the base branch out and the agent would commit onto it.
 
-When `base_branch` is set through `kontora new` or `POST /api/tickets` without a pull request input, Kontora checks that the branch exists before writing the ticket file. The check is skipped for a ticket created with `status: open`, which is not ready to run and never reaches the repository check. A hand-written ticket or a value set through `kontora update` is not checked up front either, because the repository at `path` can change afterwards. Such a value surfaces later: `git worktree add` fails, the daemon pauses the ticket, and the resolution error is written to `last_error`.
+When `base_branch` is set through `kaban new` or `POST /api/tickets` without a pull request input, Kaban checks that the branch exists before writing the ticket file. The check is skipped for a ticket created with `status: open`, which is not ready to run and never reaches the repository check. A hand-written ticket or a value set through `kaban update` is not checked up front either, because the repository at `path` can change afterwards. Such a value surfaces later: `git worktree add` fails, the daemon pauses the ticket, and the resolution error is written to `last_error`.
 
 #### Notifications
 
 `notify` lists the statuses that trigger notifications for this ticket.
-Kontora selects the first applicable list, without merging:
+Kaban selects the first applicable list, without merging:
 
 1. The explicit request.
 2. The ticket's saved `notify`.
@@ -402,7 +402,7 @@ Durable graph waits remain `paused`, displayed as Waiting from graph metadata.
 Their parking notifications use `notify: [paused]`, with wait context when eligible.
 They do not use the `waiting` subscription. Same-status changes and every wake are not guaranteed notifications.
 
-`waiting` fires when a running agent blocks on a question, once per question rather than once per poll. It works for `pi` agents only: the marker behind it is published by the pi extension Kontora injects, so `notify: [waiting]` on a claude ticket never fires. The marker is polled every two seconds, so a question answered faster than that is legitimately never seen.
+`waiting` fires when a running agent blocks on a question, once per question rather than once per poll. It works for `pi` agents only: the marker behind it is published by the pi extension Kaban injects, so `notify: [waiting]` on a claude ticket never fires. The marker is polled every two seconds, so a question answered faster than that is legitimately never seen.
 
 `notify_channels` names where this ticket's notifications go. It is resolved as the first non-empty of the ticket's list, its project's, and `notifications.default`; `none` in the list silences the ticket while leaving its `notify:` list readable, and the same channel twice is one message. See [notifications](configuration.md#notifications) for the channels themselves.
 
@@ -451,7 +451,7 @@ Choose **Schedule for later** to schedule a ticket. Switching back to **No sched
 
 In **New ticket**, pick a [template](configuration.md#ticket-templates) or a
 workflow that asks for a pull request. Paste an open GitHub pull request link.
-Kontora fills in the repository path, head branch, and base branch from GitHub.
+Kaban fills in the repository path, head branch, and base branch from GitHub.
 Check the preview and save a draft or queue the ticket. If the pull request has
 changed since lookup, review the new values before creating the ticket.
 
@@ -463,9 +463,9 @@ The pull request supplies the path and both branches. To change them in the
 board, edit the pull request input instead of the run settings. If the ticket
 already has a checkout for a different branch or repository, create a new
 ticket instead. Changing the PR updates an unchanged template description.
-Kontora does not overwrite your edits to that description.
+Kaban does not overwrite your edits to that description.
 
-At pickup, Kontora checks that the PR is still open and uses the same head and
+At pickup, Kaban checks that the PR is still open and uses the same head and
 base branches. It fetches the head branch from `origin`. If the branch cannot
 be fetched, the ticket pauses instead of starting from the default branch.
 The Changes view still needs the base branch in your local refs.
@@ -479,7 +479,7 @@ status: open
 scheduled_at: "2099-09-01T07:00:00Z"
 ```
 
-Write it with [`kontora schedule`](cli.md#kontora-schedule-ticket_id), with `kontora new --at`/`--after`, or from the dashboard: the ticket detail panel, the schedule scope in the command palette, **Schedule for later** on the new-ticket page, or the phone's schedule sheet. Kontora stores the instant in UTC with second precision.
+Write it with [`kaban schedule`](cli.md#kaban-schedule-ticket_id), with `kaban new --at`/`--after`, or from the dashboard: the ticket detail panel, the schedule scope in the command palette, **Schedule for later** on the new-ticket page, or the phone's schedule sheet. Kaban stores the instant in UTC with second precision.
 
 Enter a date and local time (`2099-09-01 09:00`) or a delay (`90m`, `24h`, `3d`, `2w`). The CLI also accepts RFC 3339 instants such as `2099-09-01T09:00:00+02:00`. A date without a time is not enough. The new-ticket page requires a future time when you submit. If you type a delay there, the preview shows the delay rather than a fixed timestamp: the browser measures it from submission.
 
@@ -487,14 +487,14 @@ A scheduled ticket stays in Open until it is due. Its card shows the pickup time
 
 At or after that instant the daemon writes `status: todo` and removes `scheduled_at` in one save, then hands the ticket to the ordinary pickup rules. It does not bypass them:
 
-- With [`auto_pick_up: false`](configuration.md#top-level-fields), request a run with **Run now** in the ticket menu or with `kontora run`.
+- With [`auto_pick_up: false`](configuration.md#top-level-fields), request a run with **Run now** in the ticket menu or with `kaban run`.
 - With automatic pickup on, [dependency-aware scheduling](#dependency-aware-scheduling) queues the ticket when all its dependencies are resolved.
 
 The daemon rebuilds its wake-ups from the ticket files at startup, so a schedule survives a restart. One whose deadline passed while the daemon was down is promoted on the first pass after the initial scan.
 
 A promotion is deferred, not lost, while a run or a Plannotator session owns the ticket; it happens once that ends. A value the RFC 3339 parser rejects is left alone and shown as it stands, so a hand-edited typo leaves the ticket open rather than starting it at an instant nobody asked for.
 
-`kontora run` on a scheduled ticket removes the timestamp and sets `status: todo` in the same save, and queues the ticket even with `auto_pick_up: false`. Every other lifecycle move off `open` drops the timestamp too: `retry`, `skip`, `move`, an `init` that queues the ticket, and parking the ticket for an [annotation run](configuration.md#plannotator). Each of them has already answered the question the schedule was asking. An uploaded `.md` file loses any `scheduled_at` it carries, for the same reason the upload is clamped to `open`: it arrives as a draft, not as a run request.
+`kaban run` on a scheduled ticket removes the timestamp and sets `status: todo` in the same save, and queues the ticket even with `auto_pick_up: false`. Every other lifecycle move off `open` drops the timestamp too: `retry`, `skip`, `move`, an `init` that queues the ticket, and parking the ticket for an [annotation run](configuration.md#plannotator). Each of them has already answered the question the schedule was asking. An uploaded `.md` file loses any `scheduled_at` it carries, for the same reason the upload is clamped to `open`: it arrives as a draft, not as a run request.
 
 #### Automations
 
@@ -516,7 +516,7 @@ These are set and updated by the daemon as the ticket progresses through its pip
 
 | Field | Description |
 |-------|-------------|
-| `kontora` | Boolean. When `true`, the daemon may manage and execute this ticket. Tickets without `kontora: true` are still listed, but are not auto-picked up and cannot be run/retried/skipped until initialized. Set by `kontora init`. |
+| `kaban` | Boolean. When `true`, the daemon may manage and execute this ticket. Tickets without `kaban: true` are still listed, but are not auto-picked up and cannot be run/retried/skipped until initialized. Set by `kaban init`. |
 | `stage` | Legacy pipeline stage name, or graph node ID. A new graph starts at its configured `entry`. |
 | `graph_state` | Graph execution identity, revision, fingerprint, visits, loop counts, last result and trace. Version 2 also retains waits, wake context, wait history and queued continuation intent. Do not edit it to restart work. |
 | `attempt` | Retry counter for the current stage. Reset to 0 on advance/back. |
@@ -527,7 +527,7 @@ These are set and updated by the daemon as the ticket progresses through its pip
 | `history` | List of completed stage records. |
 | `imported_history_count` | Number of history entries imported by Claim. Imported rows never use local artifact or cost enrichment. |
 | `last_error` | Error message from the last failed stage run. |
-| `summary` | Summary of the stage run that ended most recently: the text the agent wrote with `kontora summary`, or its final session message as a fallback. Cleared when a new stage starts; each stage keeps its own copy on its `history` entry. |
+| `summary` | Summary of the stage run that ended most recently: the text the agent wrote with `kaban summary`, or its final session message as a fallback. Cleared when a new stage starts; each stage keeps its own copy on its `history` entry. |
 | `final_summary` | Summary of the whole ticket. A successful terminal run with [`final_outcome: true`](configuration.md#final-outcomes) can supply it directly. Otherwise, a background pass can write it after a successful pipeline exit or successful Plannotator rework on a legacy pipeline. A new run clears the field. |
 | `claimed_by` | The daemon [`instance_name`](configuration.md) that last picked up the ticket. The daemon writes it with the execution claim and checks it during default or custom-active execution. Graph Retry and Restart at `entry` also check it on stopped tickets. |
 
@@ -537,7 +537,7 @@ ticket and those history entries without tools. The agent has two minutes to
 respond. By default, the summary explains what the ticket asked for and what was
 done. A ticket with only a title gets the description of the work alone.
 Set [`summary_prompt`](configuration.md#the-stage-brief) to change these instructions.
-If the pass fails, Kontora logs the error and leaves `final_summary` empty.
+If the pass fails, Kaban logs the error and leaves `final_summary` empty.
 
 ### Custom fields
 
@@ -574,13 +574,13 @@ open → todo → in_progress → done ──────→ archived
 | `todo` | Ready for the daemon. The scheduler picks it up in creation order, once its `deps` are resolved. |
 | `in_progress` | An agent is currently working on it. |
 | `paused` | Paused by a policy or user, or parked in a durable graph wait shown as Waiting. A paused status alone does not prove that the previous work stopped. |
-| `human_review` | Parked for a person to look at, by a stage policy or `kontora move`. The agent's work is finished, so this releases the tickets that depend on it. |
+| `human_review` | Parked for a person to look at, by a stage policy or `kaban move`. The agent's work is finished, so this releases the tickets that depend on it. |
 | `done` | All pipeline stages completed successfully. |
 | `cancelled` | Manually cancelled by the user. |
 | `archived` | An old closed ticket, hidden from the main views. Terminal; still on disk. |
-| `closed` | Read-only compatibility. Tickets written by the external ticket CLI carry it. Kontora reads it as closed: it releases dependents, `kontora ls --closed` shows it, and the archive sweep accepts it. No command writes it. |
+| `closed` | Read-only compatibility. Tickets written by the external ticket CLI carry it. Kaban reads it as closed: it releases dependents, `kaban ls --closed` shows it, and the archive sweep accepts it. No command writes it. |
 
-The daemon only picks up tickets that have both `kontora: true` and `status: todo`. A non-Kontora ticket can still appear in any status column, but Kontora will not start or resume work on it until you initialize it. To pause a running Kontora ticket, use `kontora pause <id>` or set `status: paused` in the file — the daemon will detect the change and stop the agent.
+The daemon only picks up tickets that have both `kaban: true` and `status: todo`. A non-Kaban ticket can still appear in any status column, but Kaban will not start or resume work on it until you initialize it. To pause a running Kaban ticket, use `kaban pause <id>` or set `status: paused` in the file — the daemon will detect the change and stop the agent.
 
 ### Active and parked custom statuses
 
@@ -623,23 +623,23 @@ not the latest configuration. Older evidence without saved limits shows `unknown
 until admission verifies the matching configuration.
 Retry repeats the same executable visit with a fresh physical invocation; it
 keeps execution identity, visit identity and loop counts. To retry from an
-`end` node, first use `kontora set-stage TICKET_ID NODE_ID` to select an
+`end` node, first use `kaban set-stage TICKET_ID NODE_ID` to select an
 executable node. The selection records a new visit without running it.
 
 The owning daemon records `set-stage` and `skip` under `graph_state.overrides`,
 separately from transitions and run history. The override preserves execution
-identity and loop counts. Pause armed waits before overriding a node. Kontora
+identity and loop counts. Pause armed waits before overriding a node. Kaban
 keeps the previous wait in `wait_history` but does not let it advance the ticket.
-To find node IDs and the saved cursor, use `kontora view TICKET_ID` or
-`kontora view --json TICKET_ID`.
+To find node IDs and the saved cursor, use `kaban view TICKET_ID` or
+`kaban view --json TICKET_ID`.
 
-A daemon restart keeps the execution, current visit, and loop counts. Kontora
+A daemon restart keeps the execution, current visit, and loop counts. Kaban
 can requeue an interrupted visit once it confirms the previous launch stopped
 or never started. It reapplies a saved transition instead of rerunning the node.
 
-If shutdown interrupts an agent and cannot confirm the stop, Kontora checks the
+If shutdown interrupts an agent and cannot confirm the stop, Kaban checks the
 tmux window recorded for that invocation after restart. The visit stays in
-progress until Kontora confirms the window is gone. Kontora can then requeue the
+progress until Kaban confirms the window is gone. Kaban can then requeue the
 visit. A saved `blocked` result or an unreadable or invalid result file still
 pauses the ticket. An unconfirmed stop without a recorded window also pauses
 the ticket.
@@ -648,7 +648,7 @@ Operator pauses stay in effect. Timeouts, unconfirmed stops of checks, actions
 or hooks, and interrupted finalization without a saved transition still pause
 for inspection.
 
-`kontora workflow-restart TICKET_ID` starts a new execution at `entry` with fresh
+`kaban workflow-restart TICKET_ID` starts a new execution at `entry` with fresh
 visit and loop counters. It retains history and the existing worktree. It does
 not undo prior effects.
 
@@ -671,9 +671,9 @@ claim without a matching journal record.
 
 A missing tmux window does not prove that detached processes stopped. Offline
 retry cannot clear interrupted executions. Use the dashboard or a
-[daemon-backed CLI retry](cli.md#kontora-retry-ticket_id).
+[daemon-backed CLI retry](cli.md#kaban-retry-ticket_id).
 
-`kontora workflow-restart --from NODE TICKET_ID` starts the new execution at a
+`kaban workflow-restart --from NODE TICKET_ID` starts the new execution at a
 selected node and records it in `graph_state.start_node`. Earlier nodes are
 skipped. The previous execution remains in `graph_state.previous_executions`.
 If the first node to run is an agent with `handoff: previous`, the preview warns
@@ -747,11 +747,11 @@ cancelled. Neither Pause nor an expired deadline proves that a probe stopped.
 Changed effective configuration blocks progress without resetting saved timestamps.
 
 Human release requires the inspected ticket, execution ID, wait ID, revision,
-a stable request ID, and a reason. Both [release forms](cli.md#kontora-release)
+a stable request ID, and a reason. Both [release forms](cli.md#kaban-release)
 require the daemon; there is no offline release fallback.
 Deployment release records the full commit actually deployed, repository, environment, and event ID.
 A receipt matches the same repository and exact environment when the required commit
-is equal to, or an ancestor of, the deployed commit. Kontora uses local Git history only.
+is equal to, or an ancestor of, the deployed commit. Kaban uses local Git history only.
 It does not fetch, deploy, merge, or treat cherry-picked content as equivalent.
 Missing objects, unsupported Git options, and uncertain ancestry fail closed.
 
@@ -771,7 +771,7 @@ Keep these files together when backing up or diagnosing waits:
 - Release receipts and application journals under `<tickets_dir>/.workflow-events/`.
 
 Do not remove logs or journals needed for recovery. `.workflow-events` is outside
-disposable logs and the reserved `.kontora` directory. Receipts have no automatic expiry.
+disposable logs and the reserved `.kaban` directory. Receipts have no automatic expiry.
 Recovery replays committed transitions rather than resetting wait timing.
 These guarantees cover daemon-process restarts, not exactly-once shell effects or host-power-loss durability.
 Commands must be trusted and idempotent; daemon subprocess permissions apply, without a sandbox.
@@ -780,9 +780,9 @@ Unchanged no-wait fingerprints and existing v1 state/v1-v2 result contracts rema
 
 ## Dependency-aware scheduling
 
-The daemon starts an agent for a `kontora: true` ticket in `todo` only when every id in its `deps` names a ticket that no longer holds work: `human_review`, `done`, `cancelled`, `archived`, or the legacy `closed` that tickets from the external ticket CLI carry. `human_review` releases dependents because the agent has finished and only a person's verdict is left; the review can still send the ticket back, and a dependent that is already running then keeps going. Every other status blocks, including a custom one. So does an id with no ticket file, because nothing on disk says whether that work is finished.
+The daemon starts an agent for a `kaban: true` ticket in `todo` only when every id in its `deps` names a ticket that no longer holds work: `human_review`, `done`, `cancelled`, `archived`, or the legacy `closed` that tickets from the external ticket CLI carry. `human_review` releases dependents because the agent has finished and only a person's verdict is left; the review can still send the ticket back, and a dependent that is already running then keeps going. Every other status blocks, including a custom one. So does an id with no ticket file, because nothing on disk says whether that work is finished.
 
-A dependency in `human_review` usually has commits that nobody merged yet, so the dependent's worktree does not contain them. When a `human_review` dependency has a local `branch` whose tip the dependent's worktree lacks, Kontora names that branch and its commit in the dependent's prompt under `## Unmerged dependencies`. It does not merge the branch.
+A dependency in `human_review` usually has commits that nobody merged yet, so the dependent's worktree does not contain them. When a `human_review` dependency has a local `branch` whose tip the dependent's worktree lacks, Kaban names that branch and its commit in the dependent's prompt under `## Unmerged dependencies`. It does not merge the branch.
 
 Primary dependencies first look for the exact ID in `tickets_dir`. If absent, they
 look in configured secondary folders. A unique match supplies its status, including
@@ -790,7 +790,7 @@ completed work in another folder. A primary namesake always takes precedence, ev
 when unfinished. Duplicate secondary IDs, missing tickets, and unavailable sources
 do not release work. Secondary prerequisites appear with their title, status, and
 source in the dependency chain, but their own relations stay within their folder.
-Kontora never starts a secondary ticket to satisfy a dependency.
+Kaban never starts a secondary ticket to satisfy a dependency.
 
 Readiness is derived on every read. It is not a status and is not written to any file: there is no `blocked` status, and a ticket waiting on a dependency stays `todo`.
 
@@ -801,7 +801,7 @@ The queue reacts to the whole store, not just to edits of the waiting ticket:
 - Deleting a resolved dependency blocks its dependents again, because the id now names nothing.
 - Readiness is checked twice, once when the ticket joins the queue and once when the agent is about to be spawned, which closes the gap between the two.
 
-A cycle never starts an agent. Every ticket on it waits on another ticket that is not closed, so none of them is ever ready. `kontora dep` refuses to create a new cycle, but one that arrived through hand-edited files or file sync resolves this way rather than by an error.
+A cycle never starts an agent. Every ticket on it waits on another ticket that is not closed, so none of them is ever ready. `kaban dep` refuses to create a new cycle, but one that arrived through hand-edited files or file sync resolves this way rather than by an error.
 
 Ready tickets run oldest `created` first among tickets whose capacity pool has a free slot. Workers and epic supervisors use separate pools. Two tickets created at the same time run in id order.
 
@@ -816,13 +816,13 @@ When a `tickets_dir` is synced across machines (iCloud, Syncthing, ...), two dae
 There is no automatic takeover based on claim age or a heartbeat. If the owning
 machine goes offline mid-run, restart its daemon so it can check the prior
 execution. Do not set `status: todo` to bypass that check. Two machines with the
-same hostname must set distinct `instance_name` values so Kontora can tell them apart.
+same hostname must set distinct `instance_name` values so Kaban can tell them apart.
 For claims recorded before an instance rename, see
 [ticket terminal recovery](configuration.md#upgrading-ticket-terminal-recovery).
 
-`archived` is a terminal built-in status for closed tickets. Archived tickets are hidden from `kontora ls` (including `--closed`), the TUI, and the WebUI board, but their markdown files are kept on disk. The daemon never enqueues an archived ticket, and a live transition to `archived` stops any running agent and cleans up its worktree, just like `done`/`cancelled`. It cannot be set as a custom status, and `move` still refuses it in both directions: archiving and restoring have their own verbs.
+`archived` is a terminal built-in status for closed tickets. Archived tickets are hidden from `kaban ls` (including `--closed`), the TUI, and the WebUI board, but their markdown files are kept on disk. The daemon never enqueues an archived ticket, and a live transition to `archived` stops any running agent and cleans up its worktree, just like `done`/`cancelled`. It cannot be set as a custom status, and `move` still refuses it in both directions: archiving and restoring have their own verbs.
 
-A ticket reaches `archived` through the `kontora archive` sweep (below), through the WebUI's Archive item on a `done` or `cancelled` ticket's card and detail menus, or by editing a file's `status` field. The sweep and the WebUI write the same four fields, so a swept ticket and one archived from the UI are the same thing. A file edited by hand carries only what was typed into it, and the restore fallback below is what covers a ticket that arrived in `archived` without them:
+A ticket reaches `archived` through the `kaban archive` sweep (below), through the WebUI's Archive item on a `done` or `cancelled` ticket's card and detail menus, or by editing a file's `status` field. The sweep and the WebUI write the same four fields, so a swept ticket and one archived from the UI are the same thing. A file edited by hand carries only what was typed into it, and the restore fallback below is what covers a ticket that arrived in `archived` without them:
 
 ```yaml
 status: archived
@@ -837,19 +837,19 @@ Restoring is the WebUI's Archive view, from a row or from the open ticket: it wr
 ## Archiving old tickets
 
 ```bash
-kontora archive --days 30            # archive done/cancelled tickets untouched for 30+ days
-kontora archive --days 30 --yes      # skip the confirmation prompt
-kontora archive --days 30 --dry-run  # list what would be archived, write nothing
-kontora archive --days 30 --path ~/projects/kontora  # limit the run to one repository
-kontora archive --days 30 --project kontora          # the same, by configured project name
-kontora archive --days 7 --status cancelled          # sweep cancelled tickets sooner than done ones
+kaban archive --days 30            # archive done/cancelled tickets untouched for 30+ days
+kaban archive --days 30 --yes      # skip the confirmation prompt
+kaban archive --days 30 --dry-run  # list what would be archived, write nothing
+kaban archive --days 30 --path ~/projects/kaban  # limit the run to one repository
+kaban archive --days 30 --project kaban          # the same, by configured project name
+kaban archive --days 7 --status cancelled          # sweep cancelled tickets sooner than done ones
 ```
 
-`kontora archive --days N` marks every `done`, `cancelled` or legacy `closed` ticket whose markdown file was last modified at or before `now - N days` as `archived`. The cutoff uses the file's modification time (the same value the WebUI shows as "updated"), because cancelled tickets have no `completed_at`. `--days` is required and must be a positive number.
+`kaban archive --days N` marks every `done`, `cancelled` or legacy `closed` ticket whose markdown file was last modified at or before `now - N days` as `archived`. The cutoff uses the file's modification time (the same value the WebUI shows as "updated"), because cancelled tickets have no `completed_at`. `--days` is required and must be a positive number.
 
 Every run first prints a table of the matching tickets, with the ID, the closed status, the title taken from the ticket's first markdown heading, and the repository path. `--dry-run` stops there and changes nothing. Otherwise the command asks `Archive N tickets? [y/N]` and archives only on `y` or `yes`; any other answer leaves every file alone. `-y`/`--yes` archives without asking. When stdin is not a terminal, the prompt cannot be answered, so a run that would write files fails and asks for `--yes` instead.
 
-`--path` limits the run to tickets whose `path` field is that repository. Both sides are compared after tilde expansion and cleaning, so `~/projects/kontora`, the same directory in absolute form, and a trailing slash all select the same tickets. Only the complete path matches: a ticket pointing at a subdirectory of the given path is left alone, as is a ticket with no `path` field.
+`--path` limits the run to tickets whose `path` field is that repository. Both sides are compared after tilde expansion and cleaning, so `~/projects/kaban`, the same directory in absolute form, and a trailing slash all select the same tickets. Only the complete path matches: a ticket pointing at a subdirectory of the given path is left alone, as is a ticket with no `path` field.
 
 `--project NAME` selects the same tickets through the `path` of a project in the config `projects` map, so the path does not have to be typed. A name that is not configured is an error, because a typo would otherwise look like a run where nothing was old enough. `--path` and `--project` cannot be combined.
 
@@ -925,15 +925,15 @@ default. They are not what the agent reported running as: an agent given
 `model: opus` can report `claude-opus-4-6`.
 
 `session_kind` and `session_ref` name the agent's own session JSONL for that
-run. `kontora sessions` turns them back into paths; see
-[the CLI reference](cli.md#kontora-sessions-flags-ticket_id). Both are absent
-when the run wrote no session Kontora can point at, which is every run by an
+run. `kaban sessions` turns them back into paths; see
+[the CLI reference](cli.md#kaban-sessions-flags-ticket_id). Both are absent
+when the run wrote no session Kaban can point at, which is every run by an
 agent that is neither Claude nor pi, and every run recorded before the two
 fields existed.
 
 The reference is an identifier rather than a path, because a path would name a
 file on one machine and ticket files travel between them. For `claude` it is the
-session UUID Kontora minted, resolved against
+session UUID Kaban minted, resolved against
 `$CLAUDE_CONFIG_DIR/projects/*/<uuid>.jsonl`; for `pi` it is the file's path
 relative to `<logs_dir>/<ticket-id>`, because pi names its own file. Read on the
 wrong machine, an identifier visibly resolves to nothing, while an absolute path
@@ -945,16 +945,16 @@ the row is read.
 
 ## Notes
 
-Use `kontora note` to append a note under a `## Notes` section in the body. The next stage can read the note through `{{ .Ticket.Description }}`. The web UI also has a `notes` tab on the ticket page.
+Use `kaban note` to append a note under a `## Notes` section in the body. The next stage can read the note through `{{ .Ticket.Description }}`. The web UI also has a `notes` tab on the ticket page.
 
-Read notes with `kontora view --notes TICKET_ID`, or recent notes with `kontora view --last 5 TICKET_ID`. Both print stored markdown without a pager, locally or remotely, and retain later sections through the end of the body.
+Read notes with `kaban view --notes TICKET_ID`, or recent notes with `kaban view --last 5 TICKET_ID`. Both print stored markdown without a pager, locally or remotely, and retain later sections through the end of the body.
 
 `--last N` implies `--notes` and requires a positive integer. It starts at the beginning of the Nth-last note. Legacy notes without bylines also count. If N exceeds the note count, it prints the whole section, including `## Notes`. A ticket without that section prints nothing and exits 0. Neither flag can be combined with `--body`.
 
-Prefer Pi's `kontora_note({text: string})` tool when available; it targets the current ticket. Otherwise, use a file-writing tool to create a unique scratch file outside the repository. Submit the file through stdin:
+Prefer Pi's `kaban_note({text: string})` tool when available; it targets the current ticket. Otherwise, use a file-writing tool to create a unique scratch file outside the repository. Submit the file through stdin:
 
 ```sh
-kontora note TICKET_ID < /absolute/path/note.md
+kaban note TICKET_ID < /absolute/path/note.md
 ```
 
 Replace `TICKET_ID` and the example path with the actual ticket ID and scratch path. Do not put generated text in shell arguments or payload-bearing shell commands. Do not create the file with `echo` or `printf`. Put flags such as `--author` and `--reply-to` before the ticket ID.
@@ -965,22 +965,22 @@ Adding or editing a note normalizes its text so headings and byline-like text ca
 
 - Outside fenced code, headings shift only when the shallowest heading is h1 or h2. That heading becomes h3.
 - Those headings shift by the same amount, preserving relative levels, except that levels above h6 become h6. Notes whose shallowest heading is h3 or deeper need no shift.
-- Backtick and tilde fenced code stays unchanged. If a fence remains open at the end, Kontora appends a closing fence.
+- Backtick and tilde fenced code stays unchanged. If a fence remains open at the end, Kaban appends a closing fence.
 - A bold-only line outside fenced code that matches the byline rule below uses outer `__` instead of `**` when stored. Both render as bold.
 
 Outside fenced code, a line beginning with `# ` or `## ` at column zero ends the Notes section. Inside fences, those lines do not end Notes, and bold-only lines do not open notes.
 
-Existing tickets are not migrated. Old sections after Notes remain in the description editor's read-only area and in `kontora view --notes TICKET_ID`. Full-body writes, including `update --body-file` and API `body`, do not normalize note text.
+Existing tickets are not migrated. Old sections after Notes remain in the description editor's read-only area and in `kaban view --notes TICKET_ID`. Full-body writes, including `update --body-file` and API `body`, do not normalize note text.
 
-For summaries, prefer `kontora_summary({text: string})` when available, or submit a scratch file through stdin:
+For summaries, prefer `kaban_summary({text: string})` when available, or submit a scratch file through stdin:
 
 ```sh
-kontora summary TICKET_ID < /absolute/path/summary.txt
+kaban summary TICKET_ID < /absolute/path/summary.txt
 ```
 
-Summaries preserve spaces and internal newlines after stdin removes trailing LF characters. The CLI does not truncate summaries; later stage capture cuts text above 4,000 bytes and appends `\n[truncated]`. See the [CLI reference](cli.md#kontora-note-ticket_id-text-kontora-summary-ticket_id-text) for native input limits and process-list visibility.
+Summaries preserve spaces and internal newlines after stdin removes trailing LF characters. The CLI does not truncate summaries; later stage capture cuts text above 4,000 bytes and appends `\n[truncated]`. See the [CLI reference](cli.md#kaban-note-ticket_id-text-kaban-summary-ticket_id-text) for native input limits and process-list visibility.
 
-Kontora writes each note as a bold byline followed by its text. The byline is a `·`-separated field list: timestamp, author, note id, then optional flags.
+Kaban writes each note as a bold byline followed by its text. The byline is a `·`-separated field list: timestamp, author, note id, then optional flags.
 
 ```
 ## Notes
@@ -993,14 +993,14 @@ Use the existing search index, don't create a new one.
 
 Done — reusing internal/search.
 
-**2026-03-06T12:30:00Z · kontora · n3x0 · edited**
+**2026-03-06T12:30:00Z · kaban · n3x0 · edited**
 
 paused: stage-end hook failed
 ```
 
 The id is 4 lowercase alphanumerics, unique within the ticket, and it is what the [note endpoints](api.md#notes) address. `re:<id>` makes the note a reply to that id; one level only, so a reply cannot be replied to, and deleting a note deletes its replies with it. `edited` marks a note whose text was replaced.
 
-The author is a plain name and cannot contain `·`, a newline or `**`. Kontora signs its own notes `kontora`, an agent signs with its configured name from `$KONTORA_AGENT`, and a person signs with the [`author`](configuration.md#top-level-fields) config field. A ticket that pauses gets a `kontora` note carrying the reason, which is why a pause shows up in the conversation rather than as a lifecycle row.
+The author is a plain name and cannot contain `·`, a newline or `**`. Kaban signs its own notes `kaban`, an agent signs with its configured name from `$KABAN_AGENT`, and a person signs with the [`author`](configuration.md#top-level-fields) config field. A ticket that pauses gets a `kaban` note carrying the reason, which is why a pause shows up in the conversation rather than as a lifecycle row.
 
 Outside fenced code, a bold-only line opens a note only when either condition holds:
 
@@ -1023,20 +1023,20 @@ The prefix comes from the directory name (the ticket's `path` field): the first 
 | `customer-portal-app` | `cpa` |
 | `build_tools` | `bt` |
 | `demo-17-sample-client-sdk` | `d1scs` |
-| `kontora` | `kon` |
+| `kaban` | `kon` |
 | `sample` | `sam` |
 
 A project can pin a prefix instead of deriving one, with [`prefix`](configuration.md#projects) in its config entry.
 
-CLI commands accept prefix matches: `kontora done kon` resolves to the ticket with ID `kon-q88f` if it's the only match.
+CLI commands accept prefix matches: `kaban done kon` resolves to the ticket with ID `kon-q88f` if it's the only match.
 
 ## Creating tickets
 
 **With the CLI:**
 
 ```bash
-kontora new "Fix the search index"                              # uses current git root
-kontora new --path ~/projects/kontora "Fix the search index"      # explicit path
+kaban new "Fix the search index"                              # uses current git root
+kaban new --path ~/projects/kaban "Fix the search index"      # explicit path
 ```
 
-**Manually:** Create a `.md` file in `tickets_dir` with the frontmatter above. The daemon watches the directory and lists valid ticket files with an `id`. It only picks up new `status: todo` tickets automatically when they also have `kontora: true`; otherwise they remain visible as `not a kontora ticket` until initialized.
+**Manually:** Create a `.md` file in `tickets_dir` with the frontmatter above. The daemon watches the directory and lists valid ticket files with an `id`. It only picks up new `status: todo` tickets automatically when they also have `kaban: true`; otherwise they remain visible as `not a kaban ticket` until initialized.

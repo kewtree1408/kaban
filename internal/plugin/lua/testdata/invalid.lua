@@ -1,4 +1,4 @@
-local k = require("kontora")
+local k = require("kaban")
 local function noop() end
 local setting = {name = "job", type = "string"}
 local wait = {mode = "build", ports = {"pass", "fail"}, default_poll = "1m", probe = noop}

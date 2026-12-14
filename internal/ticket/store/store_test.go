@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 )
 
 func writeTestTicket(t *testing.T, dir, id, content string) string {
@@ -99,7 +99,7 @@ func TestDiskRepo_Resolve(t *testing.T) {
 
 func TestDiskRepo_Get(t *testing.T) {
 	dir := t.TempDir()
-	writeTestTicket(t, dir, "tst-001", "---\nid: tst-001\nstatus: todo\nkontora: true\n---\n# Hello\n")
+	writeTestTicket(t, dir, "tst-001", "---\nid: tst-001\nstatus: todo\nkaban: true\n---\n# Hello\n")
 
 	repo := NewDiskRepo(dir)
 	st, err := repo.Get("tst-001")
@@ -119,11 +119,11 @@ func TestDiskRepo_Get_NotFound(t *testing.T) {
 
 func TestDiskRepo_List(t *testing.T) {
 	dir := t.TempDir()
-	writeTestTicket(t, dir, "tst-001", "---\nid: tst-001\nstatus: todo\nkontora: true\n---\n# One\n")
+	writeTestTicket(t, dir, "tst-001", "---\nid: tst-001\nstatus: todo\nkaban: true\n---\n# One\n")
 	writeTestTicket(t, dir, "tst-002", "---\nid: tst-002\nstatus: open\n---\n# Two\n")
 	// Stale sync conflict copies aliasing tst-001 must be skipped.
-	writeTestTicket(t, dir, "tst-001 2", "---\nid: tst-001\nstatus: open\nkontora: true\n---\n# Stale copy\n")
-	writeTestTicket(t, dir, "tst-001.sync-conflict-20260610-070128-IDDACTZ", "---\nid: tst-001\nstatus: open\nkontora: true\n---\n# Stale copy\n")
+	writeTestTicket(t, dir, "tst-001 2", "---\nid: tst-001\nstatus: open\nkaban: true\n---\n# Stale copy\n")
+	writeTestTicket(t, dir, "tst-001.sync-conflict-20260610-070128-IDDACTZ", "---\nid: tst-001\nstatus: open\nkaban: true\n---\n# Stale copy\n")
 	// Foreign tickets get the same protection.
 	writeTestTicket(t, dir, "tst-002.sync-conflict-20260610-070128-IDDACTZ", "---\nid: tst-002\nstatus: open\n---\n# Stale copy\n")
 
@@ -151,7 +151,7 @@ func TestDiskRepo_List_NonexistentDir(t *testing.T) {
 
 func TestDiskRepo_Save_RoundTrips(t *testing.T) {
 	dir := t.TempDir()
-	writeTestTicket(t, dir, "tst-001", "---\nid: tst-001\nstatus: todo\nkontora: true\ncustom: keep\n---\n# Hello\n")
+	writeTestTicket(t, dir, "tst-001", "---\nid: tst-001\nstatus: todo\nkaban: true\ncustom: keep\n---\n# Hello\n")
 
 	repo := NewDiskRepo(dir)
 	st, err := repo.Get("tst-001")

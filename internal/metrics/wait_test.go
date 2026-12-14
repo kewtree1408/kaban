@@ -14,12 +14,12 @@ func TestWaitingRunRecordsResourcesWithoutSuccessOrFailure(t *testing.T) {
 	recorder.StageRun(context.Background(), StageAttrs{Stage: "work", Agent: "agent", Outcome: OutcomeWaiting}, time.Minute)
 	recorder.Tokens(context.Background(), "work", "agent", TokenUsage{Input: 100, Output: 20})
 	metrics := collect()
-	runs := metrics["kontora.stage.runs"]
+	runs := metrics["kaban.stage.runs"]
 	require.Equal(t, "waiting", attrMap(t, runs)["outcome"])
 	require.Equal(t, int64(1), runs.Data.(metricdata.Sum[int64]).DataPoints[0].Value)
-	duration := metrics["kontora.stage.duration"]
+	duration := metrics["kaban.stage.duration"]
 	require.Equal(t, "waiting", attrMap(t, duration)["outcome"])
 	require.Equal(t, float64(60), duration.Data.(metricdata.Histogram[float64]).DataPoints[0].Sum)
-	require.Contains(t, metrics, "kontora.agent.tokens")
-	require.NotContains(t, metrics, "kontora.agent.errors")
+	require.Contains(t, metrics, "kaban.agent.tokens")
+	require.NotContains(t, metrics, "kaban.agent.errors")
 }

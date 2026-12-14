@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"os"
 
-	controlstore "github.com/worksonmyai/kontora/internal/orchestrator/store"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	controlstore "github.com/kewtree1408/kaban/internal/orchestrator/store"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // Until authority and integration are installed, a registered board must not enter ordinary recovery.

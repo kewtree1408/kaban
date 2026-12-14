@@ -14,7 +14,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/worksonmyai/kontora/internal/orchestrator"
+	"github.com/kewtree1408/kaban/internal/orchestrator"
 )
 
 var ErrLocked = errors.New("orchestrator authority is locked")
@@ -177,7 +177,7 @@ func DefaultStateDir(boardID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".kontora", "orchestrator", boardID), nil
+	return filepath.Join(home, ".kaban", "orchestrator", boardID), nil
 }
 
 // Discover reads board authority independently of the caller's configured state directory.
@@ -186,7 +186,7 @@ func Discover(ticketsDir string) (Authority, error) {
 	if err != nil {
 		return Authority{}, err
 	}
-	path := filepath.Join(dir, ".kontora", "authority.json")
+	path := filepath.Join(dir, ".kaban", "authority.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -251,7 +251,7 @@ func acquireBoard(ticketsDir string, proposed Authority, fault func(string) erro
 	if err != nil {
 		return nil, err
 	}
-	control := filepath.Join(dir, ".kontora")
+	control := filepath.Join(dir, ".kaban")
 	if err = makeDurableDir(control); err != nil {
 		return nil, err
 	}

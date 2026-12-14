@@ -16,15 +16,15 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 const (
 	pocketIDStart         = "/auth/pocket-id/start"
 	pocketIDCallback      = "/auth/pocket-id/callback"
 	pocketIDLogout        = "/auth/pocket-id/logout"
-	pocketIDPendingCookie = "__Host-kontora_oidc"
-	pocketIDSessionCookie = "__Host-kontora_session"
+	pocketIDPendingCookie = "__Host-kaban_oidc"
+	pocketIDSessionCookie = "__Host-kaban_session"
 	pocketIDTimeout       = 10 * time.Second
 	pocketIDPendingTTL    = 5 * time.Minute
 	pocketIDSessionTTL    = 14 * 24 * time.Hour
@@ -177,7 +177,7 @@ func (p *PocketID) protect(token string, next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		w.Header().Set("X-Kontora-Auth-Mode", "pocket-id")
+		w.Header().Set("X-Kaban-Auth-Mode", "pocket-id")
 		w.Header().Set("Cache-Control", "no-store")
 		if localPocketIDBearer(r, token) {
 			next.ServeHTTP(w, r)

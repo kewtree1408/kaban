@@ -41,7 +41,7 @@ func TestParseSchedule(t *testing.T) {
 }
 
 func TestTicketSchedule(t *testing.T) {
-	const src = "---\nid: kon-1\nkontora: true\nstatus: open\nmine: keep\n---\n# Title\n"
+	const src = "---\nid: kon-1\nkaban: true\nstatus: open\nmine: keep\n---\n# Title\n"
 
 	t.Run("absent", func(t *testing.T) {
 		tk, err := ParseBytes([]byte(src))

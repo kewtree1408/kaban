@@ -13,7 +13,7 @@ import (
 )
 
 func TestProductionConfigLoadsUseConfigload(t *testing.T) {
-	const configImport = `"github.com/worksonmyai/kontora/internal/config"`
+	const configImport = `"github.com/kewtree1408/kaban/internal/config"`
 	const loaderDir = "../../internal/configload"
 	files := token.NewFileSet()
 	err := filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {

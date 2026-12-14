@@ -18,10 +18,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/headless"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/headless"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 const (
@@ -267,7 +267,7 @@ func (d *Daemon) runTodayBriefing(ctx context.Context, profile todayBriefingProf
 	if err != nil {
 		return empty, err
 	}
-	dir, err := os.MkdirTemp("", "kontora-today-")
+	dir, err := os.MkdirTemp("", "kaban-today-")
 	if err != nil {
 		return empty, err
 	}

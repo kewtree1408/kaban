@@ -19,10 +19,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/hook"
-	"github.com/worksonmyai/kontora/internal/process"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/hook"
+	"github.com/kewtree1408/kaban/internal/process"
 )
 
 // Only values used by this launch belong here. Other agents and service credentials must not enter run artifacts.
@@ -98,7 +98,7 @@ func automationPromptCommand(agent config.Agent, binary string, args []string, i
 	// terminal for the interactive UI. Other launchers can consume stdin directly.
 	// Use a fixed exec adapter for both the tmux and direct runners; neither the
 	// prompt nor a shell expansion of it ever becomes a process argument.
-	return "/bin/sh", append([]string{"-c", `input=$1; shift; exec "$@" < "$input"`, "kontora-automation", input, binary}, args...)
+	return "/bin/sh", append([]string{"-c", `input=$1; shift; exec "$@" < "$input"`, "kaban-automation", input, binary}, args...)
 }
 
 func automationSpecHash(spec automation.Spec) string {
@@ -280,7 +280,7 @@ func (d *Daemon) resolveAutomationLaunch(run automation.Run, cfg *config.Config,
 }
 
 func automationReservedEnv(key string) bool {
-	return strings.HasPrefix(key, "KONTORA_RESULT_") || strings.HasPrefix(key, "KONTORA_OPERATOR_") || strings.HasPrefix(key, "KONTORA_MANAGED_") || strings.HasPrefix(key, "KONTORA_ASSISTANT_") || strings.HasPrefix(key, "KONTORA_BOT_") || strings.HasPrefix(key, "KONTORA_SUPERVISOR_") || key == "KONTORA_TICKET_ID" || key == "KONTORA_TICKET_FILE" || key == "KONTORA_STAGE" || key == "KONTORA_INVOCATION_ID" || key == "KONTORA_CHECKPOINT_FILE" || key == "KONTORA_AUTOMATION_ID" || key == "KONTORA_RUN_NUMBER"
+	return strings.HasPrefix(key, "KABAN_RESULT_") || strings.HasPrefix(key, "KABAN_OPERATOR_") || strings.HasPrefix(key, "KABAN_MANAGED_") || strings.HasPrefix(key, "KABAN_ASSISTANT_") || strings.HasPrefix(key, "KABAN_BOT_") || strings.HasPrefix(key, "KABAN_SUPERVISOR_") || key == "KABAN_TICKET_ID" || key == "KABAN_TICKET_FILE" || key == "KABAN_STAGE" || key == "KABAN_INVOCATION_ID" || key == "KABAN_CHECKPOINT_FILE" || key == "KABAN_AUTOMATION_ID" || key == "KABAN_RUN_NUMBER"
 }
 
 func (d *Daemon) automationLaunchEnv(cfg *config.Config, agent config.Agent, run automation.Run) map[string]string {
@@ -302,11 +302,11 @@ func (d *Daemon) automationLaunchEnv(cfg *config.Config, agent config.Agent, run
 				env[key] = ""
 			}
 		}
-		for _, key := range []string{"KONTORA_TOKEN", "KONTORA_WEB_TOKEN", "KONTORA_URL", "KONTORA_CONFIG", "KONTORA_TICKETS_DIR", "TICKETS_DIR"} {
+		for _, key := range []string{"KABAN_TOKEN", "KABAN_WEB_TOKEN", "KABAN_URL", "KABAN_CONFIG", "KABAN_TICKETS_DIR", "TICKETS_DIR"} {
 			env[key] = ""
 		}
 	}
-	env["KONTORA_AUTOMATION_ID"], env["KONTORA_RUN_NUMBER"] = run.AutomationID, fmt.Sprint(run.N)
+	env["KABAN_AUTOMATION_ID"], env["KABAN_RUN_NUMBER"] = run.AutomationID, fmt.Sprint(run.N)
 	return env
 }
 
@@ -318,7 +318,7 @@ func automationExecutionEnv(launch automationLaunch) map[string]string {
 			env[key] = ""
 		}
 	}
-	env["KONTORA_AUTOMATION_ID"], env["KONTORA_RUN_NUMBER"] = launch.AutomationID, fmt.Sprint(launch.Number)
+	env["KABAN_AUTOMATION_ID"], env["KABAN_RUN_NUMBER"] = launch.AutomationID, fmt.Sprint(launch.Number)
 	return env
 }
 

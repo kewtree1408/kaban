@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import { kontoraDetail } from '../ui/detail.js';
-import { kontoraEpics } from '../ui/epics.js';
-import { kontoraPalette } from '../ui/palette.js';
-import { kontoraSources } from '../ui/sources.js';
-import { kontoraTickets } from '../ui/tickets.js';
-import { kontoraLifecycle } from '../ui/lifecycle.js';
+import { kabanDetail } from '../ui/detail.js';
+import { kabanEpics } from '../ui/epics.js';
+import { kabanPalette } from '../ui/palette.js';
+import { kabanSources } from '../ui/sources.js';
+import { kabanTickets } from '../ui/tickets.js';
+import { kabanLifecycle } from '../ui/lifecycle.js';
 
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 async function until(predicate) {
@@ -15,12 +15,12 @@ async function until(predicate) {
 }
 function app() {
   const epic = { id: 'epic-a', kind: 'epic', status: 'open', path: '/repo', child_order: ['stale', 'a', 'review', 'b', 'elsewhere'] };
-  const child = (id, status, created_at = '') => ({ id, title: id, status, created_at, kontora: true, parent: { id: epic.id } });
-  const a = Object.assign({}, kontoraSources(), kontoraTickets(), kontoraEpics(), kontoraPalette(), kontoraLifecycle(), {
+  const child = (id, status, created_at = '') => ({ id, title: id, status, created_at, kaban: true, parent: { id: epic.id } });
+  const a = Object.assign({}, kabanSources(), kabanTickets(), kabanEpics(), kabanPalette(), kabanLifecycle(), {
     tickets: [epic, { id: 'epic-b', kind: 'epic', status: 'open', child_order: ['other'] },
       child('a', 'open'), child('review', 'human_review'), child('b', 'open'),
       child('z', 'open', '2025'), child('c', 'open', '2025'),
-      { id: 'solo', title: 'Search needle', agent: 'worker', status: 'open', kontora: true }],
+      { id: 'solo', title: 'Search needle', agent: 'worker', status: 'open', kaban: true }],
     selectedEpic: epic, selectedTicket: null, _navigationSeq: 1, configCache: {}, _editorSaves: {},
     childRowFromEvent: t => t, statusLabel: s => s,
     ticketMatchesQuery: (t, q, fields) => [t.id, t.title, ...fields.map(f => t[f])].join(' ').toLowerCase().includes(q),
@@ -97,7 +97,7 @@ test('serialized order writes recompute from the acknowledged raw order', async 
 for (const refreshTiming of ['before the write', 'during the write']) {
   test(`an older refresh started ${refreshTiming} cannot undo an acknowledged order or corrupt the next queued move`, async () => {
     const a = app(), snapshot = deferred(), acknowledgement = deferred(), nextAcknowledgement = deferred(), calls = [];
-    a.fetchTasks = kontoraTickets().fetchTasks;
+    a.fetchTasks = kabanTickets().fetchTasks;
     a.updateFavicon = () => {};
     a._epicDetail = { ...a.selectedEpic, body: 'Epic brief' };
     a.selectedEpic = { ...a._epicDetail };
@@ -138,7 +138,7 @@ for (const refreshTiming of ['before the write', 'during the write']) {
 }
 
 test('Refresh ticket retries a brief snapshot overtaken by a save acknowledgement', async () => {
-  const a = Object.assign(app(), kontoraDetail(), {
+  const a = Object.assign(app(), kabanDetail(), {
     editForm: { body: '' }, _editorAckVersions: Object.create(null), _editorGeneration: 1,
     _selectedTicketUpdateSeq: 0, boardEntryChanged: () => false, reconcileOutput() {},
   });
@@ -283,12 +283,12 @@ test('scoped child retry checks the stage, attempt, and graph state the user rev
   ];
   for (const [name, change, allowed] of cases) await t.test(name, async () => {
     const a = app();
-    const child = { id: 'off-page', parent: { id: 'epic-a' }, status: 'paused', kontora: true,
+    const child = { id: 'off-page', parent: { id: 'epic-a' }, status: 'paused', kaban: true,
       stage: 'plan', attempt: 1, graph_execution };
     a._epicScope = { id: 'epic-a', children: [child] };
     a.boardScoped = true;
     a.currentView = 'board';
-    a.readExactTicket = kontoraDetail().readExactTicket;
+    a.readExactTicket = kabanDetail().readExactTicket;
     a.applyTicketUpdate = () => {};
     a.showToast = () => {};
     a.needsInitModal = () => false;

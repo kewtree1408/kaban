@@ -14,7 +14,7 @@ import (
 )
 
 // DefaultSessionName is the default tmux session name used by the daemon.
-const DefaultSessionName = "kontora"
+const DefaultSessionName = "kaban"
 
 // ChannelName returns the tmux wait-for channel name for a ticket. wait-for
 // channels are global to the tmux server, so the session name scopes them:
@@ -48,7 +48,7 @@ func WindowTarget(sessionName, ticketID string) string {
 // -c, tmux resolves a target client for send-keys and refuses the whole command
 // with "client is read-only" when that client attached with -r. The daemon has
 // no client of its own, so tmux picks whichever one happens to be attached, and
-// the web terminal, `kontora attach` and the TUI all attach read-only: a viewer
+// the web terminal, `kaban attach` and the TUI all attach read-only: a viewer
 // open anywhere on the server would otherwise break every send into every
 // window. A -c naming no client is not an error for send-keys.
 func sendKeysCmd(args ...string) *exec.Cmd {
@@ -297,7 +297,7 @@ func isServerMissing(message string) bool {
 }
 
 func writeInteractiveWrapper(dir string, cmd []string, exitFile, gateFile string, env map[string]string, pathDirs []string) (string, error) {
-	f, err := os.CreateTemp(dir, "kontora-wrapper-*.sh")
+	f, err := os.CreateTemp(dir, "kaban-wrapper-*.sh")
 	if err != nil {
 		return "", err
 	}
@@ -322,7 +322,7 @@ func writeInteractiveWrapper(dir string, cmd []string, exitFile, gateFile string
 // writes $? to exitFile, and self-deletes. Used for non-interactive agents
 // where completion is detected by polling the exit file.
 func writeStandardWrapper(dir string, cmd []string, exitFile, gateFile string, env map[string]string, pathDirs []string, requireTermination bool) (string, error) {
-	f, err := os.CreateTemp(dir, "kontora-wrapper-*.sh")
+	f, err := os.CreateTemp(dir, "kaban-wrapper-*.sh")
 	if err != nil {
 		return "", err
 	}

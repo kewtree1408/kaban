@@ -15,8 +15,8 @@ import (
 	"github.com/coder/websocket"
 	"golang.org/x/term"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // termMsg is the JSON frame the daemon's terminal endpoint expects for input

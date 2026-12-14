@@ -3,16 +3,16 @@ package daemon
 import (
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestNotifyDurableWaitUsesPausedWithoutChangingStoredStatus(t *testing.T) {
 	h := newHarness(t)
 	recorder := &notifyRecorder{}
 	d := h.newDaemon(notifyConfig(h), WithNotifier(recorder))
-	tk := &ticket.Ticket{ID: "durable-wait", Kontora: true, Status: ticket.StatusInProgress,
+	tk := &ticket.Ticket{ID: "durable-wait", Kaban: true, Status: ticket.StatusInProgress,
 		Notify:     ticket.NotifyList{Statuses: []string{"paused", "done"}},
 		GraphState: &ticket.GraphState{ExecutionID: "exec", Revision: 7},
 	}

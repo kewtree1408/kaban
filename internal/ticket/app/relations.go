@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // ErrRelationCycle is returned when a dependency would close a cycle.

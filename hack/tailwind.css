@@ -206,15 +206,15 @@
   --tx:62,55,47;
   --tx-hi:30,26,21;
   --tx-2:78,70,61;
-  --tx-3:106,97,87;
+  --tx-3:100,91,81;
   --tx-4:166,155,141;
   --tx-log:106,97,87;
   --tx-faint:166,155,141;
 }
 
-/* ?ui=bb in dark: surfaces and text sampled from bb's window so Kontora sits
-   inside it without a darker frame. Accent and status hues stay Kontora's,
-   and light keeps Kontora's palette. */
+/* ?ui=bb in dark: surfaces and text sampled from bb's window so Kaban sits
+   inside it without a darker frame. Accent and status hues stay Kaban's,
+   and light keeps Kaban's palette. */
 :root[data-ui="bb"][data-theme="dark"] {
   --surface-deep:30,32,48;
   --surface-950:36,39,58;
@@ -846,7 +846,7 @@ body.app-shell[data-bb-desktop] { --bb-sidebar-width:233px; padding-left:calc(va
   .app-shell[data-mobile-layout=desktop] { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   .desktop-header { padding-block:2px; min-height:0; gap:4px 8px; }
   .desktop-header-actions { gap:4px; }
-  .desktop-header .running-pill { display:none; }
+  .desktop-header .today-line { display:none; }
   .desktop-header .desktop-ticket-tools[data-board="false"] { display:none; }
   .desktop-header .desktop-board-search { min-width:120px; }
   .desktop-board-search input, .detail-notes textarea { font-size:16px; }
@@ -854,6 +854,10 @@ body.app-shell[data-bb-desktop] { --bb-sidebar-width:233px; padding-left:calc(va
 
 @media (min-width:768px) and (max-width:1100px) {
   .app-main { --assistant-sidebar-width:180px; }
+}
+/* Below this width the full today line pushes the header onto a second row. */
+@media (min-width:768px) and (max-width:1279px) {
+  .desktop-header .today-line-date, .desktop-header .today-line-spend { display:none; }
 }
 @media (max-width:1100px) {
   .settings-section-rail { display:none; }

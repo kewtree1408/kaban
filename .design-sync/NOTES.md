@@ -1,8 +1,8 @@
-# design-sync notes for kontora
+# design-sync notes for kaban
 
 ## Shape: off-script, tokens only
 
-Kontora is a Go daemon, not a JS package. There is no `package.json`, no npm
+Kaban is a Go daemon, not a JS package. There is no `package.json`, no npm
 project, no React, and no Storybook anywhere in the repo. Neither converter
 shape applies, so `package-build.mjs` is never run here. `ds-bundle/` is
 assembled by hand from the repo's own committed artifacts.
@@ -11,7 +11,7 @@ The UI is one 3.5k-line Alpine `internal/web/static/index.html` plus the ES
 modules under `internal/web/ui/`, which esbuild bundles into the served
 `/app.js`, styled by a precompiled Tailwind `internal/web/static/app.css`.
 There are no exported, independently renderable components, so the
-project carries **zero components** and `window.Kontora` is an empty namespace.
+project carries **zero components** and `window.Kaban` is an empty namespace.
 This is the documented "tokens-only DS" case in the package sub-skill.
 
 ## What maps to what
@@ -19,7 +19,7 @@ This is the documented "tokens-only DS" case in the package sub-skill.
 | Bundle path | Source |
 |---|---|
 | `_ds_bundle.css` | `internal/web/static/app.css` (copied as-is) |
-| `tokens/colors.css` | the `kontoraThemeCSS` dark/light strings, `index.html` lines 33-36 |
+| `tokens/colors.css` | the `kabanThemeCSS` dark/light strings, `index.html` lines 33-36 |
 | `tokens/status.css` | the `--st-*` and `[data-pipe-color]` blocks, `index.html` lines 278-312 |
 | `tokens/base.css` | the inline `<style>` globals, `index.html` lines 44-47 |
 | `fonts/` | `internal/web/static/vendor/fonts/` (copied as-is) |
@@ -30,8 +30,8 @@ markup, not globally, so they are deliberately not shipped as tokens.
 
 ## The compiled-CSS limitation
 
-`_ds_bundle.css` is Tailwind output from a content scan of kontora's own
-markup, so only the class + alpha combinations kontora actually uses exist.
+`_ds_bundle.css` is Tailwind output from a content scan of kaban's own
+markup, so only the class + alpha combinations kaban actually uses exist.
 `bg-accent-dim` and `text-surface-900` have no rule, for example. The README
 says this and points at `var()` as the escape hatch. Verified at sync time by
 grepping every class named in the README against `_ds_bundle.css`.
@@ -102,7 +102,7 @@ the `[data-theme='light']` attribute selector rather than to `:root`.
 
 ## Re-sync risks
 
-- **The token files are a hand extraction.** If someone edits `kontoraThemeCSS`
+- **The token files are a hand extraction.** If someone edits `kabanThemeCSS`
   in `index.html`, `tokens/colors.css` silently goes stale. Nothing detects
   it. Diff the two on every re-sync.
 - **`app.css` is a build output.** Syncing without running `make css` first

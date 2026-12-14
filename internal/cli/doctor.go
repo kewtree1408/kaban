@@ -18,16 +18,16 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/configload"
-	controlstore "github.com/worksonmyai/kontora/internal/orchestrator/store"
-	"github.com/worksonmyai/kontora/internal/pipeline"
-	"github.com/worksonmyai/kontora/internal/plugin/bundled"
-	"github.com/worksonmyai/kontora/internal/plugin/catalog"
-	"github.com/worksonmyai/kontora/internal/plugin/lua"
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
-	"github.com/worksonmyai/kontora/internal/process"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/configload"
+	controlstore "github.com/kewtree1408/kaban/internal/orchestrator/store"
+	"github.com/kewtree1408/kaban/internal/pipeline"
+	"github.com/kewtree1408/kaban/internal/plugin/bundled"
+	"github.com/kewtree1408/kaban/internal/plugin/catalog"
+	"github.com/kewtree1408/kaban/internal/plugin/lua"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/process"
 )
 
 type DoctorOptions struct {
@@ -36,7 +36,7 @@ type DoctorOptions struct {
 	Version         string
 }
 
-// Doctor runs a series of checks against the kontora setup and prints
+// Doctor runs a series of checks against the kaban setup and prints
 // results as colored status indicators, without running plugin callbacks.
 func Doctor(configPath string, w io.Writer) error {
 	return DoctorWithOptions(configPath, w, DoctorOptions{})
@@ -57,7 +57,7 @@ func DoctorWithOptions(configPath string, w io.Writer, opts DoctorOptions) error
 		}
 	}
 
-	fmt.Fprintln(w, styleBold.Render("Checking kontora setup..."))
+	fmt.Fprintln(w, styleBold.Render("Checking kaban setup..."))
 	fmt.Fprintln(w)
 
 	ctx := context.Background()
@@ -75,7 +75,7 @@ func DoctorWithOptions(configPath string, w io.Writer, opts DoctorOptions) error
 	cfg, err := configload.LoadForDoctor(configPath, func(cfg *config.Config) (config.Catalog, error) {
 		if opts.RunPluginDoctor {
 			var err error
-			stateDir, err = os.MkdirTemp("", "kontora-doctor-")
+			stateDir, err = os.MkdirTemp("", "kaban-doctor-")
 			if err != nil {
 				check("FAIL", "Plugin state", err.Error())
 			}
@@ -176,7 +176,7 @@ func checkDaemon(configPath string, check checkFunc) bool {
 		check("OK", "Daemon", "running")
 		return true
 	default:
-		check("WARN", "Daemon", "not running. Run `kontora start` to pick up tickets.")
+		check("WARN", "Daemon", "not running. Run `kaban start` to pick up tickets.")
 		return false
 	}
 }
@@ -258,7 +258,7 @@ func checkBoardSources(cfg *config.Config, check checkFunc) {
 	}
 }
 
-// checkTools reports the binaries kontora cannot run without.
+// checkTools reports the binaries kaban cannot run without.
 func checkTools(check checkFunc) {
 	for _, tool := range []string{"git", "tmux"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -348,7 +348,7 @@ func checkPlannotator(cfg *config.Config, check checkFunc) {
 //
 // It prints the channel name, its type and the source of the secret, never the
 // secret, and never a webhook URL: for a Slack-style incoming webhook that URL
-// is the credential. That is the whole point of the check: a token in `kontora
+// is the credential. That is the whole point of the check: a token in `kaban
 // doctor` output would be a token in every pasted bug report.
 func checkNotifications(cfg *config.Config, check checkFunc) {
 	if cfg == nil {
@@ -575,7 +575,7 @@ func checkWebPort(cfg *config.Config, daemonRunning bool, check checkFunc) {
 		return
 	}
 	if servesDashboard(addr) {
-		check("OK", "Web port", fmt.Sprintf("%s is serving the kontora dashboard", addr))
+		check("OK", "Web port", fmt.Sprintf("%s is serving the kaban dashboard", addr))
 		return
 	}
 	detail := fmt.Sprintf("%s is taken by another process (%v)", addr, err)

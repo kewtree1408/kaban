@@ -26,10 +26,10 @@ var (
 	ErrNoteUnaddressable = errors.New("note byline cannot carry an id")
 )
 
-// SystemAuthor is the name Kontora signs its own notes with: the pause reason
+// SystemAuthor is the name Kaban signs its own notes with: the pause reason
 // and a failed hook's error. It is not an agent name, so it can never collide
 // with one the config defines.
-const SystemAuthor = "kontora"
+const SystemAuthor = "kaban"
 
 const (
 	noteIDChars = "abcdefghijklmnopqrstuvwxyz0123456789"

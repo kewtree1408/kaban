@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/tmux"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/tmux"
 )
 
 func TestTicketLaunchLostIdentityRetainsReservation(t *testing.T) {

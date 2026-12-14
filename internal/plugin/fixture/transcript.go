@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/plugin/lua"
+	"github.com/kewtree1408/kaban/internal/plugin/lua"
 )
 
 type entry struct {

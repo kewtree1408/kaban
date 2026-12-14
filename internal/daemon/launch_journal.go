@@ -8,14 +8,14 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
-	"github.com/worksonmyai/kontora/internal/tmux"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 func (d *Daemon) ticketLaunchJournal() (*launchjournal.Journal, error) {
@@ -626,7 +626,7 @@ func (d *Daemon) isOtherInstance(owner string) bool {
 // renamedOrdinaryClaimDisposition runs inside the ticket mutation scope.
 func (d *Daemon) renamedOrdinaryClaimDisposition(j *launchjournal.Journal, r launchjournal.Record, t *ticket.Ticket) (ticket.Status, string, error) {
 	cfg := d.config()
-	if !t.Kontora || !t.IsRunning() || t.HasOwnershipMetadata() || t.Kind == ticket.KindEpic ||
+	if !t.Kaban || !t.IsRunning() || t.HasOwnershipMetadata() || t.Kind == ticket.KindEpic ||
 		t.GraphState != nil || cfg.Pipelines[t.Pipeline].IsGraph() || t.AnnotationReturnStatus != "" {
 		return "", "", nil
 	}
@@ -736,7 +736,7 @@ func (d *Daemon) reconcileStoppedTicketLocked(r launchjournal.Record, authority 
 	}
 	if retained {
 		d.reconcileRetainedExecutionLocked(t, path)
-	} else if t.IsRunning() && t.Kontora && !t.IsPassiveEpic() {
+	} else if t.IsRunning() && t.Kaban && !t.IsPassiveEpic() {
 		if !d.reconcileExecutionLocked(t, path) {
 			before := t.Clone()
 			_ = t.SetField("status", string(ticket.StatusTodo))

@@ -14,9 +14,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/logfmt"
 )
 
 const (
@@ -72,7 +72,7 @@ func (d *Daemon) automationEvent(run automation.Run, kind, text string) error {
 	if err != nil {
 		return err
 	}
-	return writeAutomationEvent(f, automation.LogLine{At: time.Now(), Source: "kontora", Kind: kind, Text: text})
+	return writeAutomationEvent(f, automation.LogLine{At: time.Now(), Source: "kaban", Kind: kind, Text: text})
 }
 
 func writeAutomationEvent(f interface {
@@ -238,7 +238,7 @@ func (d *Daemon) AutomationLog(id string, n uint64) ([]automation.LogLine, strin
 		}
 	}
 	if len(lines) == 0 && run.Outcome == "skipped" {
-		lines = append(lines, automation.LogLine{At: run.AcceptedAt, Source: "kontora", Kind: "lifecycle", Text: run.Result})
+		lines = append(lines, automation.LogLine{At: run.AcceptedAt, Source: "kaban", Kind: "lifecycle", Text: run.Result})
 	}
 	sort.SliceStable(lines, func(i, j int) bool {
 		if lines[i].At.IsZero() || lines[j].At.IsZero() {
@@ -247,7 +247,7 @@ func (d *Daemon) AutomationLog(id string, n uint64) ([]automation.LogLine, strin
 		return lines[i].At.Before(lines[j].At)
 	})
 	if warning != "" {
-		lines = append(lines, automation.LogLine{Source: "kontora", Kind: "warning", Text: warning})
+		lines = append(lines, automation.LogLine{Source: "kaban", Kind: "warning", Text: warning})
 	}
 	var raw strings.Builder
 	for _, line := range lines {

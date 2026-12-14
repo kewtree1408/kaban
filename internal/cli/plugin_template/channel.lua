@@ -1,4 +1,4 @@
-local k = require('kontora')
+local k = require('kaban')
 
 return k.plugin {
   name = 'example-channel',

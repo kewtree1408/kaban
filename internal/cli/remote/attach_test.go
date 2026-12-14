@@ -16,8 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestWSURL(t *testing.T) {
@@ -31,7 +31,7 @@ func TestWSURL(t *testing.T) {
 		{"https to wss", "https://daemon:8080", "/ws/terminal/tst-001", "wss://daemon:8080/ws/terminal/tst-001"},
 		{"automation run", "https://daemon:8080", "/ws/automations/aut-example/42", "wss://daemon:8080/ws/automations/aut-example/42"},
 		{"automation-prefix ticket", "http://daemon:8080", "/ws/terminal/aut-1234", "ws://daemon:8080/ws/terminal/aut-1234"},
-		{"base path", "https://daemon:8080/kontora/", "/ws/terminal/tst-001", "wss://daemon:8080/kontora/ws/terminal/tst-001"},
+		{"base path", "https://daemon:8080/kaban/", "/ws/terminal/tst-001", "wss://daemon:8080/kaban/ws/terminal/tst-001"},
 		{"escaped ID", "https://daemon:8080", "/ws/automations/deleted%2Fid%20%3F%23%25/42", "wss://daemon:8080/ws/automations/deleted%2Fid%20%3F%23%25/42"},
 	}
 	for _, tc := range tests {

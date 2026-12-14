@@ -7,7 +7,7 @@ globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.document = { documentElement: { dataset: {} }, getElementById: () => null };
 
 function pondApp({ slots = 3, running = 0, tickets = [] } = {}) {
-  const app = globalThis.kontora();
+  const app = globalThis.kaban();
   app.configCache = { settings: { max_concurrent_agents: slots } };
   app.runningAgents = running;
   app.tickets = tickets;

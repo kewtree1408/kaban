@@ -18,10 +18,10 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // plannotatorHarness extends the base harness with a reviews dir and knobs
@@ -109,13 +109,13 @@ func (h *plannotatorHarness) newDaemonWithSpawner(opts ...Option) *Daemon {
 
 // seedReviewTicket writes a ticket already parked in the human_review column
 // and creates a real git worktree with one commit ahead of main — matching
-// what kontora produces in production when an agent finishes its work.
+// what kaban produces in production when an agent finishes its work.
 // The worktree is what the rework stage would pick up; the review worktree
 // is derived independently by setupPlannotatorWorktree.
 func (h *plannotatorHarness) seedReviewTicket(id string) string {
 	h.t.Helper()
 	h.seedReviewWorktree(id)
-	return h.writeTicket(id+".md", h.reviewTaskMD(id, "human_review", "kontora/"+id))
+	return h.writeTicket(id+".md", h.reviewTaskMD(id, "human_review", "kaban/"+id))
 }
 
 // seedReviewWorktree creates the branch, worktree, and agent commit half of
@@ -125,7 +125,7 @@ func (h *plannotatorHarness) seedReviewWorktree(id string) {
 	wtPath := filepath.Join(h.wtDir, h.repoName, id)
 	require.NoError(h.t, os.MkdirAll(filepath.Dir(wtPath), 0o755))
 
-	branch := "kontora/" + id
+	branch := "kaban/" + id
 	for _, args := range [][]string{
 		{"worktree", "add", "-b", branch, wtPath, "main"},
 	} {
@@ -150,7 +150,7 @@ func (h *plannotatorHarness) seedReviewWorktree(id string) {
 func (h *plannotatorHarness) reviewTaskMD(id, status, branch string) string {
 	return `---
 id: ` + id + `
-kontora: true
+kaban: true
 status: ` + status + `
 pipeline: two-stage
 stage: step2
@@ -260,7 +260,7 @@ func TestEpicAgentReviewFeedbackRunsSupervisorAndReturnsToReview(t *testing.T) {
 	})
 	h.seedReviewWorktree(id)
 	h.writeTicket("epc-c1.md", h.epicChildMD("epc-c1", "done", id, "2026-01-02T00:00:00Z"))
-	md := strings.Replace(h.agentEpicMD(id, "human_review", "epc-c1"), "epic_execution: agent\n", "epic_execution: agent\nbranch: kontora/"+id+"\n", 1)
+	md := strings.Replace(h.agentEpicMD(id, "human_review", "epc-c1"), "epic_execution: agent\n", "epic_execution: agent\nbranch: kaban/"+id+"\n", 1)
 	_, stop := startAnnotationDaemon(t, h, d, id, md)
 	defer stop()
 
@@ -472,9 +472,9 @@ func TestPlannotator_ReworkConditionalExit(t *testing.T) {
 			require.NoError(t, os.WriteFile(path, data, 0o644))
 			h.cfg.Stages[config.ReworkStageName] = config.Stage{}
 			marker := filepath.Join(t.TempDir(), "end-hook")
-			hookCommand := fmt.Sprintf("printf 'ran' > %q; printf '\\nhook note\\n' >> \"$KONTORA_TICKET_FILE\"", marker)
+			hookCommand := fmt.Sprintf("printf 'ran' > %q; printf '\\nhook note\\n' >> \"$KABAN_TICKET_FILE\"", marker)
 			if tc.hookMoves {
-				hookCommand += `; awk '{sub(/^stage: rework$/, "stage: step1"); print}' "$KONTORA_TICKET_FILE" > "$KONTORA_TICKET_FILE.tmp"; mv "$KONTORA_TICKET_FILE.tmp" "$KONTORA_TICKET_FILE"`
+				hookCommand += `; awk '{sub(/^stage: rework$/, "stage: step1"); print}' "$KABAN_TICKET_FILE" > "$KABAN_TICKET_FILE.tmp"; mv "$KABAN_TICKET_FILE.tmp" "$KABAN_TICKET_FILE"`
 			}
 			h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Name: "end", Run: hookCommand}}}
 			var d *Daemon
@@ -602,12 +602,12 @@ func TestPlannotator_ReworkCompletion(t *testing.T) {
 		}
 	}
 
-	runs, ok := byName["kontora.stage.runs"]
+	runs, ok := byName["kaban.stage.runs"]
 	require.True(t, ok, "the rework run must be counted")
 	assert.Equal(t, map[string]int64{config.ReworkStageName: 1}, sumByAttr(t, runs, "stage"))
 	assert.Equal(t, map[string]int64{"success": 1}, sumByAttr(t, runs, "outcome"))
 
-	dur, ok := byName["kontora.stage.duration"]
+	dur, ok := byName["kaban.stage.duration"]
 	require.True(t, ok, "the rework run must record a duration")
 	hist := dur.Data.(metricdata.Histogram[float64])
 	require.Len(t, hist.DataPoints, 1)
@@ -809,7 +809,7 @@ func TestPlannotator_ReworkFinalSummary(t *testing.T) {
 
 	// A reviewed ticket whose earlier stages already recorded summaries, and a
 	// ticket-level summary written for the state before this review round.
-	md := strings.Replace(h.reviewTaskMD("tst-prf01", "human_review", "kontora/tst-prf01"),
+	md := strings.Replace(h.reviewTaskMD("tst-prf01", "human_review", "kaban/tst-prf01"),
 		"    exit_code: 0\n  - stage: step2", "    exit_code: 0\n    summary: planned it\n  - stage: step2", 1)
 	md = strings.Replace(md, "---\n# Test ticket", "    summary: coded it\nfinal_summary: stale ticket-level text\n---\n# Test ticket", 1)
 	// A body, not just a title: the pass drops the ticket block for a ticket

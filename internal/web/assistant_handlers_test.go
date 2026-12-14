@@ -16,9 +16,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/assistant"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/assistant"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 func TestAssistantRoutes(t *testing.T) {
@@ -256,7 +256,7 @@ func TestAssistantRoutes(t *testing.T) {
 			}},
 			method:     http.MethodPost,
 			path:       "/api/assistant/gate/ask",
-			body:       `{"thread":"t1","nonce":"n","tool":"Bash","input":{"command":"kontora ls"}}`,
+			body:       `{"thread":"t1","nonce":"n","tool":"Bash","input":{"command":"kaban ls"}}`,
 			wantStatus: http.StatusOK,
 			wantBody:   `{"allow":true}`,
 		},

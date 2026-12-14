@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { kontoraTickets } from '../ui/tickets.js';
-import { kontoraDetail } from '../ui/detail.js';
+import { kabanTickets } from '../ui/tickets.js';
+import { kabanDetail } from '../ui/detail.js';
 import { statsDerive } from '../ui/stats.js';
 import { settingsFixture, settingsState } from './settings_fixtures.mjs';
 import { parse } from '../static/vendor/yaml@2.9.1/yaml.mjs';
 
 function state() {
-  return Object.assign({}, kontoraTickets(), kontoraDetail(), { statusLabel: s => s, costLabel: () => '', ticketRunCost: () => null });
+  return Object.assign({}, kabanTickets(), kabanDetail(), { statusLabel: s => s, costLabel: () => '', ticketRunCost: () => null });
 }
 const waiting = () => ({ id: 'ticket', status: 'paused', graph_execution: {
   execution_id: 'exec', revision: 7, wake_count: 2,
@@ -23,7 +23,7 @@ test('paused plus durable wait projects Waiting without inventing a status', () 
   assert.equal(s.workflowStatusLabel({ ...t, status: 'done' }), 'done');
   const text = s.workflowWaitText(t.graph_execution.wait) + '\n' + s.workflowTraceText(t.graph_execution);
   for (const fragment of ['Waiting: human', 'polls: 3', 'deadline: 2026-', 'Review sign-off', '<script>not HTML</script>', 'Historical wait: timer', 'receipt: receipt']) assert.ok(text.includes(fragment), fragment);
-  assert.match(s.workflowReleaseInstructions(t), /kontora release ticket --execution-id exec --wait-id wait --revision 7 --request-id/);
+  assert.match(s.workflowReleaseInstructions(t), /kaban release ticket --execution-id exec --wait-id wait --revision 7 --request-id/);
   t.graph_execution.wait.disarmed = true;
   assert.match(s.workflowReleaseInstructions(t), /Retry does not release/);
 });
@@ -54,7 +54,7 @@ test('active waits explain release rather than dispatching ordinary retry', asyn
   const s = state();
   Object.assign(s, { selectedTicket: waiting(), ticketCanControl: () => true, actionLoading: null });
   await s.action('retry');
-  assert.match(s.error, /kontora release/);
+  assert.match(s.error, /kaban release/);
   assert.equal(s.actionLoading, null);
 });
 

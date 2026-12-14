@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestMain drops KONTORA_WEB_DIR from the environment. Left set, it would
+// TestMain drops KABAN_WEB_DIR from the environment. Left set, it would
 // point every test that serves /app.js at whatever working copy the developer
 // last exported, so the tests covering the embedded UI would either fail on an
 // unrelated directory or quietly pass on another checkout's JS.
@@ -30,7 +30,7 @@ func TestUIBundle(t *testing.T) {
 	require.NoError(t, err)
 	js := string(bundle.js)
 
-	for _, global := range []string{"globalThis.kontora =", "globalThis.termState =", "globalThis.statsDerive ="} {
+	for _, global := range []string{"globalThis.kaban =", "globalThis.termState =", "globalThis.statsDerive ="} {
 		assert.Contains(t, js, global)
 	}
 	for line := range strings.SplitSeq(js, "\n") {
@@ -71,7 +71,7 @@ func TestBuildUIBundleErrors(t *testing.T) {
 			// definition, which is how a mixin loses a method to a copy-paste.
 			name: "a duplicate object key fails the build",
 			sources: fstest.MapFS{
-				"index.js": &fstest.MapFile{Data: []byte("globalThis.kontora = () => ({ a: 1, b: 2, a: 3 });\n")},
+				"index.js": &fstest.MapFile{Data: []byte("globalThis.kaban = () => ({ a: 1, b: 2, a: 3 });\n")},
 			},
 			want: []string{"Duplicate key", `"a"`},
 		},
@@ -114,13 +114,13 @@ func TestUIBundleIgnoresWorkingDirectory(t *testing.T) {
 	t.Chdir(decoy)
 
 	bundle, err := buildUIBundle(fstest.MapFS{
-		uiEntry: &fstest.MapFile{Data: []byte("globalThis.kontora = () => ({});\n")},
+		uiEntry: &fstest.MapFile{Data: []byte("globalThis.kaban = () => ({});\n")},
 	})
 	require.NoError(t, err)
 	assert.NotContains(t, string(bundle.js), "decoy")
 }
 
-// TestUIBundleWebDirOverride covers the dev path: KONTORA_WEB_DIR reads that
+// TestUIBundleWebDirOverride covers the dev path: KABAN_WEB_DIR reads that
 // directory and nothing else, so a module deleted from the working copy stays
 // deleted instead of falling back to the embedded one.
 func TestUIBundleWebDirOverride(t *testing.T) {
@@ -128,7 +128,7 @@ func TestUIBundleWebDirOverride(t *testing.T) {
 	ui := filepath.Join(dir, "internal", "web", "ui")
 	require.NoError(t, os.MkdirAll(ui, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(ui, "index.js"),
-		[]byte("globalThis.kontora = () => ({ from: 'the working copy' });\n"), 0o600))
+		[]byte("globalThis.kaban = () => ({ from: 'the working copy' });\n"), 0o600))
 
 	t.Setenv(webDirEnv, dir)
 	bundle, err := uiBundle()

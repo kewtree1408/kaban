@@ -1,7 +1,7 @@
 import { clockHM } from './format.js';
 import { NOTIFY_MODES, notifyModeFor } from './notify.js';
 
-// Settings view. Merged into the kontora() component by index.js, so `this` here
+// Settings view. Merged into the kaban() component by index.js, so `this` here
 // is the same Alpine object the board and the new-ticket form run on.
 //
 // The load-bearing constraint is that PUT /api/config/raw replaces the whole
@@ -114,9 +114,9 @@ const SETTINGS_PER_AGENT_CONTROL = `
 </div>`;
 
 const SETTINGS_SECTIONS = [
-  { key: 'general', label: 'general', blurb: 'Where kontora keeps things, and how many agents it runs at once.' },
+  { key: 'general', label: 'general', blurb: 'Where kaban keeps things, and how many agents it runs at once.' },
   { key: 'environment', label: 'environment', blurb: 'Injected into every agent process. Per-agent entries override these.' },
-  { key: 'agents', label: 'agents', blurb: 'The coding-agent commands Kontora can launch. Stages, projects and chats pick one by name.' },
+  { key: 'agents', label: 'agents', blurb: 'The coding-agent commands Kaban can launch. Stages, projects and chats pick one by name.' },
   { key: 'stages', label: 'stages', blurb: 'Prompt templates. Stages in a workflow share one git worktree.' },
   { key: 'pipelines', label: 'workflows', blurb: 'Stages wired to agents, with a routing rule per step.' },
   { key: 'statuses', label: 'statuses', blurb: 'Extra board columns a workflow step can route to.' },
@@ -185,7 +185,7 @@ const SETTINGS_FIELD_HELP = {
   'assistant.model': 'Default model for chats without an explicit model override. Existing explicit overrides remain unchanged.',
   'assistant.effort': 'Default effort for chats without an explicit effort override. Existing explicit overrides remain unchanged.',
   'assistant.autonomy': 'Default permission mode for new chats. Open chats keep their selected mode.',
-  'assistant.prompt': "Replaces Kontora's default board-chat instructions. Leave empty to use the default.",
+  'assistant.prompt': "Replaces Kaban's default board-chat instructions. Leave empty to use the default.",
   'assistant.companion.enabled': 'The companion inbox is independent of the configured chat agent.',
   'assistant.companion.name': 'Display name for the companion inbox. Does not select a chat agent.',
   'notifications.enabled': 'Enable notification delivery. Ticket status choices still determine when notifications are requested.',
@@ -207,23 +207,23 @@ const SETTINGS_FIELD_HELP = {
 // Root scalar keys the general section edits, with the value applyDefaults
 // would supply when the key is absent (internal/config/config.go).
 const SETTINGS_GENERAL_FIELDS = [
-  { key: 'tickets_dir', placeholder: '~/.kontora/tickets', help: 'Markdown tickets are read from and written to this directory.' },
+  { key: 'tickets_dir', placeholder: '~/.kaban/tickets', help: 'Markdown tickets are read from and written to this directory.' },
   { key: 'secondary_tickets_dirs', placeholder: '~/org/team-tickets', help: 'To name or color a folder, edit secondary_tickets_dirs in YAML. Restart the daemon to apply.' },
   { key: 'notes_dirs', placeholder: '~/work/mynotes', help: 'Folders whose five most recently edited Markdown files the board sidebar lists, one folder per line. Files under the tickets directory are skipped. Empty hides the block.' },
-  { key: 'worktrees_dir', placeholder: '~/.kontora/worktrees', help: 'One git worktree per ticket lives here.' },
-  { key: 'logs_dir', placeholder: '~/.kontora/logs', help: 'Per-stage agent output. The LOGS pane reads from here.' },
-  { key: 'branch_prefix', placeholder: 'kontora', help: "Fallback when the ticket's project sets none." },
+  { key: 'worktrees_dir', placeholder: '~/.kaban/worktrees', help: 'One git worktree per ticket lives here.' },
+  { key: 'logs_dir', placeholder: '~/.kaban/logs', help: 'Per-stage agent output. The LOGS pane reads from here.' },
+  { key: 'branch_prefix', placeholder: 'kaban', help: "Fallback when the ticket's project sets none." },
   { key: 'default_agent', placeholder: 'claude', help: 'When empty, uses the agent named claude, otherwise the sole configured agent. With multiple other agents, select one explicitly. Workflow steps require their own agent.' },
   { key: 'max_concurrent_agents', placeholder: '3', help: 'Limit for starting new worker tmux sessions. Running workers keep their slots after a decrease. Epic supervisors use separate slots.' },
   { key: 'max_concurrent_epic_supervisors', placeholder: '4', help: 'Supervisor limit, separate from worker slots. Applies to the next admission; running supervisors keep their slots.' },
   { key: 'instance_name', placeholder: "this machine's hostname", help: 'Identifies this daemon when several share one tickets_dir.' },
-  { key: 'instance_color', help: 'Color for this machine’s tab and header. By default, Kontora picks a color based on its name.' },
+  { key: 'instance_color', help: 'Color for this machine’s tab and header. By default, Kaban picks a color based on its name.' },
 ];
 
 const SETTINGS_PLANNOTATOR_FIELDS = [
   { key: 'binary', placeholder: 'plannotator', help: 'Reviewer binary spawned for a human review pass.' },
   { key: 'timeout', placeholder: '30m', help: 'How long a review may stay open before it is cancelled.' },
-  { key: 'reviews_dir', placeholder: '~/.kontora/plannotator-reviews', help: 'Where review transcripts are stored.' },
+  { key: 'reviews_dir', placeholder: '~/.kaban/plannotator-reviews', help: 'Where review transcripts are stored.' },
 ];
 
 // config.Assistant, in file order.
@@ -269,7 +269,7 @@ const SETTINGS_STATUS_RE = /^[a-z][a-z0-9_]*$/;
 // and 1.5h, both of which the daemon takes.
 const SETTINGS_DURATION_RE = /^[-+]?(?:0|(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|μs|ms|s|m|h))+)$/;
 
-export function kontoraSettings() {
+export function kabanSettings() {
   return {
     // What the assistant is told about the Settings view. The section is what
     // "this" means in a question asked from here.
@@ -1682,7 +1682,7 @@ export function kontoraSettings() {
     },
 
     settingsGeneralBranchExample() {
-      const prefix = this.settingsConfig.general.branch_prefix.trim() || 'kontora';
+      const prefix = this.settingsConfig.general.branch_prefix.trim() || 'kaban';
       const suffix = this.settingsConfig.branchNamingMode === 'off' ? 'demo-1234' : 'update-readme-demo-1234';
       return `${prefix}/${suffix}`;
     },
@@ -1700,7 +1700,7 @@ export function kontoraSettings() {
     settingsAgentsKinds: [
       { kind: 'claude', label: 'Claude CLI', help: 'Claude Code. Takes --model and --effort.' },
       { kind: 'pi', label: 'Pi', help: 'Takes --model and --thinking.' },
-      { kind: 'other', label: 'Other CLIs', help: 'Kontora launches these commands as configured.' },
+      { kind: 'other', label: 'Other CLIs', help: 'Kaban launches these commands as configured.' },
     ],
 
     settingsAgentsCounts() {
@@ -1949,7 +1949,7 @@ export function kontoraSettings() {
       if (!this.settingsWebTokenConfigured()) return {
         tone: 'err',
         title: 'Non-loopback address without a YAML token',
-        detail: 'If this listener starts without a token from KONTORA_WEB_TOKEN, clients that can reach it and pass Host/origin checks can operate the board, including starting agents. A sign-in proxy does not protect direct connections.',
+        detail: 'If this listener starts without a token from KABAN_WEB_TOKEN, clients that can reach it and pass Host/origin checks can operate the board, including starting agents. A sign-in proxy does not protect direct connections.',
       };
       return {
         tone: 'ok',
@@ -2287,7 +2287,7 @@ export function kontoraSettings() {
 
     settingsStatusCount(status) {
       if (this.boardScoped) return Object.hasOwn(this._settingsTicketCounts?.statuses || {}, status) ? this._settingsTicketCounts.statuses[status] : 0;
-      return (this.tickets || []).filter(t => t.kontora && t.status === status).length;
+      return (this.tickets || []).filter(t => t.kaban && t.status === status).length;
     },
 
     settingsProjectTickets(name) {
@@ -2603,7 +2603,7 @@ function settingsClone(value) {
   return value;
 }
 
-// Which CLI an agent runs, or '' for one kontora knows no flags of. Mirrors
+// Which CLI an agent runs, or '' for one kaban knows no flags of. Mirrors
 // config.Agent.Kind: a wrapper (nono, op) runs the binary after its "--".
 function settingsAgentKind(agent) {
   const base = p => String(p).trim().split('/').pop();

@@ -1,4 +1,4 @@
-Reference card for the kontora type system. Not an importable component.
+Reference card for the kaban type system. Not an importable component.
 
 Two families, both self-hosted:
 

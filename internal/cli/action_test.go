@@ -15,10 +15,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestLocalStageActions(t *testing.T) {
@@ -27,7 +27,7 @@ func TestLocalStageActions(t *testing.T) {
 			t.Run(operation+"/"+status, func(t *testing.T) {
 				dir := t.TempDir()
 				path := filepath.Join(dir, "abc123.md")
-				before := []byte(fmt.Sprintf("---\nid: abc123\nkontora: true\nstatus: %s\npipeline: test\nstage: code\nattempt: 3\ncustom_field: preserved\n---\n# Body\n", status))
+				before := []byte(fmt.Sprintf("---\nid: abc123\nkaban: true\nstatus: %s\npipeline: test\nstage: code\nattempt: 3\ncustom_field: preserved\n---\n# Body\n", status))
 				require.NoError(t, os.WriteFile(path, before, 0o644))
 				cfg := &config.Config{TicketsDir: dir, Pipelines: map[string]config.PipelineDefinition{
 					"test": {Legacy: config.Pipeline{{Stage: "code"}, {Stage: "review"}}},
@@ -67,7 +67,7 @@ func TestLocalStageActions(t *testing.T) {
 func TestRunSurfacesDaemonErrorWithoutReachabilityPrefix(t *testing.T) {
 	ticketsDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(ticketsDir, "abc123.md"),
-		[]byte("---\nid: abc123\nstatus: todo\nkontora: true\n---\n# Test\n"), 0o644))
+		[]byte("---\nid: abc123\nstatus: todo\nkaban: true\n---\n# Test\n"), 0o644))
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/api/config" {

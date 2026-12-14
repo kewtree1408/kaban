@@ -111,7 +111,7 @@ const pane = (suffix) => `
   </section>
 </section>`;
 
-export function kontoraSupervisor() {
+export function kabanSupervisor() {
   return {
     supervisorPaneMarkup: pane('desktop'),
     supervisorPaneMarkupMobile: pane('mobile'),

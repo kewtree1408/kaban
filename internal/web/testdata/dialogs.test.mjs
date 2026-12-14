@@ -2,17 +2,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { kontoraArchive, archiveDerive } from '../ui/archive.js';
-import { kontoraAutomations } from '../ui/automations.js';
-import { cardMenuPlacement, kontoraBoard } from '../ui/board.js';
-import { kontoraDetail } from '../ui/detail.js';
-import { kontoraDetailView } from '../ui/detail_view.js';
-import { kontoraDialogs } from '../ui/dialogs.js';
-import { kontoraMobile } from '../ui/mobile.js';
-import { kontoraPalette } from '../ui/palette.js';
-import { kontoraTickets } from '../ui/tickets.js';
+import { kabanArchive, archiveDerive } from '../ui/archive.js';
+import { kabanAutomations } from '../ui/automations.js';
+import { cardMenuPlacement, kabanBoard } from '../ui/board.js';
+import { kabanDetail } from '../ui/detail.js';
+import { kabanDetailView } from '../ui/detail_view.js';
+import { kabanDialogs } from '../ui/dialogs.js';
+import { kabanMobile } from '../ui/mobile.js';
+import { kabanPalette } from '../ui/palette.js';
+import { kabanTickets } from '../ui/tickets.js';
 
-const bundle = process.env.KONTORA_BUNDLE && readFileSync(process.env.KONTORA_BUNDLE, 'utf8');
+const bundle = process.env.KABAN_BUNDLE && readFileSync(process.env.KABAN_BUNDLE, 'utf8');
 
 function target(properties = {}) {
   const listeners = new Map();
@@ -85,8 +85,8 @@ function fixture() {
   };
   const { navigator: _, ...nodeGlobals } = globals;
   Object.assign(globalThis, nodeGlobals);
-  const state = bundle ? vm.runInNewContext(bundle + '\nkontora();', globals)
-    : [kontoraDialogs(), kontoraMobile(), kontoraDetailView(), kontoraBoard(), kontoraTickets(), kontoraPalette(), kontoraAutomations(), kontoraDetail(), kontoraArchive()]
+  const state = bundle ? vm.runInNewContext(bundle + '\nkaban();', globals)
+    : [kabanDialogs(), kabanMobile(), kabanDetailView(), kabanBoard(), kabanTickets(), kabanPalette(), kabanAutomations(), kabanDetail(), kabanArchive()]
       .reduce((app, mixin) => Object.defineProperties(app, Object.getOwnPropertyDescriptors(mixin)), {});
   const set = (key, value) => { state[key] = value; watches.get(key)?.(); };
   const flush = () => { while (ticks.length) ticks.shift()(); };

@@ -6,7 +6,7 @@ created: 2026-03-05T23:29:44Z
 type: task
 parent: kon-epic
 ---
-# [kontora] Phase 1: Config + Task Parsing
+# [kaban] Phase 1: Config + Task Parsing
 
 ## Goal
 
@@ -23,11 +23,11 @@ Scaffold the Go project and deliver library-only config parsing, ticket parsing 
 ## Tasks
 
 ### Phase 1: Project scaffold
-Files: Create `go.mod`, `cmd/kontora/main.go`, `Makefile`, `.golangci.yml`, `.gitignore`
-- [ ] Initialize module `github.com/worksonmyai/kontora` with Go 1.26 and add tool dependencies for `govulncheck` and `deadcode`.
-- [ ] Create `cmd/kontora/main.go` as a placeholder binary that prints version.
-- [ ] Copy and adapt the `Makefile` from kontora; remove `fts5` tags and the `eval-test` target, and keep `build`, `test`, `test-race`, `lint`, `fmt`, `install`, and `clean`.
-- [ ] Copy and adapt `.golangci.yml` from kontora; remove kontora-specific `treesitter` and `embed` exclusions.
+Files: Create `go.mod`, `cmd/kaban/main.go`, `Makefile`, `.golangci.yml`, `.gitignore`
+- [ ] Initialize module `github.com/kewtree1408/kaban` with Go 1.26 and add tool dependencies for `govulncheck` and `deadcode`.
+- [ ] Create `cmd/kaban/main.go` as a placeholder binary that prints version.
+- [ ] Copy and adapt the `Makefile` from kaban; remove `fts5` tags and the `eval-test` target, and keep `build`, `test`, `test-race`, `lint`, `fmt`, `install`, and `clean`.
+- [ ] Copy and adapt `.golangci.yml` from kaban; remove kaban-specific `treesitter` and `embed` exclusions.
 - [ ] Add `.gitignore` for the new Go project layout.
 - [ ] Verify `make build` and `make lint` pass on the scaffold before moving on.
 
@@ -65,11 +65,11 @@ Files: Create `internal/ticket/integration_test.go`, Create `internal/ticket/tes
 - [ ] Write `internal/ticket/integration_test.go` to round-trip `ParseFile -> SetField(status change) -> Marshal -> ParseBytes` and verify unknown fields are preserved and the body is byte-identical.
 - [ ] Run `make test` and fix any remaining test failures.
 - [ ] Run `make lint` and fix any remaining lint, vulnerability, dead code, or tidy issues.
-- [ ] Run `make build` and confirm the `kontora` binary is produced.
+- [ ] Run `make build` and confirm the `kaban` binary is produced.
 
 ## Acceptance Criteria
 
-- `make build` produces a `kontora` binary from `cmd/kontora`.
+- `make build` produces a `kaban` binary from `cmd/kaban`.
 - `make test` passes for `internal/config`, `internal/ticket`, `internal/pipeline`, and the real-ticket integration test.
 - `make lint` passes with `golangci-lint`, `govulncheck`, `deadcode`, and `go mod tidy -diff`.
 - Ticket frontmatter round-trips unknown YAML fields without loss and preserves the markdown body byte-for-byte except for intentional `SetField` updates.
@@ -84,21 +84,21 @@ Files: Create `internal/ticket/integration_test.go`, Create `internal/ticket/tes
 
 ## Context
 
-Kontora is a new Go project (empty repo). Phase 1 builds the foundation: config parsing, task file parsing with round-trip preservation, smart stage detection, and repo prefix mapping. Pure library code with tests, no daemon.
+Kaban is a new Go project (empty repo). Phase 1 builds the foundation: config parsing, task file parsing with round-trip preservation, smart stage detection, and repo prefix mapping. Pure library code with tests, no daemon.
 
-Design doc: `~/projects/kontora/DESIGN.md`
+Design doc: `~/projects/kaban/DESIGN.md`
 Epic: `~/tickets/kon-epic.md`
 
 ## Project Layout
 
 ```
-kontora/
-├── go.mod                        # github.com/worksonmyai/kontora, go 1.26
-├── Makefile                      # mirroring kontora's Makefile structure
+kaban/
+├── go.mod                        # github.com/kewtree1408/kaban, go 1.26
+├── Makefile                      # mirroring kaban's Makefile structure
 ├── .golangci.yml
 ├── .gitignore
 ├── cmd/
-│   └── kontora/
+│   └── kaban/
 │       └── main.go               # CLI dispatch
 └── internal/
     ├── config/
@@ -129,7 +129,7 @@ Parse `config.yaml` into typed Go structs. `gopkg.in/yaml.v3` directly, no Viper
 
 **Functions**: `Load(path) (*Config, error)`, `LoadReader(r io.Reader) (*Config, error)`, `(c *Config) Validate() error`.
 
-**Validation**: pipeline stages reference existing stages and agents; `on_success` ∈ {next, done}; `on_failure` ∈ {retry, back, pause}; `back` not allowed on first stage; agents have `binary` set; defaults: `branch_prefix`→"kontora", `max_concurrent_agents`→3, `web.port`→8080.
+**Validation**: pipeline stages reference existing stages and agents; `on_success` ∈ {next, done}; `on_failure` ∈ {retry, back, pause}; `back` not allowed on first stage; agents have `binary` set; defaults: `branch_prefix`→"kaban", `max_concurrent_agents`→3, `web.port`→8080.
 
 **Tests**: valid config, minimal config with defaults, unknown stage ref, unknown agent ref, back-on-first-stage, invalid on_success/on_failure, missing agent binary, duration parsing (valid + invalid), file not found, malformed YAML.
 
@@ -188,7 +188,7 @@ Makefile targets: `build`, `test`, `test-race`, `lint`, `fmt`, `install`, `clean
 ## Verification
 
 ```bash
-make build    # compiles cmd/kontora
+make build    # compiles cmd/kaban
 make test     # go test ./...
 make lint     # golangci-lint run + go mod tidy -diff + govulncheck + deadcode
 ```

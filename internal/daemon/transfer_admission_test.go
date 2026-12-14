@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestPendingTransferRejectsPrimaryAdmission(t *testing.T) {
@@ -37,7 +37,7 @@ func TestPendingTransferRejectsPrimaryAdmission(t *testing.T) {
 			d.mu.Unlock()
 			switch name {
 			case "new durable record":
-				txn := filepath.Join(h.tasksDir, ".kontora-transfers", "transfer-"+hex.EncodeToString([]byte(id))+"-interrupted")
+				txn := filepath.Join(h.tasksDir, ".kaban-transfers", "transfer-"+hex.EncodeToString([]byte(id))+"-interrupted")
 				require.NoError(t, os.MkdirAll(txn, 0o700))
 				require.NoError(t, os.WriteFile(filepath.Join(txn, "record.json"), []byte("interrupted record"), 0o600))
 			case "recoverable transfer":

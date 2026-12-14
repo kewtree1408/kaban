@@ -22,14 +22,14 @@ func TestSanitizeEnvironment(t *testing.T) {
 		{name: "empty replacement is nonnil", want: []string{}},
 		{
 			name:      "remove inherited shared and operator credentials",
-			inherited: []string{"PATH=/bin", "KONTORA_TOKEN=cli-secret", "KONTORA_WEB_TOKEN=web-secret", "KONTORA_OPERATOR_TOKEN=operator-secret", "CUSTOM_OPERATOR_SECRET=custom-secret", "MODEL_API_KEY=model-key"},
+			inherited: []string{"PATH=/bin", "KABAN_TOKEN=cli-secret", "KABAN_WEB_TOKEN=web-secret", "KABAN_OPERATOR_TOKEN=operator-secret", "CUSTOM_OPERATOR_SECRET=custom-secret", "MODEL_API_KEY=model-key"},
 			keys:      []string{"CUSTOM_OPERATOR_SECRET"},
 			want:      []string{"PATH=/bin", "MODEL_API_KEY=model-key"},
 		},
 		{
 			name:      "overrides cannot restore secrets",
 			inherited: []string{"PATH=/bin", "CUSTOM_OPERATOR_SECRET=inherited"},
-			overrides: []string{"KONTORA_WEB_TOKEN=override", "CUSTOM_OPERATOR_SECRET=override", "KONTORA_TOKEN=override", "KONTORA_OPERATOR_TOKEN=override", "ATTEMPT_CAPABILITY=scoped"},
+			overrides: []string{"KABAN_WEB_TOKEN=override", "CUSTOM_OPERATOR_SECRET=override", "KABAN_TOKEN=override", "KABAN_OPERATOR_TOKEN=override", "ATTEMPT_CAPABILITY=scoped"},
 			keys:      []string{"CUSTOM_OPERATOR_SECRET", "CUSTOM_OPERATOR_SECRET"},
 			want:      []string{"PATH=/bin", "ATTEMPT_CAPABILITY=scoped"},
 		},
@@ -41,7 +41,7 @@ func TestSanitizeEnvironment(t *testing.T) {
 		},
 		{
 			name:      "remove all inherited duplicates and empty secrets",
-			inherited: []string{"CUSTOM_OPERATOR_SECRET=a", "CUSTOM_OPERATOR_SECRET=b", "KONTORA_TOKEN="},
+			inherited: []string{"CUSTOM_OPERATOR_SECRET=a", "CUSTOM_OPERATOR_SECRET=b", "KABAN_TOKEN="},
 			keys:      []string{"CUSTOM_OPERATOR_SECRET"},
 			want:      []string{},
 		},
@@ -73,7 +73,7 @@ func TestSanitizeEnvironmentRejectsMalformedInputs(t *testing.T) {
 		{name: "empty key", inherited: []string{"=secret-value"}},
 		{name: "NUL in inherited value", inherited: []string{"KEY=secret-value\x00"}},
 		{name: "NUL in override key", overrides: []string{"KEY\x00=secret-value"}},
-		{name: "invalid blocked override", overrides: []string{"KONTORA_TOKEN=secret-value\x00"}},
+		{name: "invalid blocked override", overrides: []string{"KABAN_TOKEN=secret-value\x00"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env, err := SanitizeEnvironment(tc.inherited, tc.overrides, tc.keys)
@@ -85,24 +85,24 @@ func TestSanitizeEnvironmentRejectsMalformedInputs(t *testing.T) {
 }
 
 func TestWorkerEnvironmentRemovesActualInheritedSecrets(t *testing.T) {
-	t.Setenv("KONTORA_TOKEN", "cli-secret")
-	t.Setenv("KONTORA_WEB_TOKEN", "web-secret")
-	t.Setenv("KONTORA_OPERATOR_TOKEN", "operator-secret")
+	t.Setenv("KABAN_TOKEN", "cli-secret")
+	t.Setenv("KABAN_WEB_TOKEN", "web-secret")
+	t.Setenv("KABAN_OPERATOR_TOKEN", "operator-secret")
 	t.Setenv("CUSTOM_OPERATOR_SECRET", "custom-secret")
-	t.Setenv("KONTORA_ENV_KEEP", "inherited")
+	t.Setenv("KABAN_ENV_KEEP", "inherited")
 	env, err := WorkerEnvironment([]string{
-		"KONTORA_ENV_KEEP=overridden",
+		"KABAN_ENV_KEEP=overridden",
 		"CUSTOM_OPERATOR_SECRET=must-not-return",
 		"ATTEMPT_CAPABILITY=attempt-scoped",
 	}, []string{"CUSTOM_OPERATOR_SECRET"})
 	require.NoError(t, err)
 
 	// A missing secret is different from one present with an empty value.
-	script := `for key in KONTORA_TOKEN KONTORA_WEB_TOKEN KONTORA_OPERATOR_TOKEN CUSTOM_OPERATOR_SECRET; do
+	script := `for key in KABAN_TOKEN KABAN_WEB_TOKEN KABAN_OPERATOR_TOKEN CUSTOM_OPERATOR_SECRET; do
 		eval 'present=${'"$key"'+yes}'
 		if [ "$present" = yes ]; then exit 91; fi
 	done
-	printf '%s|%s' "$KONTORA_ENV_KEEP" "$ATTEMPT_CAPABILITY"`
+	printf '%s|%s' "$KABAN_ENV_KEEP" "$ATTEMPT_CAPABILITY"`
 	for _, runner := range []string{"process.Run", "exec.Cmd"} {
 		t.Run(runner, func(t *testing.T) {
 			var output bytes.Buffer
@@ -124,11 +124,11 @@ func TestWorkerEnvironmentRemovesActualInheritedSecrets(t *testing.T) {
 }
 
 func TestSanitizedEmptyEnvironmentDoesNotInherit(t *testing.T) {
-	t.Setenv("KONTORA_OPERATOR_TOKEN", "inherited-secret")
-	env, err := SanitizeEnvironment([]string{"KONTORA_OPERATOR_TOKEN=secret"}, nil, nil)
+	t.Setenv("KABAN_OPERATOR_TOKEN", "inherited-secret")
+	env, err := SanitizeEnvironment([]string{"KABAN_OPERATOR_TOKEN=secret"}, nil, nil)
 	require.NoError(t, err)
 	require.NotNil(t, env)
-	cmd := exec.Command("/bin/sh", "-c", `test "${KONTORA_OPERATOR_TOKEN+present}" != present`)
+	cmd := exec.Command("/bin/sh", "-c", `test "${KABAN_OPERATOR_TOKEN+present}" != present`)
 	cmd.Env = env
 	require.NoError(t, cmd.Run())
 }

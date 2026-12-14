@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/orchestrator"
+	controlstore "github.com/kewtree1408/kaban/internal/orchestrator/store"
+	"github.com/kewtree1408/kaban/internal/worktree"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/orchestrator"
-	controlstore "github.com/worksonmyai/kontora/internal/orchestrator/store"
-	"github.com/worksonmyai/kontora/internal/worktree"
 )
 
 func deliveryGit(t *testing.T, repo string, args ...string) string {
@@ -77,7 +77,7 @@ func TestManagedDeliveryRecovery(t *testing.T) {
 				require.NoError(t, worktree.ReserveBranch(repo, "delivery", owner))
 				_, err = worktree.EnsureDeliveryBranch(repo, "delivery", owner, base)
 				require.NoError(t, err)
-				retainedRef := "refs/kontora/results/result"
+				retainedRef := "refs/kaban/results/result"
 				deliveryGit(t, repo, "update-ref", retainedRef, candidate)
 				intent := deliveryIntent{Result: result, RetainedRef: retainedRef, Update: worktree.DeliveryUpdate{RepoPath: repo, Branch: "delivery", Owner: owner, ExpectedOID: base, CandidateOID: candidate}}
 				delivery := managedDelivery{store: store}

@@ -79,7 +79,7 @@ function todayDerive(data) {
   };
 }
 
-export function kontoraToday() {
+export function kabanToday() {
   let read;
   let timer;
   let rewrite;

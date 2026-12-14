@@ -12,8 +12,8 @@ globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
 globalThis.document = { documentElement: { dataset: {} }, getElementById: () => null };
 
 function setup(fields = {}, { nodes = [], tickets = [], secondary = [] } = {}) {
-  const app = globalThis.kontora();
-  const ticket = { id: 'subject', status: 'open', kontora: true, title: 'Main ticket', run_preview: savedPreview, ...fields };
+  const app = globalThis.kaban();
+  const ticket = { id: 'subject', status: 'open', kaban: true, title: 'Main ticket', run_preview: savedPreview, ...fields };
   Object.assign(app, {
     selectedTicket: { ...ticket }, tickets: [ticket, ...tickets], secondaryTickets: secondary,
     chain: { id: ticket.id, nodes },
@@ -60,7 +60,7 @@ test('queue reason identifies blockers without treating readiness as scheduler a
 });
 
 test('blocker references preserve source and ignore another ticket’s chain', () => {
-  const primary = { id: 'prereq', status: 'open', kontora: true };
+  const primary = { id: 'prereq', status: 'open', kaban: true };
   const external = { id: 'prereq', source: 'other', status: 'paused', title: 'External blocker' };
   const app = setup({ blockers: ['prereq'], deps: [external] }, { tickets: [primary], secondary: [external] });
   assert.equal(app.ticketKey(app.ticketBlocker(app.selectedTicket).ref), 'other/prereq');
@@ -77,7 +77,7 @@ test('blocker references preserve source and ignore another ticket’s chain', (
 
 test('Run confirmation describes what Retry does for a disarmed blocker wait', () => {
   const ref = { ...holder, status: 'paused' };
-  const blocker = { ...ref, kontora: true, graph_execution: { wait_authority: true, wait: { kind: 'timer', phase: 'pending', disarmed: true } } };
+  const blocker = { ...ref, kaban: true, graph_execution: { wait_authority: true, wait: { kind: 'timer', phase: 'pending', disarmed: true } } };
   const app = setup({}, { nodes: [ref], tickets: [blocker] });
   app.runConfirmPreview = { blocker: { id: ref.id, ref } };
   assert.equal(app.runConfirmView().blocker.action, 'Rearm wait for prereq');
@@ -207,7 +207,7 @@ test('Confirm refuses an action reloaded under the same node ID', async t => {
 
 test('imported, startable epic and scheduled tickets open the setup form', async t => {
   const cases = [
-    ['imported', { kontora: false }],
+    ['imported', { kaban: false }],
     ['epic', { kind: 'epic' }],
     ['scheduled', { scheduled_at: '2030-01-02T03:04:05Z' }],
   ];
@@ -229,13 +229,13 @@ test('imported, startable epic and scheduled tickets open the setup form', async
 test('Run blocker first uses the saved-settings, start-form and retry paths', async t => {
   const cases = [
     ['managed Open', {}, '/run', 'queue-saved', 'success'],
-    ['imported Open', { kontora: false }, '', 'start', 'initialized'],
+    ['imported Open', { kaban: false }, '', 'start', 'initialized'],
     ['scheduled Open', { scheduled_at: '2030-01-02T03:04:05Z' }, '', 'start', 'initialized'],
     ['paused', { status: 'paused' }, '/retry', 'retry', 'success'],
   ];
   for (const [name, fields, endpoint, command, outcome] of cases) {
     await t.test(name, async st => {
-      const blocker = { id: holder.id, status: 'open', kontora: true, ...fields };
+      const blocker = { id: holder.id, status: 'open', kaban: true, ...fields };
       const app = setup({ blockers: [holder.id] }, { nodes: [{ ...holder, status: blocker.status }], tickets: [blocker] });
       const requests = stubFetch(st, app, (ticket, method) => method === 'POST' ? { ...ticket, status: 'todo' } : ticket);
       await app.openRunConfirm(app.selectedTicket);
@@ -258,7 +258,7 @@ test('a cold scoped detail loads and revalidates the off-page blocker before run
     app.tickets = [];
     app.boardScoped = true;
     app.applyTicketUpdate = () => {};
-    let blocker = { id: holder.id, status: 'paused', stage: 'plan', kontora: true, can_control: true };
+    let blocker = { id: holder.id, status: 'paused', stage: 'plan', kaban: true, can_control: true };
     const requests = [];
     st.mock.method(globalThis, 'fetch', async (url, opts) => {
       requests.push([opts?.method || 'GET', url]);
@@ -287,7 +287,7 @@ test('a cold scoped detail loads and revalidates the off-page blocker before run
 test('scoped palette Set up and run uses the verified off-page subject and rechecks it on submit', async t => {
   for (const changed of [false, true]) await t.test(changed ? 'changed before submit' : 'unchanged', async st => {
     const app = setup();
-    const reviewed = { id: 'outside', status: 'open', title: 'Off-page ticket', path: '/repo', kontora: false, can_control: true };
+    const reviewed = { id: 'outside', status: 'open', title: 'Off-page ticket', path: '/repo', kaban: false, can_control: true };
     let stored = reviewed;
     app.boardScoped = true;
     app.paletteScope = reviewed.id;
@@ -317,7 +317,7 @@ test('scoped palette Set up and run uses the verified off-page subject and reche
 });
 
 test('a stale, missing or non-primary chain holder cannot start a primary namesake', async t => {
-  const primary = { id: holder.id, kontora: true };
+  const primary = { id: holder.id, kaban: true };
   const cases = [
     [holder, 'done'],
     [{ ...holder, source: 'other' }, 'open'],

@@ -110,7 +110,7 @@ new_repo() {
 }
 
 new_repo "${TMP}/repo"
-git remote add origin https://github.com/worksonmyai/kontora.git
+git remote add origin https://github.com/kewtree1408/kaban.git
 
 commit '2026-03-11T10:00:00+00:00' 'Add the daemon skeleton'
 git tag v0.5.0
@@ -135,7 +135,7 @@ assert_eq '--from-root with a from-ref is a usage error' 64 "$?"
 # the flat leading list.
 out=$("$GEN" 0.27.0 "" v0.27.0)
 assert_contains 'compare-linked heading' \
-  '## [0.27.0](https://github.com/worksonmyai/kontora/compare/v0.5.0...v0.27.0) - 2026-08-08' "$out"
+  '## [0.27.0](https://github.com/kewtree1408/kaban/compare/v0.5.0...v0.27.0) - 2026-08-08' "$out"
 assert_contains 'plain subject listed' '- Add readable ticket branch names' "$out"
 assert_contains 'dependency bump listed' '- Bump golang.org/x/term from 0.44.0 to 0.45.0 (#44)' "$out"
 assert_not_contains 'previous release excluded' '- Add the daemon skeleton' "$out"
@@ -179,7 +179,7 @@ assert_not_contains 'compare link does not invent a tag' 'v9.9.9)' "$out"
 git tag v0.29.0 v0.28.0
 out=$("$GEN" 0.29.0 "" v0.29.0)
 assert_contains 'empty range keeps its heading' \
-  '## [0.29.0](https://github.com/worksonmyai/kontora/compare/v0.28.0...v0.29.0) - 2026-08-10' "$out"
+  '## [0.29.0](https://github.com/kewtree1408/kaban/compare/v0.28.0...v0.29.0) - 2026-08-10' "$out"
 assert_contains 'empty range says so' '_No changes._' "$out"
 assert_eq 'empty range has no bullets' 0 "$(grep -c '^- ' <<<"$out")"
 
@@ -191,7 +191,7 @@ git tag v0.27.1
 git checkout -q main
 out=$("$GEN" 0.27.1 "" v0.27.1)
 assert_contains 'backport compares against the tag below it' \
-  '(https://github.com/worksonmyai/kontora/compare/v0.27.0...v0.27.1)' "$out"
+  '(https://github.com/kewtree1408/kaban/compare/v0.27.0...v0.27.1)' "$out"
 assert_contains 'backport commit listed' '- Repair the board filter' "$out"
 assert_not_contains 'backport excludes earlier history' '- Add readable ticket branch names' "$out"
 assert_not_contains 'backport excludes the higher tag' '- Show the running stage transcript live' "$out"
@@ -223,17 +223,17 @@ assert_contains 'a bot-only range has no changes' '_No changes._' "$out"
 # leave every link pointing at the old repository.
 out=$(CHANGELOG_REPO_URL=https://example.com/acme/fork "$GEN" 0.28.0 v0.27.0 v0.28.0)
 assert_contains 'CHANGELOG_REPO_URL wins' 'https://example.com/acme/fork/compare/v0.27.0...v0.28.0' "$out"
-out=$(GITHUB_SERVER_URL=https://github.example.com GITHUB_REPOSITORY=acme/kontora "$GEN" 0.28.0 v0.27.0 v0.28.0)
+out=$(GITHUB_SERVER_URL=https://github.example.com GITHUB_REPOSITORY=acme/kaban "$GEN" 0.28.0 v0.27.0 v0.28.0)
 assert_contains 'CI environment names the repository' \
-  'https://github.example.com/acme/kontora/compare/' "$out"
-git remote set-url origin git@github.com:acme/kontora.git
+  'https://github.example.com/acme/kaban/compare/' "$out"
+git remote set-url origin git@github.com:acme/kaban.git
 out=$("$GEN" 0.28.0 v0.27.0 v0.28.0)
-assert_contains 'an ssh remote becomes an https link' 'https://github.com/acme/kontora/compare/' "$out"
+assert_contains 'an ssh remote becomes an https link' 'https://github.com/acme/kaban/compare/' "$out"
 git remote remove origin
 out=$("$GEN" 0.28.0 v0.27.0 v0.28.0)
 assert_contains 'no remote means no compare link' '## [0.28.0] - 2026-08-10' "$out"
 assert_not_contains 'no remote emits no broken link' '/compare/' "$out"
-git remote add origin https://github.com/worksonmyai/kontora.git
+git remote add origin https://github.com/kewtree1408/kaban.git
 
 # insert-changelog-section.sh: creates the file, keeps one H1, stays readable.
 FILE="${TMP}/CHANGELOG.md"
@@ -279,13 +279,13 @@ assert_eq 'version ordering is not lexical' '## [0.10.0] - 2026-05-01' "$(grep -
 # Anything written between the H1 and the first section stays above the
 # sections instead of being pushed under the newest one.
 PREAMBLE_FILE="${TMP}/preamble.md"
-printf '# Changelog\n\nAll notable changes to Kontora.\n\n## [0.5.0] - 2026-03-11\n\n- Add the daemon skeleton\n' \
+printf '# Changelog\n\nAll notable changes to Kaban.\n\n## [0.5.0] - 2026-03-11\n\n- Add the daemon skeleton\n' \
   >"$PREAMBLE_FILE"
 printf '## [0.6.0] - 2026-04-01\n\n- Add the board\n' | "$INSERT" "$PREAMBLE_FILE"
 assert_eq 'the preamble stays at the top' \
   "# Changelog
 
-All notable changes to Kontora.
+All notable changes to Kaban.
 
 ## [0.6.0] - 2026-04-01
 
@@ -307,7 +307,7 @@ assert_eq 'a failed insert leaves the file alone' "$before" "$(cat "$FILE")"
 # backfill-changelog.sh: rebuilds the whole file from the tags of whatever
 # repository it is run in.
 new_repo "${TMP}/backfill"
-git remote add origin https://github.com/worksonmyai/kontora.git
+git remote add origin https://github.com/kewtree1408/kaban.git
 commit '2026-03-11T10:00:00+00:00' 'Add the daemon skeleton'
 git tag v0.5.0
 commit '2026-04-01T10:00:00+00:00' 'Add the board'
@@ -317,8 +317,8 @@ git tag v0.28.0
 
 "$BACKFILL" >/dev/null
 assert_eq 'backfill writes newest version first' \
-  "## [0.28.0](https://github.com/worksonmyai/kontora/compare/v0.6.0...v0.28.0) - 2026-05-01
-## [0.6.0](https://github.com/worksonmyai/kontora/compare/v0.5.0...v0.6.0) - 2026-04-01
+  "## [0.28.0](https://github.com/kewtree1408/kaban/compare/v0.6.0...v0.28.0) - 2026-05-01
+## [0.6.0](https://github.com/kewtree1408/kaban/compare/v0.5.0...v0.6.0) - 2026-04-01
 ## [0.5.0] - 2026-03-11" "$(grep '^## ' CHANGELOG.md)"
 assert_count 'backfill writes one top-level header' '# Changelog' 1 "$(cat CHANGELOG.md)"
 assert_eq 'backfilled file is readable by everyone' 644 "$(file_mode CHANGELOG.md)"

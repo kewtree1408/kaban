@@ -221,7 +221,7 @@ func TestBranchOwnershipParentSync(t *testing.T) {
 				repo := initRepo(t)
 				common, err := CommonDir(repo)
 				require.NoError(t, err)
-				dir := filepath.Join(common, "kontora")
+				dir := filepath.Join(common, "kaban")
 				if preexisting {
 					require.NoError(t, os.Mkdir(dir, 0o700))
 				}

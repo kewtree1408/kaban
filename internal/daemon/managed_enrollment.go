@@ -3,9 +3,9 @@ package daemon
 import (
 	"fmt"
 
-	"github.com/worksonmyai/kontora/internal/orchestrator"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/orchestrator"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 func (m *ManagedTickets) prepareBranchEnrollment(t *ticket.Ticket, objectiveID string, state orchestrator.State) (*ticketBranchEnrollment, error) {

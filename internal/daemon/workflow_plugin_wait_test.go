@@ -13,16 +13,16 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/configload"
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/configload"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
 	"gopkg.in/yaml.v3"
 )
 
@@ -31,11 +31,11 @@ const pluginWaitTestID = "tst-plugin-wait"
 func pluginWaitFixture(t *testing.T, needs, body string, poll *config.Duration) *testHarness {
 	t.Helper()
 	h := newHarness(t)
-	h.cfg.TmuxSession = "kontora-test-" + newSessionID()
+	h.cfg.TmuxSession = "kaban-test-" + newSessionID()
 	h.cfg.AutoPickUp = new(false)
 	h.cfg.PluginsDir = t.TempDir()
 	h.cfg.Plugins = map[string]config.Plugin{"ci": {Path: "plugin.lua"}}
-	script := fmt.Sprintf(`local k = require('kontora')
+	script := fmt.Sprintf(`local k = require('kaban')
 return k.plugin {name = 'ci', version = '1', waits = {{
   mode = 'checks', ports = {'pass', 'fail'}, needs = {%s}, default_poll = '2m', min_poll = '30s',
   settings = {{name = 'job', type = 'string', required = true}},

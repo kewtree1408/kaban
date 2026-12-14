@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 const (
@@ -82,7 +82,7 @@ type TicketLookupRow struct {
 	ID              string     `json:"id"`
 	Title           string     `json:"title"`
 	Status          string     `json:"status"`
-	Kontora         bool       `json:"kontora"`
+	Kaban           bool       `json:"kaban"`
 	ExecutionActive bool       `json:"execution_active"`
 	Kind            string     `json:"kind,omitempty"`
 	EpicExecution   string     `json:"epic_execution,omitempty"`

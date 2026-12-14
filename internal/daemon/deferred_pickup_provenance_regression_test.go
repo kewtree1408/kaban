@@ -11,9 +11,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 func TestDeferredPickupAnnotationReloadProvenance(t *testing.T) {
@@ -110,7 +110,7 @@ func TestDeferredPickupPoolChangeProvenance(t *testing.T) {
 				content := h.yaml(configOpts{})
 				d := h.newDaemonWithConfig(t, content)
 				workerMD := h.taskMD(id, "todo", "one-stage")
-				epicMD := strings.Replace(workerMD, "kontora: true\n", "kontora: true\nkind: epic\nepic_execution: agent\n", 1)
+				epicMD := strings.Replace(workerMD, "kaban: true\n", "kaban: true\nkind: epic\nepic_execution: agent\n", 1)
 				before, after := workerMD, epicMD
 				if epic {
 					before, after = after, before

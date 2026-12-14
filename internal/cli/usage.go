@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	docsBaseURL       = "https://worksonmyai.github.io/kontora"
+	docsBaseURL       = "https://kewtree1408.github.io/kaban"
 	GettingStartedURL = docsBaseURL + "/getting-started/"
 	CLIReferenceURL   = docsBaseURL + "/cli/"
 )
@@ -57,7 +57,7 @@ func WriteCommandHelp(w io.Writer, name string) bool {
 	return true
 }
 
-// WriteUsage prints `kontora VERB -h` for the verb fs is named after, to fs's
+// WriteUsage prints `kaban VERB -h` for the verb fs is named after, to fs's
 // output. Go's default lists only the flags, so a reader could not tell which
 // positional comes first, as in `dep`, or that the verb has subcommands.
 func WriteUsage(fs *flag.FlagSet) {
@@ -69,14 +69,14 @@ func WriteUsage(fs *flag.FlagSet) {
 		return
 	}
 	if name == "supervisor" {
-		fmt.Fprintf(w, "Usage: kontora supervisor <command> [flags]\n\n%s\n\n%s\n\nFlags:\n", cmd.Desc, supervisorCommands)
+		fmt.Fprintf(w, "Usage: kaban supervisor <command> [flags]\n\n%s\n\n%s\n\nFlags:\n", cmd.Desc, supervisorCommands)
 		fs.PrintDefaults()
 		WriteUsageFooter(w, name)
 		return
 	}
 	hasFlags := false
 	fs.VisitAll(func(*flag.Flag) { hasFlags = true })
-	synopsis := []string{"kontora", name}
+	synopsis := []string{"kaban", name}
 	if hasFlags {
 		synopsis = append(synopsis, "[flags]")
 	}
@@ -118,7 +118,7 @@ func WriteUsageFooter(w io.Writer, name string) {
 	if verb == "automation" {
 		section = name
 	}
-	fmt.Fprintf(w, "\nReference: kontora skills show cli %q\nDocs: %s\n", "kontora "+section, commandDocsURL(verb, sub))
+	fmt.Fprintf(w, "\nReference: kaban skills show cli %q\nDocs: %s\n", "kaban "+section, commandDocsURL(verb, sub))
 }
 
 func commandDocsURL(verb, sub string) string {

@@ -11,15 +11,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
 )
 
 // harnessTicketDirs maps a harness logs dir to its tickets dir, so runner
@@ -67,7 +67,7 @@ func newSupervisorFixture(t *testing.T, turn func(n int, p RunnerParams)) *super
 
 func (f *supervisorFixture) runner(_ context.Context, p RunnerParams) (process.Result, error) {
 	now := time.Now()
-	if p.Env["KONTORA_RESULT_TICKET"] != supEpic {
+	if p.Env["KABAN_RESULT_TICKET"] != supEpic {
 		if f.child != nil {
 			f.child(p)
 		}
@@ -158,7 +158,7 @@ func TestSupervisorParksAcrossRestartAndResumesOnReply(t *testing.T) {
 	})
 	marker := filepath.Join(t.TempDir(), "failed-once")
 	f.h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Name: "fail-first-write",
-		Run: fmt.Sprintf(`[ -e %q ] || { touch %q; chmod 444 "$KONTORA_TICKET_FILE"; }`, marker, marker)}}}
+		Run: fmt.Sprintf(`[ -e %q ] || { touch %q; chmod 444 "$KABAN_TICKET_FILE"; }`, marker, marker)}}}
 	f.h.writeTicket("epc-c1.md", f.h.epicChildMD("epc-c1", "done", supEpic, "2026-01-02T00:00:00Z"))
 	path := f.h.writeTicket(supEpic+".md", f.h.agentEpicMD(supEpic, "open", "epc-c1"))
 

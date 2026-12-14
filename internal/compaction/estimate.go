@@ -54,7 +54,7 @@ type Checkpoint struct {
 	CompletedPhase string
 	NextPhase      string
 	// Source is "todo" for manage_todo_list detection or "explicit" for
-	// kontora-phase-checkpoint custom entries.
+	// kaban-phase-checkpoint custom entries.
 	Source  string
 	Outcome string
 }
@@ -530,7 +530,7 @@ func extractSignals(trace *SessionTrace, entries []rawEntry, activePath []int) {
 			}
 
 		case "custom":
-			if e.CustomType == "kontora-phase-checkpoint" && len(e.Data) > 0 {
+			if e.CustomType == "kaban-phase-checkpoint" && len(e.Data) > 0 {
 				appendExplicitCheckpoint(trace, e.Data, assistantCount-1, explicitCheckpoints)
 			}
 
@@ -551,7 +551,7 @@ func extractSignals(trace *SessionTrace, entries []rawEntry, activePath []int) {
 	}
 
 	// Detect historical checkpoints from todo snapshots when no explicit
-	// kontora-phase-checkpoint entries exist.
+	// kaban-phase-checkpoint entries exist.
 	if len(trace.Checkpoints) == 0 && len(todoSnaps) > 1 {
 		trace.Checkpoints = detectTodoCheckpoints(todoSnaps)
 	}

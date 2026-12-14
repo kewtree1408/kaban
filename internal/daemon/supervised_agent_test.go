@@ -4,9 +4,9 @@ import (
 	"os"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
 )
 
 func TestResultSupervisedPiModes(t *testing.T) {

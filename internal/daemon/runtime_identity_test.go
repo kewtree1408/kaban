@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func startIdentityDiscovery(t *testing.T, d *Daemon, interval, timeout time.Duration) {
@@ -51,7 +51,7 @@ func TestDaemonUsesTheBoardItAdvertises(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newReloadHarness(t)
 			const id = "tst-original"
-			const originalText = "---\nid: tst-original\nstatus: open\nkontora: true\npipeline: one-stage\nstage: step1\ndeps: [tst-blocker]\n---\n# Original store\n"
+			const originalText = "---\nid: tst-original\nstatus: open\nkaban: true\npipeline: one-stage\nstage: step1\ndeps: [tst-blocker]\n---\n# Original store\n"
 			originalFile := h.writeTicket(id+".md", originalText)
 			h.writeTicket("tst-blocker.md", "---\nid: tst-blocker\nstatus: open\n---\n# Blocker\n")
 			replacement := t.TempDir()
@@ -97,7 +97,7 @@ func TestDaemonUsesTheBoardItAdvertises(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "Original store", loaded.Title)
 
-			h.writeConfigAtomic(t, strings.Replace(initial, "branch_prefix: kontora", "branch_prefix: reloaded", 1))
+			h.writeConfigAtomic(t, strings.Replace(initial, "branch_prefix: kaban", "branch_prefix: reloaded", 1))
 			require.NoError(t, d.reloadConfig())
 			assert.Equal(t, "reloaded", d.GetConfig().BranchPrefix)
 			assert.Equal(t, mustEvalDir(t, h.tasksDir), d.GetConfig().TicketsDir)
@@ -194,13 +194,13 @@ func TestTmuxSocketDiscoveryRetriesAfterFailure(t *testing.T) {
 			attempts := filepath.Join(binDir, "attempts")
 			ready := filepath.Join(binDir, "ready")
 			require.NoError(t, os.WriteFile(filepath.Join(binDir, "tmux"), []byte(`#!/bin/sh
-[ "$#" = 6 ] && [ "$1" = -N ] && [ "$2" = display-message ] && [ "$3" = -p ] && [ "$4" = -t ] && [ "$5" = '=kontora-test:' ] && [ "$6" = '#{session_name}:#{socket_path}' ] || exit 99
+[ "$#" = 6 ] && [ "$1" = -N ] && [ "$2" = display-message ] && [ "$3" = -p ] && [ "$4" = -t ] && [ "$5" = '=kaban-test:' ] && [ "$6" = '#{session_name}:#{socket_path}' ] || exit 99
 printf 'attempt\n' >> "$TEST_TMUX_ATTEMPTS"
 if [ ! -e "$TEST_TMUX_READY" ]; then
   if [ "$TEST_TMUX_FAILURE" = 'unresponsive server' ]; then exec /bin/sleep 30; fi
   exit 1
 fi
-printf 'kontora-test:%s\n' "$TEST_TMUX_SOCKET"
+printf 'kaban-test:%s\n' "$TEST_TMUX_SOCKET"
 `), 0o755))
 			t.Setenv("PATH", binDir)
 			t.Setenv("TEST_TMUX_ATTEMPTS", attempts)

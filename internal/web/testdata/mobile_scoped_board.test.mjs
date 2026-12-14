@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { boardDateInput } from '../ui/board_filter_time.js';
-import { kontoraBoardQuery } from '../ui/board_query.js';
-import { kontoraFilter } from '../ui/filter.js';
-import { kontoraMobile } from '../ui/mobile.js';
-import { kontoraSources } from '../ui/sources.js';
+import { kabanBoardQuery } from '../ui/board_query.js';
+import { kabanFilter } from '../ui/filter.js';
+import { kabanMobile } from '../ui/mobile.js';
+import { kabanSources } from '../ui/sources.js';
 
 const now = new Date(2026, 6, 10, 12).getTime();
 const columns = [
@@ -14,11 +14,11 @@ const columns = [
   { key: 'done', label: 'Done', statuses: ['done'] },
 ];
 const pageKey = (column, group = '') => JSON.stringify([column, group]);
-const row = (id, status = 'open', extra = {}) => ({ id, title: id, status, kontora: true, ...extra });
+const row = (id, status = 'open', extra = {}) => ({ id, title: id, status, kaban: true, ...extra });
 
 function state(overrides = {}) {
-  return Object.assign(Object.defineProperties({}, Object.getOwnPropertyDescriptors(kontoraMobile())), {
-    ...kontoraSources(), ...kontoraFilter(),
+  return Object.assign(Object.defineProperties({}, Object.getOwnPropertyDescriptors(kabanMobile())), {
+    ...kabanSources(), ...kabanFilter(),
     isMobile: true, currentView: 'board', sheet: null, boardScoped: true, scopedBoard: null, _scopedBoardPages: {},
     now, columns, searchQuery: '', mobileColumnKey: '',
     needsLiveInput: ticket => !!ticket.waiting_for_input,
@@ -173,7 +173,7 @@ test('changing phone filters while bulk subjects load discards the old review', 
 });
 
 function coordinator(readBoardQuery) {
-  const app = state({ ...kontoraBoardQuery(), boardScoped: true, _boardScopeStarting: false,
+  const app = state({ ...kabanBoardQuery(), boardScoped: true, _boardScopeStarting: false,
     mobileColumnKey: 'open', readBoardQuery, mobileBoardListVisible: () => true,
     _renderScopedBoard() {}, ticketSources: [], });
   return app;

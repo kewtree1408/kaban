@@ -75,7 +75,7 @@ const COMPANION_EVIDENCE = `
   </template>
 </details>`;
 
-export function kontoraCompanion() {
+export function kabanCompanion() {
   return {
     companionHeaderMarkup: COMPANION_STATUS + companionTabs('companionThread() && assistantStreaming') + COMPANION_CHAT_HINT,
     companionStatusMarkup: COMPANION_STATUS,

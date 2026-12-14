@@ -5,10 +5,10 @@ import { parseBotsRoute } from './bots.js';
 
 const SETTINGS_ROUTE_KEYS = ['general', 'environment', 'agents', 'stages', 'pipelines', 'projects',
   'web', 'assistant', 'plannotator', 'notifications', 'statuses', 'display'];
-const HISTORY_KEY = '__kontoraHistory';
+const HISTORY_KEY = '__kabanHistory';
 const HISTORY_DESTINATION = Symbol('settings history destination');
-const SESSION_HEADER_PREF = 'kontora-session-header-expanded';
-const SESSION_FOCUS_PREF = 'kontora-session-focus';
+const SESSION_HEADER_PREF = 'kaban-session-header-expanded';
+const SESSION_FOCUS_PREF = 'kaban-session-focus';
 function sessionPreference(key) {
   try { return localStorage.getItem(key) === '1'; } catch { return false; }
 }
@@ -34,7 +34,7 @@ function historyPosition() {
 
 // The ticket detail panel: summary, stage rail, inline editing, stage logs
 // and the actions the panel offers.
-export function kontoraDetail() {
+export function kabanDetail() {
   const moves = new Map();
   const retirements = new Map();
   // A native popstate arrives after the browser has left the outgoing entry.
@@ -1451,7 +1451,7 @@ export function kontoraDetail() {
     // daemon holds the rest of the rules, an open annotation pass among them,
     // and its refusal is what the editor shows.
     canSchedule(ticket) {
-      return this.ticketCanControl(ticket) && ticket.kind !== 'epic' && !!ticket.kontora && ['open', 'todo'].includes(ticket.status);
+      return this.ticketCanControl(ticket) && ticket.kind !== 'epic' && !!ticket.kaban && ['open', 'todo'].includes(ticket.status);
     },
 
     // A ticket's scheduled pickup as local wall time, or "" when it has none.
@@ -2134,7 +2134,7 @@ export function kontoraDetail() {
     },
 
     canSkipStage(ticket = this.selectedTicket) {
-      return !!(ticket?.kontora && !ticket.graph_definition && !ticket.graph_execution && ticket.stage && ticket.stages?.length && this.canSetStage(ticket));
+      return !!(ticket?.kaban && !ticket.graph_definition && !ticket.graph_execution && ticket.stage && ticket.stages?.length && this.canSetStage(ticket));
     },
 
     // A ticket that gained a pipeline through the detail form has no stage yet.

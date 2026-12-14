@@ -1,9 +1,9 @@
 ---
 id: kon-e7c1
-kontora: true
+kaban: true
 kind: epic
 status: in_progress
-path: ~/projects/kontora
+path: ~/projects/kaban
 children: [kon-b12e, kon-c04d, kon-9b31]
 created: 2026-03-01T10:00:00Z
 ---

@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { kontoraAssistant } from '../ui/assistant.js';
-import { kontoraAssistantFloating } from '../ui/assistant_floating.js';
-import { kontoraAssistantMarkup } from '../ui/assistant_markup.js';
+import { kabanAssistant } from '../ui/assistant.js';
+import { kabanAssistantFloating } from '../ui/assistant_floating.js';
+import { kabanAssistantMarkup } from '../ui/assistant_markup.js';
 
 const html = fs.readFileSync(new URL('../static/index.html', import.meta.url), 'utf8');
-const fragments = kontoraAssistantMarkup();
-const assistant = () => Object.assign(kontoraAssistant(), {
+const fragments = kabanAssistantMarkup();
+const assistant = () => Object.assign(kabanAssistant(), {
   companionEnabled: () => false,
   companionThread: () => false,
   parseFilterQuery: value => value,
@@ -23,7 +23,7 @@ vm.runInContext(fs.readFileSync(new URL('../static/vendor/alpinejs@3.17.6/cdn.mi
 alpine.queueMicrotask = queueMicrotask;
 
 function floatingFixture(t, initial) {
-  const key = 'kontora-chat-position';
+  const key = 'kaban-chat-position';
   const writes = [], captured = [];
   const globals = { innerWidth: 1280, innerHeight: 900, localStorage: {
     getItem: name => name === key ? initial : null,
@@ -34,7 +34,7 @@ function floatingFixture(t, initial) {
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
     t.after(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);
   }
-  const state = Object.defineProperties(assistant(), Object.getOwnPropertyDescriptors(kontoraAssistantFloating()));
+  const state = Object.defineProperties(assistant(), Object.getOwnPropertyDescriptors(kabanAssistantFloating()));
   const pointer = (extra = {}) => ({ button: 0, isPrimary: true, pointerId: 1, clientX: 700, clientY: 400,
     target: { closest: () => null }, currentTarget: { setPointerCapture: id => captured.push(id) }, ...extra });
   return { state, pointer, writes, captured };
@@ -102,7 +102,7 @@ test('Assistant shells mount constant fragments and keep exclusive scroll hosts'
     'assistantContextMarkup', 'assistantHistoryMarkup', 'assistantTranscriptMarkup', 'assistantConfigureMarkup', 'assistantComposerMarkup',
     'assistantContextMarkup', 'assistantPageTranscriptMarkup', 'assistantPageConfigureMarkup', 'assistantHistoryMarkup', 'assistantPageComposerMarkup',
   ].sort());
-  const bot = kontoraAssistant('test-bot');
+  const bot = kabanAssistant('test-bot');
   const { assistantBotWorkspaceMarkup: workspace } = bot;
   assert.equal(typeof workspace, 'string');
   assert.equal(Object.getOwnPropertyDescriptor(bot, 'assistantBotWorkspaceMarkup').get, undefined);
@@ -233,7 +233,7 @@ test('recorded tool expansion survives late results and streamed text updates', 
   assert.match(state.assistantEventTime(event), /^\d{2}:\d{2}:\d{2}$/);
   state.toggleAssistantTool(event, 0);
   assert.equal(state.assistantToolExpanded(event, 0), false);
-  assert.deepEqual(kontoraAssistantMarkup(), fragments);
+  assert.deepEqual(kabanAssistantMarkup(), fragments);
 });
 
 for (const init of [{ isComposing: true }, { keyCode: 229 }, { key: 'Tab', isComposing: true }, { key: 'ArrowDown', keyCode: 229 }]) {

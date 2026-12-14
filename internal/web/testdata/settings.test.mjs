@@ -7,22 +7,22 @@ const projectID = (state, name) => state.settingsProjectIDs().find(id => state.s
 const projectRow = (state, name) => state.settingsProjectRow(projectID(state, name));
 
 for (const [label, raw, path] of [
-  ['an absolute path', 'web: { token: { file: /run/kontora-token } } # keep reference\n', '/run/kontora-token'],
-  ['a home-relative path', "web: { token: { file: '~/.config/kontora/token' } } # keep reference\n", '~/.config/kontora/token'],
-  ['an aliased token mapping', `<<: { web: { token: &credential { file: /run/kontora-token } } }
+  ['an absolute path', 'web: { token: { file: /run/kaban-token } } # keep reference\n', '/run/kaban-token'],
+  ['a home-relative path', "web: { token: { file: '~/.config/kaban/token' } } # keep reference\n", '~/.config/kaban/token'],
+  ['an aliased token mapping', `<<: { web: { token: &credential { file: /run/kaban-token } } }
 web: { token: *credential } # keep reference
-`, '/run/kontora-token'],
-  ['an aliased file path', `environment: { TOKEN_FILE: &file ~/kontora-token }
+`, '/run/kaban-token'],
+  ['an aliased file path', `environment: { TOKEN_FILE: &file ~/kaban-token }
 web: { token: { file: *file } } # keep reference
-`, '~/kontora-token'],
-  ['an aliased web mapping', `<<: { web: &listener { token: { file: /run/kontora-token } } }
+`, '~/kaban-token'],
+  ['an aliased web mapping', `<<: { web: &listener { token: { file: /run/kaban-token } } }
 web: *listener # keep reference
-`, '/run/kontora-token'],
+`, '/run/kaban-token'],
   ['a token inherited through a web merge', `web:
-  <<: { token: { file: ~/kontora-token } } # keep reference
-`, '~/kontora-token'],
-  ['a web mapping inherited through a root merge', `<<: [{ web: { token: { file: /run/kontora-token } } }, { web: { token: ignored } }] # keep reference
-`, '/run/kontora-token'],
+  <<: { token: { file: ~/kaban-token } } # keep reference
+`, '~/kaban-token'],
+  ['a web mapping inherited through a root merge', `<<: [{ web: { token: { file: /run/kaban-token } } }, { web: { token: ignored } }] # keep reference
+`, '/run/kaban-token'],
 ]) {
   test(`Settings shows and preserves ${label} for web.token`, async () => {
     const state = await settingsState(raw);
@@ -51,8 +51,8 @@ web: *listener # keep reference
 }
 
 for (const [label, raw] of [
-  ['root', '! <<: { web: { token: { file: /run/kontora-token } } }\n'],
-  ['web', 'web: { ! <<: { token: { file: /run/kontora-token } } }\n'],
+  ['root', '! <<: { web: { token: { file: /run/kaban-token } } }\n'],
+  ['web', 'web: { ! <<: { token: { file: /run/kaban-token } } }\n'],
 ]) {
   test(`Settings shows but cannot safely rewrite a plain ! merge at ${label}`, async () => {
     let puts = 0;
@@ -60,7 +60,7 @@ for (const [label, raw] of [
       if (options?.method === 'PUT') puts++;
       return { ok: true, json: async () => ({ content: raw }) };
     } });
-    assert.equal(state.settingsConfig.web.tokenFile, '/run/kontora-token');
+    assert.equal(state.settingsConfig.web.tokenFile, '/run/kaban-token');
     assert.equal(state.settingsFieldCatalogue().find(field => field.configKey === 'web.token').readonly, true);
     state.settingsConfig.general.branch_prefix = 'test';
     assert.equal(await state.saveSettings(), false);
@@ -82,7 +82,7 @@ for (const token of ['<<', 'tagged-token']) {
 }
 
 test('Settings keeps a literal web token editable when it overrides a merged file reference', async () => {
-  const state = await settingsState('web: { <<: { token: { file: /run/kontora-token } }, token: local-token }\n');
+  const state = await settingsState('web: { <<: { token: { file: /run/kaban-token } }, token: local-token }\n');
   assert.equal(state.settingsConfig.web.token, 'local-token');
   assert.equal(state.settingsConfig.web.tokenFile, null);
   assert.equal(state.settingsFieldCatalogue().find(field => field.configKey === 'web.token').readonly, false);
@@ -91,19 +91,19 @@ test('Settings keeps a literal web token editable when it overrides a merged fil
 });
 
 test('Settings can edit a listener with an inherited token without changing the reference', async () => {
-  const state = await settingsState('web: { <<: { token: { file: /run/kontora-token } }, port: 8080 }\n');
+  const state = await settingsState('web: { <<: { token: { file: /run/kaban-token } }, port: 8080 }\n');
   state.settingsConfig.web.host = '0.0.0.0';
   state.settingsConfig.web.port = '9090';
   assert.equal(state.settingsSectionSummary('web'), '0.0.0.0:9090 · Token file configured');
   assert.equal(state.settingsWebExposure().tone, 'warn');
   assert.deepEqual(yaml.parse(await state._settingsWrite(), { merge: true }).web, {
-    host: '0.0.0.0', port: 9090, token: { file: '/run/kontora-token' },
+    host: '0.0.0.0', port: 9090, token: { file: '/run/kaban-token' },
   });
 });
 
 for (const [label, raw, edit] of [
-  ['hide an inherited web mapping', '<<: { web: { token: { file: /run/kontora-token } } }\n', state => { state.settingsConfig.web.port = '9090'; }],
-  ['change an aliased file path', 'environment: { TOKEN_FILE: &file ~/kontora-token }\nweb: { token: { file: *file } }\n', state => { state.settingsConfig.environment.TOKEN_FILE = '/different-token'; }],
+  ['hide an inherited web mapping', '<<: { web: { token: { file: /run/kaban-token } } }\n', state => { state.settingsConfig.web.port = '9090'; }],
+  ['change an aliased file path', 'environment: { TOKEN_FILE: &file ~/kaban-token }\nweb: { token: { file: *file } }\n', state => { state.settingsConfig.environment.TOKEN_FILE = '/different-token'; }],
 ]) {
   test(`Settings refuses a save that would ${label}`, async () => {
     let puts = 0;

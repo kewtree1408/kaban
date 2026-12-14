@@ -14,15 +14,15 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/pipeline"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/tmux"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/pipeline"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 type workflowConditionJournal struct {
@@ -242,16 +242,16 @@ func (d *Daemon) workflowConditionEnv(cfg *config.Config, t *ticket.Ticket, node
 	}
 	maps.Copy(env, map[string]string{
 		config.AgentEnvVar: "", config.StageEnvVar: nodeID, config.TicketEnvVar: t.ID,
-		"KONTORA_WORKTREE": wtPath, "KONTORA_REPO_PATH": repoPath, "KONTORA_BRANCH": t.Branch, "KONTORA_BASE_BRANCH": base,
+		"KABAN_WORKTREE": wtPath, "KABAN_REPO_PATH": repoPath, "KABAN_BRANCH": t.Branch, "KABAN_BASE_BRANCH": base,
 		session.WorkflowExecutionIDEnvVar: t.GraphState.ExecutionID,
-		"KONTORA_LAST_NODE":               "", "KONTORA_LAST_OUTCOME": "", "KONTORA_LAST_EXIT_CODE": "", "KONTORA_LAST_VERDICT": "", "KONTORA_LAST_LOG": "",
+		"KABAN_LAST_NODE":                 "", "KABAN_LAST_OUTCOME": "", "KABAN_LAST_EXIT_CODE": "", "KABAN_LAST_VERDICT": "", "KABAN_LAST_LOG": "",
 	})
 	if r := t.GraphState.LastResult; r != nil {
-		env["KONTORA_LAST_NODE"], env["KONTORA_LAST_OUTCOME"], env["KONTORA_LAST_VERDICT"] = r.NodeID, r.Outcome, r.Verdict
+		env["KABAN_LAST_NODE"], env["KABAN_LAST_OUTCOME"], env["KABAN_LAST_VERDICT"] = r.NodeID, r.Outcome, r.Verdict
 		if r.ExitCode != nil {
-			env["KONTORA_LAST_EXIT_CODE"] = strconv.Itoa(*r.ExitCode)
+			env["KABAN_LAST_EXIT_CODE"] = strconv.Itoa(*r.ExitCode)
 		}
-		env["KONTORA_LAST_LOG"], _ = filepath.Abs(session.GraphLogPath(expandTilde(cfg.LogsDir), t.ID, r.NodeID, r.VisitID, r.InvocationID))
+		env["KABAN_LAST_LOG"], _ = filepath.Abs(session.GraphLogPath(expandTilde(cfg.LogsDir), t.ID, r.NodeID, r.VisitID, r.InvocationID))
 	}
 	return env
 }

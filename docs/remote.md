@@ -1,6 +1,6 @@
 # Remote access
 
-The CLI and web board can control a Kontora daemon on another machine. Use a trusted private network, such as a Tailscale tailnet. Keep the default loopback listener if you only need local access.
+The CLI and web board can control a Kaban daemon on another machine. Use a trusted private network, such as a Tailscale tailnet. Keep the default loopback listener if you only need local access.
 
 Anyone who can access an unprotected API can start agents with the daemon's permissions. Worktrees do not limit those permissions.
 
@@ -21,12 +21,12 @@ web:
 ```
 
 Give the daemon a long random token. Use a [private web token file](configuration.md#web-token-file)
-or supply `KONTORA_WEB_TOKEN` through your shell or service manager. Keep the token
-out of shared config and shell history. At startup, a nonblank `KONTORA_WEB_TOKEN`
+or supply `KABAN_WEB_TOKEN` through your shell or service manager. Keep the token
+out of shared config and shell history. At startup, a nonblank `KABAN_WEB_TOKEN`
 overrides `web.token`, including a file reference.
 
 ```sh
-kontora start
+kaban start
 ```
 
 Changing the listener or token requires a restart. The daemon must have Git, tmux, the agent binaries, agent credentials, and the repositories it will work on.
@@ -40,21 +40,21 @@ For a container, publish the port on loopback unless you have configured remote 
 These steps are for legacy shared-token access. With native Pocket ID, use a
 [loopback connection with a loopback `Host`](#use-the-board-and-local-clients).
 
-If the daemon listens only on a tailnet address, set `--url` or `KONTORA_URL`
+If the daemon listens only on a tailnet address, set `--url` or `KABAN_URL`
 even on the daemon host. Automatic local connections use loopback only.
 Remote mode does not check local `tickets_dir`.
 
 If the daemon requires a bearer token, supply it with `--token` or
-`KONTORA_TOKEN`. The client token variable is different from the daemon's
-`KONTORA_WEB_TOKEN`.
+`KABAN_TOKEN`. The client token variable is different from the daemon's
+`KABAN_WEB_TOKEN`.
 
 With those variables set:
 
 ```sh
-kontora ls --static
-kontora view TICKET_ID
-kontora logs TICKET_ID
-kontora attach TICKET_ID
+kaban ls --static
+kaban view TICKET_ID
+kaban logs TICKET_ID
+kaban attach TICKET_ID
 ```
 
 Replace `TICKET_ID` with an ID from the list. Remote mode needs no local config file or local copy of the repository.
@@ -62,7 +62,7 @@ Replace `TICKET_ID` with an ID from the list. Remote mode needs no local config 
 Paths refer to the daemon host, not your client machine. For example, after replacing this repository path:
 
 ```sh
-kontora new --status open --path /srv/projects/myrepo "Add a health check endpoint"
+kaban new --status open --path /srv/projects/myrepo "Add a health check endpoint"
 ```
 
 See the [CLI reference](cli.md#remote-mode) for supported commands. Setup, daemon startup, and operations on local ticket files must run on the daemon host.
@@ -71,17 +71,17 @@ See the [CLI reference](cli.md#remote-mode) for supported commands. Setup, daemo
 
 These steps are for legacy shared-token sign-in. If the board uses Pocket ID, open its clean HTTPS URL and follow the sign-in instructions for that setup.
 
-Open `http://HOST:PORT/?token=SECRET`, replacing all three placeholders. Treat this URL as a credential; do not share it or put it in screenshots. On successful sign-in, Kontora removes the token from the URL and sets a `kontora_token` session cookie for API requests, event streams, and terminal connections. The cookie contains a session credential, not the shared token.
+Open `http://HOST:PORT/?token=SECRET`, replacing all three placeholders. Treat this URL as a credential; do not share it or put it in screenshots. On successful sign-in, Kaban removes the token from the URL and sets a `kaban_token` session cookie for API requests, event streams, and terminal connections. The cookie contains a session credential, not the shared token.
 
 The session survives a browser restart but expires 30 days after sign-in or when the daemon restarts, whichever comes first. Sign in again when prompted. Expiration is checked on new requests and connections; it does not close an already-open stream.
 
-Cookies are scoped to a hostname, not a port. A service on another port of the same hostname may receive or overwrite the cookie. The cookie cannot sign in to a different daemon instance, but another service that receives it could use it against the daemon that issued it until it expires. Use a dedicated hostname for Kontora, especially when other services are untrusted or you run multiple daemons.
+Cookies are scoped to a hostname, not a port. A service on another port of the same hostname may receive or overwrite the cookie. The cookie cannot sign in to a different daemon instance, but another service that receives it could use it against the daemon that issued it until it expires. Use a dedicated hostname for Kaban, especially when other services are untrusted or you run multiple daemons.
 
 When a token is configured, `/api/*` and `/ws/*` require authentication. The static page and `GET /health` stay public. Without a token, the API is open to clients that can reach it and pass the Host/origin checks.
 
 ## Sign in with Pocket ID
 
-Kontora can sign operators in with Pocket ID behind an HTTPS route on port 443.
+Kaban can sign operators in with Pocket ID behind an HTTPS route on port 443.
 Native sign-in needs no OAuth2 Proxy, Nginx token include, or separate cookie secret.
 If you already use [OAuth2 Proxy](#sign-in-through-oauth2-proxy), you can keep that setup without enabling native sign-in.
 
@@ -93,10 +93,10 @@ If you already use [OAuth2 Proxy](#sign-in-through-oauth2-proxy), you can keep t
     web:
       enabled: true
       allowed_hosts:
-        - kontora.example.com
+        - kaban.example.com
     ```
 
-2. In Pocket ID, create a confidential OpenID Connect (OIDC) client. Leave **Public Client** off and enable **PKCE** (Proof Key for Code Exchange). Register `https://kontora.example.com/auth/pocket-id/callback`. Replace `kontora.example.com` with your board hostname in lowercase. Kontora derives the callback from `web.allowed_hosts`.
+2. In Pocket ID, create a confidential OpenID Connect (OIDC) client. Leave **Public Client** off and enable **PKCE** (Proof Key for Code Exchange). Register `https://kaban.example.com/auth/pocket-id/callback`. Replace `kaban.example.com` with your board hostname in lowercase. Kaban derives the callback from `web.allowed_hosts`.
 3. Restrict the client to a [group of trusted operators](https://pocket-id.org/docs/configuration/allowed-groups). Do not select **All Users**. Every admitted operator gets full board access, including agent launch, writable terminals, and Raw Settings. Native sign-in does not provide per-operator permissions or named approvals.
 4. Save the issuer URL, client ID, and client secret in a [private Pocket ID config file](configuration.md#pocket-id-config-file). Each credential can also come from its own private file.
 5. Set the private file path in `config.yaml`. For a file next to the main config in a `pocket-id` subdirectory, use:
@@ -105,21 +105,21 @@ If you already use [OAuth2 Proxy](#sign-in-through-oauth2-proxy), you can keep t
     pocket_id: ./pocket-id/pocket-id.yaml
     ```
 
-    Check the ingress requirements below before starting Kontora as the daemon user.
+    Check the ingress requirements below before starting Kaban as the daemon user.
 
-Native sign-in requires `web.enabled` and cannot run with restricted authority mode or bb embedding (`web.bb_origin`). Kontora fails startup if the private config is invalid or Pocket ID discovery fails.
+Native sign-in requires `web.enabled` and cannot run with restricted authority mode or bb embedding (`web.bb_origin`). Kaban fails startup if the private config is invalid or Pocket ID discovery fails.
 
-To rotate the client credentials, update the private config or the referenced files and restart Kontora. A settings reload does not pick up the new credentials. If you replace the client, configure the same callback, PKCE, and operator group on the replacement client.
+To rotate the client credentials, update the private config or the referenced files and restart Kaban. A settings reload does not pick up the new credentials. If you replace the client, configure the same callback, PKCE, and operator group on the replacement client.
 
 ### Keep the existing HTTPS route
 
 Keep the board hostname and TLS certificate. The public HTTPS route must use
-port 443 because Kontora derives the callback URL from the hostname alone.
+port 443 because Kaban derives the callback URL from the hostname alone.
 The backend listener can use a different port. If the ingress connects over
 the LAN, keep the backend listener reachable from the ingress.
 
-- Expose the board at `/` and forward `/auth/pocket-id/` to Kontora on the same hostname. Preserve callback query parameters on the request. Do not send the callback to OAuth2 Proxy.
-- Preserve the original `Host`, `Origin`, and Fetch Metadata headers. At the TLS ingress, overwrite `X-Forwarded-Proto` with `https`. Kontora also accepts `wss` on WebSocket upgrades from proxies such as Traefik. Pass `Cookie` and `Set-Cookie` through. Do not inject a daemon bearer token.
+- Expose the board at `/` and forward `/auth/pocket-id/` to Kaban on the same hostname. Preserve callback query parameters on the request. Do not send the callback to OAuth2 Proxy.
+- Preserve the original `Host`, `Origin`, and Fetch Metadata headers. At the TLS ingress, overwrite `X-Forwarded-Proto` with `https`. Kaban also accepts `wss` on WebSocket upgrades from proxies such as Traefik. Pass `Cookie` and `Set-Cookie` through. Do not inject a daemon bearer token.
 - Rate-limit requests to `/auth/pocket-id/start` per client at the trusted ingress. Use the client address from the connection or a trusted upstream proxy. Do not trust forwarding headers from clients. This limits how quickly one client can fill the shared pool of pending sign-ins.
 - Disable buffering for event streams and forward both ticket and automation WebSocket upgrades. Set idle timeouts for the board and Assistant streams and both terminals.
 - Restrict backend access to trusted traffic. If the ingress forwards over LAN HTTP, that hop does not encrypt the session cookie. Use an encrypted backend connection if the network is not trusted.
@@ -127,43 +127,43 @@ the LAN, keep the backend listener reachable from the ingress.
 
 ### Use the board and local clients
 
-Open the clean HTTPS board URL and select **Sign in with Pocket ID**. Kontora sets a `Secure`, `HttpOnly`, `SameSite=Lax` session cookie. The session expires 14 days after sign-in. A daemon restart ends the session early. Removing an operator from the Pocket ID group blocks new sign-ins but does not end an existing session.
+Open the clean HTTPS board URL and select **Sign in with Pocket ID**. Kaban sets a `Secure`, `HttpOnly`, `SameSite=Lax` session cookie. The session expires 14 days after sign-in. A daemon restart ends the session early. Removing an operator from the Pocket ID group blocks new sign-ins but does not end an existing session.
 
-Select **Sign out** in the board header or under **More** on a phone. Kontora ends the local session and rejects new requests using the old cookie, including a copied cookie. Sign-out does not sign you out of Pocket ID. Neither sign-out nor expiry closes streams or terminals that are already open.
+Select **Sign out** in the board header or under **More** on a phone. Kaban ends the local session and rejects new requests using the old cookie, including a copied cookie. Sign-out does not sign you out of Pocket ID. Neither sign-out nor expiry closes streams or terminals that are already open.
 
-The board's protected API routes, event streams, and WebSockets return `401` without a valid session on the board hostname. Kontora does not accept a daemon bearer token, a legacy `kontora_token` cookie, or `?token=` there. Session-authenticated writes and WebSocket upgrades require the exact HTTPS board origin.
+The board's protected API routes, event streams, and WebSockets return `401` without a valid session on the board hostname. Kaban does not accept a daemon bearer token, a legacy `kaban_token` cookie, or `?token=` there. Session-authenticated writes and WebSocket upgrades require the exact HTTPS board origin.
 
-The Assistant needs a listener reachable over loopback. If no daemon token is set, Kontora generates one for the Assistant at startup. Kontora also generates one if the configured token ends in a space or tab.
+The Assistant needs a listener reachable over loopback. If no daemon token is set, Kaban generates one for the Assistant at startup. Kaban also generates one if the configured token ends in a space or tab.
 
-For daemon-backed CLI and terminal UI (TUI) access, configure your own daemon token. Follow the [local CLI token rules](cli.md#local-daemon-connections) to supply it. Kontora accepts bearer tokens only in `Authorization: Bearer`, with both a real loopback peer address and a loopback `Host`. Use `localhost`, `127.0.0.1`, or `[::1]` as the host. Forwarded client IP headers do not count. Do not point `--url` or `KONTORA_URL` at the board hostname for bearer access.
+For daemon-backed CLI and terminal UI (TUI) access, configure your own daemon token. Follow the [local CLI token rules](cli.md#local-daemon-connections) to supply it. Kaban accepts bearer tokens only in `Authorization: Bearer`, with both a real loopback peer address and a loopback `Host`. Use `localhost`, `127.0.0.1`, or `[::1]` as the host. Forwarded client IP headers do not count. Do not point `--url` or `KABAN_URL` at the board hostname for bearer access.
 
 After an approved rollout, check that a group member can sign in and a nonmember cannot. Verify the live board, a ticket terminal, and an automation terminal. Sign out and confirm that a new board request prompts you to sign in again.
 
 ## Sign in through OAuth2 Proxy
 
-Keep this option for existing proxy deployments. Omit `pocket_id` from `config.yaml` and start Kontora without `--pocket-id-config`. Nginx checks the OAuth2 Proxy session on each new request. After a successful check, Nginx sends the daemon token to Kontora.
+Keep this option for existing proxy deployments. Omit `pocket_id` from `config.yaml` and start Kaban without `--pocket-id-config`. Nginx checks the OAuth2 Proxy session on each new request. After a successful check, Nginx sends the daemon token to Kaban.
 
-Every admitted operator gets full board access, including agent launch, writable terminals, and raw Settings. The proxy keeps the daemon token out of browser traffic. It does not isolate operators who can run commands as the daemon's operating system user. Kontora does not receive the Pocket ID identity or use it to attribute approvals. Use this setup for a board with a shared bearer token. A board that requires separate operator credentials needs a different setup.
+Every admitted operator gets full board access, including agent launch, writable terminals, and raw Settings. The proxy keeps the daemon token out of browser traffic. It does not isolate operators who can run commands as the daemon's operating system user. Kaban does not receive the Pocket ID identity or use it to attribute approvals. Use this setup for a board with a shared bearer token. A board that requires separate operator credentials needs a different setup.
 
 Tested with Pocket ID 2.7.0, OAuth2 Proxy 7.15.0, and Nginx 1.28.3. Passkey sign-in and both terminal routes worked with HTTP/2 enabled in Chromium 158. A separate expiry test used a 20-second session.
 
 ### Configure Pocket ID
 
-Choose the board's HTTPS hostname first. Replace `kontora.example.com` with that hostname throughout this recipe.
+Choose the board's HTTPS hostname first. Replace `kaban.example.com` with that hostname throughout this recipe.
 
-1. Create a group such as `kontora-operators` and add the operators. Each operator needs a verified email in Pocket ID.
+1. Create a group such as `kaban-operators` and add the operators. Each operator needs a verified email in Pocket ID.
 2. Create a confidential OpenID Connect (OIDC) client. Leave **Public Client** off. Turn on **PKCE** and **Requires re-authentication**. Pocket ID then requires a passkey for each new proxy sign-in, even if the operator already has a Pocket ID session.
-3. Set the client's only callback URL to `https://kontora.example.com/oauth2/callback`, using your board hostname. Use the same complete URL for `redirect_url` in OAuth2 Proxy.
-4. In the client's **Allowed User Groups** settings, restrict access to `kontora-operators` only and save. See [Restrict an OIDC client to user groups](https://pocket-id.org/docs/configuration/allowed-groups). Do not select **All Users**.
+3. Set the client's only callback URL to `https://kaban.example.com/oauth2/callback`, using your board hostname. Use the same complete URL for `redirect_url` in OAuth2 Proxy.
+4. In the client's **Allowed User Groups** settings, restrict access to `kaban-operators` only and save. See [Restrict an OIDC client to user groups](https://pocket-id.org/docs/configuration/allowed-groups). Do not select **All Users**.
 5. Copy the client ID and store the client secret for OAuth2 Proxy. OAuth2 Proxy uses S256 Proof Key for Code Exchange (PKCE) with this client.
 
 ### Configure the private services
 
-The examples below run Nginx, OAuth2 Proxy, and Kontora as processes on one host. Only Nginx listens on the operator network.
+The examples below run Nginx, OAuth2 Proxy, and Kaban as processes on one host. Only Nginx listens on the operator network.
 
-If you run separate containers, bind Kontora and OAuth2 Proxy to addresses reachable from Nginx on a private container network. Change Nginx's upstream addresses to match. Do not publish ports `8080` or `4180`. If you publish Nginx's HTTPS port, publish it only on the host's operator-network address.
+If you run separate containers, bind Kaban and OAuth2 Proxy to addresses reachable from Nginx on a private container network. Change Nginx's upstream addresses to match. Do not publish ports `8080` or `4180`. If you publish Nginx's HTTPS port, publish it only on the host's operator-network address.
 
-Set the Kontora listener to loopback. Add the exact browser hostname to `web.allowed_hosts`:
+Set the Kaban listener to loopback. Add the exact browser hostname to `web.allowed_hosts`:
 
 ```yaml
 web:
@@ -171,28 +171,28 @@ web:
   host: 127.0.0.1
   port: 8080
   allowed_hosts:
-    - kontora.example.com
+    - kaban.example.com
 ```
 
 Choose how the daemon gets its token. Raw Settings can show a literal token in
 YAML even if an environment variable overrides it. If you are removing a literal,
-first set `KONTORA_TOKEN` for the local CLI and TUI to the token the daemon will use.
+first set `KABAN_TOKEN` for the local CLI and TUI to the token the daemon will use.
 
-- Service environment: Remove `web.token` from YAML. Set `KONTORA_WEB_TOKEN` in
+- Service environment: Remove `web.token` from YAML. Set `KABAN_WEB_TOKEN` in
   the daemon's service environment.
 - Private file: First upgrade the daemon and any clients that read the config.
-  Put the token in `/run/secrets/kontora-web-token` or another path outside the
+  Put the token in `/run/secrets/kaban-web-token` or another path outside the
   checkout. Limit access to the daemon user and administrators. Add this line
   inside the existing `web` block, replacing any literal `token` entry:
 
     ```yaml
-    token: { file: /run/secrets/kontora-web-token }
+    token: { file: /run/secrets/kaban-web-token }
     ```
 
-    If set, remove `KONTORA_WEB_TOKEN` from the daemon's service environment.
+    If set, remove `KABAN_WEB_TOKEN` from the daemon's service environment.
     See [Web token file](configuration.md#web-token-file) for file requirements.
 
-Prepare the private Nginx include below with the same token before restarting Kontora.
+Prepare the private Nginx include below with the same token before restarting Kaban.
 
 Save this OAuth2 Proxy configuration as `oauth2-proxy.cfg`. Replace the entire `oidc_issuer_url` value with your Pocket ID issuer URL. Set `redirect_url` to the exact callback URL registered in Pocket ID. Use TLS certificates that the browser and OAuth2 Proxy trust.
 
@@ -200,7 +200,7 @@ Save this OAuth2 Proxy configuration as `oauth2-proxy.cfg`. Replace the entire `
 provider = "oidc"
 oidc_issuer_url = "https://id.example.com"
 client_id = "REPLACE_WITH_POCKET_ID_CLIENT_ID"
-redirect_url = "https://kontora.example.com/oauth2/callback"
+redirect_url = "https://kaban.example.com/oauth2/callback"
 scope = "openid email profile"
 code_challenge_method = "S256"
 insecure_oidc_skip_nonce = false
@@ -212,7 +212,7 @@ upstreams = ["static://401"]
 pass_basic_auth = false
 pass_user_headers = false
 skip_jwt_bearer_tokens = false
-cookie_name = "__Host-kontora_oidc"
+cookie_name = "__Host-kaban_oidc"
 cookie_secure = true
 cookie_httponly = true
 cookie_samesite = "lax"
@@ -297,7 +297,7 @@ prevents new sign-ins until OAuth2 Proxy uses the new secret.
    secret file and, if the client ID changed, the ID file. Keep the file
    permissions unchanged.
 4. Start OAuth2 Proxy. Sign in with a passkey from a fresh browser session and
-   check that the board loads. You do not need to restart Kontora or reload Nginx.
+   check that the board loads. You do not need to restart Kaban or reload Nginx.
 
 ### Configure Nginx
 
@@ -306,12 +306,12 @@ Use Nginx with the [`http_auth_request_module`](https://nginx.org/en/docs/http/n
 `http2 on;` requires Nginx 1.25.1 or later with the [`http_v2_module`](https://nginx.org/en/docs/http/ngx_http_v2_module.html). HTTP/2 lets multiple tabs share a connection for event streams and API requests. If the directive is unavailable, omit it. Keep `proxy_http_version 1.1` for upstream WebSocket upgrades.
 
 ```nginx
-map $http_upgrade $kontora_connection {
+map $http_upgrade $kaban_connection {
     default upgrade;
     ''      close;
 }
 
-map "$request_method:$http_sec_fetch_mode:$http_sec_fetch_dest:$http_upgrade" $kontora_login_navigation {
+map "$request_method:$http_sec_fetch_mode:$http_sec_fetch_dest:$http_upgrade" $kaban_login_navigation {
     default 0;
     "GET:navigate:document:" 1;
 }
@@ -319,17 +319,17 @@ map "$request_method:$http_sec_fetch_mode:$http_sec_fetch_dest:$http_upgrade" $k
 server {
     listen 100.64.0.10:443 ssl;
     http2 on;
-    server_name kontora.example.com;
+    server_name kaban.example.com;
     ssl_certificate     /path/to/fullchain.pem;
     ssl_certificate_key /path/to/privkey.pem;
-    if ($host != kontora.example.com) { return 421; }
+    if ($host != kaban.example.com) { return 421; }
 
     satisfy all;
     client_max_body_size 10m;
     access_log off;
-    error_log /var/log/nginx/kontora-error.log error;
+    error_log /var/log/nginx/kaban-error.log error;
 
-    # Only the headers listed here go to Kontora.
+    # Only the headers listed here go to Kaban.
     proxy_pass_request_headers off;
     proxy_set_header Host $http_host;
     proxy_set_header Origin $http_origin;
@@ -338,17 +338,17 @@ server {
     proxy_set_header Sec-Fetch-Mode $http_sec_fetch_mode;
     proxy_set_header Sec-Fetch-Dest $http_sec_fetch_dest;
     proxy_set_header Content-Type $http_content_type;
-    proxy_set_header X-Kontora-Confirm $http_x_kontora_confirm;
+    proxy_set_header X-Kaban-Confirm $http_x_kaban_confirm;
     proxy_set_header Accept-Encoding $http_accept_encoding;
     proxy_set_header If-None-Match $http_if_none_match;
     proxy_set_header Last-Event-ID $http_last_event_id;
     proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $kontora_connection;
+    proxy_set_header Connection $kaban_connection;
     proxy_set_header Sec-WebSocket-Key $http_sec_websocket_key;
     proxy_set_header Sec-WebSocket-Version $http_sec_websocket_version;
     proxy_set_header Sec-WebSocket-Protocol $http_sec_websocket_protocol;
     proxy_set_header Sec-WebSocket-Extensions $http_sec_websocket_extensions;
-    include /etc/nginx/kontora-token.conf;
+    include /etc/nginx/kaban-token.conf;
 
     proxy_http_version 1.1;
     proxy_intercept_errors off;
@@ -359,7 +359,7 @@ server {
     location = /health { return 404; }
     location = /signed-out {
         default_type text/plain;
-        return 200 "To sign out of Kontora, open /oauth2/sign_out?rd=/signed-out.\n";
+        return 200 "To sign out of Kaban, open /oauth2/sign_out?rd=/signed-out.\n";
     }
 
     location = /oauth2/auth {
@@ -370,16 +370,16 @@ server {
         proxy_read_timeout 3s;
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
-        proxy_set_header Host kontora.example.com;
+        proxy_set_header Host kaban.example.com;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Real-IP $remote_addr;
-        # Forward the browser's session cookie to OAuth2 Proxy, not to Kontora.
+        # Forward the browser's session cookie to OAuth2 Proxy, not to Kaban.
         proxy_set_header Cookie $http_cookie;
     }
 
     location ~ ^/oauth2/(start|callback|sign_out)$ {
         proxy_pass http://127.0.0.1:4180;
-        proxy_set_header Host kontora.example.com;
+        proxy_set_header Host kaban.example.com;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header Cookie $http_cookie;
@@ -387,13 +387,13 @@ server {
 
     location = / {
         auth_request /oauth2/auth;
-        error_page 401 = @kontora_login;
+        error_page 401 = @kaban_login;
         proxy_hide_header Set-Cookie;
         proxy_pass http://127.0.0.1:8080$uri;
     }
 
-    location @kontora_login {
-        if ($kontora_login_navigation = 0) { return 401; }
+    location @kaban_login {
+        if ($kaban_login_navigation = 0) { return 401; }
         return 302 /oauth2/start?rd=/;
     }
 
@@ -405,7 +405,7 @@ server {
 }
 ```
 
-Create `/etc/nginx/kontora-token.conf` through your secret manager. Replace
+Create `/etc/nginx/kaban-token.conf` through your secret manager. Replace
 `REPLACE_WITH_DAEMON_TOKEN` with the same token you supplied in the daemon's
 service environment or token file. Restrict the include to the Nginx service
 and its administrators.
@@ -416,13 +416,13 @@ proxy_set_header Authorization "Bearer REPLACE_WITH_DAEMON_TOKEN";
 
 Use a random token with a config-safe alphabet such as hex. Do not put the token in URLs, tickets, or YAML. Keep debug logging off and do not share Nginx config dumps. If you enable access logging, omit query strings and credential headers. Do not cache protected responses at the proxy.
 
-Run `nginx -t` before restarting Kontora or reloading Nginx. If the test
-passes, restart Kontora and reload Nginx together. If the token changed,
+Run `nginx -t` before restarting Kaban or reloading Nginx. If the test
+passes, restart Kaban and reload Nginx together. If the token changed,
 signed-in requests return `401` until both services use the new token.
 
-The `/oauth2/` handlers never forward to Kontora. The proxy redirects only a top-level browser navigation to `/`. Requests to `/api/` and `/ws/` without a session get `401`, even if the request includes the daemon token. The board hostname returns `404` for `/health`.
+The `/oauth2/` handlers never forward to Kaban. The proxy redirects only a top-level browser navigation to `/`. Requests to `/api/` and `/ws/` without a session get `401`, even if the request includes the daemon token. The board hostname returns `404` for `/health`.
 
-`satisfy all` keeps other Nginx access rules from substituting for the OAuth2 Proxy session check. The `10m` body limit allows ticket imports and raw Settings saves within Kontora's own limits. The session check has short timeouts so a stalled auth service does not tie up new requests for the stream idle period.
+`satisfy all` keeps other Nginx access rules from substituting for the OAuth2 Proxy session check. The `10m` body limit allows ticket imports and raw Settings saves within Kaban's own limits. The session check has short timeouts so a stalled auth service does not tie up new requests for the stream idle period.
 
 The long idle timeouts apply to the board event stream (`/api/events`), the Assistant thread stream (`/api/assistant/threads/{id}/stream`), and both WebSocket routes (`/ws/terminal/{id}` and `/ws/automations/{id}/{n}`). The board stream has no heartbeat, so Nginx closes it after the read timeout if it receives no data. After reloading, open a ticket terminal and an automation terminal in the browser. Confirm each connects and exchanges data.
 
@@ -434,14 +434,14 @@ Pocket ID sign-in.
 
 1. Replace the token in the daemon's secret file or service environment.
 2. Put the same token in the private Nginx include and run `nginx -t`.
-3. Restart Kontora and reload Nginx.
-4. Update `KONTORA_TOKEN` for CLI, TUI, and CI clients that use it before reconnecting.
+3. Restart Kaban and reload Nginx.
+4. Update `KABAN_TOKEN` for CLI, TUI, and CI clients that use it before reconnecting.
 
 ### Sign in again or sign out
 
-Open `https://kontora.example.com/` and sign in with a Pocket ID passkey. The proxy session lasts up to one hour and does not refresh. If an expired session causes the board to show its shared-token prompt, open the clean board URL again. Do not enter the daemon token. In a browser that does not send Fetch Metadata headers, open `/oauth2/start?rd=/` to start sign-in.
+Open `https://kaban.example.com/` and sign in with a Pocket ID passkey. The proxy session lasts up to one hour and does not refresh. If an expired session causes the board to show its shared-token prompt, open the clean board URL again. Do not enter the daemon token. In a browser that does not send Fetch Metadata headers, open `/oauth2/start?rd=/` to start sign-in.
 
-To sign out, open `https://kontora.example.com/oauth2/sign_out?rd=/signed-out`. OAuth2 Proxy clears its cookie in that browser. It does not sign you out of Pocket ID, revoke a copied cookie, or close streams or terminals that are already open. Removing an operator from the group prevents new sign-ins but does not immediately invalidate an existing session.
+To sign out, open `https://kaban.example.com/oauth2/sign_out?rd=/signed-out`. OAuth2 Proxy clears its cookie in that browser. It does not sign you out of Pocket ID, revoke a copied cookie, or close streams or terminals that are already open. Removing an operator from the group prevents new sign-ins but does not immediately invalidate an existing session.
 
 If sign-in ends on a Pocket ID access error, check the client's selected group
 and the user's membership. If the board shows its token prompt immediately
@@ -451,10 +451,10 @@ For upstream `403` responses, check `web.allowed_hosts` and the forwarded
 
 ### Keep CLI and CI on a separate route
 
-Keep `KONTORA_URL` pointed at a private bearer-authenticated route, not at `https://kontora.example.com/`. For example, forward a local SSH port to the daemon host's `127.0.0.1:8080` and point `KONTORA_URL` at that local port. An internal HTTPS proxy can also forward bearer credentials unchanged over a private network. Do not let the private route become reachable from the browser network.
+Keep `KABAN_URL` pointed at a private bearer-authenticated route, not at `https://kaban.example.com/`. For example, forward a local SSH port to the daemon host's `127.0.0.1:8080` and point `KABAN_URL` at that local port. An internal HTTPS proxy can also forward bearer credentials unchanged over a private network. Do not let the private route become reachable from the browser network.
 
-Set `KONTORA_TOKEN` in the CLI or CI environment to the token the daemon loaded
-at startup. On the daemon host, the TUI and local CLI use `KONTORA_TOKEN` when
+Set `KABAN_TOKEN` in the CLI or CI environment to the token the daemon loaded
+at startup. On the daemon host, the TUI and local CLI use `KABAN_TOKEN` when
 `web.token` is unset, empty, or a file reference. Neither client reads the
 referenced file or needs Pocket ID. Local clients still verify the daemon's
 board before enabling actions.
@@ -463,7 +463,7 @@ board before enabling actions.
 
 Bot turns and attached automation runs require a running web listener with a
 board token. Set `web.token` to a string or file reference, or set
-`KONTORA_WEB_TOKEN`. The launcher connects directly to the daemon without
+`KABAN_WEB_TOKEN`. The launcher connects directly to the daemon without
 passing the board token to the bot. Keep the listener and its operator
 credentials private.
 
@@ -481,28 +481,28 @@ repository access of its configured launcher; only attach agents you trust.
 
 ## Install on a phone
 
-Serve Kontora at `/` on an HTTPS origin that your phone can reach over a trusted private network, such as `https://kontora.example.com/`. Use a certificate your phone trusts. Keep the daemon listener private and configure browser sign-in before installing the app.
+Serve Kaban at `/` on an HTTPS origin that your phone can reach over a trusted private network, such as `https://kaban.example.com/`. Use a certificate your phone trusts. Keep the daemon listener private and configure browser sign-in before installing the app.
 
 If a reverse proxy terminates HTTPS:
 
 - Preserve the original `Host` and browser `Origin` headers. If the daemon does not already accept the HTTPS hostname, add it to `web.allowed_hosts` and restart the daemon.
 - Overwrite `X-Forwarded-Proto` with `https`. Native sign-in checks the scheme and always sets `Secure` cookies. Legacy shared-token sign-in uses the scheme to decide whether to set `Secure`.
 - Forward WebSocket upgrades for the terminal. Disable proxy buffering for event streams. Set the upstream read timeout for `/api/events` and `/ws/terminal/` to cover expected idle periods. If the proxy has a separate WebSocket idle timeout, set that for the terminal too.
-- Omit query strings from proxy logs or redact `token`. The sign-in prompt sends the token in the query string, even if Kontora rejects it.
+- Omit query strings from proxy logs or redact `token`. The sign-in prompt sends the token in the query string, even if Kaban rejects it.
 
 1. Open the board at the clean HTTPS URL. Never install from a URL containing `?token=`.
 2. Install the app:
    - On iPhone, open Safari's Share menu and select **Add to Home Screen**. Keep **Open as Web App** enabled if Safari shows it, then tap **Add**.
    - On Android, open Chrome's **More** menu, tap **Install and create shortcut**, then tap **Install**. If Chrome shows **Install app** directly, choose it. Do not choose **Create shortcut**. A shortcut opens the board in Chrome instead of a standalone window.
-3. Open Kontora from the home screen. In native Pocket ID mode, select **Sign in with Pocket ID** if prompted. With OAuth2 Proxy, sign in through the proxy. In legacy shared-token mode, enter the token if prompted. If the token is valid, Kontora sets a cookie and redirects to a URL without the token. If Kontora rejects the token, it stays in the URL. Reopen the clean URL before sharing the board link.
+3. Open Kaban from the home screen. In native Pocket ID mode, select **Sign in with Pocket ID** if prompted. With OAuth2 Proxy, sign in through the proxy. In legacy shared-token mode, enter the token if prompted. If the token is valid, Kaban sets a cookie and redirects to a URL without the token. If Kaban rejects the token, it stays in the URL. Reopen the clean URL before sharing the board link.
 
 The installed app needs a connection to the daemon. It does not work offline.
 
-Tap **Refresh** in Tickets to load the latest tickets. Kontora tries to refresh when the network returns or after at least 15 seconds in the background. Kontora keeps your filters unless the selected status or folder no longer exists.
+Tap **Refresh** in Tickets to load the latest tickets. Kaban tries to refresh when the network returns or after at least 15 seconds in the background. Kaban keeps your filters unless the selected status or folder no longer exists.
 
-If the read fails, Kontora keeps the last loaded tickets and shows **Retry**. Cached tickets from an unavailable folder stay read-only.
+If the read fails, Kaban keeps the last loaded tickets and shows **Retry**. Cached tickets from an unavailable folder stay read-only.
 
-Ticket refresh does not reconnect the terminal. If the terminal disconnects, tap **retry connection** once your phone can reach Kontora again.
+Ticket refresh does not reconnect the terminal. If the terminal disconnects, tap **retry connection** once your phone can reach Kaban again.
 
 ## Troubleshooting
 

@@ -1,4 +1,4 @@
-local k = require("kontora")
+local k = require("kaban")
 
 local function probe(input)
   local job = input.settings.job

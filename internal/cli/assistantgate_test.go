@@ -42,7 +42,7 @@ func TestAssistantGate(t *testing.T) {
 	}{
 		{
 			name:      "an approved call is allowed",
-			stdin:     `{"tool_name":"Bash","tool_input":{"command":"kontora ls"}}`,
+			stdin:     `{"tool_name":"Bash","tool_input":{"command":"kaban ls"}}`,
 			env:       map[string]string{AssistantThreadEnv: "t1", AssistantNonceEnv: "n"},
 			asker:     stubAsker{allow: true},
 			wantAllow: true,
@@ -50,7 +50,7 @@ func TestAssistantGate(t *testing.T) {
 		},
 		{
 			name:       "a refused call carries the reason",
-			stdin:      `{"tool_name":"Bash","tool_input":{"command":"kontora run kon-7d21"}}`,
+			stdin:      `{"tool_name":"Bash","tool_input":{"command":"kaban run kon-7d21"}}`,
 			env:        map[string]string{AssistantThreadEnv: "t1", AssistantNonceEnv: "n"},
 			asker:      stubAsker{allow: false, reason: "read-only"},
 			wantReason: "read-only",

@@ -46,7 +46,7 @@ func guardedViewerArgs(target, guard string, args ...string) []string {
 	}
 	// A print-only refusal exits zero. Query an impossible numeric session
 	// after printing so the tmux client reports failure, including on 3.4.
-	const refused = `display-message -p kontora-viewer-identity-changed ; list-windows -t '$-1'`
+	const refused = `display-message -p kaban-viewer-identity-changed ; list-windows -t '$-1'`
 	return append(command, "-F", guard, strings.Join(quoted, " "), refused)
 }
 

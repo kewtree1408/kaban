@@ -1,14 +1,14 @@
-# kontora CLI
+# kaban CLI
 
-Use `kontora <command> [flags] [arguments]` to create tickets, control runs,
+Use `kaban <command> [flags] [arguments]` to create tickets, control runs,
 and inspect results. Both `-flag` and `--flag` work. Use
-`kontora help COMMAND [SUBCOMMAND]` or `kontora COMMAND [SUBCOMMAND] -h`
+`kaban help COMMAND [SUBCOMMAND]` or `kaban COMMAND [SUBCOMMAND] -h`
 without a board or daemon. The `Reference:` line tells you
 which section to read. The `Docs:` line links to a page in the official docs.
 If there is no more specific page, it links to the online CLI reference.
 
-For your first ticket and run, see [Getting started](https://worksonmyai.github.io/kontora/getting-started/).
-For the online command list and examples, see the [CLI reference](https://worksonmyai.github.io/kontora/cli/).
+For your first ticket and run, see [Getting started](https://kewtree1408.github.io/kaban/getting-started/).
+For the online command list and examples, see the [CLI reference](https://kewtree1408.github.io/kaban/cli/).
 
 Put flags before positional arguments. For `new`, put them before the title;
 for `edit`, before the ticket ID.
@@ -18,9 +18,9 @@ one of the command's own flags, such as `--status`, makes the command fail
 instead of becoming part of the text.
 
 Verbs that take a `TICKET_ID` accept a unique prefix, except `result` and the
-`ticket` subcommands, which require exact IDs. `kontora view kon-q` can find
+`ticket` subcommands, which require exact IDs. `kaban view kon-q` can find
 `kon-q88f`. An ambiguous prefix is an error. If the exact local file is invalid,
-Kontora reports the file error instead of choosing a longer ID.
+Kaban reports the file error instead of choosing a longer ID.
 
 Exit codes: 0 on success, non-zero on failure with the reason on stderr. A
 search that matches nothing still exits 0.
@@ -33,10 +33,10 @@ placeholders with real values.
 Create a draft from a description file, read it, then start it:
 
 ```sh
-kontora new --status open --quiet --path /absolute/path/to/repo \
+kaban new --status open --quiet --path /absolute/path/to/repo \
   --description-file /absolute/path/brief.md "Add a health check endpoint"
-kontora view --body TICKET_ID
-kontora run TICKET_ID
+kaban view --body TICKET_ID
+kaban run TICKET_ID
 ```
 
 `--quiet` prints only the new ID. Without `--status open` the ticket is `todo`,
@@ -45,20 +45,20 @@ and a daemon with `auto_pick_up: true` can start it before you read it.
 Make one ticket wait for another:
 
 ```sh
-kontora dep SECOND_ID FIRST_ID
+kaban dep SECOND_ID FIRST_ID
 ```
 
 `SECOND_ID` stays in `todo` until `FIRST_ID` is `human_review`, `done`,
-`cancelled` or `archived`. `kontora ls --blocked` lists the `todo` tickets that
+`cancelled` or `archived`. `kaban ls --blocked` lists the `todo` tickets that
 still wait.
 
 Find out why a ticket stopped:
 
 ```sh
-kontora view TICKET_ID
-kontora view --last 3 TICKET_ID
-kontora logs TICKET_ID
-kontora activity TICKET_ID
+kaban view TICKET_ID
+kaban view --last 3 TICKET_ID
+kaban logs TICKET_ID
+kaban activity TICKET_ID
 ```
 
 `view` prints the status, stage, run history and last error. `--last 3` prints
@@ -68,75 +68,75 @@ one run's transcript and needs a running daemon.
 Review a ticket in `human_review`, then close it:
 
 ```sh
-kontora view TICKET_ID
-kontora changes TICKET_ID
+kaban view TICKET_ID
+kaban changes TICKET_ID
 git -C /absolute/path/to/repo worktree list
 git -C /absolute/path/to/worktree status --short
-kontora done TICKET_ID
+kaban done TICKET_ID
 ```
 
 `view` prints the repository `path` and the `branch`. Find the worktree of that
 branch in `git worktree list`. `changes` shows committed work only and needs a
 running daemon, so check the worktree for uncommitted and untracked files.
-`done` does not commit, merge or push the work. The `kontora done` section
+`done` does not commit, merge or push the work. The `kaban done` section
 says what cleanup keeps.
 
 Send a ticket back for another pass:
 
 ```sh
-kontora note TICKET_ID < /absolute/path/feedback.md
-kontora retry TICKET_ID
+kaban note TICKET_ID < /absolute/path/feedback.md
+kaban retry TICKET_ID
 ```
 
 Write the feedback file with a file-writing tool. `retry` sets the ticket back
 to `todo` at its current stage. In local mode with `auto_pick_up: false`,
-follow it with `kontora run TICKET_ID`. A graph workflow at an `end` node
-refuses `retry`. For such a ticket, use `kontora workflow-restart TICKET_ID`,
+follow it with `kaban run TICKET_ID`. A graph workflow at an `end` node
+refuses `retry`. For such a ticket, use `kaban workflow-restart TICKET_ID`,
 which starts the graph again at its entry node.
 
 Start work later:
 
 ```sh
-kontora schedule TICKET_ID --after 2h
-kontora new --after 24h --path /absolute/path/to/repo "Rerun the nightly checks"
+kaban schedule TICKET_ID --after 2h
+kaban new --after 24h --path /absolute/path/to/repo "Rerun the nightly checks"
 ```
 
 List the tickets in `human_review` or `paused`:
 
 ```sh
-kontora ls --json --status human_review
-kontora ls --json --status paused
+kaban ls --json --status human_review
+kaban ls --json --status paused
 ```
 
 ## If you are a stage agent
 
-When `KONTORA_TICKET_ID` is set, this process is the agent running that ticket's
+When `KABAN_TICKET_ID` is set, this process is the agent running that ticket's
 current stage. On your own ticket, `done`, `cancel`, `move`, `pause`, `retry`,
 `skip`, `set-stage`, `schedule`, `workflow-restart`, and `release` are refused. `archive` and deployment `release` are also refused from
-stage-agent context because they are not scoped to one ticket. Kontora owns the
+stage-agent context because they are not scoped to one ticket. Kaban owns the
 next status. For unsupervised execution, exit 0 when the stage's work is done and
 non-zero when it is not. Activated epic supervisors
 and their children must also submit an explicit result; exit zero alone cannot
 advance supervised work. Graph agents also report by default: use result v2,
 or v3 with `wake`. Only eligible `completion: exit_code` nodes can use the
-exit-code fallback. See `kontora skills show cli 'kontora result'`.
+exit-code fallback. See `kaban skills show cli 'kaban result'`.
 
-Use `kontora wait` only when the invocation permits it; publication does not directly change ticket status.
+Use `kaban wait` only when the invocation permits it; publication does not directly change ticket status.
 
 Record what you did with `note` and `summary` through the Handoff submission
 method below. Neither command has the lifecycle restriction.
 
 ## Handoff submission
 
-Prefer Pi's `kontora_note({text: string})` and
-`kontora_summary({text: string})` tools when available. Kontora's injected
+Prefer Pi's `kaban_note({text: string})` and
+`kaban_summary({text: string})` tools when available. Kaban's injected
 extension binds them to the current ticket; do not supply a ticket ID.
 Availability requires ticket context, not checkpoint compaction. Tool
 restrictions still apply. The dashboard assistant does not receive these tools.
 
 Native tools reject blank text, embedded NUL, and text above 32,768 UTF-8 bytes.
 They pass text literally without shell evaluation. The CLI still applies the
-normalization described under `kontora note` and `kontora summary`.
+normalization described under `kaban note` and `kaban summary`.
 Native text appears in process arguments. Use stdin for large or sensitive text.
 
 If native tools are unavailable, or stdin is needed:
@@ -146,8 +146,8 @@ If native tools are unavailable, or stdin is needed:
 3. Submit the file through stdin using the commands below.
 
 ```sh
-kontora note TICKET_ID < /absolute/path/note.md
-kontora summary TICKET_ID < /absolute/path/summary.txt
+kaban note TICKET_ID < /absolute/path/note.md
+kaban summary TICKET_ID < /absolute/path/summary.txt
 ```
 
 Replace `TICKET_ID` and each example path with the actual ticket ID and scratch path.
@@ -157,11 +157,11 @@ Do not create the files with `echo` or `printf`.
 If a launched submission fails or lacks acknowledgement, read the ticket before resubmitting.
 The write outcome may be unknown. Do not retry automatically or switch submission methods automatically.
 
-## kontora result
+## kaban result
 
 ```sh
-kontora result --input-file /absolute/path/result.json TICKET_ID
-kontora result TICKET_ID < /absolute/path/result.json
+kaban result --input-file /absolute/path/result.json TICKET_ID
+kaban result TICKET_ID < /absolute/path/result.json
 ```
 
 Mandatory for activated epic supervisors and their actual children, including
@@ -171,17 +171,17 @@ Graph agent nodes require invocation-bound results by default: version 2, or
 version 3 with `wake`. A node without `verdicts` or `wake` can opt into
 `completion: exit_code`. Children of activated epics cannot use that mode.
 The fallback applies only after a confirmed normal stop of a live run. Safety
-checks must pass. Kontora must have observed neither a report nor a pending
+checks must pass. Kaban must have observed neither a report nor a pending
 question. An invalid, unreadable, or previously observed report prevents fallback.
 
 Automation runs always require a result. Pass the automation ID in place of the
-ticket ID: `kontora result --input-file /absolute/path/result.json AUTOMATION_ID`.
+ticket ID: `kaban result --input-file /absolute/path/result.json AUTOMATION_ID`.
 A zero exit without a result is a failed run.
 
 `--verdict VALUE` sets the verdict for result version 2 or 3. If the JSON also
 has a `verdict`, the two must match.
 
-Prefer Pi's `kontora_result({outcome, summary, next_step?, verdict?})` tool when available;
+Prefer Pi's `kaban_result({outcome, summary, next_step?, verdict?})` tool when available;
 it is independent of checkpoint compaction and binds the current invocation.
 Otherwise create a unique scratch JSON file outside the repository with a
 file-writing tool, then use the CLI above. Put flags before the ticket ID. Do not
@@ -194,7 +194,7 @@ CLI reads stdin; the input-file path must be absolute.
 
 Versions 1 and 2 accept `complete` and `blocked`. Version 3 also accepts `waiting`.
 Version 4 is for epic supervisor turns. It accepts `yield`, `complete` and `blocked`,
-and forbids `verdict` and `wait`. See `kontora supervisor` below.
+and forbids `verdict` and `wait`. See `kaban supervisor` below.
 `summary` must be nonblank;
 `blocked` also requires nonblank `next_step`. `complete` means this stage's assigned
 work, not the whole ticket. A review stage can complete while fixes remain.
@@ -206,12 +206,12 @@ Other outcomes forbid `wait`. Fields except `wait` are strings.
 The limit is 32 KiB of valid UTF-8 JSON. Field names are case-sensitive;
 NULs, invalid Unicode, duplicate/unknown fields and trailing content are rejected.
 
-The daemon supplies `KONTORA_RESULT_VERSION` (`1`, `2`, `3`, or `4`), `KONTORA_INVOCATION_ID`,
-`KONTORA_RESULT_TICKET`, `KONTORA_RESULT_STAGE`, and absolute `KONTORA_RESULT_FILE`
-after configured environment merging. Graph context also binds `KONTORA_WORKFLOW_EXECUTION_ID`,
-`KONTORA_NODE_VISIT_ID`, `KONTORA_DEFINITION_FINGERPRINT` and JSON `KONTORA_RESULT_VERDICTS`.
-Version 3 adds positive `KONTORA_WAKE_MAX` and `KONTORA_CHECK_TIMEOUT` (Go duration).
-The daemon sets `KONTORA_EXIT_CODE_COMPLETION=1` for `completion: exit_code`.
+The daemon supplies `KABAN_RESULT_VERSION` (`1`, `2`, `3`, or `4`), `KABAN_INVOCATION_ID`,
+`KABAN_RESULT_TICKET`, `KABAN_RESULT_STAGE`, and absolute `KABAN_RESULT_FILE`
+after configured environment merging. Graph context also binds `KABAN_WORKFLOW_EXECUTION_ID`,
+`KABAN_NODE_VISIT_ID`, `KABAN_DEFINITION_FINGERPRINT` and JSON `KABAN_RESULT_VERDICTS`.
+Version 3 adds positive `KABAN_WAKE_MAX` and `KABAN_CHECK_TIMEOUT` (Go duration).
+The daemon sets `KABAN_EXIT_CODE_COMPLETION=1` for `completion: exit_code`.
 Configure that mode in the workflow definition, not the environment.
 Do not override invocation identity. Missing context or an incompatible version is an error.
 Each physical launch gets a fresh identity, including retry and resume-to-fresh
@@ -247,22 +247,22 @@ work resume in `next_step`. Retry requires explicit
 operator action; saving an answer, reading a notification, or dismissing
 attention does not restart work.
 On Retry inspect saved decisions, current children, worktrees, dirty files, and
-interrupted Git operations. See `kontora skills show cli Compatibility` for supervised results.
+interrupted Git operations. See `kaban skills show cli Compatibility` for supervised results.
 
-## kontora supervisor
+## kaban supervisor
 
 ```sh
-kontora supervisor inspect
-kontora supervisor create --request-id ID --title TITLE [--body-file /abs/body.md] [--base BRANCH] [--dep CHILD]...
-kontora supervisor set-base CHILD BRANCH --request-id ID
-kontora supervisor start CHILD --request-id ID
-kontora supervisor retry CHILD --request-id ID
-kontora supervisor takeover CHILD --commit SHA --request-id ID [--note TEXT]
-kontora supervisor publish --request-id ID --title TITLE --body-file /abs/body.md
+kaban supervisor inspect
+kaban supervisor create --request-id ID --title TITLE [--body-file /abs/body.md] [--base BRANCH] [--dep CHILD]...
+kaban supervisor set-base CHILD BRANCH --request-id ID
+kaban supervisor start CHILD --request-id ID
+kaban supervisor retry CHILD --request-id ID
+kaban supervisor takeover CHILD --commit SHA --request-id ID [--note TEXT]
+kaban supervisor publish --request-id ID --title TITLE --body-file /abs/body.md
 ```
 
 Only an epic supervisor turn can run these commands. The daemon supplies
-`KONTORA_SUPERVISOR_URL` and `KONTORA_SUPERVISOR_TOKEN` for the current
+`KABAN_SUPERVISOR_URL` and `KABAN_SUPERVISOR_TOKEN` for the current
 invocation; the credential stops working when the turn ends. Every write
 re-reads the target and refuses a ticket that is not a child of this epic.
 
@@ -291,17 +291,17 @@ A supervisor turn ends with a version 4 result:
 
 `yield` requires `next_step` and a `question`, watched `children`, or both. The
 epic parks: it uses no supervisor slot and keeps its branch and worktree.
-Kontora queues the next turn when the operator answers or a watched child
+Kaban queues the next turn when the operator answers or a watched child
 changes. `complete` requires `evidence`: `head` must match the epic branch, every
 done child needs a commit in that head or a disposition, and `verification` is
 required. A complete result moves the epic to `human_review`.
 
-## kontora wait
+## kaban wait
 
 ```sh
-kontora wait --check 'test -f DONE' --poll 10m \
+kaban wait --check 'test -f DONE' --poll 10m \
   --deadline "$DEADLINE" --next "Read the collected data and report the result."
-kontora wait --until "$VERIFY_AT" --next "Repeat the production checks."
+kaban wait --until "$VERIFY_AT" --next "Repeat the production checks."
 ```
 
 Takes no positional arguments. Requires daemon-bound result version 3 and graph wake capabilities.
@@ -316,7 +316,7 @@ It needs no config, daemon connection or lifecycle write permission. Do not set 
 
 CLI poll values use Go durations (`10m`, not `d`/`w`). Times use RFC 3339 with timezone,
 including fractional seconds. Expired times remain valid; the daemon applies deadline/timer precedence.
-Equivalent `kontora result` input:
+Equivalent `kaban result` input:
 
 ```json
 {"outcome":"waiting","summary":"Waiting for data.","next_step":"Read the data.","wait":{"kind":"check","command":"test -f DONE","poll":600000000000,"deadline":"2099-09-01T07:00:00Z"}}
@@ -327,60 +327,60 @@ or `kind: timer` with only `until`. JSON `poll` is integer Go-duration nanosecon
 not a string, fraction or exponent. Times are RFC 3339 strings.
 Unknown, duplicate, null, wrong-kind or incorrectly typed fields are rejected.
 
-Pi exposes `kontora_wait({check?, poll?, deadline?, until?, next, summary?})` only for v3.
-Poll/time parameters are strings in CLI format. It shares terminal-publication exclusion with `kontora_result`;
+Pi exposes `kaban_wait({check?, poll?, deadline?, until?, next, summary?})` only for v3.
+Poll/time parameters are strings in CLI format. It shares terminal-publication exclusion with `kaban_result`;
 successful publication prevents later tool calls. The acknowledgement confirms immutable publication, not committed suspension.
 Successful runner termination and required hooks must finish before the daemon parks the wait.
 A conflicting result cannot replace the first terminal publication.
 
-See `kontora skills show pipelines 'Durable waits'` for probe permissions, outcomes and recovery.
-See `kontora skills show cli Compatibility` before enabling waits.
+See `kaban skills show pipelines 'Durable waits'` for probe permissions, outcomes and recovery.
+See `kaban skills show cli Compatibility` before enabling waits.
 
 ## Command condition environment
 
 For a command condition, the daemon exports:
 
-- `KONTORA_WORKTREE`, `KONTORA_REPO_PATH`: existing ticket worktree and source repository paths.
-- `KONTORA_BRANCH`: ticket branch.
-- `KONTORA_BASE_BRANCH`: ticket base branch, otherwise the detected repository
+- `KABAN_WORKTREE`, `KABAN_REPO_PATH`: existing ticket worktree and source repository paths.
+- `KABAN_BRANCH`: ticket branch.
+- `KABAN_BASE_BRANCH`: ticket base branch, otherwise the detected repository
   default, or empty if detection fails.
-- `KONTORA_WORKFLOW_EXECUTION_ID`: current execution identity.
-- `KONTORA_LAST_NODE`, `KONTORA_LAST_OUTCOME`: latest agent or check node and its outcome.
-- `KONTORA_LAST_EXIT_CODE`, `KONTORA_LAST_VERDICT`: that producer's exit code and
+- `KABAN_WORKFLOW_EXECUTION_ID`: current execution identity.
+- `KABAN_LAST_NODE`, `KABAN_LAST_OUTCOME`: latest agent or check node and its outcome.
+- `KABAN_LAST_EXIT_CODE`, `KABAN_LAST_VERDICT`: that producer's exit code and
   accepted verdict, when available.
-- `KONTORA_LAST_LOG`: expected absolute producer log path. The file may not exist.
+- `KABAN_LAST_LOG`: expected absolute producer log path. The file may not exist.
 
-Unavailable `KONTORA_LAST_*` values are empty strings.
+Unavailable `KABAN_LAST_*` values are empty strings.
 
-See `kontora skills show pipelines 'Command conditions'` for command permissions and routing.
+See `kaban skills show pipelines 'Command conditions'` for command permissions and routing.
 
 ## Common flags
 
-- `--config PATH` — config file. Defaults to `$KONTORA_CONFIG`, then
-  `./.kontora/config.yaml`, then `$XDG_CONFIG_HOME/kontora/config.yaml`, then
-  `~/.config/kontora/config.yaml`.
+- `--config PATH` — config file. Defaults to `$KABAN_CONFIG`, then
+  `./.kaban/config.yaml`, then `$XDG_CONFIG_HOME/kaban/config.yaml`, then
+  `~/.config/kaban/config.yaml`.
 - `--tickets-dir PATH` — overrides `tickets_dir`. Ignored in remote mode.
 - `--url URL` — remote daemon URL. Non-empty switches on remote mode. Defaults
-  to `$KONTORA_URL`.
+  to `$KABAN_URL`.
 - `--token TOKEN` — bearer token for the remote daemon. Defaults to
-  `$KONTORA_TOKEN`.
+  `$KABAN_TOKEN`.
 - `--operator-token TOKEN` — operator credential for every `automation` child
-  and top-level `attach`. Defaults to `$KONTORA_OPERATOR_TOKEN`. The client
+  and top-level `attach`. Defaults to `$KABAN_OPERATOR_TOKEN`. The client
   sends bearer and operator credentials independently, including terminal connections.
 
 ## Remote mode
 
-See [Remote access](https://worksonmyai.github.io/kontora/remote/) to configure the daemon and connect a client.
+See [Remote access](https://kewtree1408.github.io/kaban/remote/) to configure the daemon and connect a client.
 
-`KONTORA_URL` (or `--url`) points client commands at a daemon over HTTP.
-Remote mode uses `--token` or `KONTORA_TOKEN`, not `web.token`. It does not
+`KABAN_URL` (or `--url`) points client commands at a daemon over HTTP.
+Remote mode uses `--token` or `KABAN_TOKEN`, not `web.token`. It does not
 check local `tickets_dir`. Paths in `--path` name directories on the daemon host.
 
 Without a URL, commands that need the daemon, such as `run` and `changes`,
 require `web.enabled` and connect over loopback. The local CLI and TUI prefer
 a nonempty literal `web.token`. If it is unset, empty, or a file reference,
-they use `KONTORA_TOKEN`. Neither client opens the referenced file. Before
-replacing a literal with a file reference, set `KONTORA_TOKEN` to the token
+they use `KABAN_TOKEN`. Neither client opens the referenced file. Before
+replacing a literal with a file reference, set `KABAN_TOKEN` to the token
 the daemon will use.
 
 Before acting, local clients check `/api/config` for the same ticket directory.
@@ -389,12 +389,12 @@ command that requires the daemon exits. The TUI opens in read-only file mode.
 
 With native Pocket ID, configure a daemon token for CLI and TUI access. Use
 it on a real loopback connection with a loopback `Host`. Forwarded client IP
-headers do not count. Do not point `--url` or `KONTORA_URL` at the HTTPS board
+headers do not count. Do not point `--url` or `KABAN_URL` at the HTTPS board
 hostname, which does not accept a bearer token.
 
-In legacy shared-token mode, use `--url` or `KONTORA_URL` if the daemon listens
+In legacy shared-token mode, use `--url` or `KABAN_URL` if the daemon listens
 only on a non-loopback address. This also applies on the daemon host. If the
-daemon requires a bearer token, supply it with `--token` or `KONTORA_TOKEN`.
+daemon requires a bearer token, supply it with `--token` or `KABAN_TOKEN`.
 
 Supported: `ls`, `view`, `new`, `init`, `update`, `delete`, `run`, `schedule`,
 `pause`, `retry`, `cancel`, `done`, `move`, `skip`, `set-stage`, `note`,
@@ -411,7 +411,7 @@ Unaffected, because they read neither config nor daemon: `fmt`, `completion`,
 ## HTTP API
 
 In legacy shared-token mode, the API uses the first credential present:
-`Authorization: Bearer TOKEN`, the `kontora_token` cookie, then `?token=TOKEN`.
+`Authorization: Bearer TOKEN`, the `kaban_token` cookie, then `?token=TOKEN`.
 Open `/?token=TOKEN` in the browser to set or refresh the cookie.
 In native Pocket ID mode, the HTTPS board hostname requires a Pocket ID
 session cookie for `/api/` and `/ws/`. Bearer tokens, legacy cookies, and
@@ -433,12 +433,12 @@ query tokens do not authenticate requests there. `GET /health` is public.
 
 Ticket list, detail and `ticket_updated` event payloads report live questions
 with `waiting_for_input`, `waiting_since`, `waiting_tool` and `waiting_question`.
-Use the CLI to make changes. See the [API reference](https://worksonmyai.github.io/kontora/api/)
+Use the CLI to make changes. See the [API reference](https://kewtree1408.github.io/kaban/api/)
 for the full endpoints and payloads.
 
-## kontora ls
+## kaban ls
 
-`kontora ls [flags]` — list tickets. On a terminal with no flags it opens the
+`kaban ls [flags]` — list tickets. On a terminal with no flags it opens the
 kanban TUI; any filter, `--json`, `--static`, `--closed` or `--archived` makes
 it print a table instead. Prefer `--json` when parsing.
 
@@ -448,8 +448,8 @@ it print a table instead. Prefer `--json` when parsing.
   `--status done` needs no `--closed`.
 - `--project NAME` — only this configured project.
 - `--path PATH` — only this repository path.
-- `--ready` — only `todo` kontora tickets whose deps are all closed.
-- `--blocked` — only `todo` kontora tickets waiting on a dep.
+- `--ready` — only `todo` kaban tickets whose deps are all closed.
+- `--blocked` — only `todo` kaban tickets waiting on a dep.
 - `--attention` — only tickets in `human_review` or with a live question. Reads
   from the daemon and never falls back to ticket files. Cannot be combined with
   `--status`, `--ready`, `--blocked`, `--closed` or `--archived`.
@@ -458,13 +458,13 @@ it print a table instead. Prefer `--json` when parsing.
 - `--static` — print the table even on a terminal.
 
 ```sh
-kontora ls --json
-kontora ls --json --closed --archived
-kontora ls --static --ready --project myrepo
+kaban ls --json
+kaban ls --json --closed --archived
+kaban ls --static --ready --project myrepo
 ```
 
 `--ready` and `--blocked` cannot be combined. `--json` prints an array of
-objects with `id`, `title`, `status`, `execution_active`, `kontora`, `path`,
+objects with `id`, `title`, `status`, `execution_active`, `kaban`, `path`,
 `project`, `pipeline`, `stage`, `agent`, `created_at`, `started_at`,
 `completed_at`, `scheduled_at`, `deps`, `links`, `parent`, `kind`,
 `epic_execution`, `child_order`, `branch`, `base_branch`, `ready` and
@@ -474,7 +474,7 @@ across the complete listing to find all children. The listing omits the ticket b
 
 The object omits an empty `path`, `project`, `pipeline`, `stage`, `agent`,
 `parent`, `scheduled_at` or timestamp. `stage` is `standalone` for a ticket
-without a pipeline. Kontora derives `ready` and `blockers` on every read.
+without a pipeline. Kaban derives `ready` and `blockers` on every read.
 `ready` means something only for a `todo` ticket.
 
 Daemon listings report live questions with `waiting_for_input: true`,
@@ -489,7 +489,7 @@ One object, for a paused ticket:
   "title": "Add a health check endpoint",
   "status": "paused",
   "execution_active": false,
-  "kontora": true,
+  "kaban": true,
   "path": "/home/me/projects/app",
   "pipeline": "default",
   "stage": "implement",
@@ -501,7 +501,7 @@ One object, for a paused ticket:
   "kind": "",
   "epic_execution": "",
   "child_order": [],
-  "branch": "kontora/add-health-check-endpoint-app-q88f",
+  "branch": "kaban/add-health-check-endpoint-app-q88f",
   "base_branch": "",
   "ready": true,
   "blockers": []
@@ -514,7 +514,7 @@ Run this read-only command at each polling interval. The dashboard assistant
 can run it in read mode without approval.
 
 ```sh
-kontora ls --json --attention
+kaban ls --json --attention
 ```
 
 The JSON array lists tickets in the daemon's primary store that are in
@@ -523,23 +523,23 @@ A parked workflow alone does not set the flag. If neither condition matches,
 the command prints `[]`.
 
 Plain local `ls --json` reads ticket files and cannot see live questions.
-To poll a specific daemon, use `--url` or `KONTORA_URL`.
-If the daemon requires a token, use `--token` or `KONTORA_TOKEN`.
+To poll a specific daemon, use `--url` or `KABAN_URL`.
+If the daemon requires a token, use `--token` or `KABAN_TOKEN`.
 Without a remote URL, the command requires a matching local daemon.
 If it cannot read the daemon, it exits non-zero without a list.
 
 Polling can miss short-lived changes between reads. Use `hooks` for worktree
 or stage actions. For scheduled agent runs, use Automations (see
-`kontora skills show cli 'kontora automation'`).
+`kaban skills show cli 'kaban automation'`).
 
-## kontora search
+## kaban search
 
-`kontora search [flags] QUERY` — match a Go regular expression against every
+`kaban search [flags] QUERY` — match a Go regular expression against every
 ticket file, frontmatter and body alike, and print the matching lines grouped
 by ticket. Every status is searched, archived included. Local only.
 
 Case follows ripgrep's smart-case rule. A query starting with `-` needs `--`
-in front of it: `kontora search -- -race`.
+in front of it: `kaban search -- -race`.
 
 - `-i` / `-s` — force case-insensitive / case-sensitive. Cannot be combined.
 - `-F` — literal string, not a regex.
@@ -550,15 +550,15 @@ in front of it: `kontora search -- -race`.
 - `--status`, `--project`, `--path`, `--pipeline`, `--agent` — narrow the set.
 
 ```sh
-kontora search -l --status paused 'timeout|deadline'
-kontora search -F --body 'go test ./...'
+kaban search -l --status paused 'timeout|deadline'
+kaban search -F --body 'go test ./...'
 ```
 
 Exits 0 whether or not anything matched.
 
-## kontora new
+## kaban new
 
-`kontora new [flags] TITLE` — create a ticket and print its id.
+`kaban new [flags] TITLE` — create a ticket and print its id.
 Locally, omitting `--path` with `--parent EPIC_ID` uses the resolved parent epic's
 stored `path`. Without `--parent`, it uses the current git root.
 An explicit `--path` always wins. Remote mode still requires `--path` on the
@@ -576,8 +576,8 @@ then `notifications.default_statuses` (initially unset). Lists do not merge.
 Defaults also apply at explicit initialization/starts of unset older or imported tickets.
 Saved choices, including `notify: []` for Off, survive default changes.
 
-See `kontora skills show config notifications` for start operations and Pi-only `waiting`.
-See `kontora skills show config Compatibility` before rolling out notification defaults or persistent Off
+See `kaban skills show config notifications` for start operations and Pi-only `waiting`.
+See `kaban skills show config Compatibility` before rolling out notification defaults or persistent Off
 on a shared board, or to restore a deleted Off choice.
 
 - `--path PATH` — repository the ticket works in.
@@ -609,40 +609,40 @@ with `auto_pick_up: true` cannot claim it before you finish editing it.
 With `--kind epic`, omit pipeline, parent and schedule flags. `--agent` selects
 the future supervisor without starting it. Project defaults are skipped.
 The daemon derives the passive epic's status from its children; its brief remains editable.
-Use `kontora run EPIC_ID` later to activate a supervisor.
+Use `kaban run EPIC_ID` later to activate a supervisor.
 
 ```sh
-kontora new --kind epic --status open --path ~/projects/myrepo --description-file brief.md "Add authentication"
-kontora new --parent EPIC_ID --status open "Implement the login API"
+kaban new --kind epic --status open --path ~/projects/myrepo --description-file brief.md "Add authentication"
+kaban new --parent EPIC_ID --status open "Implement the login API"
 ```
 
 Replace `EPIC_ID` with the new epic's id. The example uses local mode and inherits
 the epic's stored repository path. `--parent` groups the child; it does
-not queue it or create dependencies. See `kontora skills show tickets Epics`.
+not queue it or create dependencies. See `kaban skills show tickets Epics`.
 
 `--at` and `--after` reject explicit empty values. They write `status: open`
 and `scheduled_at` together. Neither combines with the other, or with `--status todo`, and neither
 accepts an instant already in the past. A scheduled ticket has its repository
 checked at creation the way a `todo` one does.
 
-## kontora view
+## kaban view
 
-`kontora view [--body | --notes | --last N | --json] TICKET_ID` prints the ticket's
+`kaban view [--body | --notes | --last N | --json] TICKET_ID` prints the ticket's
 status, pipeline position, effective agent and body by default. A ticket's
 `agent` override takes precedence over the pipeline stage's agent.
 
 | Flag | Description |
 |------|-------------|
-| `--body` | Print only the stored markdown after the frontmatter, exactly what `kontora update --body-file` writes back. |
+| `--body` | Print only the stored markdown after the frontmatter, exactly what `kaban update --body-file` writes back. |
 | `--notes` | Print from the `## Notes` heading through the end of the body, including later sections. |
 | `--last N` | Print from the start of the Nth-last note through the end of the body. N must be a positive integer; implies `--notes`. |
 | `--json` | Print ticket detail as JSON without a pager. Cannot be combined with `--body`, `--notes`, or `--last`. |
 
 ```sh
-kontora view TICKET_ID
-kontora view --body TICKET_ID
-kontora view --notes TICKET_ID
-kontora view --last 5 TICKET_ID
+kaban view TICKET_ID
+kaban view --body TICKET_ID
+kaban view --notes TICKET_ID
+kaban view --last 5 TICKET_ID
 ```
 
 Legacy notes without bylines also count.
@@ -661,8 +661,8 @@ saved node separately from the configured entry. These commands work locally
 and remotely:
 
 ```sh
-kontora view --json TICKET_ID | jq -r '.graph_definition.nodes[]?.id'
-kontora view --json TICKET_ID | jq -r '(.graph_execution.current_node // .stage // "") | select(length > 0)'
+kaban view --json TICKET_ID | jq -r '.graph_definition.nodes[]?.id'
+kaban view --json TICKET_ID | jq -r '(.graph_execution.current_node // .stage // "") | select(length > 0)'
 ```
 
 If the second command prints no node, no node has been stored. The starting node
@@ -678,7 +678,7 @@ Add a health check endpoint
 pipeline:  default
 stage:     [implement]
 path:      /home/me/projects/app
-branch:    kontora/add-health-check-endpoint-app-q88f
+branch:    kaban/add-health-check-endpoint-app-q88f
 agent:     claude
 started:   16h ago
 attempt:   1
@@ -693,14 +693,14 @@ History:
 Serve `GET /healthz` with status 200.
 ```
 
-## kontora edit
+## kaban edit
 
-`kontora edit TICKET_ID` — open the ticket file in `$EDITOR`. Local only, and
+`kaban edit TICKET_ID` — open the ticket file in `$EDITOR`. Local only, and
 interactive: never run it from an agent.
 
-## kontora update
+## kaban update
 
-`kontora update TICKET_ID [flags]` — change frontmatter fields or the body. At
+`kaban update TICKET_ID [flags]` — change frontmatter fields or the body. At
 least one flag is required. Empty values clear fields except `--notify ""`,
 which stores persistent Off.
 
@@ -717,9 +717,9 @@ which stores persistent Off.
 - `--base-branch NAME` — set the base branch (`""` clears it).
 
 ```sh
-kontora update --description-file /absolute/path/description.md TICKET_ID
-kontora view --json TICKET_ID > /absolute/path/reviewed.json
-kontora update --body-file /absolute/path/body.md \
+kaban update --description-file /absolute/path/description.md TICKET_ID
+kaban view --json TICKET_ID > /absolute/path/reviewed.json
+kaban update --body-file /absolute/path/body.md \
   --expected-body-hash "$(jq -r '.body_hash' /absolute/path/reviewed.json)" TICKET_ID
 ```
 
@@ -734,28 +734,28 @@ The CLI holds the selected config's daemon lock through an offline prose or
 pipeline edit. If the daemon holds the lock, the CLI verifies the daemon's store
 and resolves the ticket ID from local files before sending the edit. If either
 step fails, the CLI refuses the edit. If a pipeline change cannot preserve the
-saved cursor or schedule, Kontora saves none of the requested fields.
+saved cursor or schedule, Kaban saves none of the requested fields.
 
 A passive epic's brief is editable in every status, including `in_progress`. Agent epics and ordinary tickets reject edits while
 running or terminal. Epics never accept a pipeline. There
-are no `--kind` or `--parent` update flags. Use `kontora ticket reparent` or
-`kontora ticket unparent` to change epic membership.
+are no `--kind` or `--parent` update flags. Use `kaban ticket reparent` or
+`kaban ticket unparent` to change epic membership.
 
-## kontora delete
+## kaban delete
 
-`kontora delete TICKET_ID -f` — delete the ticket's markdown file. `-f` or
+`kaban delete TICKET_ID -f` — delete the ticket's markdown file. `-f` or
 `--yes` is required. The worktree is not cleaned up; cancel the ticket first if
 you want the normal cleanup path.
 
-For an epic, use remote mode (`--url` or `KONTORA_URL`) so the daemon clears
+For an epic, use remote mode (`--url` or `KABAN_URL`) so the daemon clears
 its children's parent references before deletion. The children are kept. Local
 mode only deletes the epic file and leaves those references unchanged. Local
 delete refuses if a launch is still reserved or the running daemon may still
 own the ticket's execution.
 
-## kontora init
+## kaban init
 
-`kontora init TICKET_ID [flags]` — mark an existing ticket file `kontora: true`
+`kaban init TICKET_ID [flags]` — mark an existing ticket file `kaban: true`
 so the daemon will run it. Without flags it prompts for the missing fields, so
 always name them from a script or an agent.
 
@@ -766,7 +766,7 @@ always name them from a script or an agent.
 - `--status STATUS` — `open` or `todo`. Defaults to asking.
 
 ```sh
-kontora init TICKET_ID --path /absolute/path/to/repo --pipeline default --status open
+kaban init TICKET_ID --path /absolute/path/to/repo --pipeline default --status open
 ```
 
 For ordinary tickets, pipeline precedence is explicit request, stored nonempty
@@ -792,9 +792,9 @@ It queues the supervisor even with `auto_pick_up: false`.
 
 For ordinary tickets in remote mode, `--pipeline` and `--path` are both required. Remote `init` rejects `--stage`.
 
-## kontora run
+## kaban run
 
-`kontora run TICKET_ID` — enqueue an `open` or `todo` ticket. Needs a running
+`kaban run TICKET_ID` — enqueue an `open` or `todo` ticket. Needs a running
 daemon. A ticket whose deps are not all closed is reported as blocked, naming
 them, rather than queued.
 
@@ -807,13 +807,13 @@ Other children keep their pipelines. Local Move and Plannotator rework do not
 retarget children. The supervisor runs standalone in its own branch and
 worktree. Success parks the epic in `human_review`.
 
-See `kontora skills show tickets Epics` for review, rework and capacity, and
-`kontora skills show tickets "Epic supervision"` for workflow rules and authority limits.
-See `kontora skills show cli Compatibility` before activation.
+See `kaban skills show tickets Epics` for review, rework and capacity, and
+`kaban skills show tickets "Epic supervision"` for workflow rules and authority limits.
+See `kaban skills show cli Compatibility` before activation.
 
-## kontora schedule
+## kaban schedule
 
-`kontora schedule TICKET_ID --at TIME | --after DURATION | --clear` — set or
+`kaban schedule TICKET_ID --at TIME | --after DURATION | --clear` — set or
 clear the time the daemon moves an `open` ticket to `todo`. Needs a running
 daemon. Exactly one of the three flags is required.
 
@@ -826,27 +826,27 @@ daemon. Exactly one of the three flags is required.
 - `--clear` — remove the schedule. The ticket stays `open`.
 
 ```sh
-kontora schedule TICKET_ID --at "2099-09-01 09:00"
-kontora schedule TICKET_ID --after 3d
-kontora schedule TICKET_ID --clear
+kaban schedule TICKET_ID --at "2099-09-01 09:00"
+kaban schedule TICKET_ID --after 3d
+kaban schedule TICKET_ID --clear
 ```
 
 Scheduling a `todo` ticket returns it to `open` and drops it from the queue.
 Setting a schedule is refused on a running, closed or archived ticket, and while
 a Plannotator session or a pending annotation owns it; `--clear` is refused only
-while the ticket is running. `kontora run` clears the schedule and queues the
+while the ticket is running. `kaban run` clears the schedule and queues the
 ticket now.
 
-## kontora pause
+## kaban pause
 
-`kontora pause TICKET_ID` — stop a running ticket and park it in `paused`. A
+`kaban pause TICKET_ID` — stop a running ticket and park it in `paused`. A
 ticket that already closed cannot be paused. Refused on your own ticket.
 On an agent epic, this stops only the supervisor. Running children continue.
 On a durable graph wait, disarms progress without resetting its deadline.
 
-## kontora retry
+## kaban retry
 
-`kontora retry TICKET_ID` — reset an initialized ticket to `todo` with the
+`kaban retry TICKET_ID` — reset an initialized ticket to `todo` with the
 attempt counter cleared. Refused for `in_progress`, `todo`, `archived`, passive
 epics, and your own ticket.
 
@@ -856,12 +856,12 @@ eligible wait without resetting its deadline or bypassing release conditions.
 At a paused command condition, retry reruns only the command with the same producer evidence.
 Check the pause reason and `<logs_dir>/<id>/conditions/<node>.<evaluation_id>.log`.
 
-Use **Retry** or **Run again** in the dashboard, or send `kontora retry` to the
-running daemon with `--url` or `KONTORA_URL`. The daemon handles cleanup as part
+Use **Retry** or **Run again** in the dashboard, or send `kaban retry` to the
+running daemon with `--url` or `KABAN_URL`. The daemon handles cleanup as part
 of the request. If the previous work is still active or termination is uncertain,
 the daemon reports the blocker and refuses replacement.
 
-If the daemon lock blocks a local retry, `kontora retry` verifies that the
+If the daemon lock blocks a local retry, `kaban retry` verifies that the
 local daemon serves the same board before sending the request. If verification
 or the request fails, the CLI does not fall back to editing the ticket file.
 
@@ -869,25 +869,25 @@ Offline retry only updates the ticket file. It cannot clear interrupted executio
 and refuses if a launch is still reserved.
 Use a daemon-backed retry for interrupted executions and paused command conditions.
 With `auto_pick_up: false`, follow an eligible offline retry of executable work
-with `kontora run TICKET_ID`. Daemon-backed retry queues dependency-ready work
+with `kaban run TICKET_ID`. Daemon-backed retry queues dependency-ready work
 even with automatic pickup off.
 
-## kontora workflow-restart
+## kaban workflow-restart
 
-`kontora workflow-restart TICKET_ID` requires the daemon. It creates a new graph
+`kaban workflow-restart TICKET_ID` requires the daemon. It creates a new graph
 execution at entry and resets visit and loop counters. It invalidates old wait
 IDs and retains history and worktree. It does not undo prior effects.
 Restart uses the same daemon cleanup as Retry. It reports what is still active
 or uncertain and refuses replacement if the daemon cannot confirm termination.
 
-`kontora workflow-restart --from NODE TICKET_ID` starts the new execution at
+`kaban workflow-restart --from NODE TICKET_ID` starts the new execution at
 `NODE`. It prints the node's configured exits and applies the preview without
 asking for confirmation. Earlier nodes are skipped, not marked complete. The
 current graph decides where each exit leads. If the first node to run is an
 agent with `handoff: previous`, the command warns that there is no earlier output
 to pass.
 
-Use `kontora workflow-restart --from NODE --preview TICKET_ID` to print the same plan without restarting.
+Use `kaban workflow-restart --from NODE --preview TICKET_ID` to print the same plan without restarting.
 
 The ticket must have a saved execution. The daemon refuses end nodes,
 conditions and targets with a path to a condition without its required result.
@@ -896,19 +896,19 @@ recovery records. Unresolved dependencies block a restart that would run an
 executable node. If the daemon is too old for `--from`, the CLI reports that an
 upgrade is needed and does not restart at entry.
 
-See `kontora skills show pipelines 'Workflow graphs'` for recovery limits.
+See `kaban skills show pipelines 'Workflow graphs'` for recovery limits.
 
-## kontora release
+## kaban release
 
 Both forms require the daemon and print the receipt ID. No offline fallback exists.
 Inspect the current state before releasing a human or plugin wait.
-`kontora view TICKET_ID` prints a `release:` line, or a `release template:` line
+`kaban view TICKET_ID` prints a `release:` line, or a `release template:` line
 for a plugin wait, with the current IDs and revision filled in. The same state
 is in `GET /api/tickets/{id}` and the TUI as `graph_execution.execution_id`,
 `graph_execution.wait.id` and `graph_execution.revision`:
 
 ```sh
-kontora release --execution-id EXECUTION_ID --wait-id WAIT_ID --revision N \
+kaban release --execution-id EXECUTION_ID --wait-id WAIT_ID --revision N \
   --request-id APPROVAL_ID --reason "Approved" TICKET_ID
 ```
 
@@ -925,7 +925,7 @@ A stage agent cannot release its own ticket.
 Deployment release takes no ticket or manual release flags:
 
 ```sh
-kontora release --repo /srv/projects/app --environment production \
+kaban release --repo /srv/projects/app --environment production \
   --rev "$DEPLOYED_COMMIT" --event-id "$DEPLOYMENT_ID"
 ```
 
@@ -936,49 +936,49 @@ Refs, `HEAD`, tags and abbreviated hashes are invalid. Capture the deployed comm
 do not resolve a possibly changed HEAD afterward. Deployment release is refused from stage-agent context.
 
 Matching requires the same repository, exact environment and equal/descendant deployed commit, using local evidence only.
-Kontora does not fetch, merge or deploy. Missing objects, unsupported Git options and uncertain ancestry fail closed.
+Kaban does not fetch, merge or deploy. Missing objects, unsupported Git options and uncertain ancestry fail closed.
 Non-equal commits require complete, non-shallow history; cherry-picked content is not equivalent.
 Historical receipts can satisfy later waits and several tickets. They do not prove current environment state after rollback.
 Acceptance is persisted before acknowledgement, not proof of immediate continuation.
 Existing daemon access controls apply; shared-token/unauthenticated access is not verified named approval.
 
-See `kontora skills show pipelines 'Durable waits'` for receipt and recovery storage.
+See `kaban skills show pipelines 'Durable waits'` for receipt and recovery storage.
 
-## kontora done
+## kaban done
 
-`kontora done TICKET_ID` — move the ticket to `done`, stopping any running
+`kaban done TICKET_ID` — move the ticket to `done`, stopping any running
 agent and cleaning up its worktree. Refused when the ticket is the one this
 process is a stage of; the pipeline sets the status on exit.
 
 Cleanup removes the worktree only when it has no uncommitted or untracked
 files. A worktree with such files stays for inspection. The branch always
-stays. Kontora does not commit, merge or push the work.
+stays. Kaban does not commit, merge or push the work.
 
-## kontora cancel
+## kaban cancel
 
-`kontora cancel TICKET_ID` — move the ticket to `cancelled`, stopping any
+`kaban cancel TICKET_ID` — move the ticket to `cancelled`, stopping any
 running agent and cleaning up its worktree. Refused on your own ticket, like
 `done`. Cleanup keeps the branch and any worktree with uncommitted or
 untracked files, as for `done`.
 
-## kontora move
+## kaban move
 
-`kontora move TICKET_ID STATUS` sets ticket status directly without advancing
+`kaban move TICKET_ID STATUS` sets ticket status directly without advancing
 the pipeline. It accepts `open`, `todo`, `paused`, `human_review`, `done`,
 `cancelled`, and custom statuses from `statuses:`. To advance to a graph end
-that applies its configured status, see [`skip`](#kontora-skip). For `archived`,
-use `kontora archive`. Refused on your own ticket, whatever the target status:
+that applies its configured status, see [`skip`](#kaban-skip). For `archived`,
+use `kaban archive`. Refused on your own ticket, whatever the target status:
 the run's history entry is lost with it.
 
 ```sh
-kontora move TICKET_ID human_review
+kaban move TICKET_ID human_review
 ```
 
-## kontora skip
+## kaban skip
 
-`kontora skip TICKET_ID` advances a legacy list to the next stage or marks the
+`kaban skip TICKET_ID` advances a legacy list to the next stage or marks the
 ticket done at the final stage. Local legacy skip only updates the file. After
-an intermediate local legacy skip, use `kontora run TICKET_ID` if automatic
+an intermediate local legacy skip, use `kaban run TICKET_ID` if automatic
 pickup is off. Local legacy skip refuses if a launch is still reserved or the
 running daemon may still own the execution.
 
@@ -993,15 +993,15 @@ Skip never records a successful run. Daemon-backed skip queues dependency-ready
 work even with `auto_pick_up: false`. If a graph skip response is uncertain,
 inspect the saved node before repeating the command.
 
-## kontora set-stage
+## kaban set-stage
 
-`kontora set-stage TICKET_ID STAGE_OR_NODE` selects a legacy stage or an
+`kaban set-stage TICKET_ID STAGE_OR_NODE` selects a legacy stage or an
 executable graph node. Status, attempt, and schedule stay unchanged. The command
 never queues work, but a `todo` ticket remains eligible for pickup. A graph
 selection requires the owning daemon. Only selecting the current executable
 visit is a no-op. Any other selection creates a new visit in the same execution,
-even if the graph visited that node before. Use `kontora view` to find node IDs
-and `kontora retry` to run a paused selection.
+even if the graph visited that node before. Use `kaban view` to find node IDs
+and `kaban retry` to run a paused selection.
 
 Both commands are refused on your own ticket. Pause running work or an armed
 workflow wait first. Wait for agents and probes to stop and close active
@@ -1009,13 +1009,13 @@ Plannotator reviews. Pause disarms the wait. The override that changes the node
 retires the wait. If a journal still owns the previous work or wait transition,
 the daemon refuses the override.
 
-## kontora note
+## kaban note
 
-`kontora note TICKET_ID [TEXT]` — append a note under the body's `## Notes`
+`kaban note TICKET_ID [TEXT]` — append a note under the body's `## Notes`
 section. Positional text remains supported. Without text arguments, it reads
 stdin and removes trailing LF characters. Notes also trim surrounding whitespace
 and reject empty text. For literal submission, use the Handoff submission
-method: `kontora skills show cli "Handoff submission"`.
+method: `kaban skills show cli "Handoff submission"`.
 
 This is how you leave something for the next stage to read: a stage prompt
 containing `{{ .Ticket.Description }}` gets the whole body, notes included.
@@ -1023,12 +1023,12 @@ containing `{{ .Ticket.Description }}` gets the whole body, notes included.
 Adding or editing note text shifts headings outside fenced code only when the
 shallowest heading is h1 or h2. That heading becomes h3. Relative levels stay
 the same, capped at h6. Notes whose shallowest heading is h3 or deeper need no
-shift. Backtick and tilde fenced code stays unchanged; Kontora appends a closing fence
+shift. Backtick and tilde fenced code stays unchanged; Kaban appends a closing fence
 if needed. Outside fenced code, a line beginning with `# ` or `## ` at column
 zero ends the Notes section. Inside fences, those lines do not end Notes, and
 bold-only lines do not open notes.
 
-Kontora writes each note with a byline containing its timestamp, author and 4-character id:
+Kaban writes each note with a byline containing its timestamp, author and 4-character id:
 `**2026-03-06T12:00:00Z · claude · q88f**`. Outside fences, a bold-only line
 opens a note only if its first `·` field starts with `YYYY-MM-DD`, or if it
 matches the full `at · author · id` grammar. That grammar permits empty `at`
@@ -1038,9 +1038,9 @@ On add or edit, byline-like bold lines in note text use outer `__` instead of
 `**` when stored. Both render as bold.
 
 Existing tickets are not migrated. Full-body writes do not normalize note text.
-Use `kontora view --notes TICKET_ID` to include old sections after Notes.
+Use `kaban view --notes TICKET_ID` to include old sections after Notes.
 
-Under the daemon, the author defaults to `$KONTORA_AGENT`, the name of the
+Under the daemon, the author defaults to `$KABAN_AGENT`, the name of the
 agent for the run, so you do not have to pass it.
 
 | Flag | Description |
@@ -1051,77 +1051,77 @@ agent for the run, so you do not have to pass it.
 Put both flags before the ticket ID, including when using stdin:
 
 ```sh
-kontora note --reply-to NOTE_ID TICKET_ID < /absolute/path/note.md
+kaban note --reply-to NOTE_ID TICKET_ID < /absolute/path/note.md
 ```
 
 A flag written after the ticket ID is refused.
 
-## kontora summary
+## kaban summary
 
-`kontora summary TICKET_ID [TEXT]` — set the ticket's summary.
+`kaban summary TICKET_ID [TEXT]` — set the ticket's summary.
 Positional text remains supported. Without text arguments, it reads stdin and
 removes trailing LF characters. Summaries preserve spaces and internal newlines;
 the command does not shorten them or force them onto one line.
 
 Use the Handoff submission method for literal text:
-`kontora skills show cli "Handoff submission"`.
+`kaban skills show cli "Handoff submission"`.
 
 ```sh
-kontora summary TICKET_ID < /absolute/path/summary.txt
+kaban summary TICKET_ID < /absolute/path/summary.txt
 ```
 
 The daemon clears the summary when a new stage starts. At stage completion,
 it captures the summary on the ticket and its `history` entry. Stage capture
 cuts text above 4,000 bytes at a UTF-8 boundary and appends `\n[truncated]`.
 
-## kontora dep
+## kaban dep
 
-`kontora dep TICKET_ID DEPENDENCY_ID` — make `TICKET_ID` wait on
+`kaban dep TICKET_ID DEPENDENCY_ID` — make `TICKET_ID` wait on
 `DEPENDENCY_ID`. Only the dependent ticket is written; the reverse edge
 (`blocks`) is derived on read. A dependency that would close a cycle is
 rejected and the error names the cycle.
 
 ```sh
-kontora dep SECOND_ID FIRST_ID
+kaban dep SECOND_ID FIRST_ID
 ```
 
 `SECOND_ID` stays in `todo` until `FIRST_ID` is `human_review`, `done`,
 `cancelled`, `archived` or legacy `closed`. See
-`kontora skills show tickets Relations`.
+`kaban skills show tickets Relations`.
 
-## kontora undep
+## kaban undep
 
-`kontora undep TICKET_ID DEPENDENCY_ID` — drop the dependency edge.
+`kaban undep TICKET_ID DEPENDENCY_ID` — drop the dependency edge.
 
-## kontora link
+## kaban link
 
-`kontora link TICKET_ID TICKET_ID...` — relate the first ticket to each of the
+`kaban link TICKET_ID TICKET_ID...` — relate the first ticket to each of the
 others, and not the others to each other. Both sides of each link are written.
 
 ```sh
-kontora link TICKET_ID OTHER_ID THIRD_ID
+kaban link TICKET_ID OTHER_ID THIRD_ID
 ```
 
-## kontora unlink
+## kaban unlink
 
-`kontora unlink TICKET_ID TICKET_ID...` — remove the relation between the first
+`kaban unlink TICKET_ID TICKET_ID...` — remove the relation between the first
 ticket and each of the others, on both sides.
 
-## kontora ticket
+## kaban ticket
 
 Requires the daemon. These commands print JSON. Local requests verify the selected
 store; remote requests use `--url` and `--token`. Use exact ticket and source IDs.
 The CLI does not expand prefixes or fall back to another source.
 
 ```sh
-kontora ticket sources
-kontora ticket lookup --scope all "health check"
-kontora ticket detail --source SOURCE_ID TICKET_ID
-kontora ticket claim --source SOURCE_ID --revision REVIEWED_REVISION TICKET_ID
-kontora ticket archive --source primary --note "No longer needed" TICKET_ID
-kontora ticket restore --source primary TICKET_ID
-kontora ticket reparent --source primary TICKET_ID EPIC_ID
-kontora ticket unparent --source primary --expected-parent EPIC_ID TICKET_ID
+kaban ticket sources
+kaban ticket lookup --scope all "health check"
+kaban ticket detail --source SOURCE_ID TICKET_ID
+kaban ticket claim --source SOURCE_ID --revision REVIEWED_REVISION TICKET_ID
+kaban ticket archive --source primary --note "No longer needed" TICKET_ID
+kaban ticket restore --source primary TICKET_ID
+kaban ticket reparent --source primary TICKET_ID EPIC_ID
+kaban ticket unparent --source primary --expected-parent EPIC_ID TICKET_ID
 ```
 
 `sources` lists secondary folders. Use `primary` for the primary store.
@@ -1135,9 +1135,9 @@ unparent refuses a stale parent or an older daemon that cannot enforce the
 condition. A stage agent cannot use these mutations on its own ticket. Dashboard
 assistant auto-approval does not cover them.
 
-## kontora archive
+## kaban archive
 
-`kontora archive --days N [flags]` — mark every `done`, `cancelled` or legacy
+`kaban archive --days N [flags]` — mark every `done`, `cancelled` or legacy
 `closed` ticket whose file has not been modified for at least N days as
 `archived`, which hides it everywhere and keeps the file. Local only.
 
@@ -1149,8 +1149,8 @@ assistant auto-approval does not cover them.
   terminal, so an agent must pass it or the run fails.
 
 ```sh
-kontora archive --days 30 --dry-run
-kontora archive --days 30 --yes
+kaban archive --days 30 --dry-run
+kaban archive --days 30 --yes
 ```
 
 Apply uses the candidates from that invocation's preview. Any changed candidate
@@ -1159,27 +1159,27 @@ saves and does not roll them back. A separate dry run does not pin the set.
 Apply refuses while the selected config's daemon holds its lock. Daemons using
 other config directories and external sync are outside this check.
 
-## kontora logs
+## kaban logs
 
-`kontora logs [--stage NAME] [--run N] TICKET_ID` — print the agent's plaintext log.
+`kaban logs [--stage NAME] [--run N] TICKET_ID` — print the agent's plaintext log.
 An explicit `--stage` does not fall back to another stage's log.
 Without `--stage` it shows the most recent one. Paged only on a terminal.
 Graph logs retain `<node>.<visit-id>.<invocation-id>.log`, with older visit-log fallback.
 Probe output is `<logs_dir>/<ticket>/waits/<wait-id>/<poll-id>.log`; wait projections retain a log reference.
 
 ```sh
-kontora logs TICKET_ID
-kontora logs --stage implement TICKET_ID
-kontora logs --stage implement --run 0 TICKET_ID
+kaban logs TICKET_ID
+kaban logs --stage implement TICKET_ID
+kaban logs --stage implement --run 0 TICKET_ID
 ```
 
 `--run` needs a stage and a daemon. `--run 0` selects the first occurrence.
 Missing captures and daemon responses that cannot confirm the exact occurrence
 are errors. The CLI does not return the latest log as a substitute.
 
-## kontora activity
+## kaban activity
 
-`kontora activity [--stage NAME] [--run N] [--json] TICKET_ID` — print one stage run's
+`kaban activity [--stage NAME] [--run N] [--json] TICKET_ID` — print one stage run's
 structured transcript: the agent's messages and tool calls, one per line.
 Falls back to the plaintext log for agents that write no session record. Needs
 a running daemon. An explicit `--run` requires `--stage`. With a stage and no
@@ -1187,12 +1187,12 @@ run, the default is occurrence zero. `--json` prints the daemon response without
 a pager. Inspect `source` and `stale` before treating plaintext as run evidence.
 
 ```sh
-kontora activity --json --stage implement --run 2 TICKET_ID
+kaban activity --json --stage implement --run 2 TICKET_ID
 ```
 
-## kontora sessions
+## kaban sessions
 
-`kontora sessions [flags] TICKET_ID` — print the files behind the ticket's
+`kaban sessions [flags] TICKET_ID` — print the files behind the ticket's
 runs, one row per history row. Columns are stage, run, artifact, path, and a
 reason when the path is `-`. Local only: every path names a file on this
 machine.
@@ -1205,15 +1205,15 @@ machine.
 
 In the run column, `-` marks the per-stage log and `?` a file no run claims.
 
-## kontora changes
+## kaban changes
 
-`kontora changes TICKET_ID` — print the commits on the ticket's branch and the
+`kaban changes TICKET_ID` — print the commits on the ticket's branch and the
 per-file line counts against its base. Needs a running daemon.
 Uncommitted and untracked files are not included; inspect them in the ticket's worktree.
 
-## kontora stats
+## kaban stats
 
-`kontora stats [flags]` — print throughput, median cycle time, first-pass rate,
+`kaban stats [flags]` — print throughput, median cycle time, first-pass rate,
 and per-stage, per-agent and per-project breakdowns. Needs a running daemon.
 
 - `--range RANGE` — `1d`, `1w`, `30d`, `90d` or `all`. Defaults to `90d`.
@@ -1222,22 +1222,22 @@ and per-stage, per-agent and per-project breakdowns. Needs a running daemon.
 - `--json`: print the daemon response as JSON.
 
 ```sh
-kontora stats --range 1w --project myrepo
+kaban stats --range 1w --project myrepo
 ```
 
-## kontora automation
+## kaban automation
 
-`kontora automation COMMAND [flags]` manages agent automations without tickets.
+`kaban automation COMMAND [flags]` manages agent automations without tickets.
 An automation runs an agent with a saved prompt and repository. It can start on a schedule, on an event, or on request.
-See [Automations](https://worksonmyai.github.io/kontora/automations/) for setup and examples.
-See `kontora skills show config automations` for the YAML, schedule syntax, overlap policies, workspaces, and prompt data.
+See [Automations](https://kewtree1408.github.io/kaban/automations/) for setup and examples.
+See `kaban skills show config automations` for the YAML, schedule syntax, overlap policies, workspaces, and prompt data.
 All operations use the daemon API, including local reads and schedule preview.
 There is no offline fallback to runtime storage. An explicit `--url` works without
 local configuration. Parent and child `-h` work offline.
 
 Every child accepts `--config PATH`, `--url URL`, `--token TOKEN`, and
-`--operator-token TOKEN`. Credentials default to `KONTORA_TOKEN` and
-`KONTORA_OPERATOR_TOKEN`. HTTP and terminal connections send both independently.
+`--operator-token TOKEN`. Credentials default to `KABAN_TOKEN` and
+`KABAN_OPERATOR_TOKEN`. HTTP and terminal connections send both independently.
 Automation commands do not accept `--tickets-dir` or use ticket ID resolution.
 
 `REF` accepts full automation IDs (`aut-` plus 32 lowercase hexadecimal characters)
@@ -1254,9 +1254,9 @@ The CLI explains the error on stderr and exits nonzero.
 HTTP errors produce diagnostics and a nonzero exit without JSON stdout.
 Human output distinguishes scheduling state from execution phase and unknown cost from zero.
 
-## kontora automation ls
+## kaban automation ls
 
-`kontora automation ls [flags]` lists definitions in key order, including full ID,
+`kaban automation ls [flags]` lists definitions in key order, including full ID,
 key, name, enabled state, run phase, schedule, timezone, next occurrence, agent,
 and last outcome.
 
@@ -1264,14 +1264,14 @@ and last outcome.
 - `--query TEXT` — case-insensitive substring across searchable definition fields.
 - `--project NAME` / `--agent NAME` — exact project or agent filters.
 
-## kontora automation view
+## kaban automation view
 
-`kontora automation view REF [flags]` shows the complete specification, prompt,
+`kaban automation view REF [flags]` shows the complete specification, prompt,
 revision, schedule, event triggers, current and last runs, statistics, and cost coverage.
 
-## kontora automation new
+## kaban automation new
 
-`kontora automation new [flags]` creates a scheduled definition in the daemon's YAML.
+`kaban automation new [flags]` creates a scheduled definition in the daemon's YAML.
 Automatic runs default to disabled.
 
 - `--name NAME` — required display name.
@@ -1291,8 +1291,8 @@ Automatic runs default to disabled.
 - `--request-id ID` — stable request identity, generated once when omitted.
 
 ```sh
-kontora automation preview --schedule "0 9 * * 1-5" --timezone Europe/Berlin
-kontora automation new --name "Morning report" --path /absolute/path/to/repo \
+kaban automation preview --schedule "0 9 * * 1-5" --timezone Europe/Berlin
+kaban automation new --name "Morning report" --path /absolute/path/to/repo \
   --agent claude --schedule "0 9 * * 1-5" --timezone Europe/Berlin \
   --prompt-file /absolute/path/prompt.md
 ```
@@ -1301,9 +1301,9 @@ Creation, duplication, and manual runs print the request ID to stderr before
 sending. Mutations do not retry automatically. Keep the identity after an
 uncertain response and repeat the same inputs with the same request ID.
 
-## kontora automation update
+## kaban automation update
 
-`kontora automation update REF [flags]` changes only explicitly supplied fields.
+`kaban automation update REF [flags]` changes only explicitly supplied fields.
 Accepts every specification flag from `new` except the immutable `--key`:
 `--name`, `--prompt-file`, `--path`, `--agent`, `--model`, `--schedule`,
 `--timezone`, `--workspace`, `--overlap`, `--timeout`, `--bot-id`,
@@ -1321,24 +1321,24 @@ fetched revision. Delete, pause, and resume use the same policy. Stale revisions
 fail without an automatic retry or overwrite. Inspect the definition before
 repeating a change.
 
-## kontora automation duplicate
+## kaban automation duplicate
 
-`kontora automation duplicate REF [flags]` copies the specification into a new,
+`kaban automation duplicate REF [flags]` copies the specification into a new,
 disabled definition. The copy keeps the event triggers and bot attachment.
 It does not keep an unattended grant. Accepts `--name NAME`, `--key KEY`, `--enabled`, and
 `--request-id ID`. The default name is `<name> (copy)`; the server derives the key
 when omitted. Retry with unchanged source inputs and the same request ID.
 Changed inputs under the same request ID remain a conflict.
 
-## kontora bot-tool
+## kaban bot-tool
 
-An attached automation uses `kontora bot-tool [--request-id ID] OPERATION 'JSON-ARGUMENTS'`
+An attached automation uses `kaban bot-tool [--request-id ID] OPERATION 'JSON-ARGUMENTS'`
 with its execution credential. The daemon supplies the connection; the command
 has no shared-token or offline fallback. For example:
 
 ```sh
-kontora bot-tool memory.read '{}'
-kontora bot-tool question.submit '{"text":"Which report should I prioritize?"}'
+kaban bot-tool memory.read '{}'
+kaban bot-tool question.submit '{"text":"Which report should I prioritize?"}'
 ```
 
 Automation runs cannot write memory through bot tools. Only runs with an active
@@ -1347,27 +1347,27 @@ ID, the command prints one to standard error before sending. To retry within one
 execution, pass the original ID, operation, and exact JSON text, including spaces.
 If the outcome is uncertain, check the board first.
 
-## kontora automation delete
+## kaban automation delete
 
-`kontora automation delete REF --yes [flags]` deletes the definition and requests
+`kaban automation delete REF --yes [flags]` deletes the definition and requests
 termination of unfinished work. Historical runs and logs remain.
 `--yes` or `-f` is required before a deletion request. Accepts `--revision N`.
 JSON confirmation contains the resolved `id` and `deleted` status.
 
-## kontora automation pause
+## kaban automation pause
 
-`kontora automation pause REF [flags]` disables schedules and event triggers without
+`kaban automation pause REF [flags]` disables schedules and event triggers without
 cancelling accepted runs. Manual runs remain available while paused.
 Accepts `--revision N`.
 
-## kontora automation resume
+## kaban automation resume
 
-`kontora automation resume REF [flags]` enables schedules and event triggers without
+`kaban automation resume REF [flags]` enables schedules and event triggers without
 replaying missed slots or events. Accepts `--revision N`.
 
-## kontora automation run
+## kaban automation run
 
-`kontora automation run REF [flags]` requests a manual run, including while paused.
+`kaban automation run REF [flags]` requests a manual run, including while paused.
 Accepts `--request-id ID` and `--input-file FILE`. The file must contain one JSON
 value and be at most 64 KiB. Use `--input-file -` to read stdin.
 The response describes the accepted request, not proof of completion.
@@ -1379,85 +1379,85 @@ and the same input.
 An explicit `--request-id` requires the original full automation ID, never a key.
 A recreated key could otherwise launch a different definition.
 
-## kontora automation stop
+## kaban automation stop
 
-`kontora automation stop REF --run N [flags]` requests termination of an exact
+`kaban automation stop REF --run N [flags]` requests termination of an exact
 positive run number. It never switches to another current run.
 The returned `stopping` or `recovery_required` phase does not prove termination.
 Inspect the returned phase and outcome rather than assuming the run stopped.
 
-## kontora automation runs
+## kaban automation runs
 
-`kontora automation runs REF [flags]` reads one history page.
+`kaban automation runs REF [flags]` reads one history page.
 `--offset N` defaults to `0`; `--limit N` defaults to `20` and accepts `1` through `200`.
 Rows include number, trigger, phase, outcome, timestamps, result, exit codes, and
 nullable cost. New runs can shift later pages; pagination does not promise a snapshot.
 Use the original full ID to read retained history after deletion.
 
-## kontora automation logs
+## kaban automation logs
 
-`kontora automation logs REF --run N [flags]` reads composed logs for a positive
+`kaban automation logs REF --run N [flags]` reads composed logs for a positive
 run number. Human output includes timestamp, source, kind, and text.
 `--json` prints structured logs. `--raw` prints unchanged endpoint text without
 styling, paging, or status prose. `--raw` and `--json` are mutually exclusive.
 Raw logs are composed text, not original terminal capture.
 Use the original full ID for retained logs after deletion.
 
-## kontora automation preview
+## kaban automation preview
 
-`kontora automation preview --schedule VALUE [--timezone ZONE] [flags]` returns
+`kaban automation preview --schedule VALUE [--timezone ZONE] [flags]` returns
 the server's schedule description and four future occurrences using the daemon's
 clock. The timezone defaults to `UTC`. Preview does not change configuration and
 has no offline mode.
 
-## kontora automation terminal
+## kaban automation terminal
 
-`kontora automation terminal REF --run N [flags]` inspects server-resolved
+`kaban automation terminal REF --run N [flags]` inspects server-resolved
 terminal metadata for a positive run number. The server verifies terminal identity
 and eligibility. The command does not attach or construct a local tmux target.
 
-## kontora automation attach
+## kaban automation attach
 
-`kontora automation attach REF [--run N] [--rw] [flags]` attaches read-only to the
+`kaban automation attach REF [--run N] [--rw] [flags]` attaches read-only to the
 current run. `--run N` selects an exact positive run number without requiring a
 live definition. The server verifies the saved terminal identity and eligibility.
 Queued, completed, or unavailable runs have no attachable terminal.
 `--rw` enables input. There is no `--json` flag.
 Interactive: never run attachment from an agent.
 
-## kontora attach
+## kaban attach
 
-`kontora attach [--rw] TICKET_ID` — attach to the running ticket's terminal:
+`kaban attach [--rw] TICKET_ID` — attach to the running ticket's terminal:
 the tmux window locally, a WebSocket in remote mode. Read-only unless `--rw`.
 Interactive: it takes over the terminal, so never run it from an agent.
-For automations, `kontora attach AUTOMATION_ID` accepts a full ID and selects the
+For automations, `kaban attach AUTOMATION_ID` accepts a full ID and selects the
 current run through the daemon. `--operator-token TOKEN` defaults to
-`KONTORA_OPERATOR_TOKEN`. Use `kontora automation attach REF --run N` for an exact
+`KABAN_OPERATOR_TOKEN`. Use `kaban automation attach REF --run N` for an exact
 run or a configuration key.
 
-## kontora review
+## kaban review
 
-`kontora review TICKET_ID` — open the ticket's diff in Plannotator. The daemon
+`kaban review TICKET_ID` — open the ticket's diff in Plannotator. The daemon
 spawns the binary, so in remote mode the window opens on the daemon host. The
 ticket has to be in `human_review`.
 
-## kontora annotate
+## kaban annotate
 
-`kontora annotate TICKET_ID` — open the ticket's markdown in Plannotator, on
+`kaban annotate TICKET_ID` — open the ticket's markdown in Plannotator, on
 the daemon host in remote mode.
 
-## kontora phase-complete
+## kaban phase-complete
 
-`kontora phase-complete TICKET_ID --completed TEXT --next TEXT` — signal a
+`kaban phase-complete TICKET_ID --completed TEXT --next TEXT` — signal a
 boundary between two ticket phases from inside a checkpointing run. Agents call
 it, not people. It reads no config and talks to no daemon.
 
-Without `KONTORA_CHECKPOINT_FILE` in the environment it records nothing, says
+Without `KABAN_CHECKPOINT_FILE` in the environment it records nothing, says
 checkpoint compaction is off for the run, and exits 0.
 
-## kontora estimate-compaction
+## kaban estimate-compaction
 
-`kontora estimate-compaction [flags]` — project token savings from checkpoint
+`kaban estimate-compaction [flags]` — project token savings from checkpoint
 compaction by replaying completed pi session traces. Read-only, local only.
 
 - `--logs-dir PATH` — logs directory. Defaults to the config's `logs_dir`.
@@ -1465,16 +1465,16 @@ compaction by replaying completed pi session traces. Read-only, local only.
 - `--thresholds LIST` — comma-separated token thresholds.
 - `--top N` — sessions in the report. Defaults to 20.
 
-## kontora start
+## kaban start
 
-`kontora start [--address HOST] [--port PORT] [--pocket-id-config PATH]` runs
+`kaban start [--address HOST] [--port PORT] [--pocket-id-config PATH]` runs
 the daemon in the foreground. One instance per config directory; a second
 exits on the file lock. Local only, and it does not return.
 
 The daemon reads a `web.token` file reference only at startup. It skips the
-read if the web listener is disabled or `KONTORA_WEB_TOKEN` is nonblank after
+read if the web listener is disabled or `KABAN_WEB_TOKEN` is nonblank after
 trimming. Restart the daemon to apply a new token. See
-`kontora skills show config 'Web token file'` for the file requirements.
+`kaban skills show config 'Web token file'` for the file requirements.
 
 Set `pocket_id` in `config.yaml` to enable native Pocket ID browser sign-in.
 Use an absolute path or a path relative to the selected config directory.
@@ -1493,15 +1493,15 @@ can listen on a different port. Native sign-in cannot run with restricted
 authority mode or bb embedding (`web.bb_origin`). Omit both `pocket_id` and
 `--pocket-id-config` to keep legacy shared-token access or an existing OAuth2
 Proxy deployment. See
-[Native Pocket ID setup](https://worksonmyai.github.io/kontora/remote/#sign-in-with-pocket-id).
+[Native Pocket ID setup](https://kewtree1408.github.io/kaban/remote/#sign-in-with-pocket-id).
 
-## kontora setup
+## kaban setup
 
-`kontora setup [--agent | --recipe NAME]` — all setup modes are local-only.
+`kaban setup [--agent | --recipe NAME]` — all setup modes are local-only.
 Plain `setup` runs the interactive wizard to write a fresh config.
 `setup --agent` prints the setup brief without writing a config.
 
-Use `kontora setup --recipe NAME` to print only the named YAML fragment. Choose
+Use `kaban setup --recipe NAME` to print only the named YAML fragment. Choose
 `implement-review`, `plan-only`, or the opt-in graph `implement-test-review`.
 Preview needs no terminal and does not read or change the config, create tickets,
 or start work. Do not combine it with `--agent` or `--config`.
@@ -1512,25 +1512,25 @@ existing entries. Rename collisions and update references to renamed stages. For
 `implement-test-review`, replace the `tests` node's `exit 2` and the repair
 prompt's `YOUR_TEST_COMMAND` with the same trusted test command. Use `0` for
 pass, `1` only for repairable test failures, and another nonzero exit for other
-failures. Keep one YAML document and run `kontora doctor` after the merge.
+failures. Keep one YAML document and run `kaban doctor` after the merge.
 
 Select a recipe explicitly on a draft, for example
-`kontora new --status open --pipeline implement-test-review "TITLE"`.
+`kaban new --status open --pipeline implement-test-review "TITLE"`.
 Run the example from the target repository's main checkout or pass `--path`.
 Use `--pipeline plan-only` for a plan without implementation. If you renamed a
 pipeline, select it by its new name.
 
-## kontora workflow-simulate
+## kaban workflow-simulate
 
-`kontora workflow-simulate --recipe implement-test-review --scenario scenario.json`
+`kaban workflow-simulate --recipe implement-test-review --scenario scenario.json`
 
-`kontora workflow-simulate --config /path/to/config.yaml --pipeline NAME --preflight`
+`kaban workflow-simulate --config /path/to/config.yaml --pipeline NAME --preflight`
 
 Choose one source (the built-in graph recipe or an explicit config and graph
 pipeline) and one mode (`--scenario FILE` or `--preflight`). The command is
-read-only and offline, ignoring `KONTORA_URL`. It never runs checks, condition
+read-only and offline, ignoring `KABAN_URL`. It never runs checks, condition
 commands, hooks, Git, or agents. It never opens a ticket store or makes worktrees or logs.
-With `--config`, Kontora runs the top-level Lua code in each configured plugin
+With `--config`, Kaban runs the top-level Lua code in each configured plugin
 to obtain its descriptor. It does not invoke plugin callbacks.
 
 A scenario is a JSON array. Each event names an executable node, command condition,
@@ -1564,9 +1564,9 @@ and inconclusive exploration (more than 4,096 interpreter steps needed) exit
 nonzero. Preflight does not test real execution, suspension, or release authority.
 See the `pipelines` skill for a starter scenario.
 
-## kontora doctor
+## kaban doctor
 
-`kontora doctor` checks the config, `git`, `tmux`, agent binaries, project
+`kaban doctor` checks the config, `git`, `tmux`, agent binaries, project
 repositories, Plannotator, plugin descriptors, and the web port. It also reports
 plugin reload errors if the local daemon's web API is available. Exits non-zero
 when a hard prerequisite fails. Missing directories and an occupied port are
@@ -1577,13 +1577,13 @@ lets plugin callbacks run local commands and make HTTP requests. Temporary
 `k.state` keeps plugin state separate from the daemon's state. It does not
 isolate other effects.
 
-## kontora plugin
+## kaban plugin
 
-`kontora plugin list` prints live plugin status, errors, and counters as JSON.
+`kaban plugin list` prints live plugin status, errors, and counters as JSON.
 It includes unconfigured bundled plugins. If `status` is `error`, read
 `last_error`. The daemon can still be serving the previous runtime.
 
-`kontora plugin reload NAME` asks the daemon to reload its config and all
+`kaban plugin reload NAME` asks the daemon to reload its config and all
 configured scripts. Both commands require a reachable daemon web API and
 accept `--url` and `--token`. `NAME` must be known to the daemon. A CLI-only
 `not_configured` entry does not qualify. If reload times out, check `plugin list`
@@ -1593,10 +1593,10 @@ The other subcommands run locally:
 
 | Command | What it does |
 |---------|--------------|
-| `kontora plugin describe NAME\|PATH` | Print the Lua descriptor as JSON. |
-| `kontora plugin check PATH` | Check the script and descriptor. Warn if `min_poll` is below 10 seconds. |
-| `kontora plugin call NAME\|PATH METHOD` | Run `probe`, `action`, `deliver`, or `doctor`. Add `--fixture FILE` to run offline. `event` requires `--fixture`. |
-| `kontora plugin new [--wait\|--channel\|--action] PATH` | Write a starter `.lua` file. Defaults to a wait plugin. Refuses an existing file. |
+| `kaban plugin describe NAME\|PATH` | Print the Lua descriptor as JSON. |
+| `kaban plugin check PATH` | Check the script and descriptor. Warn if `min_poll` is below 10 seconds. |
+| `kaban plugin call NAME\|PATH METHOD` | Run `probe`, `action`, `deliver`, or `doctor`. Add `--fixture FILE` to run offline. `event` requires `--fixture`. |
+| `kaban plugin new [--wait\|--channel\|--action] PATH` | Write a starter `.lua` file. Defaults to a wait plugin. Refuses an existing file. |
 
 For `describe` and `call`, use a configured name, a bundled name, or a script
 path. A configured name takes priority over a file with the same name. Use
@@ -1608,7 +1608,7 @@ and HTTP. State is temporary unless you pass `--state-dir PATH`.
 With `--fixture FILE`, use a `.lua` file or an embedded plugin name. The call
 ignores config and uses scripted hosts. Do not pass `--config`, `--input`,
 `--state-dir`, `--with`, or `--plugin-with`. See
-`kontora skills show plugins 'Test a callback offline'`.
+`kaban skills show plugins 'Test a callback offline'`.
 
 For an ordinary `call`, `--plugin-with JSON` replaces the configured plugin-level settings.
 Descriptor defaults still apply. Use `--with JSON` for wait, action, or channel settings.
@@ -1628,27 +1628,27 @@ A `fail` row from `plugin call ... doctor` is a result, not a call error.
 Lua `print` and `k.log` output go to stderr.
 
 ```sh
-kontora plugin new --action ./example-action.lua
-kontora plugin check ./example-action.lua
-kontora plugin call ./example-action.lua action
+kaban plugin new --action ./example-action.lua
+kaban plugin check ./example-action.lua
+kaban plugin call ./example-action.lua action
 ```
 
-See `kontora skills show plugins` for setup, local authoring examples, and links
+See `kaban skills show plugins` for setup, local authoring examples, and links
 to the script API.
 
-## kontora config
+## kaban config
 
-In local mode, `kontora config` reads the saved configuration and applies
+In local mode, `kaban config` reads the saved configuration and applies
 defaults. It masks literal `web.token` values and shows file references without
 resolving them. In remote mode it lists the daemon's pipelines, agents and custom
 statuses.
 
-`kontora config get KEY` reads one setting from the running daemon and prints
-one JSON scalar. Use `--url` or `KONTORA_URL` to select a remote daemon. If it
-requires a token, use `--token` or `KONTORA_TOKEN`. Without a URL, the CLI reads
+`kaban config get KEY` reads one setting from the running daemon and prints
+one JSON scalar. Use `--url` or `KABAN_URL` to select a remote daemon. If it
+requires a token, use `--token` or `KABAN_TOKEN`. Without a URL, the CLI reads
 connection details from `--config` or the default config path. It checks that
 the daemon serves the board from `tickets_dir`, after applying the first nonblank
-override from `KONTORA_TICKETS_DIR` or `TICKETS_DIR`, in that order. The command
+override from `KABAN_TICKETS_DIR` or `TICKETS_DIR`, in that order. The command
 never falls back to saved YAML values.
 
 | Key | Running value |
@@ -1662,53 +1662,53 @@ The assistant settings require a configured chat agent. If the key is unknown,
 the value is unavailable, or the request fails, the command exits nonzero and
 prints no value.
 
-`kontora config edit` opens the config in `$EDITOR`. Use it to change a web
+`kaban config edit` opens the config in `$EDITOR`. Use it to change a web
 token file reference, which is read-only in guided Settings. In local mode, the
 editor saves directly to disk. The daemon validates the saved config on reload
 or startup. In remote mode, the CLI validates the draft before upload. This
 checks the token file path's form without opening the file. The command is
 interactive and classified as a change. Do not run it from an agent.
 
-## kontora skills
+## kaban skills
 
-`kontora skills list` — print the reference topics, one line each.
-`kontora skills list TOPIC` — print that topic's section headings.
-`kontora skills show TOPIC` — print the whole topic as markdown.
-`kontora skills show TOPIC SECTION` — print one section.
+`kaban skills list` — print the reference topics, one line each.
+`kaban skills list TOPIC` — print that topic's section headings.
+`kaban skills show TOPIC` — print the whole topic as markdown.
+`kaban skills show TOPIC SECTION` — print one section.
 
 SECTION matches a heading exactly first, then as a unique case-insensitive
-substring, so `kontora skills show cli "kontora new"` prints `## kontora new`.
+substring, so `kaban skills show cli "kaban new"` prints `## kaban new`.
 An ambiguous match prints the candidates and exits 1; so does an unknown topic.
-A bare `new` is ambiguous because it also matches `kontora automation new`.
+A bare `new` is ambiguous because it also matches `kaban automation new`.
 
 Reads neither config nor ticket store, so it works in remote mode and before
-`kontora setup`.
+`kaban setup`.
 
-## kontora fmt
+## kaban fmt
 
-`kontora fmt` — read Claude stream-json on stdin and print it as readable text.
+`kaban fmt` — read Claude stream-json on stdin and print it as readable text.
 Takes no flags and talks to nothing.
 
-## kontora completion
+## kaban completion
 
-`kontora completion <bash|fish|zsh>` prints a script that suggests commands,
-flags, and ticket IDs. Kontora reads ticket records from the selected local
+`kaban completion <bash|fish|zsh>` prints a script that suggests commands,
+flags, and ticket IDs. Kaban reads ticket records from the selected local
 store or remote daemon. Suggestions include closed tickets. In local mode,
 the last `--config` and `--tickets-dir` values select the store. In remote
-mode, completion uses `KONTORA_URL` and `KONTORA_TOKEN` from the environment.
+mode, completion uses `KABAN_URL` and `KABAN_TOKEN` from the environment.
 If you pass `--url` or `--token`, even with an empty value, completion skips
 the ticket lookup.
 
-## kontora version
+## kaban version
 
-`kontora version` — print the version.
+`kaban version` — print the version.
 
-## kontora help
+## kaban help
 
-`kontora help` — print the command list. `kontora <verb> -h` prints that verb's
+`kaban help` — print the command list. `kaban <verb> -h` prints that verb's
 synopsis, description, flags and section name in this topic, and exits without
-doing anything. Put `-h` right after the verb: `kontora note kon-1 -h` fails
-because `-h` comes after the ticket ID. Use `kontora note -h`, without a ticket
+doing anything. Put `-h` right after the verb: `kaban note kon-1 -h` fails
+because `-h` comes after the ticket ID. Use `kaban note -h`, without a ticket
 ID.
 
 ## Compatibility
@@ -1718,6 +1718,6 @@ ID.
   local-delivery rules in Epic supervision. Do not restart live epics or migrate ticket state during the upgrade.
 - Command conditions: Older versions reject `command` on `condition` nodes.
   Upgrade the daemon and every CLI that reads the config before adding them.
-- Durable waits: See `kontora skills show pipelines Compatibility` for result v3 and graph-state v2.
-- Notification defaults and Off: See `kontora skills show config Compatibility`.
-- Epic activation: See `kontora skills show tickets Compatibility`.
+- Durable waits: See `kaban skills show pipelines Compatibility` for result v3 and graph-state v2.
+- Notification defaults and Off: See `kaban skills show config Compatibility`.
+- Epic activation: See `kaban skills show tickets Compatibility`.

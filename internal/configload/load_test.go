@@ -11,10 +11,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/plugin/catalog"
-	"github.com/worksonmyai/kontora/internal/plugin/lua"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/plugin/catalog"
+	"github.com/kewtree1408/kaban/internal/plugin/lua"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 )
 
 const draft = `
@@ -69,7 +69,7 @@ func TestLoadDaemonConnection(t *testing.T) {
 	t.Setenv(config.TicketsDirEnvVar, "")
 	t.Setenv(config.LegacyTicketsDirEnvVar, "/legacy-board")
 	t.Setenv(config.ServerTokenEnvVar, "server-only")
-	t.Setenv("KONTORA_TOKEN", "remote-only")
+	t.Setenv("KABAN_TOKEN", "remote-only")
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	_, err := LoadDaemonConnection(path)
 	require.ErrorIs(t, err, config.ErrNotFound)
@@ -148,7 +148,7 @@ func TestLoadDaemonConnectionDefaultsAndValidation(t *testing.T) {
 	}
 }
 
-const validScript = `return require("kontora").plugin {name = "ci", version = "1"}`
+const validScript = `return require("kaban").plugin {name = "ci", version = "1"}`
 
 func TestLoadScripts(t *testing.T) {
 	for _, tc := range []struct{ name, entry, script, wantErr string }{
@@ -192,7 +192,7 @@ func TestLoadScripts(t *testing.T) {
 	}
 }
 
-const stateScript = `local k = require('kontora')
+const stateScript = `local k = require('kaban')
 return k.plugin {name = 'ci', waits = {{
 	mode = 'test', ports = {'pass'}, default_poll = '1s', min_poll = '1s',
 	probe = function(input)
@@ -272,7 +272,7 @@ func TestWatchScriptPaths(t *testing.T) {
 	for _, tc := range []struct{ name, script, wantErr string }{
 		{"before any script access", validScript, ""},
 		{"script fails to load", "local =", "syntax error"},
-		{"descriptor fails config validation", `return require('kontora').plugin {
+		{"descriptor fails config validation", `return require('kaban').plugin {
 			name = 'ci', version = '1', settings = {{name = 'token', type = 'string', required = true, default = 'unused'}}
 		}`, `plugin "first": with.token is required`},
 	} {

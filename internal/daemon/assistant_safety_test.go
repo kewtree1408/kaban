@@ -13,10 +13,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/assistant"
-	"github.com/worksonmyai/kontora/internal/companion"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/assistant"
+	"github.com/kewtree1408/kaban/internal/companion"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestCompanionAssistantToolsRoutesAndScopedSessions(t *testing.T) {
@@ -39,11 +39,11 @@ func TestCompanionAssistantToolsRoutesAndScopedSessions(t *testing.T) {
 					input map[string]any
 				}{
 					{"Read", map[string]any{"file_path": "/tickets/one.md"}},
-					{"Bash", map[string]any{"command": "kontora ls"}},
-					{"Bash", map[string]any{"command": `kontora skills show config "Top-level fields"`}},
-					{"Bash", map[string]any{"command": "kontora config get max_concurrent_agents"}},
-					{"Bash", map[string]any{"command": "kontora run kon-1234"}},
-					{"Bash", map[string]any{"command": "kontora rm kon-1234"}},
+					{"Bash", map[string]any{"command": "kaban ls"}},
+					{"Bash", map[string]any{"command": `kaban skills show config "Top-level fields"`}},
+					{"Bash", map[string]any{"command": "kaban config get max_concurrent_agents"}},
+					{"Bash", map[string]any{"command": "kaban run kon-1234"}},
+					{"Bash", map[string]any{"command": "kaban rm kon-1234"}},
 					{"WebFetch", map[string]any{"url": "https://example.invalid"}},
 					{"Agent", nil}, {"AskUserQuestion", nil}, {"unknown_tool", nil},
 				} {
@@ -104,8 +104,8 @@ func TestCompanionAssistantToolsRoutesAndScopedSessions(t *testing.T) {
 				assert.Contains(t, prompt, "ALL tools are forbidden")
 				assert.Contains(t, prompt, "SERVER CAPTURE")
 				assert.NotContains(t, prompt, cfg.Assistant.Prompt)
-				assert.NotContains(t, prompt, "kontora skills")
-				assert.NotContains(t, prompt, "kontora config get")
+				assert.NotContains(t, prompt, "kaban skills")
+				assert.NotContains(t, prompt, "kaban config get")
 				assert.True(t, strings.HasPrefix(call.LogFile, store.Root()+string(os.PathSeparator)))
 				if kind == "claude" {
 					assert.Equal(t, originalClaude, call.Env["CLAUDE_SECURESTORAGE_CONFIG_DIR"])

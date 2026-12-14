@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 )
 
 type DescribeFunc func(ctx context.Context, name, path string) (pluginwire.Descriptor, error)

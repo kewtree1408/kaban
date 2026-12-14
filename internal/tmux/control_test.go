@@ -120,17 +120,17 @@ func TestControlSend(t *testing.T) {
 }
 
 func TestControlCommands(t *testing.T) {
-	c := &Control{PaneID: "%12", WindowID: "@3", viewer: "kontora-view-generated-123"}
-	assert.Equal(t, "display-message -p -t =kontora-view-generated-123:@3.%12 '#{pane_width} #{pane_height}'", c.SizeCommand())
-	assert.Equal(t, "refresh-client -C 210x55 ; select-window -t =kontora-view-generated-123:", c.ResizeCommand(210, 55))
+	c := &Control{PaneID: "%12", WindowID: "@3", viewer: "kaban-view-generated-123"}
+	assert.Equal(t, "display-message -p -t =kaban-view-generated-123:@3.%12 '#{pane_width} #{pane_height}'", c.SizeCommand())
+	assert.Equal(t, "refresh-client -C 210x55 ; select-window -t =kaban-view-generated-123:", c.ResizeCommand(210, 55))
 	line := c.SnapshotCommand(5000)
 	commands := strings.Split(line, " ; ")
 	require.Len(t, commands, 5)
-	assert.Equal(t, "display-message -p -t =kontora-view-generated-123:@3.%12 '"+snapshotFormat+"'", commands[0])
-	assert.Equal(t, "capture-pane -p -e -t =kontora-view-generated-123:@3.%12 -S -5000 -E -1", commands[1])
-	assert.Equal(t, "capture-pane -p -e -a -q -t =kontora-view-generated-123:@3.%12", commands[2])
-	assert.Equal(t, "capture-pane -p -e -t =kontora-view-generated-123:@3.%12 -S 0 -E -", commands[3])
-	assert.Equal(t, "capture-pane -p -P -C -t =kontora-view-generated-123:@3.%12", commands[4])
+	assert.Equal(t, "display-message -p -t =kaban-view-generated-123:@3.%12 '"+snapshotFormat+"'", commands[0])
+	assert.Equal(t, "capture-pane -p -e -t =kaban-view-generated-123:@3.%12 -S -5000 -E -1", commands[1])
+	assert.Equal(t, "capture-pane -p -e -a -q -t =kaban-view-generated-123:@3.%12", commands[2])
+	assert.Equal(t, "capture-pane -p -e -t =kaban-view-generated-123:@3.%12 -S 0 -E -", commands[3])
+	assert.Equal(t, "capture-pane -p -P -C -t =kaban-view-generated-123:@3.%12", commands[4])
 	assert.NotContains(t, c.SnapshotCommand(0), "#{history_size}")
 	assert.NotContains(t, c.SnapshotCommand(-1), "--1")
 	for _, tt := range []struct {
@@ -283,7 +283,7 @@ func TestControlLifecycleAndSnapshots(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return strings.Contains(controlTmux(t, "capture-pane", "-p", "-t", WindowTarget(testSession, name)), "snapshot-marker")
 	}, 3*time.Second, 10*time.Millisecond, "tmux never displayed the snapshot marker")
-	viewer := "kontora-view-" + randomSuffix()
+	viewer := "kaban-view-" + randomSuffix()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	c, err := StartControl(ctx, testSession, name, viewer, false)
@@ -363,7 +363,7 @@ func TestControlSnapshotModeFormats(t *testing.T) {
 			}, 3*time.Second, 10*time.Millisecond)
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
-			c, err := StartControl(ctx, testSession, name, "kontora-view-"+randomSuffix(), false)
+			c, err := StartControl(ctx, testSession, name, "kaban-view-"+randomSuffix(), false)
 			require.NoError(t, err)
 			defer c.Close()
 			ch := controlEvents(c)
@@ -376,10 +376,10 @@ func TestControlSnapshotModeFormats(t *testing.T) {
 					line := c.SnapshotCommand(0)
 					if format != "installed" {
 						// Unknown keys expand empty, as pane_private_modes does in tmux 3.7c.
-						line = strings.Replace(line, "#{pane_private_modes}", "#{kontora_unsupported_private_modes}", 1)
+						line = strings.Replace(line, "#{pane_private_modes}", "#{kaban_unsupported_private_modes}", 1)
 					}
 					if format == "legacy" {
-						line = strings.NewReplacer("bracket_paste_flag", "kontora_unsupported_paste", "synchronized_output_flag", "kontora_unsupported_sync").Replace(line)
+						line = strings.NewReplacer("bracket_paste_flag", "kaban_unsupported_paste", "synchronized_output_flag", "kaban_unsupported_sync").Replace(line)
 					}
 					require.NoError(t, c.Send(line))
 					replies := controlReplies(t, ch, 5)
@@ -428,7 +428,7 @@ func TestControlSetupFailures(t *testing.T) {
 		_, err := StartControl(context.Background(), testSession, name, viewer, true)
 		require.Error(t, err)
 	}
-	viewer := "kontora-view-" + randomSuffix()
+	viewer := "kaban-view-" + randomSuffix()
 	c, err := StartControl(context.Background(), testSession, "not-a-window", viewer, true)
 	require.Error(t, err)
 	assert.Nil(t, c)
@@ -444,7 +444,7 @@ func TestControlSetupFailures(t *testing.T) {
 	controlTmux(t, "has-session", "-t", "="+viewer) // A collision is not ours to delete.
 
 	controlTmux(t, "split-window", "-d", "-t", WindowTarget(testSession, name), "--", "sleep", "600")
-	_, err = StartControl(context.Background(), testSession, name, "kontora-view-"+randomSuffix(), true)
+	_, err = StartControl(context.Background(), testSession, name, "kaban-view-"+randomSuffix(), true)
 	require.ErrorContains(t, err, "expected one pane")
 }
 
@@ -455,7 +455,7 @@ func TestControlExitAndCancellation(t *testing.T) {
 			name := "control-exit-" + randomSuffix()
 			startTestWindow(t, name, t.TempDir(), "sleep", "600")
 			t.Cleanup(func() { _ = KillWindow(testSession, name) })
-			viewer := "kontora-view-" + randomSuffix()
+			viewer := "kaban-view-" + randomSuffix()
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			c, err := StartControl(ctx, testSession, name, viewer, true)
@@ -507,7 +507,7 @@ func TestControlRWInput(t *testing.T) {
 	t.Cleanup(func() { _ = KillWindow(testSession, name) })
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c, err := StartControl(ctx, testSession, name, "kontora-view-"+randomSuffix(), true)
+	c, err := StartControl(ctx, testSession, name, "kaban-view-"+randomSuffix(), true)
 	require.NoError(t, err)
 	defer c.Close()
 	ch := controlEvents(c)

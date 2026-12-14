@@ -110,9 +110,9 @@ func assertStoppedOrUncertain(t *testing.T, result Result, err error) {
 }
 
 func TestRunEnv(t *testing.T) {
-	t.Setenv("KONTORA_INHERITED", "parent")
-	t.Setenv("KONTORA_OVERRIDE", "old")
-	t.Setenv("KONTORA_TEST_VAR", "")
+	t.Setenv("KABAN_INHERITED", "parent")
+	t.Setenv("KABAN_OVERRIDE", "old")
+	t.Setenv("KABAN_TEST_VAR", "")
 	for _, tt := range []struct {
 		name    string
 		env     []string
@@ -120,8 +120,8 @@ func TestRunEnv(t *testing.T) {
 		want    string
 	}{
 		{name: "inherit", want: "parent|old|"},
-		{name: "append and override", env: []string{"KONTORA_OVERRIDE=new", "KONTORA_TEST_VAR=hello"}, want: "parent|new|hello"},
-		{name: "replace", replace: true, env: []string{"KONTORA_TEST_VAR=hello"}, want: "||hello"},
+		{name: "append and override", env: []string{"KABAN_OVERRIDE=new", "KABAN_TEST_VAR=hello"}, want: "parent|new|hello"},
+		{name: "replace", replace: true, env: []string{"KABAN_TEST_VAR=hello"}, want: "||hello"},
 		{name: "replace with nil", replace: true, want: "||"},
 		{name: "replace with empty", replace: true, env: []string{}, want: "||"},
 	} {
@@ -129,7 +129,7 @@ func TestRunEnv(t *testing.T) {
 			var buf bytes.Buffer
 			result, err := Run(context.Background(), RunParams{
 				Binary:     "/bin/sh",
-				Args:       []string{"-c", `printf '%s|%s|%s' "$KONTORA_INHERITED" "$KONTORA_OVERRIDE" "$KONTORA_TEST_VAR"`},
+				Args:       []string{"-c", `printf '%s|%s|%s' "$KABAN_INHERITED" "$KABAN_OVERRIDE" "$KABAN_TEST_VAR"`},
 				Stdout:     &buf,
 				Env:        tt.env,
 				ReplaceEnv: tt.replace,

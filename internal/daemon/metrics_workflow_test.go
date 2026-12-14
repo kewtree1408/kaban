@@ -8,10 +8,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/metrics"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/metrics"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 func TestMetricsBugHuntM2GraphInterruptedRuns(t *testing.T) {
@@ -66,8 +66,8 @@ func TestMetricsBugHuntM2GraphInterruptedRuns(t *testing.T) {
 			measured := collect()
 			requireWorkflowRunMetrics(t, measured, map[string]int64{tc.outcome: 1},
 				map[string]int64{"implement": 1}, map[string]int64{"agent1": 1})
-			require.Equal(t, float64(2), histogramPoint(t, measured["kontora.stage.duration"]).Sum)
-			require.NotContains(t, measured, "kontora.stage.transitions")
+			require.Equal(t, float64(2), histogramPoint(t, measured["kaban.stage.duration"]).Sum)
+			require.NotContains(t, measured, "kaban.stage.transitions")
 		})
 	}
 }

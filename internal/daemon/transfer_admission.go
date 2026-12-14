@@ -3,8 +3,8 @@ package daemon
 import (
 	"fmt"
 
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
 )
 
 // Callers hold d.mu. Pending destinations are not ordinary tickets until recovery commits them.

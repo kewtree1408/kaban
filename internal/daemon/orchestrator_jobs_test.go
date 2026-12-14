@@ -11,8 +11,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/orchestrator"
-	"github.com/worksonmyai/kontora/internal/process"
+	"github.com/kewtree1408/kaban/internal/orchestrator"
+	"github.com/kewtree1408/kaban/internal/process"
 )
 
 func TestManagedExecution(t *testing.T) {
@@ -45,7 +45,7 @@ func TestManagedExecution(t *testing.T) {
 			command := frozenCommand{Binary: "worker", Directory: t.TempDir(), Args: []string{"frozen"}}
 			if tc.secretEnvironment {
 				execution.operatorSecretKeys = []string{"OPERATOR_ALIAS"}
-				command.Environment = map[string]string{"KONTORA_TOKEN": "shared-secret", "OPERATOR_ALIAS": "operator-secret", "SAFE": "value"}
+				command.Environment = map[string]string{"KABAN_TOKEN": "shared-secret", "OPERATOR_ALIAS": "operator-secret", "SAFE": "value"}
 			}
 			recipe, err := execution.freeze("worker-"+string(tc.kind), time.Minute, command)
 			require.NoError(t, err)

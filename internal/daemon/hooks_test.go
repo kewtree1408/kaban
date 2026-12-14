@@ -13,15 +13,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 // appendHook returns a hook that appends line to the file at path. The line is
-// double-quoted so that a KONTORA_* reference in it expands.
+// double-quoted so that a KABAN_* reference in it expands.
 func appendHook(name, path, line string) config.Hook {
 	return config.Hook{Name: name, Run: fmt.Sprintf(`printf '%%s\n' "%s" >> %s`, line, path)}
 }
@@ -69,10 +69,10 @@ func TestHooksLifecycleOrder(t *testing.T) {
 	h.cfg.Hooks = config.Hooks{
 		config.HookWorktreeCreated: {config.Hook{
 			Name: "setup",
-			Run:  fmt.Sprintf(`printf '%%s\n' "$KONTORA_EVENT" >> %s; pwd > %s`, orderLog, cwdFile),
+			Run:  fmt.Sprintf(`printf '%%s\n' "$KABAN_EVENT" >> %s; pwd > %s`, orderLog, cwdFile),
 		}},
-		config.HookStageStart: {appendHook("before", orderLog, "$KONTORA_EVENT")},
-		config.HookStageEnd:   {appendHook("after", orderLog, "$KONTORA_EVENT")},
+		config.HookStageStart: {appendHook("before", orderLog, "$KABAN_EVENT")},
+		config.HookStageEnd:   {appendHook("after", orderLog, "$KABAN_EVENT")},
 	}
 	h.cfg.Agents["agent1"] = config.Agent{Binary: writeScript(t, fmt.Sprintf("echo agent >> %s\n", orderLog))}
 
@@ -97,7 +97,7 @@ func TestHooksLifecycleEvents(t *testing.T) {
 	h := newHarness(t)
 	h.cfg.AutoPickUp = new(false)
 	orderLog := filepath.Join(t.TempDir(), "lifecycle.log")
-	line := `$KONTORA_EVENT|$KONTORA_TICKET_ID|$KONTORA_FROM_STATUS|$KONTORA_TO_STATUS|$(pwd -P)|$KONTORA_WORKTREE`
+	line := `$KABAN_EVENT|$KABAN_TICKET_ID|$KABAN_FROM_STATUS|$KABAN_TO_STATUS|$(pwd -P)|$KABAN_WORKTREE`
 	h.cfg.Hooks = config.Hooks{
 		config.HookTicketCreated: {appendHook("created", orderLog, line)},
 		config.HookStatusChanged: {
@@ -106,7 +106,7 @@ func TestHooksLifecycleEvents(t *testing.T) {
 		},
 	}
 	h.cfg.Projects = map[string]config.Project{"repo": {Path: h.repoDir, Hooks: config.Hooks{
-		config.HookStatusChanged:   {appendHook("project", orderLog, `project|$KONTORA_PROJECT|$KONTORA_TICKET_ID`)},
+		config.HookStatusChanged:   {appendHook("project", orderLog, `project|$KABAN_PROJECT|$KABAN_TICKET_ID`)},
 		config.HookWorktreeRemoved: {appendHook("removed", orderLog, line)},
 	}}}
 	h.writeTicket("tst-seeded.md", h.taskMD("tst-seeded", "todo", "one-stage"))
@@ -165,9 +165,9 @@ func TestHooksSimpleTicketLifecycle(t *testing.T) {
 	orderLog := filepath.Join(t.TempDir(), "order.log")
 
 	h.cfg.Hooks = config.Hooks{
-		config.HookWorktreeCreated: {appendHook("created", orderLog, "$KONTORA_EVENT $KONTORA_STAGE")},
-		config.HookStageStart:      {appendHook("before", orderLog, "$KONTORA_EVENT $KONTORA_STAGE")},
-		config.HookStageEnd:        {appendHook("after", orderLog, "$KONTORA_EVENT ${KONTORA_EXIT_CODE}")},
+		config.HookWorktreeCreated: {appendHook("created", orderLog, "$KABAN_EVENT $KABAN_STAGE")},
+		config.HookStageStart:      {appendHook("before", orderLog, "$KABAN_EVENT $KABAN_STAGE")},
+		config.HookStageEnd:        {appendHook("after", orderLog, "$KABAN_EVENT ${KABAN_EXIT_CODE}")},
 	}
 
 	d := h.newDaemon(h.cfg)
@@ -184,7 +184,7 @@ func TestHooksSimpleTicketLifecycle(t *testing.T) {
 	}, waitForLines(t, orderLog, 3))
 }
 
-// TestHooksEnvironment pins the KONTORA_* set, the inherited environment, and
+// TestHooksEnvironment pins the KABAN_* set, the inherited environment, and
 // the log every hook's output is appended to.
 func TestHooksEnvironment(t *testing.T) {
 	t.Setenv("PARENT_SENTINEL", "present")
@@ -196,9 +196,9 @@ func TestHooksEnvironment(t *testing.T) {
 	h.cfg.Hooks = config.Hooks{
 		config.HookWorktreeCreated: {config.Hook{
 			Name: "context",
-			Run: fmt.Sprintf(`pwd > %s && printf '%%s\n' "$KONTORA_EVENT" "$KONTORA_TICKET_ID" `+
-				`"$KONTORA_TICKET_FILE" "$KONTORA_WORKTREE" "$KONTORA_REPO_PATH" "$KONTORA_BRANCH" `+
-				`"$KONTORA_STAGE" "$KONTORA_AGENT" "$KONTORA_PROJECT" "$PARENT_SENTINEL" >> %s && echo hook-output`,
+			Run: fmt.Sprintf(`pwd > %s && printf '%%s\n' "$KABAN_EVENT" "$KABAN_TICKET_ID" `+
+				`"$KABAN_TICKET_FILE" "$KABAN_WORKTREE" "$KABAN_REPO_PATH" "$KABAN_BRANCH" `+
+				`"$KABAN_STAGE" "$KABAN_AGENT" "$KABAN_PROJECT" "$PARENT_SENTINEL" >> %s && echo hook-output`,
 				ctxFile, ctxFile),
 		}},
 	}
@@ -406,14 +406,14 @@ func TestHooksWorktreeReuseAndAnnotation(t *testing.T) {
 	codeFile := filepath.Join(dir, "codes.log")
 
 	h.cfg.Hooks = config.Hooks{
-		config.HookWorktreeCreated: {appendHook("created", eventLog, "$KONTORA_EVENT")},
+		config.HookWorktreeCreated: {appendHook("created", eventLog, "$KABAN_EVENT")},
 		config.HookStageStart: {
-			appendHook("before", eventLog, "$KONTORA_EVENT $KONTORA_STAGE"),
-			appendHook("code", codeFile, "start=${KONTORA_EXIT_CODE-unset}"),
+			appendHook("before", eventLog, "$KABAN_EVENT $KABAN_STAGE"),
+			appendHook("code", codeFile, "start=${KABAN_EXIT_CODE-unset}"),
 		},
 		config.HookStageEnd: {
-			appendHook("after", eventLog, "$KONTORA_EVENT $KONTORA_STAGE"),
-			appendHook("code", codeFile, "end=${KONTORA_EXIT_CODE-unset}"),
+			appendHook("after", eventLog, "$KABAN_EVENT $KABAN_STAGE"),
+			appendHook("code", codeFile, "end=${KABAN_EXIT_CODE-unset}"),
 		},
 	}
 
@@ -466,7 +466,7 @@ func TestHooksStageEndExitCode(t *testing.T) {
 	codeFile := filepath.Join(t.TempDir(), "code.txt")
 
 	h.cfg.Hooks = config.Hooks{config.HookStageEnd: {
-		appendHook("record", codeFile, "$KONTORA_EXIT_CODE"),
+		appendHook("record", codeFile, "$KABAN_EXIT_CODE"),
 		{Name: "bootstrap", Run: "exit 1", OnFailure: config.HookOnFailurePause},
 	}}
 	h.cfg.Agents["agent1"] = config.Agent{Binary: writeScript(t, "exit 3\n")}
@@ -541,8 +541,8 @@ func TestHooksStageEndPairsAFailedRun(t *testing.T) {
 	eventLog := filepath.Join(t.TempDir(), "events.log")
 
 	h.cfg.Hooks = config.Hooks{
-		config.HookStageStart: {appendHook("before", eventLog, "$KONTORA_EVENT")},
-		config.HookStageEnd:   {appendHook("after", eventLog, "$KONTORA_EVENT ${KONTORA_EXIT_CODE}")},
+		config.HookStageStart: {appendHook("before", eventLog, "$KABAN_EVENT")},
+		config.HookStageEnd:   {appendHook("after", eventLog, "$KABAN_EVENT ${KABAN_EXIT_CODE}")},
 	}
 	h.cfg.Agents["agent1"] = config.Agent{
 		Binary:          writeScript(t, "echo 'Error: quota exceeded for today'\n"),
@@ -560,14 +560,14 @@ func TestHooksStageEndPairsAFailedRun(t *testing.T) {
 }
 
 // TestHooksStageEndTicketEdit covers the window the post-run hooks open: one of
-// them holds KONTORA_TICKET_FILE and writes the file the daemon is about to
+// them holds KABAN_TICKET_FILE and writes the file the daemon is about to
 // write back, so the daemon reads it again after the hooks have finished.
 func TestHooksStageEndTicketEdit(t *testing.T) {
 	h := newHarness(t)
 
 	h.cfg.Hooks = config.Hooks{config.HookStageEnd: {config.Hook{
 		Name: "annotate",
-		Run:  `printf '\nhook-edit\n' >> "$KONTORA_TICKET_FILE"`,
+		Run:  `printf '\nhook-edit\n' >> "$KABAN_TICKET_FILE"`,
 	}}}
 
 	d := h.newDaemon(h.cfg)
@@ -619,9 +619,9 @@ func TestHooksReworkStage(t *testing.T) {
 	eventLog := filepath.Join(t.TempDir(), "events.log")
 
 	h.cfg.Hooks = config.Hooks{
-		config.HookWorktreeCreated: {appendHook("created", eventLog, "$KONTORA_EVENT")},
-		config.HookStageStart:      {appendHook("before", eventLog, "$KONTORA_EVENT $KONTORA_STAGE")},
-		config.HookStageEnd:        {appendHook("after", eventLog, "$KONTORA_EVENT $KONTORA_STAGE ${KONTORA_EXIT_CODE}")},
+		config.HookWorktreeCreated: {appendHook("created", eventLog, "$KABAN_EVENT")},
+		config.HookStageStart:      {appendHook("before", eventLog, "$KABAN_EVENT $KABAN_STAGE")},
+		config.HookStageEnd:        {appendHook("after", eventLog, "$KABAN_EVENT $KABAN_STAGE ${KABAN_EXIT_CODE}")},
 	}
 
 	d := h.newDaemonWithSpawner()

@@ -13,8 +13,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 const prLookupTimeout = 10 * time.Second
@@ -88,7 +88,7 @@ func lookupPullRequest(ctx context.Context, cfg *config.Config, raw string) web.
 	}
 	projectID, project, ok := cfg.ProjectForGitHubRepo(link.repo)
 	if !ok {
-		return prLookupFailure("unconfigured", fmt.Sprintf("%s is not set up in Kontora. Add it under projects in the daemon config, then retry.", link.repo))
+		return prLookupFailure("unconfigured", fmt.Sprintf("%s is not set up in Kaban. Add it under projects in the daemon config, then retry.", link.repo))
 	}
 	link.repo = project.GitHubRepository(projectID)
 	ctx, cancel := context.WithTimeout(ctx, prLookupTimeout)
@@ -117,16 +117,16 @@ func lookupPullRequest(ctx context.Context, cfg *config.Config, raw string) web.
 		pr.State = "merged"
 	}
 	if pr.State == "merged" || pr.State == "closed" {
-		return web.PRLookupResult{Status: pr.State, PR: pr, Error: fmt.Sprintf("PR #%d is %s. Kontora only runs on open pull requests.", pr.Number, pr.State)}
+		return web.PRLookupResult{Status: pr.State, PR: pr, Error: fmt.Sprintf("PR #%d is %s. Kaban only runs on open pull requests.", pr.Number, pr.State)}
 	}
 	if pr.State != "open" {
 		return invalidGitHubResponse()
 	}
 	if !strings.EqualFold(response.Head.Repo.FullName, link.repo) {
-		message := "The pull request's head repository is unavailable. Kontora cannot run on this pull request."
+		message := "The pull request's head repository is unavailable. Kaban cannot run on this pull request."
 		if config.ValidGitHubRepo(response.Head.Repo.FullName) {
 			pr.Fork = response.Head.Repo.FullName
-			message = fmt.Sprintf("PR #%d comes from the fork %s. Kontora cannot run on pull requests from forks.", pr.Number, pr.Fork)
+			message = fmt.Sprintf("PR #%d comes from the fork %s. Kaban cannot run on pull requests from forks.", pr.Number, pr.Fork)
 		}
 		return web.PRLookupResult{Status: "fork", PR: pr, Error: message}
 	}

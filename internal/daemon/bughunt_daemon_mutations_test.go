@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestBugHuntDaemonRunningEpicMembership(t *testing.T) {
@@ -246,7 +246,7 @@ func TestBugHuntDaemonStoppedAndAnnotationWritersUseBoardLock(t *testing.T) {
 					done <- nil
 				}()
 				require.Eventually(t, func() bool {
-					count, _ := mutationLockDescriptors(filepath.Join(dir, ".kontora", "mutation.lock"))
+					count, _ := mutationLockDescriptors(filepath.Join(dir, ".kaban", "mutation.lock"))
 					return count == 2
 				}, 5*time.Second, 10*time.Millisecond)
 				current := f.h.readTask(id + ".md")

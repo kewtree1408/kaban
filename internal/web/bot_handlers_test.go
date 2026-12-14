@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/bot"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/bot"
 )
 
 type botMockService struct {

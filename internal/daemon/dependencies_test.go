@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // depTaskMD is taskMD with a deps list and a creation time, which is what the
@@ -31,7 +31,7 @@ func (h *testHarness) depTaskMD(id, status, created string, deps ...string) stri
 	}
 	return fmt.Sprintf(`---
 id: %s
-kontora: true
+kaban: true
 status: %s
 pipeline: one-stage
 path: %s
@@ -370,7 +370,7 @@ func TestOpenTicketIsNeverEnqueued(t *testing.T) {
 func TestStandaloneDependencyReleasesDependent(t *testing.T) {
 	h := newHarness(t)
 	standalone := func(id, status, created, deps string) string {
-		return fmt.Sprintf("---\nid: %s\nkontora: true\nstatus: %s\npath: %s\ndeps: %s\ncreated: %s\n---\n# Test ticket %s\n",
+		return fmt.Sprintf("---\nid: %s\nkaban: true\nstatus: %s\npath: %s\ndeps: %s\ncreated: %s\n---\n# Test ticket %s\n",
 			id, status, h.repoDir, deps, created, id)
 	}
 	h.writeTicket("dep-a.md", standalone("dep-a", "todo", "2026-01-01T00:00:00Z", "[dep-b]"))
@@ -440,20 +440,20 @@ func TestUnmergedDependencyInPrompt(t *testing.T) {
 		merged    bool
 		want      bool
 	}{
-		{name: "human_review branch missing from worktree", depStatus: "human_review", depBranch: "kontora/dep", want: true},
-		{name: "human_review branch already merged", depStatus: "human_review", depBranch: "kontora/dep", merged: true},
-		{name: "done dependency", depStatus: "done", depBranch: "kontora/dep"},
-		{name: "branch does not exist", depStatus: "human_review", depBranch: "kontora/gone"},
+		{name: "human_review branch missing from worktree", depStatus: "human_review", depBranch: "kaban/dep", want: true},
+		{name: "human_review branch already merged", depStatus: "human_review", depBranch: "kaban/dep", merged: true},
+		{name: "done dependency", depStatus: "done", depBranch: "kaban/dep"},
+		{name: "branch does not exist", depStatus: "human_review", depBranch: "kaban/gone"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
-			mustGit(t, h.repoDir, "branch", "kontora/dep")
-			mustGit(t, h.repoDir, "checkout", "kontora/dep")
+			mustGit(t, h.repoDir, "branch", "kaban/dep")
+			mustGit(t, h.repoDir, "checkout", "kaban/dep")
 			mustGit(t, h.repoDir, "commit", "--allow-empty", "-m", "dependency work")
 			mustGit(t, h.repoDir, "checkout", "main")
 			if tc.merged {
-				mustGit(t, h.repoDir, "merge", "--ff-only", "kontora/dep")
+				mustGit(t, h.repoDir, "merge", "--ff-only", "kaban/dep")
 			}
 
 			dep := h.depTaskMD("dep-a", tc.depStatus, "2026-01-01T00:00:00Z")
@@ -485,7 +485,7 @@ func TestUnmergedDependencyInPrompt(t *testing.T) {
 			require.Len(t, prompts, 1)
 			if tc.want {
 				assert.Contains(t, prompts[0], "## Unmerged dependencies")
-				assert.Contains(t, prompts[0], "- dep-a: branch `kontora/dep` at ")
+				assert.Contains(t, prompts[0], "- dep-a: branch `kaban/dep` at ")
 			} else {
 				assert.NotContains(t, prompts[0], "## Unmerged dependencies")
 			}

@@ -3,7 +3,7 @@ package cli
 import (
 	"io"
 
-	"github.com/worksonmyai/kontora/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/logfmt"
 )
 
 // Fmt reads Claude stream-json or session JSONL from r and writes

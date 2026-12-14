@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // memRepo is an in-memory Repository for tests.
@@ -136,7 +136,7 @@ func testCfg() *config.Config {
 
 func TestSetStatus_Done_SetsCompletedAt(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkontora: true\npipeline: default\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkaban: true\npipeline: default\n---\n# Test\n")
 	rt := &spyRuntime{}
 	svc := New(Static(testCfg()), repo, rt)
 
@@ -151,9 +151,9 @@ func TestSetStatus_ParksWithoutRetry(t *testing.T) {
 	for _, status := range []ticket.Status{ticket.StatusOpen, ticket.StatusPaused, ticket.StatusHumanReview, ticket.StatusDone, ticket.StatusCancelled, "waiting_external"} {
 		t.Run(string(status), func(t *testing.T) {
 			repo := newMemRepo()
-			repo.add("tst-001", "---\nid: tst-001\nstatus: paused\nkontora: true\npipeline: default\nstage: review\nattempt: 3\n---\n# Test\n")
+			repo.add("tst-001", "---\nid: tst-001\nstatus: paused\nkaban: true\npipeline: default\nstage: review\nattempt: 3\n---\n# Test\n")
 			if status == ticket.StatusPaused {
-				repo.add("tst-001", "---\nid: tst-001\nstatus: human_review\nkontora: true\npipeline: default\nstage: review\nattempt: 3\n---\n# Test\n")
+				repo.add("tst-001", "---\nid: tst-001\nstatus: human_review\nkaban: true\npipeline: default\nstage: review\nattempt: 3\n---\n# Test\n")
 			}
 			cfg := testCfg()
 			cfg.Statuses = []string{"waiting_external"}
@@ -183,7 +183,7 @@ func TestSetStatus_CancelsRunningAgent(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := newMemRepo()
-			repo.add("tst-001", "---\nid: tst-001\nstatus: in_progress\nkontora: true\npipeline: default\nstage: code\n---\n# Test\n")
+			repo.add("tst-001", "---\nid: tst-001\nstatus: in_progress\nkaban: true\npipeline: default\nstage: code\n---\n# Test\n")
 			rt := &spyRuntime{}
 			svc := New(Static(testCfg()), repo, rt)
 
@@ -198,7 +198,7 @@ func TestSetStatus_CancelsRunningAgent(t *testing.T) {
 // parked, so a user who moves the ticket somewhere else has to cancel it.
 func TestSetStatus_ClearsPendingAnnotation(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkontora: true\npipeline: default\nannotation_return_status: human_review\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkaban: true\npipeline: default\nannotation_return_status: human_review\n---\n# Test\n")
 	svc := New(Static(testCfg()), repo, &spyRuntime{})
 
 	_, err := svc.SetStatus("tst-001", ticket.StatusPaused)
@@ -208,7 +208,7 @@ func TestSetStatus_ClearsPendingAnnotation(t *testing.T) {
 
 func TestSetStatus_AlreadySame(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkontora: true\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkaban: true\n---\n# Test\n")
 	svc := New(Static(testCfg()), repo, &spyRuntime{})
 
 	_, err := svc.SetStatus("tst-001", ticket.StatusTodo)
@@ -218,7 +218,7 @@ func TestSetStatus_AlreadySame(t *testing.T) {
 
 func TestSetStatus_InvalidStatus(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkontora: true\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkaban: true\n---\n# Test\n")
 	svc := New(Static(testCfg()), repo, &spyRuntime{})
 
 	_, err := svc.SetStatus("tst-001", ticket.Status("bogus"))
@@ -227,7 +227,7 @@ func TestSetStatus_InvalidStatus(t *testing.T) {
 
 func TestRetry_ResetsAttempt(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: paused\nkontora: true\nattempt: 3\npipeline: default\nstage: code\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: paused\nkaban: true\nattempt: 3\npipeline: default\nstage: code\n---\n# Test\n")
 	rt := &spyRuntime{}
 	svc := New(Static(testCfg()), repo, rt)
 
@@ -240,7 +240,7 @@ func TestRetry_ResetsAttempt(t *testing.T) {
 
 func TestRetry_ClearsLastError(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: paused\nkontora: true\nattempt: 1\npipeline: default\nstage: code\nlast_error: \"agent exited with code 1\"\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: paused\nkaban: true\nattempt: 1\npipeline: default\nstage: code\nlast_error: \"agent exited with code 1\"\n---\n# Test\n")
 	rt := &spyRuntime{}
 	svc := New(Static(testCfg()), repo, rt)
 
@@ -251,7 +251,7 @@ func TestRetry_ClearsLastError(t *testing.T) {
 
 func TestRetry_RejectsInProgress(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: in_progress\nkontora: true\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: in_progress\nkaban: true\n---\n# Test\n")
 	svc := New(Static(testCfg()), repo, &spyRuntime{})
 
 	_, err := svc.Retry("tst-001")
@@ -260,14 +260,14 @@ func TestRetry_RejectsInProgress(t *testing.T) {
 
 func TestRetry_RejectsTodo(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkontora: true\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkaban: true\n---\n# Test\n")
 	svc := New(Static(testCfg()), repo, &spyRuntime{})
 
 	_, err := svc.Retry("tst-001")
 	require.ErrorIs(t, err, ErrInvalidState)
 }
 
-func TestRetry_RejectsNonKontora(t *testing.T) {
+func TestRetry_RejectsNonKaban(t *testing.T) {
 	repo := newMemRepo()
 	repo.add("tst-001", "---\nid: tst-001\nstatus: paused\n---\n# Test\n")
 	rt := &spyRuntime{}
@@ -281,7 +281,7 @@ func TestRetry_RejectsNonKontora(t *testing.T) {
 
 func TestRetry_RejectsArchived(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: archived\nkontora: true\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: archived\nkaban: true\n---\n# Test\n")
 	rt := &spyRuntime{}
 	svc := New(Static(testCfg()), repo, rt)
 
@@ -293,7 +293,7 @@ func TestRetry_RejectsArchived(t *testing.T) {
 
 func TestSkip_AdvancesToNextStage(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: paused\nkontora: true\npipeline: default\nstage: code\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: paused\nkaban: true\npipeline: default\nstage: code\n---\n# Test\n")
 	rt := &spyRuntime{}
 	svc := New(Static(testCfg()), repo, rt)
 
@@ -307,7 +307,7 @@ func TestSkip_AdvancesToNextStage(t *testing.T) {
 
 func TestSkip_LastStage_MarksDone(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: paused\nkontora: true\npipeline: default\nstage: review\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: paused\nkaban: true\npipeline: default\nstage: review\n---\n# Test\n")
 	rt := &spyRuntime{}
 	svc := New(Static(testCfg()), repo, rt)
 
@@ -320,14 +320,14 @@ func TestSkip_LastStage_MarksDone(t *testing.T) {
 
 func TestSkip_UnknownPipeline(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: paused\nkontora: true\npipeline: nonexistent\nstage: code\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: paused\nkaban: true\npipeline: nonexistent\nstage: code\n---\n# Test\n")
 	svc := New(Static(testCfg()), repo, &spyRuntime{})
 
 	_, err := svc.Skip("tst-001")
 	require.ErrorContains(t, err, "unknown pipeline")
 }
 
-func TestSkip_RejectsNonKontora(t *testing.T) {
+func TestSkip_RejectsNonKaban(t *testing.T) {
 	repo := newMemRepo()
 	repo.add("tst-001", "---\nid: tst-001\nstatus: paused\npipeline: default\nstage: code\n---\n# Test\n")
 	rt := &spyRuntime{}
@@ -341,7 +341,7 @@ func TestSkip_RejectsNonKontora(t *testing.T) {
 
 func TestSkip_RejectsArchived(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: archived\nkontora: true\npipeline: default\nstage: code\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: archived\nkaban: true\npipeline: default\nstage: code\n---\n# Test\n")
 	rt := &spyRuntime{}
 	svc := New(Static(testCfg()), repo, rt)
 
@@ -365,7 +365,7 @@ func TestInit_SetsAllFields(t *testing.T) {
 	assert.Equal(t, "todo", result.Status)
 
 	tkt := repo.tickets["tst-001"].Ticket
-	assert.True(t, tkt.Kontora)
+	assert.True(t, tkt.Kaban)
 	assert.Equal(t, "default", tkt.Pipeline)
 	assert.Equal(t, "code", tkt.Stage, "should default to first pipeline stage")
 	assert.Equal(t, 0, tkt.Attempt)
@@ -383,26 +383,26 @@ func TestInit_AlreadyInitialized(t *testing.T) {
 	}{
 		{
 			name:        "todo is rejected",
-			frontmatter: "status: todo\nkontora: true\npipeline: default\nstage: review\n",
+			frontmatter: "status: todo\nkaban: true\npipeline: default\nstage: review\n",
 			req:         InitRequest{Pipeline: "default"},
 			wantErr:     true,
 		},
 		{
 			name:        "in_progress is rejected",
-			frontmatter: "status: in_progress\nkontora: true\npipeline: default\nstage: code\n",
+			frontmatter: "status: in_progress\nkaban: true\npipeline: default\nstage: code\n",
 			req:         InitRequest{Pipeline: "default"},
 			wantErr:     true,
 		},
 		{
 			name:        "open keeps the stage and the attempt count",
-			frontmatter: "status: open\nkontora: true\npipeline: default\nstage: review\nattempt: 2\n",
+			frontmatter: "status: open\nkaban: true\npipeline: default\nstage: review\nattempt: 2\n",
 			req:         InitRequest{Pipeline: "default", Path: "~/projects/test"},
 			wantStage:   "review",
 			wantAttempt: 2,
 		},
 		{
 			name:        "a new pipeline restarts at its first stage",
-			frontmatter: "status: open\nkontora: true\npipeline: default\nstage: review\nattempt: 2\n",
+			frontmatter: "status: open\nkaban: true\npipeline: default\nstage: review\nattempt: 2\n",
 			req:         InitRequest{Pipeline: "alt", Path: "~/projects/test"},
 			wantStage:   "review-only",
 			wantAttempt: 2,
@@ -478,7 +478,7 @@ func TestInit_InvalidStatus(t *testing.T) {
 
 func TestGet_IncludesBody(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkontora: true\npipeline: default\nstage: code\n---\n# Hello world\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkaban: true\npipeline: default\nstage: code\n---\n# Hello world\n")
 	svc := New(Static(testCfg()), repo, &spyRuntime{})
 
 	v, err := svc.Get("tst-001", GetOptions{IncludeBody: true})
@@ -489,7 +489,7 @@ func TestGet_IncludesBody(t *testing.T) {
 
 func TestGet_ExcludesBody(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkontora: true\n---\n# Hello world\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkaban: true\n---\n# Hello world\n")
 	svc := New(Static(testCfg()), repo, &spyRuntime{})
 
 	v, err := svc.Get("tst-001", GetOptions{})
@@ -500,7 +500,7 @@ func TestGet_ExcludesBody(t *testing.T) {
 
 func TestGet_PrefixResolve(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkontora: true\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkaban: true\n---\n# Test\n")
 	svc := New(Static(testCfg()), repo, &spyRuntime{})
 
 	v, err := svc.Get("tst", GetOptions{})
@@ -508,10 +508,10 @@ func TestGet_PrefixResolve(t *testing.T) {
 	assert.Equal(t, "tst-001", v.ID)
 }
 
-func TestList_IncludesKontoraAndNonKontoraTickets(t *testing.T) {
+func TestList_IncludesKabanAndNonKabanTickets(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkontora: true\n---\n# Kontora ticket\n")
-	repo.add("tst-002", "---\nid: tst-002\nstatus: todo\n---\n# Not kontora\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkaban: true\n---\n# Kaban ticket\n")
+	repo.add("tst-002", "---\nid: tst-002\nstatus: todo\n---\n# Not kaban\n")
 	repo.add("notes", "---\ntitle: Just some notes\n---\n# Notes\n")
 	svc := New(Static(testCfg()), repo, &spyRuntime{})
 
@@ -524,21 +524,21 @@ func TestList_IncludesKontoraAndNonKontoraTickets(t *testing.T) {
 	assert.ElementsMatch(t, []string{"tst-001", "tst-002"}, ids)
 }
 
-func TestList_OpenNonKontoraIncluded(t *testing.T) {
+func TestList_OpenNonKabanIncluded(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: open\n---\n# Open non-kontora\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: open\n---\n# Open non-kaban\n")
 	svc := New(Static(testCfg()), repo, &spyRuntime{})
 
 	views, err := svc.List(ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, views, 1)
-	assert.False(t, views[0].Kontora)
+	assert.False(t, views[0].Kaban)
 }
 
 // TestBuildView_Summaries: the per-run and ticket-level summaries are detail
 // fields. The board list projection carries neither.
 func TestBuildView_Summaries(t *testing.T) {
-	tkt, err := ticket.ParseBytes([]byte("---\nid: tst-001\nstatus: done\nkontora: true\nsummary: the last run\nfinal_summary: the whole ticket\n---\n# Test\n"))
+	tkt, err := ticket.ParseBytes([]byte("---\nid: tst-001\nstatus: done\nkaban: true\nsummary: the last run\nfinal_summary: the whole ticket\n---\n# Test\n"))
 	require.NoError(t, err)
 
 	detail := BuildView(testCfg(), tkt, true)
@@ -559,19 +559,19 @@ func TestBuildView_AgentResolution(t *testing.T) {
 	}{
 		{
 			name:         "from pipeline stage",
-			ticket:       "---\nid: t1\nstatus: todo\nkontora: true\npipeline: default\nstage: code\n---\n# T\n",
+			ticket:       "---\nid: t1\nstatus: todo\nkaban: true\npipeline: default\nstage: code\n---\n# T\n",
 			wantAgent:    "claude-sonnet",
 			wantOverride: false,
 		},
 		{
 			name:         "ticket-level override",
-			ticket:       "---\nid: t1\nstatus: todo\nkontora: true\npipeline: default\nstage: code\nagent: opus\n---\n# T\n",
+			ticket:       "---\nid: t1\nstatus: todo\nkaban: true\npipeline: default\nstage: code\nagent: opus\n---\n# T\n",
 			wantAgent:    "opus",
 			wantOverride: true,
 		},
 		{
-			name:         "default agent for simple kontora",
-			ticket:       "---\nid: t1\nstatus: todo\nkontora: true\n---\n# T\n",
+			name:         "default agent for simple kaban",
+			ticket:       "---\nid: t1\nstatus: todo\nkaban: true\n---\n# T\n",
 			wantAgent:    "claude-sonnet",
 			wantOverride: false,
 		},
@@ -597,16 +597,16 @@ func TestBuildView_Stages(t *testing.T) {
 	}{
 		{
 			name:       "pipeline stages",
-			ticket:     "---\nid: t1\nstatus: todo\nkontora: true\npipeline: default\nstage: code\n---\n# T\n",
+			ticket:     "---\nid: t1\nstatus: todo\nkaban: true\npipeline: default\nstage: code\n---\n# T\n",
 			wantStages: []string{"code", "review"},
 		},
 		{
-			name:       "simple kontora default stage",
-			ticket:     "---\nid: t1\nstatus: todo\nkontora: true\n---\n# T\n",
+			name:       "simple kaban default stage",
+			ticket:     "---\nid: t1\nstatus: todo\nkaban: true\n---\n# T\n",
 			wantStages: []string{"default"},
 		},
 		{
-			name:       "non-kontora no stages",
+			name:       "non-kaban no stages",
 			ticket:     "---\nid: t1\nstatus: open\n---\n# T\n",
 			wantStages: nil,
 		},
@@ -626,7 +626,7 @@ func TestBuildView_Stages(t *testing.T) {
 func TestBuildView_ClaimedBy(t *testing.T) {
 	cfg := testCfg()
 	tkt, err := ticket.ParseBytes([]byte(
-		"---\nid: t1\nstatus: in_progress\nkontora: true\npipeline: default\nstage: code\nclaimed_by: alpha\n---\n# T\n"))
+		"---\nid: t1\nstatus: in_progress\nkaban: true\npipeline: default\nstage: code\nclaimed_by: alpha\n---\n# T\n"))
 	require.NoError(t, err)
 
 	// ClaimedBy is populated in both the list and detail projections.
@@ -650,7 +650,7 @@ func TestAgentForStage(t *testing.T) {
 func TestService_LiveConfig(t *testing.T) {
 	cfg := testCfg()
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkontora: true\npipeline: default\n---\n# Test\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: todo\nkaban: true\npipeline: default\n---\n# Test\n")
 	svc := New(func() *config.Config { return cfg }, repo, &spyRuntime{})
 
 	_, err := svc.SetStatus("tst-001", ticket.Status("waiting_external"))
@@ -703,12 +703,12 @@ func TestInit_ProjectDefaults(t *testing.T) {
 		},
 		{
 			name:         "a blank branch keeps the one the ticket carries",
-			frontmatter:  "branch: kontora/tst-001\n",
+			frontmatter:  "branch: kaban/tst-001\n",
 			req:          InitRequest{Path: "~/projects/test"},
 			wantPipeline: "default",
 			wantAgent:    "claude-sonnet",
 			wantStage:    "code",
-			wantBranch:   "kontora/tst-001",
+			wantBranch:   "kaban/tst-001",
 		},
 		{
 			name:         "blank fields take project defaults",

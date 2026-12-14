@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/worksonmyai/kontora/internal/session"
+	"github.com/kewtree1408/kaban/internal/session"
 )
 
 // Bound config validation even when loop allowances admit many states.

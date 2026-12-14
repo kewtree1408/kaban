@@ -19,11 +19,11 @@ const uiEntry = "index.js"
 // uiNamespace keeps the UI sources out of esbuild's own file namespace: the
 // plugin reads them through an fs.FS (the embed, or the dev directory), never
 // off disk by absolute path.
-const uiNamespace = "kontora-ui"
+const uiNamespace = "kaban-ui"
 
 // webDirEnv holds a repo root to serve the UI from instead of the embedded
 // copy. serveAsset reads it per request, so an edit shows up on a reload.
-const webDirEnv = "KONTORA_WEB_DIR"
+const webDirEnv = "KABAN_WEB_DIR"
 
 func devWebDir() string { return os.Getenv(webDirEnv) }
 
@@ -121,7 +121,7 @@ func buildMessages(result api.BuildResult) string {
 // uiPlugin teaches esbuild to read from sources instead of the filesystem.
 func uiPlugin(sources fs.FS) api.Plugin {
 	return api.Plugin{
-		Name: "kontora-ui",
+		Name: "kaban-ui",
 		Setup: func(build api.PluginBuild) {
 			build.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 				if args.Kind == api.ResolveEntryPoint {
@@ -164,7 +164,7 @@ func uiPlugin(sources fs.FS) api.Plugin {
 //
 // Only a dynamic import() may go out this way. esbuild turns an external
 // static import under FormatIIFE into a __require() call whose shim throws in
-// the browser, which kills the bundle before it assigns globalThis.kontora and
+// the browser, which kills the bundle before it assigns globalThis.kaban and
 // leaves a blank page behind a green build. The target has to exist too, so a
 // version bump that misses one of these paths fails here rather than 404ing at
 // runtime.

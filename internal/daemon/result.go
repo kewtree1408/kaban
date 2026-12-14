@@ -14,15 +14,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/metrics"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/pipeline"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/metrics"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/pipeline"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 const resultRecoveryInstructions = `
@@ -729,7 +729,7 @@ func (d *Daemon) recoverRetainedOrdinaryExecutionLocked(t *ticket.Ticket, path s
 		return false
 	}
 	if executionOf(t) != expected {
-		if !t.IsRunning() || !t.Kontora {
+		if !t.IsRunning() || !t.Kaban {
 			d.releaseRecoveredExecutionLocked(t.ID)
 		}
 		return false
@@ -767,7 +767,7 @@ func (d *Daemon) reconcileExecutionLocked(t *ticket.Ticket, path string) bool {
 }
 
 func (d *Daemon) reconcileOrdinaryExecutionLocked(t *ticket.Ticket, path string, rec *executionRecord, err error) bool {
-	if (!t.IsRunning() || !t.Kontora) && errors.Is(err, os.ErrNotExist) {
+	if (!t.IsRunning() || !t.Kaban) && errors.Is(err, os.ErrNotExist) {
 		d.reconcileLegacyOverrideLocked(t)
 		return true
 	}

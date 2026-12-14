@@ -13,15 +13,15 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/pipeline"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/pipeline"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
-// Event storage is independent of disposable execution logs and of .kontora
+// Event storage is independent of disposable execution logs and of .kaban
 // (whose presence changes board ownership). Serializing acceptance and replay
 // also makes duplicate requests within one daemon unambiguous. Never enter this
 // lock with d.mu held. Board/ticket mutations still use their ordinary locks.

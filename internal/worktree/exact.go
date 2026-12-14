@@ -116,8 +116,8 @@ func RemoveExact(repo, branch string, owner BranchOwnership, oid, resultRef stri
 }
 
 func InspectRetainedResult(repo, oid, resultRef string) error {
-	if !strings.HasPrefix(resultRef, "refs/kontora/results/") {
-		return fmt.Errorf("result ref must be under refs/kontora/results/")
+	if !strings.HasPrefix(resultRef, "refs/kaban/results/") {
+		return fmt.Errorf("result ref must be under refs/kaban/results/")
 	}
 	if err := validRef(resultRef); err != nil {
 		return err
@@ -136,8 +136,8 @@ func InspectRetainedResult(repo, oid, resultRef string) error {
 }
 
 func retainResult(repo, ref, oid, resultRef string) error {
-	if !strings.HasPrefix(resultRef, "refs/kontora/results/") {
-		return fmt.Errorf("result ref must be under refs/kontora/results/")
+	if !strings.HasPrefix(resultRef, "refs/kaban/results/") {
+		return fmt.Errorf("result ref must be under refs/kaban/results/")
 	}
 	if err := validRef(resultRef); err != nil {
 		return err

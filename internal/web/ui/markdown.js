@@ -121,7 +121,7 @@ function keepHTMLBlockSpacing(tokens) {
 // Markdown rendering and the entity chips a rendered summary gets.
 // The highlighter above the mixin is pure: it feeds the ticket editor's
 // underlay, which must reproduce its source character for character.
-export function kontoraMarkdown() {
+export function kabanMarkdown() {
   // Attempts follow the mounted element, without keeping unmounted prose alive.
   const proseLookups = new WeakMap();
   return {

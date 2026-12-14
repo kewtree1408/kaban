@@ -16,8 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 // errCompactTimeout stands in for the error the runner reports when a
@@ -146,7 +146,7 @@ func (h *checkpointHarness) appendPrompt(text string) {
 	h.append(h.transcript, `{"type":"user","isSidechain":false,"message":{"role":"user","content":"`+text+`"}}`+"\n")
 }
 
-// appendManualBoundary adds the compact_boundary a kontora-driven /compact
+// appendManualBoundary adds the compact_boundary a kaban-driven /compact
 // leaves behind.
 func (h *checkpointHarness) appendManualBoundary(preTokens int) {
 	h.t.Helper()

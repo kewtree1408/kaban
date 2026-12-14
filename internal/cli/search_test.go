@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // searchConfig writes the ticket store the search tests run against and returns
@@ -23,7 +23,7 @@ func searchConfig(t *testing.T) *config.Config {
 
 	writeTicket(t, dir, "tst-001.md", `---
 id: tst-001
-kontora: true
+kaban: true
 status: todo
 pipeline: default
 path: /repo/one
@@ -37,7 +37,7 @@ worktree again
 
 	writeTicket(t, dir, "tst-002.md", `---
 id: tst-002
-kontora: true
+kaban: true
 status: done
 path: /repo/two
 created: 2026-01-01T10:00:00Z

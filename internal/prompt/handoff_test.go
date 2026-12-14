@@ -3,8 +3,8 @@ package prompt
 import (
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestPreviousHandoffPrompt(t *testing.T) {

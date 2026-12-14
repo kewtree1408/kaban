@@ -1,7 +1,7 @@
 package daemon
 
 import (
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // daemonRuntime implements app.RuntimeHooks for daemon-mode operation.
@@ -10,7 +10,7 @@ type daemonRuntime struct {
 }
 
 func (r *daemonRuntime) Enqueue(t *ticket.Ticket) {
-	if t == nil || !t.Kontora {
+	if t == nil || !t.Kaban {
 		return
 	}
 	r.d.mu.Lock()

@@ -72,7 +72,7 @@ func TestPullRequestCheckoutFetchAndReuse(t *testing.T) {
 	require.Equal(t, tip, prFixtureRef(t, path, "HEAD"))
 	require.Equal(t, base, prFixtureRef(t, repo, tracking), "the checkout must not use a stale tracking ref")
 	require.Equal(t, base, prFixtureRef(t, repo, "refs/tags/local-only-tag"))
-	refs, err := gitOutput(repo, "for-each-ref", "refs/kontora/pr-fetch", "refs/remotes/poisoned")
+	refs, err := gitOutput(repo, "for-each-ref", "refs/kaban/pr-fetch", "refs/remotes/poisoned")
 	require.NoError(t, err)
 	require.Empty(t, refs)
 	common, err := CommonDir(repo)

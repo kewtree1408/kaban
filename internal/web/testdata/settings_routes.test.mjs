@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { kontoraDetail } from '../ui/detail.js';
-import { kontoraSettings } from '../ui/settings.js';
-import { kontoraAutomations } from '../ui/automations.js';
-import { kontoraTickets } from '../ui/tickets.js';
-import { kontoraSources } from '../ui/sources.js';
-import { kontoraFilter } from '../ui/filter.js';
-import { kontoraBoard } from '../ui/board.js';
-import { kontoraBoardFilters } from '../ui/board_filters.js';
-import { kontoraBoardQuery } from '../ui/board_query.js';
-import { kontoraMobile } from '../ui/mobile.js';
+import { kabanDetail } from '../ui/detail.js';
+import { kabanSettings } from '../ui/settings.js';
+import { kabanAutomations } from '../ui/automations.js';
+import { kabanTickets } from '../ui/tickets.js';
+import { kabanSources } from '../ui/sources.js';
+import { kabanFilter } from '../ui/filter.js';
+import { kabanBoard } from '../ui/board.js';
+import { kabanBoardFilters } from '../ui/board_filters.js';
+import { kabanBoardQuery } from '../ui/board_query.js';
+import { kabanMobile } from '../ui/mobile.js';
 import { scopedQueries } from './browser_queries.mjs';
 
 // Use the shipped Alpine proxies: a guard target read back from component
@@ -67,7 +67,7 @@ function harness(hash = '#/', { reactive = false, nativeNavigation = false } = {
     addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(fn); },
     removeEventListener(type, fn) { listeners.get(type)?.delete(fn); },
   };
-  const raw = Object.assign({}, kontoraSettings(), kontoraDetail(), kontoraAutomations(), kontoraFilter(), kontoraBoardFilters(), {
+  const raw = Object.assign({}, kabanSettings(), kabanDetail(), kabanAutomations(), kabanFilter(), kabanBoardFilters(), {
     currentView: 'board', _navigationSeq: 0, selectedTicket: null, selectedEpic: null,
     sheet: null, dirty: false, savingResult: true, applied: [],
     settingsDirty() { return this.dirty; },
@@ -121,8 +121,8 @@ test('sign-in preserves the original encoded Settings deep link before history a
   const hash = '#/settings/stages?q=deploy%20%2F%20release&field=%5B%22stages%22%2C%22a%2Fb%22%5D';
   const h = harness(hash);
   let navigation;
-  window.location = { assign: url => { navigation = new URL(url, 'https://kontora.invalid'); } };
-  kontoraTickets().submitToken.call({ currentView: 'board', tokenInput: ' fixture+token ' });
+  window.location = { assign: url => { navigation = new URL(url, 'https://kaban.invalid'); } };
+  kabanTickets().submitToken.call({ currentView: 'board', tokenInput: ' fixture+token ' });
   assert.equal(navigation.searchParams.get('token'), 'fixture+token');
   assert.equal(navigation.hash, hash);
   assert.equal(h.state.currentView, 'board');
@@ -190,7 +190,7 @@ for (const action of ['discard', 'save', 'failed save']) {
 test('manual hash edits are stamped, paired traversal events are deduplicated, and teardown is repeatable', async () => {
   const h = harness(); h.state.setupSettingsHistory(); h.state.setupSettingsHistory();
   h.location.hash = '#/settings/notifications?q=retry'; await h.flush();
-  assert.equal(h.state.settingsSection, 'notifications'); assert.ok(h.history.state.__kontoraHistory);
+  assert.equal(h.state.settingsSection, 'notifications'); assert.ok(h.history.state.__kabanHistory);
   await h.go('agents');
   const seq = h.state._navigationSeq, applied = h.state.applied.length;
   h.history.back(); await h.flush();
@@ -326,7 +326,7 @@ for (const reactive of [false, true]) {
       h.location.hash = hash; await h.flush();
     }
     await h.state.settingsNavigate('environment');
-    assert.deepEqual(h.entries.map(e => e.state.__kontoraHistory.index), [0, 1, 2, 3]);
+    assert.deepEqual(h.entries.map(e => e.state.__kabanHistory.index), [0, 1, 2, 3]);
     const before = structuredClone(h.entries);
     h.state.dirty = true;
     h.history.back(); await h.flush();
@@ -362,7 +362,7 @@ for (const nativeNavigation of [false, true]) {
       const length = h.history.length;
       h.location.hash = '#/settings/web'; await h.flush();
       assert.equal(h.history.length, length - forwardEntries + 1);
-      assert.deepEqual(h.entries.map(entry => entry.state.__kontoraHistory.index), [0, 1, 2, 3]);
+      assert.deepEqual(h.entries.map(entry => entry.state.__kabanHistory.index), [0, 1, 2, 3]);
       const before = structuredClone(h.entries); h.state.dirty = true;
       h.history.go(-2); await h.flush();
       assert.equal(h.cursor(), 3); assert.deepEqual(h.entries, before);
@@ -469,7 +469,7 @@ for (const tick of [1, 2]) {
     globalThis.document = { getElementById: () => target };
     h.state.$nextTick = callback => { ticks.push(callback); };
     h.state.settingsFieldCatalogue = () => [field];
-    h.state.settingsApplyRoute = kontoraSettings().settingsApplyRoute;
+    h.state.settingsApplyRoute = kabanSettings().settingsApplyRoute;
     const settle = async () => { for (let n = 0; n < 10; n++) await Promise.resolve(); };
     const initial = h.go('general', { field: field.id });
     await settle(); ticks.shift()(); await settle(); ticks.shift()(); await initial;
@@ -518,7 +518,7 @@ for (const reload of [false, true]) for (const forwardEntries of [1, 3]) {
         assert.equal(h.state.currentView, 'archive');
         return;
       }
-      assert.deepEqual(h.entries.map(entry => entry.state.__kontoraHistory.index), [0, 1, 2]);
+      assert.deepEqual(h.entries.map(entry => entry.state.__kabanHistory.index), [0, 1, 2]);
       if (dirtyFragment) {
         assert.equal(h.cursor(), 1);
         assert.equal(h.state._settingsHistory.motion, null);
@@ -582,8 +582,8 @@ for (const action of ['section', 'view']) {
 function columnHarness(hash = '#/', { reactive = false } = {}) {
   const h = harness(hash, { reactive });
   const { state } = h;
-  Object.defineProperties(state, Object.getOwnPropertyDescriptors(kontoraTickets()));
-  Object.assign(state, kontoraSources(), {
+  Object.defineProperties(state, Object.getOwnPropertyDescriptors(kabanTickets()));
+  Object.assign(state, kabanSources(), {
     isMobile: true, outputSubject: () => null,
     tickets: [], ticketsLastLoaded: 1, ticketSourcesLoaded: true, configCache: {},
     _builtinColumns: ['open', 'human_review', 'done'].map(key => ({ key, statuses: [key] })),
@@ -688,13 +688,13 @@ test('ticket Back follows its column entry after a status move; Forward preserve
   state.openMobileTicket = row => { state.selectedTicket = row; state.acceptMobileDetailRoute(row); };
   state.setupSettingsHistory();
   await state.openMobileColumn('human_review', false, 'review-tile');
-  assert.equal(h.entries[0].state.__kontoraHistory.mobileList.opener, 'review-tile');
+  assert.equal(h.entries[0].state.__kabanHistory.mobileList.opener, 'review-tile');
   top = 182;
   state.openMobileTicket(ticket);
   const ticketHash = '#/s/team%2Fone/t/kon-1';
   assert.equal(h.location.hash, ticketHash);
   const saved = { top: 182, opener: 'team%2Fone/kon-1', filter: 'filter', anchor: 'another-row', offset: -13 };
-  assert.deepEqual(h.entries[1].state.__kontoraHistory.mobileList, saved);
+  assert.deepEqual(h.entries[1].state.__kabanHistory.mobileList, saved);
 
   ticket.status = 'done';
   state.mobileDetailBack(); await h.flush();
@@ -819,7 +819,7 @@ const failedRead = () => ({ ok: false, status: 500 });
 function columnStartup(t, hash) {
   const h = columnHarness(hash, { reactive: true });
   const { state } = h;
-  for (const mixin of [kontoraBoard(), kontoraBoardQuery(), kontoraMobile()]) {
+  for (const mixin of [kabanBoard(), kabanBoardQuery(), kabanMobile()]) {
     Object.defineProperties(state, Object.getOwnPropertyDescriptors(mixin));
   }
   const config = { custom_statuses: ['release'] };

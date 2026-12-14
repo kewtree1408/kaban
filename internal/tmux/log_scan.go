@@ -38,7 +38,7 @@ func newPaneLogScan(patterns []string) (*paneLogScan, error) {
 			return nil, fmt.Errorf("compiling failure pattern: %w", err)
 		}
 	}
-	dir, err := os.MkdirTemp("", "kontora-scan-*")
+	dir, err := os.MkdirTemp("", "kaban-scan-*")
 	if err != nil {
 		return nil, err
 	}

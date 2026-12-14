@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const validSetupConfig = `tickets_dir: ~/.kontora/tickets
+const validSetupConfig = `tickets_dir: ~/.kaban/tickets
 agents:
   claude:
     binary: claude
@@ -44,8 +44,8 @@ func TestWriteAgentSetupPrompt(t *testing.T) {
 				"## Interview",
 				"## Validation rules",
 				"## Apply procedure",
-				"kontora doctor --config",
-				"kontora skills show plugins",
+				"kaban doctor --config",
+				"kaban skills show plugins",
 				"checkpoint_compaction_tokens",
 			},
 			notWant: []string{"State: valid", "State: invalid", "Symlink target:"},
@@ -206,7 +206,7 @@ environment:
 			assert.NotContains(t, out, "\x1b", "output must carry no ANSI escape sequences")
 
 			// The brief shows stage prompt examples. Rendering must leave
-			// Kontora's own template syntax alone, or the agent copies a broken
+			// Kaban's own template syntax alone, or the agent copies a broken
 			// prompt into the config.
 			assert.Contains(t, out, "{{ .Ticket.Description }}")
 			assert.Contains(t, out, `{{ file "PLAN.md" }}`)

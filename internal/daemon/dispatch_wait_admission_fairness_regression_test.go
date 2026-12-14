@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func dispatchFindingsControlGraph() config.PipelineDefinition {
@@ -38,7 +38,7 @@ func TestDispatchFindingsControlReservationRevalidatedAtClaim(t *testing.T) {
 				usedAtRun <- poolUsed(d, d.sem)
 				now := time.Now()
 				var err error
-				if p.Env["KONTORA_RESULT_VERSION"] != "" {
+				if p.Env["KABAN_RESULT_VERSION"] != "" {
 					err = publishWorkflowWaitTestResult(p, session.Result{Outcome: "complete", Summary: "Work completed."})
 				}
 				return process.Result{StartedAt: now, ExitedAt: now, Termination: process.TerminationProcessGroupGone}, err

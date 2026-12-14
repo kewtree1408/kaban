@@ -16,8 +16,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // CaseMode selects how the query treats letter case.

@@ -1,4 +1,4 @@
-Reference card for the kontora status and pipeline hues. Not an importable component.
+Reference card for the kaban status and pipeline hues. Not an importable component.
 
 The `--st-*` tokens carry ticket lifecycle state: open, progress, paused,
 review, done, cancel, error. They are HSL triples, so they take `hsl()` and not

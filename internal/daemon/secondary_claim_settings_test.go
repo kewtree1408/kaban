@@ -6,14 +6,14 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
-const sourceWorkflowFields = `kontora: true
+const sourceWorkflowFields = `kaban: true
 pipeline: source-workflow
 agent: agent1
 stage: source-node
@@ -195,7 +195,7 @@ inputs:
 			require.ErrorContains(t, err, tc.message)
 			assert.Equal(t, before, coordinationBytes(t, path))
 			assert.NoFileExists(t, filepath.Join(h.tasksDir, reviewed.ID+".md"))
-			assert.NoDirExists(t, filepath.Join(h.tasksDir, ".kontora-transfers"))
+			assert.NoDirExists(t, filepath.Join(h.tasksDir, ".kaban-transfers"))
 		})
 	}
 }

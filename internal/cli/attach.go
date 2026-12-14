@@ -16,14 +16,14 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/creack/pty/v2"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/cli/remote"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/cli/remote"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 // ErrCancelled is returned when the user cancels an interactive picker.
@@ -77,7 +77,7 @@ func attachRecordedWindow(cfg *config.Config, target attachTarget, rw bool) erro
 	if size, err := pty.GetsizeFull(os.Stdin); err == nil && size.Cols > 0 && size.Rows > 0 {
 		cols, rows = size.Cols, size.Rows
 	}
-	viewer, err := tmux.OpenViewer(ctx, target.record.Window, fmt.Sprintf("kontora-native-view-%x", rand.Uint64()), cols, rows)
+	viewer, err := tmux.OpenViewer(ctx, target.record.Window, fmt.Sprintf("kaban-native-view-%x", rand.Uint64()), cols, rows)
 	if err != nil {
 		return err
 	}

@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 type mockSource struct {
@@ -135,7 +135,7 @@ func TestModel_TaskUpdated(t *testing.T) {
 
 	ev := web.TicketEvent{
 		Type:   "ticket_updated",
-		Ticket: web.TicketInfo{ID: "tst-001", Title: "Updated", Status: "paused", Kontora: true},
+		Ticket: web.TicketInfo{ID: "tst-001", Title: "Updated", Status: "paused", Kaban: true},
 	}
 	result, _ := m.Update(taskUpdatedMsg(ev))
 	model := result.(model)
@@ -166,7 +166,7 @@ func TestModel_TaskUpdated_RefetchesOpenDetail(t *testing.T) {
 
 	src.detail = withNote
 	src.fetched = nil
-	ev := web.TicketEvent{Type: "ticket_updated", Ticket: web.TicketInfo{ID: "tst-001", Title: "Test", Status: "human_review", Stage: "review", Kontora: true}}
+	ev := web.TicketEvent{Type: "ticket_updated", Ticket: web.TicketInfo{ID: "tst-001", Title: "Test", Status: "human_review", Stage: "review", Kaban: true}}
 	result, cmd := m.Update(taskUpdatedMsg(ev))
 	m = result.(model)
 

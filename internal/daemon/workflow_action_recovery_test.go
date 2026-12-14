@@ -12,14 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/configload"
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/configload"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
 	"gopkg.in/yaml.v3"
 )
 
@@ -32,7 +32,7 @@ func newActionRecoveryDaemon(t *testing.T, body string, timeout time.Duration, j
 	h.cfg.TmuxSession = "action-recovery-test"
 	h.cfg.PluginsDir = t.TempDir()
 	h.cfg.Plugins = map[string]config.Plugin{"ci": {Path: "pr.lua"}}
-	script := `local k = require('kontora')
+	script := `local k = require('kaban')
 return k.plugin {name = 'pr', actions = {{name = 'open', ports = {'opened'}, run = function(input)
 ` + body + `
 end}}}`

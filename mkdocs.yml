@@ -1,8 +1,8 @@
-site_name: Kontora
-site_url: https://worksonmyai.github.io/kontora
+site_name: Kaban
+site_url: https://kewtree1408.github.io/kaban
 site_description: Run AI coding agents on tickets and review their changes from a web or terminal board.
-repo_url: https://github.com/worksonmyai/kontora
-repo_name: worksonmyai/kontora
+repo_url: https://github.com/kewtree1408/kaban
+repo_name: kewtree1408/kaban
 
 theme:
   name: material

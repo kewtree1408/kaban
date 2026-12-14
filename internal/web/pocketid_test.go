@@ -21,7 +21,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 const (
@@ -371,19 +371,19 @@ func TestPocketIDRequestPolicy(t *testing.T) {
 	}{
 		{name: "public bearer", bearer: "daemon-secret", status: 401},
 		{name: "public query", path: "/api/config?token=daemon-secret", status: 401},
-		{name: "public legacy cookie", cookie: "kontora_token=daemon-secret", status: 401},
-		{name: "public session", cookie: "__Host-kontora_session=session", status: 200},
-		{name: "wss on API", proto: "wss", upgrade: true, cookie: "__Host-kontora_session=session", status: 401},
-		{name: "wss without upgrade", proto: "wss", path: "/ws/terminal/t", origin: testBoardOrigin, cookie: "__Host-kontora_session=session", status: 401},
-		{name: "wrong host session", host: "other.example", cookie: "__Host-kontora_session=session", status: 401},
-		{name: "no origin on write", method: "POST", path: "/api/tickets/t/pause", cookie: "__Host-kontora_session=session", status: 403},
-		{name: "different allowed origin on write", method: "POST", path: "/api/tickets/t/pause", origin: "https://other.example", cookie: "__Host-kontora_session=session", status: 403},
-		{name: "board origin on write", method: "POST", path: "/api/tickets/t/pause", origin: testBoardOrigin, cookie: "__Host-kontora_session=session", status: 200},
+		{name: "public legacy cookie", cookie: "kaban_token=daemon-secret", status: 401},
+		{name: "public session", cookie: "__Host-kaban_session=session", status: 200},
+		{name: "wss on API", proto: "wss", upgrade: true, cookie: "__Host-kaban_session=session", status: 401},
+		{name: "wss without upgrade", proto: "wss", path: "/ws/terminal/t", origin: testBoardOrigin, cookie: "__Host-kaban_session=session", status: 401},
+		{name: "wrong host session", host: "other.example", cookie: "__Host-kaban_session=session", status: 401},
+		{name: "no origin on write", method: "POST", path: "/api/tickets/t/pause", cookie: "__Host-kaban_session=session", status: 403},
+		{name: "different allowed origin on write", method: "POST", path: "/api/tickets/t/pause", origin: "https://other.example", cookie: "__Host-kaban_session=session", status: 403},
+		{name: "board origin on write", method: "POST", path: "/api/tickets/t/pause", origin: testBoardOrigin, cookie: "__Host-kaban_session=session", status: 200},
 		{name: "local IPv4 bearer", host: "localhost:8080", bearer: "daemon-secret", status: 200},
 		{name: "local IPv6 bearer", host: "[::1]:8080", peer: "[::1]:1234", bearer: "daemon-secret", status: 200},
 		{name: "forwarded loopback", host: "localhost", peer: "192.0.2.10:1234", bearer: "daemon-secret", status: 401},
 		{name: "local query", host: "localhost", path: "/api/config?token=daemon-secret", status: 401},
-		{name: "local legacy cookie", host: "localhost", cookie: "kontora_token=daemon-secret", status: 401},
+		{name: "local legacy cookie", host: "localhost", cookie: "kaban_token=daemon-secret", status: 401},
 		{name: "local without bearer", host: "localhost", status: 401},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -420,7 +420,7 @@ func TestPocketIDRequestPolicy(t *testing.T) {
 			w := httptest.NewRecorder()
 			srv.httpSrv.Handler.ServeHTTP(w, r)
 			assert.Equal(t, tc.status, w.Code, w.Body.String())
-			assert.Equal(t, "pocket-id", w.Header().Get("X-Kontora-Auth-Mode"))
+			assert.Equal(t, "pocket-id", w.Header().Get("X-Kaban-Auth-Mode"))
 		})
 	}
 	legacyQuery := pocketRequest(srv, http.MethodGet, "/?token=daemon-secret", testBoardHost, "")

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 const supervisorTestToken = SupervisorTokenPrefix + "test-capability"
@@ -80,7 +80,7 @@ func TestSupervisorToolTransport(t *testing.T) {
 
 func TestSupervisorOperatorHandlers(t *testing.T) {
 	reply := `{"question_id":"q1","revision":2,"answer":"Keep it.","request_id":"r1"}`
-	pr := `{"decision":"pull_request","remote":"origin","repository":"acme/widget","head":"kontora/epic","base":"main","request_id":"p1"}`
+	pr := `{"decision":"pull_request","remote":"origin","repository":"acme/widget","head":"kaban/epic","base":"main","request_id":"p1"}`
 	for _, tc := range []struct {
 		name, path, body, result string
 		err                      error

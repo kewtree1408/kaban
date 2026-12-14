@@ -29,7 +29,7 @@ func TestRenderPiExtension(t *testing.T) {
 		out := renderPiExtension(150000, true, "")
 		assert.Contains(t, out, "const THRESHOLD = 150000;")
 		assert.Contains(t, out, "const ENABLED = true;")
-		assert.Contains(t, out, "kontora_phase_complete")
+		assert.Contains(t, out, "kaban_phase_complete")
 		assert.Contains(t, out, "agent_settled")
 		assert.Contains(t, out, "turn_end")
 	})
@@ -138,8 +138,8 @@ func TestPiExtensionJS(t *testing.T) {
 	// two variants the Go side pins carry no marker.
 	cmd := exec.Command("node", "--test", script)
 	cmd.Env = append(os.Environ(),
-		"KONTORA_PI_EXT_ENABLED="+renderPiExtension(150000, true, ""),
-		"KONTORA_PI_EXT_DISABLED="+renderPiExtension(0, false, ""),
+		"KABAN_PI_EXT_ENABLED="+renderPiExtension(150000, true, ""),
+		"KABAN_PI_EXT_DISABLED="+renderPiExtension(0, false, ""),
 	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {

@@ -5,8 +5,8 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/prompt"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/prompt"
 )
 
 func (c *Config) applyAutomationDefaults() {

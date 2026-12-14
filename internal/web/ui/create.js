@@ -39,7 +39,7 @@ const CREATE_INPUT_CONTROLS = `<div class="space-y-3">
           <input type="text" :id="'new-input-' + input.id" :placeholder="input.placeholder || ''" :aria-required="input.required"
                  x-model="createForm.textInputs[input.key]" @input="createError = null"
                  class="w-full h-[36px] bg-surface-800 border border-surface-700/50 rounded px-3 text-sm text-tx-2 font-mono focus:outline-hidden focus:border-accent/40">
-          <p x-show="input.fromTemplate" class="text-[11px] text-tx-log mt-1">Kontora uses this input in the generated ticket. The workflow does not read it.</p>
+          <p x-show="input.fromTemplate" class="text-[11px] text-tx-log mt-1">Kaban uses this input in the generated ticket. The workflow does not read it.</p>
         </div>
       </template>
     </div>
@@ -70,7 +70,7 @@ export function normalizeProjectPath(raw, home) {
 }
 
 // The full New page and the init-from-an-existing-file modal.
-export function kontoraCreate() {
+export function kabanCreate() {
   let projectIndexHome;
   let branchConfigGeneration = 0;
   return {
@@ -573,7 +573,7 @@ export function kontoraCreate() {
     toggleSidebar() {
       if (this.uiBB) return;
       this.sidebarHidden = !this.sidebarHidden;
-      try { localStorage.setItem('kontora-sidebar-hidden', this.sidebarHidden ? '1' : '0'); } catch (e) {}
+      try { localStorage.setItem('kaban-sidebar-hidden', this.sidebarHidden ? '1' : '0'); } catch (e) {}
     },
 
     isCollapsed(key) {
@@ -586,7 +586,7 @@ export function kontoraCreate() {
       } else {
         this.collapsedCols = this.collapsedCols.concat([key]);
       }
-      try { localStorage.setItem('kontora-collapsed-cols', JSON.stringify(this.collapsedCols)); } catch (e) {}
+      try { localStorage.setItem('kaban-collapsed-cols', JSON.stringify(this.collapsedCols)); } catch (e) {}
       // Alpine recreates the column's card container on expand, so the cached
       // render state would make renderColumn skip filling the fresh (empty) element.
       delete this._rendered[key];
@@ -596,14 +596,14 @@ export function kontoraCreate() {
 
     toggleShowBadges() {
       this.showPipelineBadges = !this.showPipelineBadges;
-      try { localStorage.setItem('kontora-show-badges', this.showPipelineBadges ? '1' : '0'); } catch (e) {}
+      try { localStorage.setItem('kaban-show-badges', this.showPipelineBadges ? '1' : '0'); } catch (e) {}
       this._rendered = Object.create(null);
       this.renderBoard();
     },
 
     toggleShowAgentMeta() {
       this.showAgentMeta = !this.showAgentMeta;
-      try { localStorage.setItem('kontora-show-agent-meta', this.showAgentMeta ? '1' : '0'); } catch (e) {}
+      try { localStorage.setItem('kaban-show-agent-meta', this.showAgentMeta ? '1' : '0'); } catch (e) {}
       this._rendered = Object.create(null);
       this.renderBoard();
     },
@@ -793,7 +793,7 @@ export function kontoraCreate() {
       try {
         const res = await fetch('/api/tickets/upload', {
           method: 'POST',
-          headers: { 'X-Kontora-Confirm': 'upload-tickets' },
+          headers: { 'X-Kaban-Confirm': 'upload-tickets' },
           body: form,
         });
         this.checkTicketWriteAuth?.(res);
@@ -827,7 +827,7 @@ export function kontoraCreate() {
     // still gets the form on its way out of open, so queueing it is a deliberate
     // step with the pipeline, path and branch of the run in front of the user.
     needsInitModal(ticket) {
-      return this.ticketCanControl(ticket) && (this.epicCanStart(ticket) || !ticket.kontora || ticket.status === 'open');
+      return this.ticketCanControl(ticket) && (this.epicCanStart(ticket) || !ticket.kaban || ticket.status === 'open');
     },
 
     async openInitModal(ticket, command = this.lifecycleCommand(ticket, 'initialize'), { chooseWorkflow = false } = {}) {
@@ -907,7 +907,7 @@ export function kontoraCreate() {
       if (!this.initForm.pipelineChoice && !chooseWorkflow) {
         this.initForm.pipelineChoice = ticket.pipeline === 'none' ? 'none'
           : ticket.pipeline ? 'pipeline:' + ticket.pipeline
-          : ticket.kontora && ticket.status === 'open' ? 'none' : 'inherit';
+          : ticket.kaban && ticket.status === 'open' ? 'none' : 'inherit';
       }
       this.syncInitInheritedDefaults();
       if (this.pipelineOverride(this.initForm.pipelineChoice) !== undefined) this.onInitPipelineChange();

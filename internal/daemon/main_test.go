@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 func TestMain(m *testing.M) {

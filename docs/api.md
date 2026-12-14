@@ -2,21 +2,21 @@
 
 In legacy shared-token mode, `/api/*` and `/ws/*` require the daemon token
 when one is configured. Send it in `Authorization: Bearer`. Browser clients
-can use the `kontora_token` cookie or `token` query parameter. Without a token
+can use the `kaban_token` cookie or `token` query parameter. Without a token
 in legacy mode, those routes require no credentials.
 
 With native Pocket ID, the HTTPS board hostname requires a browser session.
-Kontora accepts a daemon bearer token only over a real loopback connection
+Kaban accepts a daemon bearer token only over a real loopback connection
 with a loopback `Host`. The static UI and `GET /health` remain public.
 
 API responses are JSON unless noted otherwise. Send `Content-Type: application/json` for JSON request bodies; ticket uploads use `multipart/form-data`.
 Host and origin checks apply independently of authentication, including when no token is configured.
 See [Remote access](remote.md) and [Host and origin checks](configuration.md#host-and-origin-checks) for setup and restrictions.
 
-With `KONTORA_URL` and `KONTORA_TOKEN` set, this read-only request fetches statistics:
+With `KABAN_URL` and `KABAN_TOKEN` set, this read-only request fetches statistics:
 
 ```bash
-curlie GET "${KONTORA_URL%/}/api/stats" "Authorization:Bearer $KONTORA_TOKEN"
+curlie GET "${KABAN_URL%/}/api/stats" "Authorization:Bearer $KABAN_TOKEN"
 ```
 
 When the web server is enabled, the following endpoints are exposed:
@@ -33,7 +33,7 @@ When the web server is enabled, the following endpoints are exposed:
 | `POST /api/tickets/lookup` | Search for tickets, resolve source-qualified references, or read epic and Settings counts. See [Ticket lookup](#ticket-lookup). |
 | `GET /api/tickets/{id}/cost` | Estimate the cost of finished tracked runs from their activity sidecars and the bundled model-price catalog. |
 | `GET /api/tickets/{id}/activity` | Get a run's structured activity, with a plaintext log fallback. Accepts `stage`, `run`, and `after` (for live activity); supports `ETag`/`If-None-Match` revalidation. |
-| `DELETE /api/tickets/{id}` | Delete the ticket markdown file without worktree cleanup. Requires `X-Kontora-Confirm: delete-ticket-file`. Only deletes files inside `tickets_dir`. |
+| `DELETE /api/tickets/{id}` | Delete the ticket markdown file without worktree cleanup. Requires `X-Kaban-Confirm: delete-ticket-file`. Only deletes files inside `tickets_dir`. |
 | `POST /api/tickets/{id}/run` | Queue a ticket. On a passive epic, explicitly activate a supervisor. See [Epics](#epics). |
 | `POST /api/tickets/{id}/pause` | Pause a running ticket. On an agent epic, stop only its supervisor; running children continue. |
 | `POST /api/tickets/{id}/retry` | Retry eligible stopped work. The daemon handles cleanup and refuses replacement if it cannot confirm termination. Graph retry keeps the executable visit and loop counts, repeats a paused command condition, or re-arms an eligible wait. Refused at an `end` node. |
@@ -65,7 +65,7 @@ When the web server is enabled, the following endpoints are exposed:
 | `POST /api/tickets/{id}/summary` | Set the ticket's `summary` field (`{"text": "..."}` body). |
 | `GET /api/tickets/{id}/changes` | Commits and changed files on the ticket's branch relative to its `base_branch`, or the repo's default branch when unset. Empty payload when the ticket has no branch or the branch was deleted. |
 | `GET /api/tickets/{id}/chain` | The dependency chain through the ticket: everything it transitively waits on, itself, and everything that transitively waits on it. |
-| `POST /api/tickets/{id}/init` | Initialize a non-kontora ticket (`path`, optional `pipeline`, `agent`, `branch`, `status`, `notify`, `notify_channels`). `status` is `todo` by default; `open` leaves the ticket a draft and keeps any `scheduled_at` it carries. Omitted `notify` preserves a saved choice or resolves project then global defaults when unset; `[]` stores Off. Defaults use the final requested path. See [notifications](tickets.md#notifications). |
+| `POST /api/tickets/{id}/init` | Initialize a non-kaban ticket (`path`, optional `pipeline`, `agent`, `branch`, `status`, `notify`, `notify_channels`). `status` is `todo` by default; `open` leaves the ticket a draft and keeps any `scheduled_at` it carries. Omitted `notify` preserves a saved choice or resolves project then global defaults when unset; `[]` stores Off. Defaults use the final requested path. See [notifications](tickets.md#notifications). |
 | `POST /api/tickets/{id}/dep` | Make the ticket wait on another one (`{"related": ["<id>"]}` body, exactly one id). |
 | `POST /api/tickets/{id}/undep` | Drop a dependency edge (`{"related": ["<id>"]}` body, exactly one id). |
 | `POST /api/tickets/{id}/link` | Relate the ticket to each id in `{"related": [...]}`, on both sides. |
@@ -76,9 +76,9 @@ When the web server is enabled, the following endpoints are exposed:
 | `PUT /api/tickets/{id}/children` | Set an epic's display order (`{"children":["CHILD_ID"]}`). Does not change membership or execution order. |
 | `PUT /api/tickets/{id}` | Update an editable ticket's description, full body or frontmatter fields (`description`, `body`, `pipeline`, `path`, `agent`, `branch`, `base_branch`, `notify`, `notify_channels`). An absent notify key leaves that field unchanged. `notify: []` stores persistent Off; `notify_channels: []` removes the route override. Unknown statuses or channels return 400. See [notifications](tickets.md#notifications). |
 | `PUT /api/tickets/{id}/body` | Replace the full body only if the expected body hash matches. See [Description and full-body updates](#description-and-full-body-updates). |
-| `POST /api/tickets/upload` | Import tickets from raw `.md` file content (multipart form). Requires `X-Kontora-Confirm: upload-tickets`. Every uploaded ticket arrives as an `open` draft: the status is clamped, and any `scheduled_at` and `supervisor_state` are dropped. |
+| `POST /api/tickets/upload` | Import tickets from raw `.md` file content (multipart form). Requires `X-Kaban-Confirm: upload-tickets`. Every uploaded ticket arrives as an `open` draft: the status is clamped, and any `scheduled_at` and `supervisor_state` are dropped. |
 | `POST /api/tickets/{id}/plannotator-review` | Open the ticket's branch diff in Plannotator. Requires a non-graph ticket in `human_review`. Submitted feedback routes the ticket to the built-in rework stage. See [plannotator](configuration.md#plannotator). |
-| `POST /api/tickets/{id}/plannotator-annotate` | Open the ticket's own markdown in Plannotator. Requires a non-graph ticket in `open`. Submitted annotations set `kontora: true` and schedule a run that rewrites the ticket. |
+| `POST /api/tickets/{id}/plannotator-annotate` | Open the ticket's own markdown in Plannotator. Requires a non-graph ticket in `open`. Submitted annotations set `kaban: true` and schedule a run that rewrites the ticket. |
 | `GET /api/assistant` | Whether the [assistant](configuration.md#assistant) is configured: `enabled`, and when it is, `agent`, `kind`, `model`, `autonomy` and `workdir`. `enabled: false` carries a `hint` naming what to set, which is what the pane shows in place of its composer. |
 | `GET /api/assistant/companion` | Companion health, revision, current attention and recent changes. Available without `assistant.agent`. |
 | `PATCH /api/assistant/companion` | Record an explicit caught-up checkpoint (`{"revision": 12}`). |
@@ -112,7 +112,7 @@ When the web server is enabled, the following endpoints are exposed:
 | `GET /ws/terminal/{id}` | WebSocket terminal for a verified running window or retained failure shell. Read-only by default; `rw=1` enables input. See [Terminal streams](#terminal-streams). |
 | `GET /health` | Health check (returns 200). |
 
-Each `agent_infos` entry in `GET /api/config` reports the model and effort that Kontora detects. Kontora reads the agent's `effort` field and supported CLI flags. Pipeline and stage overrides are not applied. Both response fields are always present. An empty value means Kontora detected no setting.
+Each `agent_infos` entry in `GET /api/config` reports the model and effort that Kaban detects. Kaban reads the agent's `effort` field and supported CLI flags. Pipeline and stage overrides are not applied. Both response fields are always present. An empty value means Kaban detected no setting.
 
 Notification status arrays preserve the difference between unset and Off:
 
@@ -202,7 +202,7 @@ without the plugin name as a prefix.
 
 | Field | Meaning |
 |-------|---------|
-| `active_runtime` | The runtime selected for new calls. Contains an opaque `install_id`, the script's declared `name` and `version`, the hex `source_sha256` of the Lua source, and `api_version` if declared. The install ID changes when Kontora replaces the runtime. An unchanged or failed reload or a Lua VM reset keeps the ID. A callback can still be running on the previous runtime. A failed install with no prior runtime omits this field. |
+| `active_runtime` | The runtime selected for new calls. Contains an opaque `install_id`, the script's declared `name` and `version`, the hex `source_sha256` of the Lua source, and `api_version` if declared. The install ID changes when Kaban replaces the runtime. An unchanged or failed reload or a Lua VM reset keeps the ID. A callback can still be running on the previous runtime. A failed install with no prior runtime omits this field. |
 | `reload_error` | The last reload failure affecting this entry, with `message` and `scope`. The scope is `plugin` for a named candidate or `config` for a config-wide failure. A config-wide failure does not add a row when no plugin is installed. A successful reload clears the error. A draft rejected before saving does not set it. |
 | `calls`, `errors`, `timeouts` | Registry attempts and their errors or deadlines, including timeouts while waiting for a slot. Unavailable calls do not increment these counters. |
 | `callback_failures` | Calls that reached the Lua handler and returned an error. This includes invalid callback results and deadlines after the handler starts. |
@@ -211,8 +211,8 @@ without the plugin name as a prefix.
 | `last_event_queue_delay_ms` | Time from accepted enqueue to worker dequeue, in milliseconds. This includes events rejected as stale after dequeue. Events dropped or discarded before handling do not produce samples. |
 | `events_dropped` | Events rejected by a full queue for that plugin name since the daemon started. |
 
-Each queue delay shows the last sample Kontora observed for that queue. The two
-samples can come from different calls. Kontora omits each delay until it has a
+Each queue delay shows the last sample Kaban observed for that queue. The two
+samples can come from different calls. Kaban omits each delay until it has a
 sample.
 
 Registry counters survive runtime replacement for the same key. Removing the
@@ -322,7 +322,7 @@ If a receipt reports `uncertain`, check the board before submitting another writ
 See [Automations](automations.md) for timing, overlap, workspaces, and recovery.
 All automation routes use the existing shared-token, Host, and origin protections.
 Without a configured token or authority mode, ordinary local access remains available.
-With authority mode enabled, automation routes require an operator credential in `X-Kontora-Operator-Token`.
+With authority mode enabled, automation routes require an operator credential in `X-Kaban-Operator-Token`.
 Worker attempt capabilities cannot read or mutate automations.
 
 Send `Content-Type: application/json` for request bodies.
@@ -468,7 +468,7 @@ Operator responses can also expose the frozen `spec`, workspace, branch, artifac
 These fields are server-owned. Clients cannot select process targets through mutation bodies.
 
 `GET /api/automations/{id}/runs/{n}/log` returns `{"lines":[...],"raw":"..."}`.
-Each line contains `at`, `source` (`kontora` or `agent`), `kind`, and `text`.
+Each line contains `at`, `source` (`kaban` or `agent`), `kind`, and `text`.
 Kinds are `lifecycle`, `text`, `tool_call`, `tool_result`, `success`, `warning`, and `error`.
 `?raw=1` returns `text/plain; charset=utf-8` instead.
 
@@ -573,7 +573,7 @@ Imported history rows expose `imported: true`; activity lookup refuses those run
 and cost/statistics enrichment excludes them without reusing their run indexes.
 
 See [secondary ticket folders](configuration.md#secondary-ticket-folders) for
-how Kontora resolves `name`. On `ticket_sources_changed`, refetch
+how Kaban resolves `name`. On `ticket_sources_changed`, refetch
 `GET /api/ticket-sources`. The daemon emits this event when a source’s `name`,
 `available`, or `error` changes.
 
@@ -723,7 +723,7 @@ Both routes require stopped work. Pause an armed wait before changing nodes.
 Pause disarms the wait. The override that changes the node retires the wait
 without deleting its evidence. The daemon returns `409 Conflict` if work or a
 wait transition is unresolved.
-Ticket detail and `kontora view --json` show overrides under
+Ticket detail and `kaban view --json` show overrides under
 `graph_execution.overrides` with `kind`, `from`, `to`, and `revision`. Overrides
 do not appear as selected edges or new run history rows.
 
@@ -769,8 +769,8 @@ proof of termination.
 ### Durable wait releases
 
 Releases require the daemon. Agent waits use invocation-bound result v3 through
-`kontora wait` or Pi's `kontora_wait`, not an HTTP wait-submission endpoint.
-See [result schema](cli.md#kontora-wait) and [wait configuration](configuration.md#durable-waits).
+`kaban wait` or Pi's `kaban_wait`, not an HTTP wait-submission endpoint.
+See [result schema](cli.md#kaban-wait) and [wait configuration](configuration.md#durable-waits).
 
 `POST /api/tickets/{id}/workflow-release` requires these five fields:
 
@@ -814,9 +814,9 @@ Replace the sample commit with the full lowercase commit ID actually deployed.
 Refs, `HEAD`, tags and abbreviated hashes are invalid. An identical event-ID retry
 returns the stored receipt; changed payloads under that ID return `409`.
 
-At deployment-wait entry, Kontora freezes repository identity and the worktree HEAD commit.
+At deployment-wait entry, Kaban freezes repository identity and the worktree HEAD commit.
 A receipt matches the same repository, exact environment, and an equal/descendant deployed commit.
-Git reads use `--no-lazy-fetch` and `--no-replace-objects`. Kontora does not fetch,
+Git reads use `--no-lazy-fetch` and `--no-replace-objects`. Kaban does not fetch,
 merge, deploy, or infer equivalence from cherry-picked content. Unsupported options,
 missing objects and uncertain ancestry fail closed. Non-equal commits require complete, non-shallow history.
 Historical receipts can satisfy waits created later, including several tickets.
@@ -836,7 +836,7 @@ not set `last_error`. If a saved application fails while its source is still
 current, the daemon attempts to record the failure in the ticket's `last_error`
 and retries after a delay.
 Receipts and application journals live under `<tickets_dir>/.workflow-events/`, outside
-logs and the reserved `.kontora` directory. They have no automatic expiry.
+logs and the reserved `.kaban` directory. They have no automatic expiry.
 Wait state, invocation/finalization journals and `<logs_dir>/<ticket>/workflow-probe.json`
 are also needed for recovery. Probe output uses `waits/<wait-id>/<poll-id>.log` in that log directory.
 Do not discard recovery journals as ordinary disposable output.
@@ -981,14 +981,14 @@ Creation and initialization resolve actual membership themselves.
 The supervisor runs standalone, without a pipeline, in the epic's own branch and worktree.
 The epic's project must set `epic_child_pipeline`. Activation and the epic's Run
 and Retry paths retarget `open` or `todo` children with no recorded run activity
-or pending annotation. Kontora resets initialized children to the pipeline entry
+or pending annotation. Kaban resets initialized children to the pipeline entry
 stage and clears the stage on uninitialized children. Other children keep their
 pipelines. Local Move and Plannotator rework do not retarget children.
 Children keep their own branches, worktrees and commits. Pause stops only the
 supervisor; running children continue. Agent epics use ordinary edit restrictions while
 running or terminal. A complete supervisor result with clean execution, confirmed
 termination, and successful final validation parks the epic in `human_review`,
-never directly in `done`. Kontora requires a nonempty child set, with every child
+never directly in `done`. Kaban requires a nonempty child set, with every child
 `done`, legacy `closed` or `human_review`. Cancelled and archived children do not
 pass. This does not prove integration, verification claims or human acceptance.
 Plannotator reviews the combined epic diff; feedback starts supervisor rework.
@@ -1012,7 +1012,7 @@ real-account/device access, and service exposure require approval.
 
 The supervisor runs in turns. A turn that waits ends with a `yield` result; the
 epic parks (`paused`, no `last_error`) without holding a supervisor slot, and the
-ticket's `supervisor` object explains the wait. Kontora queues the next turn when
+ticket's `supervisor` object explains the wait. Kaban queues the next turn when
 the operator answers the open question or a watched child reaches an outcome
 (paused, `human_review`, `done`, `cancelled`, `archived`, moved out of the epic,
 or dependencies ready). A start or stage advance does not wake it.
@@ -1020,17 +1020,17 @@ Supervisors and children try permitted fixes and continue independent work. Do
 not waive required checks or replace required device evidence with emulation.
 Submit `blocked` only when these steps cannot resolve the obstacle. Retry requires
 explicit operator action, except that a supervisor may retry a stopped, failed
-child run once through `kontora supervisor retry`. Durable waits and recovery
+child run once through `kaban supervisor retry`. Durable waits and recovery
 restrictions still apply. Pause disarms a parked or queued turn; a reply sent
 after Pause is saved and starts nothing until Resume.
 
 Only a recorded `pull_request` publication decision permits the supervisor to
 push the epic branch and open one PR at the approved destination, through
-`kontora supervisor publish`. Kontora checks child completion, the remote URL and
+`kaban supervisor publish`. Kaban checks child completion, the remote URL and
 the head before it pushes. Children skip prohibited publication and continue
 permitted work. A decision does not cover merging, deployment, unrelated
-publication, or another destination. Read-only lookups remain allowed. Kontora
-enforces the destination and completion checks only inside `kontora supervisor
+publication, or another destination. Read-only lookups remain allowed. Kaban
+enforces the destination and completion checks only inside `kaban supervisor
 publish`. The other authority limits are agent instructions, not an OS security
 boundary: the supervisor can still run `git` and `gh`, edit its own epic file, and
 call this API when no web token is configured.
@@ -1069,11 +1069,11 @@ with `repository` as `owner/name` and `head` equal to `supervisor.branch`. The
 response is the saved decision, with `remote_url` set to the remote's URL at that
 time; a remote that does not exist is refused. Publish refuses once the remote
 URL differs. The decision does not start a turn. A new decision for the same
-destination keeps the recorded pull request URL. Kontora opens the pull request
+destination keeps the recorded pull request URL. Kaban opens the pull request
 for `owner/name` on the host that `gh` uses by default.
 
 Supervisor tools use `POST /api/supervisor-tool` with a per-turn `ksup_` credential
-that Kontora issues to the running turn. That credential is refused on every
+that Kaban issues to the running turn. That credential is refused on every
 other route, and the operator token is refused on this one.
 
 Record local environment limitations once and use approved CI when it covers the
@@ -1099,7 +1099,7 @@ Do not run mixed versions against activated epics.
 Activated epic supervisor turns require an invocation-bound version 4 result
 (`yield`, `complete` or `blocked`). Their actual children, including child rework,
 require invocation-bound `complete` or `blocked` results. This is not an additional
-HTTP lifecycle endpoint: agents use Pi's `kontora_result` or `kontora result`
+HTTP lifecycle endpoint: agents use Pi's `kaban_result` or `kaban result`
 with daemon-bound execution context. See [schema, environment, and CLI transport](cli.md#supervised-results).
 Non-graph unrelated tickets and passive-epic children, annotations, and
 assistant-only runs retain their existing result requirements. Graph agent nodes
@@ -1175,7 +1175,7 @@ continues a companion-purpose thread; omitting it creates one. An accepted
 request returns 202 with the thread, including its ID. Use the existing thread,
 activity, stream, Stop and delete endpoints for the conversation.
 
-Kontora builds evidence server-side and saves it before starting the model.
+Kaban builds evidence server-side and saves it before starting the model.
 Each request has a 32 KiB evidence limit. Capture metadata includes times,
 source revisions, observation windows, omissions and an outdated marker when
 sources change. Metadata remains available during streaming and after reopening
@@ -1244,9 +1244,9 @@ identify the sidecar. `history_index` addresses the row in the ticket's History
 array. It is `null` for the synthetic `default` run of an ended standalone
 ticket, which has a sidecar but no History row.
 
-Kontora calculates estimates from fresh input, output, cache-read, and
+Kaban calculates estimates from fresh input, output, cache-read, and
 cache-write tokens. It uses the sidecar model first and the History model as a
-fallback. Kontora leaves a run unpriced if:
+fallback. Kaban leaves a run unpriced if:
 
 - usage is missing or partial;
 - the stage name is empty, `.`, `..`, or contains `/` or `\`;
@@ -1258,13 +1258,13 @@ The bundled catalog is a snapshot of OpenRouter's [Models
 API](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties).
 Model pricing data is provided by [OpenRouter](https://openrouter.ai/). The
 snapshot uses standard top-provider text-token rates and ignores conditional
-long-context, time-window, request, tool, and media prices. Kontora applies the
+long-context, time-window, request, tool, and media prices. Kaban applies the
 snapshot in the current binary to old runs, so an estimate can change after an
 upgrade and is not a bill.
 
 The estimate excludes calls that do not write complete activity sidecars. This
 includes final-summary runs, the Plannotator subprocess, and nested Pi tool
-calls. If a sidecar records a model change, Kontora prices the entire run at the
+calls. If a sidecar records a model change, Kaban prices the entire run at the
 final recorded model because the sidecar stores one run total, not totals per
 model.
 
@@ -1351,7 +1351,7 @@ never receive a pipeline. See [projects](configuration.md#projects) for lexical 
 An omitted or blank `agent` preserves the stored agent during initialization, then
 uses the project agent default. Pipeline and agent selection are independent:
 `"pipeline":"none"` does not skip agent resolution. The literal `none` clears the
-selected field and skips its defaults for this request. Kontora stores a blank,
+selected field and skips its defaults for this request. Kaban stores a blank,
 not durable opt-out provenance. A later initialization can fill it unless the
 caller sends `none` again.
 
@@ -1445,7 +1445,7 @@ For a guarded full-body replacement, send `PUT /api/tickets/{id}/body` with `bod
 
 Use the exact detail endpoint, `GET /api/ticket/{id}`, to check for description support before sending `description`. Older responses can omit `description` and `description_tail`. If the dedicated body endpoint is unsupported, do not resend the replacement as a generic ticket update.
 
-Detail responses include `description` and `description_tail`, even when empty. Board lists and ticket events omit both fields. `description_tail` runs from the `## Notes` heading through the end of the body, including later sections. Remote `kontora view --notes TICKET_ID` prints that field without a pager. Remote `kontora view --last 5 TICKET_ID` prints from the start of the fifth-last note in `body` and retains later sections. Legacy notes without bylines also count. See [view flags](cli.md#kontora-view-ticket_id) for limits and conflicts.
+Detail responses include `description` and `description_tail`, even when empty. Board lists and ticket events omit both fields. `description_tail` runs from the `## Notes` heading through the end of the body, including later sections. Remote `kaban view --notes TICKET_ID` prints that field without a pager. Remote `kaban view --last 5 TICKET_ID` prints from the start of the fifth-last note in `body` and retains later sections. Legacy notes without bylines also count. See [view flags](cli.md#kaban-view-ticket_id) for limits and conflicts.
 
 Browser editors change only `description` and show the protected tail read-only. Saves for one ticket remain ordered across closing and reopening its editor. Failed description drafts remain recoverable in the current page, but do not survive a page reload. Independent browser sessions still use last-write-wins for description edits.
 
@@ -1550,7 +1550,7 @@ Search and reference results omit ticket bodies and Claim revisions. Unavailable
 
 `POST /api/archive/query` accepts text, parsed tokens, and exact `status`, `project`, `pipeline`, and `agent` filters. Omitted or empty filters are unrestricted. `status`, `pipeline`, and `agent` also accept `all` to mean unrestricted; for `project`, `all` matches a project named `all`. The optional `cutoff_ms` is an inclusive lower bound in Unix milliseconds: tickets archived at or after it match. Omit it for no date filter. Archive time comes from `archived_at`, or the file modification time if the archive stamp is missing. By default, rows are sorted by archive time, newest first (`sort_key: "archived"`, `sort_dir: "desc"`). The response lists the requested `offset` and `limit` window in `tickets`; `offset` defaults to 0 and an omitted or zero `limit` defaults to the maximum of 100. `shown` counts matches before paging. `total` and `facets` describe the full primary Archive. On the primary event stream, `ticket_restored` identifies a ticket that left Archive, including after a file edit. A `ticket_updated` or `ticket_deleted` event with `status: "archived"` also indicates a change to Archive results.
 
-`POST /api/tickets/{id}/archive` sets `status: archived` and writes four frontmatter fields: `archived_from`, the closed status the ticket held; `archived_at`; `archived_by`, which is `web` here and `sweep` for [`kontora archive`](cli.md); and `archive_note` when the body carried one. It answers 409 unless the ticket is `done`, `cancelled` or the legacy `closed`, and writes no file when it refuses. An archived ticket keeps its file, its branch and its logs, and leaves `GET /api/tickets` — `?all=true` still lists it, and `GET /api/tickets/{id}` still answers it, with the four fields on the payload.
+`POST /api/tickets/{id}/archive` sets `status: archived` and writes four frontmatter fields: `archived_from`, the closed status the ticket held; `archived_at`; `archived_by`, which is `web` here and `sweep` for [`kaban archive`](cli.md); and `archive_note` when the body carried one. It answers 409 unless the ticket is `done`, `cancelled` or the legacy `closed`, and writes no file when it refuses. An archived ticket keeps its file, its branch and its logs, and leaves `GET /api/tickets` — `?all=true` still lists it, and `GET /api/tickets/{id}` still answers it, with the four fields on the payload.
 
 `POST /api/tickets/{id}/restore` writes `archived_from` back into `status` and removes all four fields. A ticket archived before those fields existed, or one whose `archived_from` names a status that is no longer a board column, restores to `done` rather than staying stranded in `archived`. It answers 409 for a ticket that is not archived.
 
@@ -1604,11 +1604,11 @@ An empty `author` signs as the daemon's configured [`author`](configuration.md#t
 
 A `parent` makes the note a reply. One level only: a `parent` naming a note that is itself a reply answers 409 and writes nothing. Deleting a note deletes its replies with it.
 
-Notes ride `GET /api/tickets/{id}` and the SSE `ticket_updated` event as `notes`, and are absent from `GET /api/tickets`, which carries no body. Each entry is `{id, at, author, author_kind, parent_id, edited, text, reactions}`. `at` is the byline's first field when the full grammar matches; it may be empty. Kontora writes RFC3339 timestamps. For a date-led legacy byline that does not match the full grammar, `at` holds the entire inner text, without an author or stored id. `author_kind` is derived from the config, not stored — `system` for `kontora`, `agent` for an author a configured agent is named after, `human` for anything else, and absent for a note with no author.
+Notes ride `GET /api/tickets/{id}` and the SSE `ticket_updated` event as `notes`, and are absent from `GET /api/tickets`, which carries no body. Each entry is `{id, at, author, author_kind, parent_id, edited, text, reactions}`. `at` is the byline's first field when the full grammar matches; it may be empty. Kaban writes RFC3339 timestamps. For a date-led legacy byline that does not match the full grammar, `at` holds the entire inner text, without an author or stored id. `author_kind` is derived from the config, not stored — `system` for `kaban`, `agent` for an author a configured agent is named after, `human` for anything else, and absent for a note with no author.
 
 Reactions are stored in `<tickets_dir>/<ticket-id>.notes.json`, never in the ticket body, so the body stays readable to the agent that receives it in a stage prompt. The sidecar is invisible to ticket listing and to the file watcher, a missing one reads as no reactions, and `DELETE /api/tickets/{id}` removes it with the ticket file. A ticket copied without its sidecar keeps its conversation and loses its reactions.
 
-Deleting a note needs no `X-Kontora-Confirm` header. That guard exists for the ticket file, whose deletion is unrecoverable across the whole store.
+Deleting a note needs no `X-Kaban-Confirm` header. That guard exists for the ticket file, whose deletion is unrecoverable across the whole store.
 
 ## Base branch validation
 

@@ -17,11 +17,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestLocalChildExecutionSettings(t *testing.T) {
@@ -59,7 +59,7 @@ func TestLocalChildExecutionSettings(t *testing.T) {
 				switch action {
 				case "retry":
 					status, initialPath = "todo", tc.path
-					lifecycleFields = "kontora: true\nstatus: paused\nattempt: 3\nlast_error: previous failure\n"
+					lifecycleFields = "kaban: true\nstatus: paused\nattempt: 3\nlast_error: previous failure\n"
 				case "init todo":
 					status = "todo"
 				}
@@ -84,7 +84,7 @@ func TestLocalChildExecutionSettings(t *testing.T) {
 				require.NoError(t, err)
 				got, err := ticket.ParseFile(filepath.Join(dir, "child.md"))
 				require.NoError(t, err)
-				assert.True(t, got.Kontora)
+				assert.True(t, got.Kaban)
 				assert.Equal(t, tc.path, got.Path)
 				assert.Equal(t, ticket.Status(status), got.Status)
 				assert.Equal(t, tc.branch, got.Branch)
@@ -118,7 +118,7 @@ func TestInit_EpicStartUsesDaemon(t *testing.T) {
 			cfg := &config.Config{TicketsDir: dir, AutoPickUp: new(false), DefaultAgent: "a", Agents: map[string]config.Agent{"a": {Binary: "true"}}}
 			cfg.Projects = map[string]config.Project{"repo": {Path: path, EpicChildPipeline: "local"}}
 			cfg.Pipelines = map[string]config.PipelineDefinition{"local": {Legacy: config.Pipeline{{Stage: "commit", Agent: "a"}}}}
-			writeTicket(t, dir, "epic.md", fmt.Sprintf("---\nid: epic\nkind: epic\nepic_execution: %q\nstatus: open\nkontora: true\npath: %q\n---\n# Epic\n", tc.mode, path))
+			writeTicket(t, dir, "epic.md", fmt.Sprintf("---\nid: epic\nkind: epic\nepic_execution: %q\nstatus: open\nkaban: true\npath: %q\n---\n# Epic\n", tc.mode, path))
 			runtime := &initRuntime{}
 			svc := app.New(app.Static(cfg), store.NewDiskRepo(dir), runtime)
 			calls := 0

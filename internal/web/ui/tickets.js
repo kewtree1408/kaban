@@ -29,7 +29,7 @@ function projectMembership(config) {
   return JSON.stringify([home, entries]);
 }
 
-export function kontoraTickets() {
+export function kabanTickets() {
   // Resolves the first load's wait for the event stream; null once released.
   let initialSnapshot = null;
   let primaryFlight = null;
@@ -103,7 +103,7 @@ export function kontoraTickets() {
     rememberBoardAuthMode(response) {
       // Startup config and ticket reads can race. Once discovered, a missing
       // header (for example on a proxy error) must not enable token sign-in.
-      if (response?.headers?.get?.('X-Kontora-Auth-Mode') === 'pocket-id') this.pocketIDAuth = true;
+      if (response?.headers?.get?.('X-Kaban-Auth-Mode') === 'pocket-id') this.pocketIDAuth = true;
     },
 
     checkTicketWriteAuth(response) {
@@ -745,7 +745,7 @@ export function kontoraTickets() {
     },
 
     // Hand the token to the server via /?token=, which validates it, sets the
-    // HttpOnly kontora_token cookie, and redirects back with the query param
+    // HttpOnly kaban_token cookie, and redirects back with the query param
     // stripped. A redirect with no fragment inherits the requested fragment;
     // use the actual URL here because the initial route may not have run yet.
     // The bb frame signs in on its own path: the dashboard at / refuses frames.
@@ -817,7 +817,7 @@ export function kontoraTickets() {
       }
 
       const machine = this.localMachineLabel();
-      document.title = machine ? `${machine} · ${label || 'kontora'}` : label ? `(${label}) kontora` : 'kontora';
+      document.title = machine ? `${machine} · ${label || 'kaban'}` : label ? `(${label}) kaban` : 'kaban';
       const icon = document.querySelector('link[rel="icon"]');
       if (!icon) return;
       const probe = machine && document.getElementById('machine-favicon-color');
@@ -1050,7 +1050,7 @@ export function kontoraTickets() {
             // while the body is being typed into. It is not an edited field.
             this.selectedTicket.scheduled_at = ticket.scheduled_at;
             // The notes tab reads the same ticket, so a note arriving from
-            // `kontora note` or a daemon pause has to land even while the body
+            // `kaban note` or a daemon pause has to land even while the body
             // is being typed into. Notes are not an edited field.
             this.selectedTicket.notes = ticket.notes;
             this.selectedTicket.history = ticket.history;
@@ -1450,9 +1450,9 @@ export function kontoraTickets() {
         if (t._graphDetailPending) return 'Refresh and inspect the current wait before releasing it.';
         if (!Number.isSafeInteger(x.revision)) return 'Use the CLI to inspect the exact revision before releasing this wait.';
         if (w.phase !== 'pending' || t.invocation_id || w.invocation_id) return 'This wait is not ready for release. Inspect its diagnostics.';
-        return 'kontora release ' + t.id + ' --execution-id ' + x.execution_id + ' --wait-id ' + w.id + ' --revision ' + x.revision + ' --request-id <unique-id> --reason <reason>';
+        return 'kaban release ' + t.id + ' --execution-id ' + x.execution_id + ' --wait-id ' + w.id + ' --revision ' + x.revision + ' --request-id <unique-id> --reason <reason>';
       }
-      if (w.kind === 'deployment') return 'Report the actual full deployed commit (required: ' + w.required_commit + '): kontora release --repo ' + quoteShellArg(w.worktree) + ' --environment ' + quoteShellArg(w.environment) + ' --rev <full-deployed-commit> --event-id <unique-id>';
+      if (w.kind === 'deployment') return 'Report the actual full deployed commit (required: ' + w.required_commit + '): kaban release --repo ' + quoteShellArg(w.worktree) + ' --environment ' + quoteShellArg(w.environment) + ' --rev <full-deployed-commit> --event-id <unique-id>';
       if (isPluginWaitKind(w.kind)) return pluginWaitDescription;
       return 'The daemon resumes this visit automatically when the timer or check is satisfied, or its deadline expires.';
     },
@@ -1484,7 +1484,7 @@ export function kontoraTickets() {
       const ports = graph.edges?.filter(e => e.from.node === node_id).map(e => quoteShellArg(e.from.port)) || [];
       if (!ports.length) return null;
       return { ports, key: JSON.stringify([this.ticketKey(t), execution_id, id, deadline]), expiresAt: t._pluginReleaseExpiresAt,
-        command: 'kontora release --execution-id ' + quoteShellArg(execution_id) +
+        command: 'kaban release --execution-id ' + quoteShellArg(execution_id) +
           ' --wait-id ' + quoteShellArg(id) + ' --revision ' + revision +
           ' --request-id REQUEST --reason REASON --port PORT -- ' + quoteShellArg(t.id) };
     },
@@ -1755,7 +1755,7 @@ export function kontoraTickets() {
       return lines.join('\n');
     },
 
-    // What Kontora passed the agent for a run, as one chip. Either half can be
+    // What Kaban passed the agent for a run, as one chip. Either half can be
     // absent, which means no flag was passed and the agent used its own default.
     historySettings(h) {
       if (!h) return '';

@@ -13,10 +13,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/companion"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/companion"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 func (s *Server) handleListTickets(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +57,7 @@ func (s *Server) handleGetTicketCost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteTicket(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("X-Kontora-Confirm") != "delete-ticket-file" {
+	if r.Header.Get("X-Kaban-Confirm") != "delete-ticket-file" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing delete confirmation"})
 		return
 	}
@@ -647,7 +647,7 @@ func (s *Server) handleUploadTickets(w http.ResponseWriter, r *http.Request) {
 	// multipart/form-data is a CORS-simple content type, so unlike the JSON
 	// routes this one is forgeable from another site without a preflight. The
 	// header is not, which is the same reason the delete route asks for one.
-	if r.Header.Get("X-Kontora-Confirm") != "upload-tickets" {
+	if r.Header.Get("X-Kaban-Confirm") != "upload-tickets" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing upload confirmation"})
 		return
 	}
@@ -927,8 +927,8 @@ func (s *Server) handlePutThemePreference(w http.ResponseWriter, r *http.Request
 	}
 	snapshot, err := s.svc.PutThemePreference(theme)
 	if err == nil {
-		w.Header().Set("X-Kontora-Theme", snapshot.Preference)
-		w.Header().Set("X-Kontora-Config-Revision", strconv.FormatInt(snapshot.Revision, 10))
+		w.Header().Set("X-Kaban-Theme", snapshot.Preference)
+		w.Header().Set("X-Kaban-Config-Revision", strconv.FormatInt(snapshot.Revision, 10))
 	}
 	writeConfigMutationResult(w, err)
 }

@@ -9,10 +9,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func updateTestConfig(dir string) *config.Config {
@@ -150,7 +150,7 @@ agent: a1
 }
 
 // TestUpdate_NoneClearsFields covers the opt-out sentinel reaching update, so a
-// user who learned "none" from kontora new does not get "unknown pipeline" here.
+// user who learned "none" from kaban new does not get "unknown pipeline" here.
 func TestUpdate_NoneClearsFields(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -426,7 +426,7 @@ func TestUpdate_ValidatesPipelineAssignment(t *testing.T) {
 	}{
 		{"idle draft to graph", "one-stage", "graph", "", "", false},
 		{"same entry is not initialization", "one-stage", "graph", "stage: s1\n", "dashboard initialization form", false},
-		{"matching cursor on uninitialized draft", "one-stage", "graph", "stage: s1\n", "kontora init --pipeline", true},
+		{"matching cursor on uninitialized draft", "one-stage", "graph", "stage: s1\n", "kaban init --pipeline", true},
 		{"schedule without a cursor", "one-stage", "graph", "scheduled_at: 2090-01-02T03:04:05Z\n", "saved schedule", false},
 		{"legacy run without a cursor", "one-stage", "graph", "started_at: 2026-01-02T03:04:05Z\n", "workflow migration guide", false},
 		{"missing legacy cursor", "two-stage", "one-stage", "stage: s2\n", "does not exist in the legacy list", false},
@@ -437,7 +437,7 @@ func TestUpdate_ValidatesPipelineAssignment(t *testing.T) {
 			dir := t.TempDir()
 			cfg := updateTestConfig(dir)
 			cfg.Pipelines["graph"] = config.PipelineDefinition{Graph: &config.WorkflowGraph{Entry: "s1"}}
-			text := fmt.Sprintf("---\nid: tst-pipeline\nstatus: open\nkontora: %t\npipeline: %s\n%s---\n# Original\n", !tc.uninitialized, tc.source, tc.saved)
+			text := fmt.Sprintf("---\nid: tst-pipeline\nstatus: open\nkaban: %t\npipeline: %s\n%s---\n# Original\n", !tc.uninitialized, tc.source, tc.saved)
 			writeTicket(t, dir, "tst-pipeline.md", text)
 			path := filepath.Join(dir, "tst-pipeline.md")
 			body := "# Updated\n"

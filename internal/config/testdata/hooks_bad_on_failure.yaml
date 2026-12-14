@@ -5,8 +5,8 @@ agents:
     binary: claude
 
 projects:
-  kontora:
-    path: ~/projects/kontora
+  kaban:
+    path: ~/projects/kaban
     hooks:
       stage_end:
         - run: make lint

@@ -7,9 +7,9 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/worksonmyai/kontora/internal/cli/remote"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/cli/remote"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 type viewState int
@@ -639,9 +639,9 @@ func (m model) createTaskCmd(req web.CreateTicketRequest) tea.Cmd {
 func skipStageShortcutRefusal(t web.TicketInfo) error {
 	if isGraph(t) {
 		if graphStageChangeNeedsPause(t) {
-			return errors.New("pause first. Wait for execution to stop, then use kontora skip or kontora set-stage in the CLI")
+			return errors.New("pause first. Wait for execution to stop, then use kaban skip or kaban set-stage in the CLI")
 		}
-		return errors.New("wait for execution to stop. Use kontora view to list graph nodes, then kontora skip or kontora set-stage in the CLI")
+		return errors.New("wait for execution to stop. Use kaban view to list graph nodes, then kaban skip or kaban set-stage in the CLI")
 	}
 	if t.IsRunning() {
 		return errors.New("pause first and wait for the agent to stop before changing stages")
@@ -763,7 +763,7 @@ func (m model) handleTaskUpdated(ev web.TicketEvent) (model, tea.Cmd) {
 func (m *model) countRunning() {
 	m.list.running = 0
 	for _, info := range m.list.tickets {
-		if info.Kontora && info.Source == "" && info.IsRunning() {
+		if info.Kaban && info.Source == "" && info.IsRunning() {
 			m.list.running++
 		}
 	}

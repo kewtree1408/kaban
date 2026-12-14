@@ -12,10 +12,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/event"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // schedTaskMD is taskMD with a scheduled_at line and an optional dependency,
@@ -38,7 +38,7 @@ func (h *testHarness) schedTaskMD(id, status, scheduledAt string, deps ...string
 	}
 	return fmt.Sprintf(`---
 id: %s
-kontora: true
+kaban: true
 status: %s
 pipeline: one-stage
 path: %s
@@ -431,7 +431,7 @@ func TestScheduleTicketAction(t *testing.T) {
 			name: "a ticket running on another instance is refused",
 			// A claim this daemon does not own survives the crash-recovery scan.
 			md: func(h *testHarness) string {
-				return fmt.Sprintf("---\nid: sch-a\nkontora: true\nstatus: in_progress\npipeline: one-stage\npath: %s\nclaimed_by: other-instance\n---\n# Test ticket sch-a\n", h.repoDir)
+				return fmt.Sprintf("---\nid: sch-a\nkaban: true\nstatus: in_progress\npipeline: one-stage\npath: %s\nclaimed_by: other-instance\n---\n# Test ticket sch-a\n", h.repoDir)
 			},
 			req:            web.ScheduleTicketRequest{ScheduledAt: at},
 			wantErr:        "must be open or todo",
@@ -918,7 +918,7 @@ func TestUploadDropsTheSchedule(t *testing.T) {
 	d := h.newDaemon(h.cfg)
 	require.NoError(t, d.initialScan(h.tasksDir))
 
-	content := "---\nid: up-a\nkontora: true\nstatus: todo\nscheduled_at: \"2020-01-01T00:00:00Z\"\npath: " +
+	content := "---\nid: up-a\nkaban: true\nstatus: todo\nscheduled_at: \"2020-01-01T00:00:00Z\"\npath: " +
 		h.repoDir + "\ninvocation_id: foreign-invocation\nstage: review\nattempt: 3\ngraph_state: {version: 1, execution_id: foreign-execution, revision: 8, definition_fingerprint: foreign}\nhistory: [{stage: review, workflow_execution_id: foreign-execution, node_visit_id: foreign-execution.2}]\n---\n# Uploaded\n"
 
 	info, err := d.UploadTicket([]byte(content))

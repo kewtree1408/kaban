@@ -76,7 +76,7 @@ export function registerIOSPwaTests(test, withPage) {
     const offPage = records.at(-1);
     records.push(
       ticket('kon-bulk-scheduled', 'Scheduled fixture', { scheduled_at: '2026-11-10T12:00:00Z' }),
-      ticket('kon-bulk-unmanaged', 'Unmanaged fixture', { kontora: false }),
+      ticket('kon-bulk-unmanaged', 'Unmanaged fixture', { kaban: false }),
       ticket('kon-bulk-readonly', 'Read-only fixture', { can_control: false, path: '/fixtures/z-read-only' }),
       ticket('kon-bulk-remote', 'Remote fixture', { source }),
       ticket('kon-bulk-active', 'Active fixture', { execution_active: true }),

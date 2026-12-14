@@ -10,12 +10,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 func TestInitConfig_WritesValidConfig(t *testing.T) {
 	tmpDir := t.TempDir()
-	configPath := filepath.Join(tmpDir, "kontora", "config.yaml")
+	configPath := filepath.Join(tmpDir, "kaban", "config.yaml")
 
 	// Inject a test double that bypasses the TUI and writes canned answers
 	runSetupFn = func(path string, w io.Writer) error {
@@ -50,7 +50,7 @@ func TestInitConfig_WritesValidConfig(t *testing.T) {
 
 func TestInitConfig_Idempotent(t *testing.T) {
 	tmpDir := t.TempDir()
-	configPath := filepath.Join(tmpDir, "kontora", "config.yaml")
+	configPath := filepath.Join(tmpDir, "kaban", "config.yaml")
 
 	// Pre-create the config file.
 	require.NoError(t, os.MkdirAll(filepath.Dir(configPath), 0o755))

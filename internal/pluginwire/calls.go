@@ -6,11 +6,11 @@ import (
 )
 
 type PluginContext struct {
-	Name           string          `json:"name"`
-	Instance       string          `json:"instance"`
-	KontoraVersion string          `json:"kontora_version"`
-	APIVersion     int             `json:"api_version,omitempty"`
-	Settings       json.RawMessage `json:"settings"`
+	Name         string          `json:"name"`
+	Instance     string          `json:"instance"`
+	KabanVersion string          `json:"kaban_version"`
+	APIVersion   int             `json:"api_version,omitempty"`
+	Settings     json.RawMessage `json:"settings"`
 }
 
 type ProbeInput struct {

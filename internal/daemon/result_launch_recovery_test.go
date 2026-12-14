@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/worktree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/worktree"
 )
 
 func TestResultLaunchBindingWriteFailureRecovers(t *testing.T) {
@@ -28,7 +28,7 @@ func TestResultLaunchBindingWriteFailureRecovers(t *testing.T) {
 			_, err := f.d.bindExecution(f.tkt, spawnAgentParams{cfg: f.h.cfg, ticketID: f.tkt.ID,
 				filePath: f.path, stageName: f.tkt.Stage, wtPath: f.h.wtDir}, &params, f.rec.EpicID)
 			require.Error(t, err)
-			assert.Empty(t, params.Env["KONTORA_INVOCATION_ID"], "failed binding cannot authorize a runner")
+			assert.Empty(t, params.Env["KABAN_INVOCATION_ID"], "failed binding cannot authorize a runner")
 			assert.False(t, params.RequireTermination)
 			rec, err := loadExecution(f.h.cfg, f.tkt.ID)
 			require.NoError(t, err)
@@ -140,7 +140,7 @@ func TestResultLaunchCommitsBeforeRunner(t *testing.T) {
 		require.NotNil(t, rec.PreviousInvocationID)
 		assert.Equal(t, "inv-result", *rec.PreviousInvocationID)
 		assert.Equal(t, rec.Invocation.ID, bound.InvocationID)
-		assert.Equal(t, rec.Invocation.ID, p.Env["KONTORA_INVOCATION_ID"])
+		assert.Equal(t, rec.Invocation.ID, p.Env["KABAN_INVOCATION_ID"])
 		assert.True(t, executionMatches(bound, rec))
 		publishDaemonResult(t, rec.Invocation.ResultPath, "complete")
 		now := time.Now()
@@ -286,7 +286,7 @@ func TestResultLegacyStartupDisabledTicketRetainsResources(t *testing.T) {
 			require.NoError(t, os.Remove(executionPath(f.h.cfg, f.tkt.ID)))
 			require.NoError(t, f.tkt.DeleteField("invocation_id"))
 			require.NoError(t, f.tkt.SetField("status", string(status)))
-			require.NoError(t, f.tkt.SetField("kontora", false))
+			require.NoError(t, f.tkt.SetField("kaban", false))
 			f.write(t)
 			f.d.windows = windowOps{
 				list: func(string) ([]string, error) { return []string{f.tkt.ID}, nil },
@@ -297,14 +297,14 @@ func TestResultLegacyStartupDisabledTicketRetainsResources(t *testing.T) {
 			assert.Equal(t, 1, f.d.sem.used)
 			got := f.h.readTask(resultTicketID + ".md")
 			assert.Equal(t, status, got.Status)
-			assert.False(t, got.Kontora)
+			assert.False(t, got.Kaban)
 			f.d.windows.list = func(string) ([]string, error) { return nil, nil }
 			f.d.handleFileChanged(f.path)
 			assert.Empty(t, f.d.running)
 			assert.Zero(t, f.d.sem.used)
 			got = f.h.readTask(resultTicketID + ".md")
 			assert.Equal(t, status, got.Status)
-			assert.False(t, got.Kontora)
+			assert.False(t, got.Kaban)
 		})
 	}
 }

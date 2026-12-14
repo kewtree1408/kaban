@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/tmux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/tmux"
 )
 
 type automationViewerService struct {
@@ -75,7 +75,7 @@ func TestAutomationViewerUsesActualBaseIndex(t *testing.T) {
 	for _, base := range []int{0, 1, 7} {
 		t.Run(fmt.Sprint(base), func(t *testing.T) {
 			target := viewerTarget(t, base)
-			view, err := createRenderedViewer(context.Background(), target.Identity, "kontora-auto-view-", 80, 24)
+			view, err := createRenderedViewer(context.Background(), target.Identity, "kaban-auto-view-", 80, 24)
 			require.NoError(t, err)
 			defer view.Close()
 			assert.Equal(t, fmt.Sprintf("%d\t%s", base, target.Identity.WindowID), viewerTmux(t, target, "list-windows", "-t", view.SessionID(), "-F", "#{window_index}\t#{window_id}"))
@@ -100,7 +100,7 @@ func TestAutomationViewerPreparationFailureCleansUp(t *testing.T) {
 	script := "#!/bin/sh\ncase \"$*\" in *link-window*) echo 'link refused' >&2; exit 19;; esac\nexec " + tmuxCommandQuote(realTmux) + " \"$@\"\n"
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "tmux"), []byte(script), 0o755))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	_, err = createRenderedViewer(context.Background(), target.Identity, "kontora-auto-view-", 80, 24)
+	_, err = createRenderedViewer(context.Background(), target.Identity, "kaban-auto-view-", 80, 24)
 	require.Error(t, err)
 	assert.Equal(t, "origin", viewerTmux(t, target, "list-sessions", "-F", "#{session_name}"))
 	assert.NotContains(t, viewerTmux(t, target, "list-panes", "-a", "-F", "#{pane_current_command}"), "sleep")
@@ -218,7 +218,7 @@ func TestAutomationViewerWSStopsLinkedRunWithoutLeaking(t *testing.T) {
 				}
 			}()
 			require.Eventually(t, func() bool {
-				return strings.Contains(viewerTmux(t, target, "list-clients", "-F", "#{session_name}"), "kontora-auto-view-")
+				return strings.Contains(viewerTmux(t, target, "list-clients", "-F", "#{session_name}"), "kaban-auto-view-")
 			}, 3*time.Second, 20*time.Millisecond)
 			viewerTmux(t, target, "kill-session", "-t", "=origin")
 			// Reused names must not redirect termination from the linked agent window.
@@ -266,7 +266,7 @@ func TestAutomationViewerInputAndDisconnect(t *testing.T) {
 				}
 			}()
 			require.Eventually(t, func() bool {
-				return strings.Contains(viewerTmux(t, target, "list-clients", "-F", "#{session_name}"), "kontora-auto-view-")
+				return strings.Contains(viewerTmux(t, target, "list-clients", "-F", "#{session_name}"), "kaban-auto-view-")
 			}, time.Second, 20*time.Millisecond)
 			marker := filepath.Join(t.TempDir(), "input-was-delivered")
 			payload := fmt.Sprintf(`{"type":"input","data":%s}`, strconv.Quote("printf ok > "+tmuxCommandQuote(marker)+"\n"))

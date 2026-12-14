@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func newTicketLookupDaemon(t *testing.T) *Daemon {
@@ -35,13 +35,13 @@ func newTicketLookupDaemon(t *testing.T) *Daemon {
 		require.NoError(t, err)
 		d.tickets[id] = &ticketState{ticket: parsed, modTime: time.UnixMilli(12345)}
 	}
-	add("same", "Primary match", "status: open\npath: /repos/api\nkontora: true\nagent: builder")
-	add("old", "Archived match", "status: archived\npath: /repos/api\nkontora: true\nparent: epic-a")
+	add("same", "Primary match", "status: open\npath: /repos/api\nkaban: true\nagent: builder")
+	add("old", "Archived match", "status: archived\npath: /repos/api\nkaban: true\nparent: epic-a")
 	add("epic-a", "Alpha", "status: paused\nkind: epic\npath: /repos/api\nchildren: [review, retained, paused]")
 	add("epic-b", "Beta", "status: open\nkind: epic")
-	add("review", "Review match", "status: human_review\nparent: epic-a\npath: /repos/api\nkontora: true")
+	add("review", "Review match", "status: human_review\nparent: epic-a\npath: /repos/api\nkaban: true")
 	add("paused", "Paused child", "status: paused\nparent: epic-a")
-	add("running", "Running child", "status: in_progress\nparent: epic-a\npath: /repos/api\nkontora: true\nagent: builder")
+	add("running", "Running child", "status: in_progress\nparent: epic-a\npath: /repos/api\nkaban: true\nagent: builder")
 	add("foreign", "Other candidate", "status: other\nparent: epic-b")
 	return d
 }
@@ -153,7 +153,7 @@ func TestTicketLookupAggregatesAndEpics(t *testing.T) {
 func TestTicketLookupEpicChildLifecycleState(t *testing.T) {
 	d := newTicketLookupDaemon(t)
 	paused := d.tickets["paused"].ticket
-	paused.Kontora, paused.Stage, paused.Attempt = true, "review", 2
+	paused.Kaban, paused.Stage, paused.Attempt = true, "review", 2
 	paused.InvocationID, paused.ClaimedBy = "invocation-2", "owner"
 	paused.GraphState = &ticket.GraphState{
 		Version: 1, ExecutionID: "execution-1", Revision: 5, VisitID: "execution-1.3", Visit: 3,

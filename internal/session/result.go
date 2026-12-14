@@ -22,20 +22,20 @@ const (
 	WaitResultVersion  = 3
 	MaxResultBytes     = 32 * 1024
 
-	ResultVersionEnvVar         = "KONTORA_RESULT_VERSION"
-	InvocationIDEnvVar          = "KONTORA_INVOCATION_ID"
-	ResultTicketEnvVar          = "KONTORA_RESULT_TICKET"
-	ResultStageEnvVar           = "KONTORA_RESULT_STAGE"
-	ResultFileEnvVar            = "KONTORA_RESULT_FILE"
-	ResultAutomationEnvVar      = "KONTORA_RESULT_AUTOMATION"
-	ResultRunNumberEnvVar       = "KONTORA_RESULT_RUN_NUMBER"
-	ResultVerdictsEnvVar        = "KONTORA_RESULT_VERDICTS"
-	ExitCodeCompletionEnvVar    = "KONTORA_EXIT_CODE_COMPLETION"
-	WakeMaxEnvVar               = "KONTORA_WAKE_MAX"
-	CheckTimeoutEnvVar          = "KONTORA_CHECK_TIMEOUT"
-	WorkflowExecutionIDEnvVar   = "KONTORA_WORKFLOW_EXECUTION_ID"
-	NodeVisitIDEnvVar           = "KONTORA_NODE_VISIT_ID"
-	DefinitionFingerprintEnvVar = "KONTORA_DEFINITION_FINGERPRINT"
+	ResultVersionEnvVar         = "KABAN_RESULT_VERSION"
+	InvocationIDEnvVar          = "KABAN_INVOCATION_ID"
+	ResultTicketEnvVar          = "KABAN_RESULT_TICKET"
+	ResultStageEnvVar           = "KABAN_RESULT_STAGE"
+	ResultFileEnvVar            = "KABAN_RESULT_FILE"
+	ResultAutomationEnvVar      = "KABAN_RESULT_AUTOMATION"
+	ResultRunNumberEnvVar       = "KABAN_RESULT_RUN_NUMBER"
+	ResultVerdictsEnvVar        = "KABAN_RESULT_VERDICTS"
+	ExitCodeCompletionEnvVar    = "KABAN_EXIT_CODE_COMPLETION"
+	WakeMaxEnvVar               = "KABAN_WAKE_MAX"
+	CheckTimeoutEnvVar          = "KABAN_CHECK_TIMEOUT"
+	WorkflowExecutionIDEnvVar   = "KABAN_WORKFLOW_EXECUTION_ID"
+	NodeVisitIDEnvVar           = "KABAN_NODE_VISIT_ID"
+	DefinitionFingerprintEnvVar = "KABAN_DEFINITION_FINGERPRINT"
 )
 
 // Result describes only the assigned stage, not whole-ticket acceptance.

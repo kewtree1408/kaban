@@ -6,9 +6,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
 )
 
 const hostProbeTicket = "calling-ticket"
@@ -155,7 +155,7 @@ func TestLuaHostCallGuards(t *testing.T) {
 					if tc.serve {
 						opts.Host = host
 					}
-					source := `local k = require("kontora"); ` + expression + `; return k.plugin { name = "host-test" }`
+					source := `local k = require("kaban"); ` + expression + `; return k.plugin { name = "host-test" }`
 					_, _, err := Load(t.Context(), scriptFS("host.lua", source), "host.lua", opts)
 					require.ErrorContains(t, err, "k."+fn+" is only available during a call")
 					assert.Empty(t, host.calls)
@@ -206,7 +206,7 @@ func TestLuaHostErrors(t *testing.T) {
 }
 
 func TestLuaHostActionScope(t *testing.T) {
-	source := `local k = require("kontora")
+	source := `local k = require("kaban")
 		return k.plugin { name = "host-test", actions = {{
 			name = "report", ports = { "done" },
 			run = function(input)
@@ -236,7 +236,7 @@ func TestLuaHostSetAfterLoad(t *testing.T) {
 
 func loadDaemonHostProbe(t *testing.T, opts Options, body string) *Plugin {
 	t.Helper()
-	source := `local k = require("kontora")
+	source := `local k = require("kaban")
 		return k.plugin { name = "host-test", waits = {{
 			mode = "check", ports = { "pass" }, default_poll = "30s",
 			probe = function(input)

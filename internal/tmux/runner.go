@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/process"
+	"github.com/kewtree1408/kaban/internal/process"
 )
 
 const (
@@ -266,7 +266,7 @@ func Run(ctx context.Context, p RunParams) (process.Result, error) {
 	}
 	// Keep wrappers (which can carry live credentials), the release signal,
 	// and the exit file together under a private directory even with a shared TMPDIR.
-	launchDir, err := os.MkdirTemp("", "kontora-launch-*")
+	launchDir, err := os.MkdirTemp("", "kaban-launch-*")
 	if err != nil {
 		return notStartedResult(), fmt.Errorf("preparing private tmux launch directory: %w", err)
 	}

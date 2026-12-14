@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/compaction"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/compaction"
 )
 
 func TestParseThresholds(t *testing.T) {
@@ -82,7 +82,7 @@ func TestParseThresholds(t *testing.T) {
 
 func TestPrintCompactionEstimate_WithCalibration(t *testing.T) {
 	report := &CompactionReport{
-		LogsDir:          "~/.kontora/logs",
+		LogsDir:          "~/.kaban/logs",
 		Stage:            "implement",
 		SessionsScanned:  89,
 		SessionsEligible: 38,
@@ -119,7 +119,7 @@ func TestPrintCompactionEstimate_WithCalibration(t *testing.T) {
 
 	// Header.
 	assert.Contains(t, out, "implement")
-	assert.Contains(t, out, "~/.kontora/logs")
+	assert.Contains(t, out, "~/.kaban/logs")
 
 	// Coverage.
 	assert.Contains(t, out, "sessions scanned:    89")

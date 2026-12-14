@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 func workflowConfig() *config.Config {
@@ -30,7 +30,7 @@ func workflowFixture(t *testing.T) (*config.Config, *memRepo, *spyRuntime, *Serv
 	t.Helper()
 	cfg := workflowConfig()
 	repo := newMemRepo()
-	repo.add("graph-1", "---\nid: graph-1\nkontora: true\nstatus: paused\npipeline: graph\nstage: write\nattempt: 2\nlast_error: blocked\nsummary: retained\nhistory:\n  - stage: write\n    summary: previous run\n---\n# Graph\n")
+	repo.add("graph-1", "---\nid: graph-1\nkaban: true\nstatus: paused\npipeline: graph\nstage: write\nattempt: 2\nlast_error: blocked\nsummary: retained\nhistory:\n  - stage: write\n    summary: previous run\n---\n# Graph\n")
 	require.NoError(t, repo.tickets["graph-1"].Ticket.SetField("graph_state", &ticket.GraphState{
 		Version: 1, ExecutionID: "execution", Revision: 12, DefinitionFingerprint: "fingerprint",
 		Visit: 4, VisitID: "execution.4", LoopCounts: map[string]int{"budget": 3},

@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestPlannotatorReworkPreservesCompletedConcurrentUpdate(t *testing.T) {
@@ -59,7 +59,7 @@ func TestPlannotatorReworkPreservesCompletedConcurrentUpdate(t *testing.T) {
 			dir, err := filepath.EvalSymlinks(h.tasksDir)
 			require.NoError(t, err)
 			opened := func(name string) int {
-				count, err := mutationLockDescriptors(filepath.Join(dir, ".kontora", name))
+				count, err := mutationLockDescriptors(filepath.Join(dir, ".kaban", name))
 				require.NoError(t, err)
 				return count
 			}

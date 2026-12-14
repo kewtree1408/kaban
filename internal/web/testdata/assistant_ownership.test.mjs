@@ -30,7 +30,7 @@ function harness(fetcher = () => response(), { storageFails = false, stored = {}
       emit(name, data = {}) { this.handlers.get(name)?.({ data: JSON.stringify(data) }); }
     },
   });
-  vm.runInContext(source + '\nthis.state = Object.assign(kontoraAssistant(' + JSON.stringify(botID) + '), kontoraCompanion(), kontoraAssistantMarkup()); this.stream = assistantStream;', context);
+  vm.runInContext(source + '\nthis.state = Object.assign(kabanAssistant(' + JSON.stringify(botID) + '), kabanCompanion(), kabanAssistantMarkup()); this.stream = assistantStream;', context);
   const state = context.state;
   Object.assign(state, { assistantOpen: true, assistantAgent: { enabled: true }, assistantThread: { id: 'a', autonomy: 'ask' },
     isSecondary: () => false, $nextTick() {}, tickets: [], selectedTicket: null });
@@ -458,7 +458,7 @@ for (const view of ['chat', 'inbox']) {
 for (const intent of ['chat', 'draft']) {
   test(`audit32-ownership late assistant init cannot restore a remembered thread over ${intent}`, async () => {
     const config = deferred();
-    const h = harness(url => url === '/api/assistant' ? config.promise : response({}), { stored: { 'kontora-assistant-thread': 'remembered' } });
+    const h = harness(url => url === '/api/assistant' ? config.promise : response({}), { stored: { 'kaban-assistant-thread': 'remembered' } });
     h.state.assistantThread = null;
     const pending = h.state.initAssistant();
     if (intent === 'chat') h.state.assistantShowChat(); else h.edit('my draft');

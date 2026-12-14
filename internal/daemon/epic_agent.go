@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 )
 
 // supervisedInstructions is shared by activated supervisors and their children,
@@ -26,7 +26,7 @@ func supervisedInstructions(epicID string, supervisor bool) string {
 	result, retry := supervisedChildResult, "Retry requires explicit operator action. Saving an answer or dismissing attention does not restart work. Before you resume, inspect saved decisions and any interrupted work."
 	if supervisor {
 		result = ""
-		retry = "Retrying a child needs explicit operator action, except the one automatic retry described above. Kontora queues your next turn when the operator answers your question."
+		retry = "Retrying a child needs explicit operator action, except the one automatic retry described above. Kaban queues your next turn when the operator answers your question."
 	}
 	return fmt.Sprintf(`
 
@@ -50,7 +50,7 @@ Do not discard, stash, or overwrite work this run did not create. Do not rewrite
 You may install declared project dependencies and tools at an exact version named by the project or ticket, isolated to the worktree or a temporary directory; a package manager's own cache is also allowed.
 Global installation, real-account access (except read-only lookups), device access, and service exposure still require specific approval. Resolve permitted local setup without asking.
 
-Only the supervisor may publish the epic branch, through kontora supervisor publish. It requires the operator's recorded pull_request publication decision and a matching destination. Notes and chat answers do not grant publication approval.
+Only the supervisor may publish the epic branch, through kaban supervisor publish. It requires the operator's recorded pull_request publication decision and a matching destination. Notes and chat answers do not grant publication approval.
 A pipeline name, stage prompt, or epic activation does not grant publication approval. Every other off-machine write needs specific approval for the action and destination.
 Children must not publish epic work by any route, including pushes, PRs, releases, or artifact uploads. If a stage asks for publication, finish its permitted work and report what you omitted. Do not block solely on a prohibited publication step.
 Do not change pipelines or bypass configured review stages.
@@ -73,8 +73,8 @@ Do not substitute emulation for required real-device evidence.
 
 const supervisedChildResult = `
 ## Mandatory supervised result
-Before ending, submit one terminal result using Pi's kontora_result({outcome, summary, next_step?}) tool, or the CLI:
-  kontora result --input-file /absolute/path/result.json TICKET_ID
+Before ending, submit one terminal result using Pi's kaban_result({outcome, summary, next_step?}) tool, or the CLI:
+  kaban result --input-file /absolute/path/result.json TICKET_ID
 Use the actual current ticket ID. Create the JSON payload with a file-writing tool in a unique scratch file outside the repository; stdin is also supported when --input-file is absent.
 The payload has outcome "complete" or "blocked"; summary is required and blocked also requires next_step. Do not supply or override invocation identity.
 Complete means the current stage's assigned work, not the whole ticket. A review stage can be complete while the ticket still needs fixes.

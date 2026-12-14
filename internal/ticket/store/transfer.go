@@ -14,14 +14,14 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/worksonmyai/kontora/internal/frontmatter"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/frontmatter"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"golang.org/x/sys/unix"
 	"gopkg.in/yaml.v3"
 )
 
-const transferDirectory = ".kontora-transfers"
-const captureDirectory = ".kontora-transfer-captures"
+const transferDirectory = ".kaban-transfers"
+const captureDirectory = ".kaban-transfer-captures"
 
 type TransferRequest struct {
 	SourceDir      string

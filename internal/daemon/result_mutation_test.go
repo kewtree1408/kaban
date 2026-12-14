@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestResultBindingWaitsForOfflineMutation(t *testing.T) {
@@ -34,7 +34,7 @@ func TestResultBindingWaitsForOfflineMutation(t *testing.T) {
 					_, err := f.d.bindExecution(snapshot, p, &params, f.rec.EpicID)
 					errs <- err
 				}()
-				lockPath, err := filepath.EvalSymlinks(filepath.Join(f.h.tasksDir, ".kontora", "mutation.lock"))
+				lockPath, err := filepath.EvalSymlinks(filepath.Join(f.h.tasksDir, ".kaban", "mutation.lock"))
 				if err != nil {
 					return err
 				}
@@ -79,12 +79,12 @@ func TestResultBindingWaitsForOfflineMutation(t *testing.T) {
 				require.Error(t, err)
 				assert.Equal(t, ticket.StatusCancelled, got.Status)
 				assert.Equal(t, f.rec.Invocation.ID, got.InvocationID)
-				assert.Empty(t, params.Env["KONTORA_INVOCATION_ID"])
+				assert.Empty(t, params.Env["KABAN_INVOCATION_ID"])
 				assert.False(t, params.RequireTermination)
 			} else {
 				require.NoError(t, err)
 				assert.Equal(t, "operator summary", got.Summary)
-				assert.Equal(t, params.Env["KONTORA_INVOCATION_ID"], got.InvocationID)
+				assert.Equal(t, params.Env["KABAN_INVOCATION_ID"], got.InvocationID)
 				assert.True(t, params.RequireTermination)
 			}
 		})

@@ -1,12 +1,12 @@
 # Getting started
 
-Kontora runs coding agents on tickets. A ticket describes the work; a pipeline splits that work into steps such as implementation and review. The daemon is the service that starts agents and updates the board.
+Kaban runs coding agents on tickets. A ticket describes the work; a pipeline splits that work into steps such as implementation and review. The daemon is the service that starts agents and updates the board.
 
 Start with one repository and one ticket. You do not need projects, hooks, epics, or recurring automations for this walkthrough.
 
 ## Install and check your tools
 
-You need macOS or Linux, Git, tmux, and an installed coding agent. Sign in to the agent and check that it works before configuring Kontora. Agent usage uses your account and can incur charges.
+You need macOS or Linux, Git, tmux, and an installed coding agent. Sign in to the agent and check that it works before configuring Kaban. Agent usage uses your account and can incur charges.
 
 ```sh
 git --version
@@ -19,17 +19,17 @@ If you are upgrading an existing daemon, [drain the board before upgrading](conf
 Install with Homebrew:
 
 ```sh
-brew tap worksonmyai/kontora https://github.com/worksonmyai/kontora
-brew install kontora
-kontora version
+brew tap kewtree1408/kaban https://github.com/kewtree1408/kaban
+brew install kaban
+kaban version
 ```
 
-For a source build, see the [README](https://github.com/worksonmyai/kontora#install).
+For a source build, see the [README](https://github.com/kewtree1408/kaban#install).
 
 ## Set up one agent
 
 ```sh
-kontora setup
+kaban setup
 ```
 
 Choose your agent and the `default` pipeline. Leave the dashboard on `127.0.0.1` for local use. Consider setting concurrency to `1` while learning the workflow; the wizard starts at `3` workers.
@@ -47,14 +47,14 @@ All four remain available regardless of your selection. Choose `plan-only` per t
 
 These are legacy pipelines: each one runs a fixed list of agent steps. Use a [workflow graph](configuration.md#legacy-pipelines-and-graphs) to route on test results or review verdicts. If you already have tickets, [try the graph under a new name](workflow-migration.md) before changing any defaults.
 
-The wizard's Claude arguments include `--dangerously-skip-permissions`. Kontora gives each ticket a separate checkout but does not restrict filesystem or network access. Configure agent permissions or an external sandbox before running on sensitive repositories. A `human_review` status does not prevent earlier steps from changing files or making network requests.
+The wizard's Claude arguments include `--dangerously-skip-permissions`. Kaban gives each ticket a separate checkout but does not restrict filesystem or network access. Configure agent permissions or an external sandbox before running on sensitive repositories. A `human_review` status does not prevent earlier steps from changing files or making network requests.
 
-The usual config path is `~/.config/kontora/config.yaml`. Existing files are not overwritten. To have an agent help edit one, give it the output of `kontora setup --agent`. See [config selection](configuration.md) if you use a custom path.
+The usual config path is `~/.config/kaban/config.yaml`. Existing files are not overwritten. To have an agent help edit one, give it the output of `kaban setup --agent`. See [config selection](configuration.md) if you use a custom path.
 
 Check the result:
 
 ```sh
-kontora doctor
+kaban doctor
 ```
 
 Resolve failed checks before starting. A busy web port can mean a daemon is already running. `doctor` does not check agent authentication or parse stage prompt templates.
@@ -64,7 +64,7 @@ If you already have a config or use the stock Docker profile, [print and merge a
 ## Start the daemon
 
 ```sh
-kontora start
+kaban start
 ```
 
 Keep this terminal open. The command runs until Ctrl-C. It can pick up existing `todo` tickets as soon as it starts.
@@ -92,13 +92,13 @@ To create a draft from the command line, enter your repository's main checkout i
 
 ```sh
 cd ~/projects/myrepo
-kontora new --status open "Add a health check endpoint"
+kaban new --status open "Add a health check endpoint"
 ```
 
 The command prints an ID. Replace `TICKET_ID` in the remaining commands with that ID.
 
 ```sh
-kontora edit TICKET_ID
+kaban edit TICKET_ID
 ```
 
 Add enough detail to judge the result. For example:
@@ -108,41 +108,41 @@ Add enough detail to judge the result. For example:
 Check the ticket, then start it:
 
 ```sh
-kontora view TICKET_ID
-kontora run TICKET_ID
+kaban view TICKET_ID
+kaban run TICKET_ID
 ```
 
-`open` is a draft. `todo` is eligible to run. Without `--status open`, `kontora new` creates a `todo` ticket, which the daemon normally picks up immediately.
+`open` is a draft. `todo` is eligible to run. Without `--status open`, `kaban new` creates a `todo` ticket, which the daemon normally picks up immediately.
 
-Kontora creates the work branch from the repository's default branch, not necessarily your checked-out branch. Use `--base-branch BRANCH` at creation when the work must start elsewhere. Uncommitted changes in your checkout are not copied into the ticket's worktree.
+Kaban creates the work branch from the repository's default branch, not necessarily your checked-out branch. Use `--base-branch BRANCH` at creation when the work must start elsewhere. Uncommitted changes in your checkout are not copied into the ticket's worktree.
 
 ## Follow the run
 
-Use the web board or run `kontora` for the terminal board. These commands also help:
+Use the web board or run `kaban` for the terminal board. These commands also help:
 
 | Command | Use |
 |---------|-----|
-| `kontora view TICKET_ID` | Read status, notes, and the current stage. |
-| `kontora logs TICKET_ID` | Read the latest stage output. |
-| `kontora attach TICKET_ID` | Open the live terminal. |
-| `kontora changes TICKET_ID` | List commits and committed file changes. |
-| `kontora pause TICKET_ID` | Stop the ticket and keep its work for later. |
+| `kaban view TICKET_ID` | Read status, notes, and the current stage. |
+| `kaban logs TICKET_ID` | Read the latest stage output. |
+| `kaban attach TICKET_ID` | Open the live terminal. |
+| `kaban changes TICKET_ID` | List commits and committed file changes. |
+| `kaban pause TICKET_ID` | Stop the ticket and keep its work for later. |
 
 On failure, read the error and logs before retrying. For an interrupted run,
-use **Retry** or **Run again** in the dashboard or send `kontora retry TICKET_ID`
+use **Retry** or **Run again** in the dashboard or send `kaban retry TICKET_ID`
 to the running daemon. The daemon checks that the previous work stopped before
-starting a replacement. See [retry](cli.md#kontora-retry-ticket_id) for daemon
+starting a replacement. See [retry](cli.md#kaban-retry-ticket_id) for daemon
 connections and offline limits.
 
 ## Review and finish
 
 On success, the starter pipelines stop in `human_review`. Read the ticket notes for review findings or a plan. `human_review` does not mean approval and can release dependent tickets. Do not use a `plan-only` ticket as a dependency that must wait for implementation or human approval.
 
-For a primary ticket in Human review, open **Changes** and look under **Review the worktree** for the repository and branch. If either is missing, the panel says which one. From the command line, use `kontora view TICKET_ID` to look up the repository and branch.
+For a primary ticket in Human review, open **Changes** and look under **Review the worktree** for the repository and branch. If either is missing, the panel says which one. From the command line, use `kaban view TICKET_ID` to look up the repository and branch.
 
 On the daemon host, run `git worktree list` from the stored repository. Find the ticket's branch and enter that worktree's directory.
 
-For `plan-only`, read the plan and confirm the worktree is unchanged. If you accept the plan, run `kontora done TICKET_ID` and skip the commit and integration steps below.
+For `plan-only`, read the plan and confirm the worktree is unchanged. If you accept the plan, run `kaban done TICKET_ID` and skip the commit and integration steps below.
 
 The `default` and `implement-review` pipelines leave changes uncommitted. Inspect each layer separately:
 
@@ -154,17 +154,17 @@ git ls-files --others --exclude-standard
 
 Read the listed untracked files directly and run any remaining checks in the worktree. A single `git diff HEAD` can hide a staged change that an unstaged change reverses.
 
-**Changes** and `kontora changes` show only committed branch changes. An empty committed comparison does not mean the worktree is clean.
+**Changes** and `kaban changes` show only committed branch changes. An empty committed comparison does not mean the worktree is clean.
 
-Kontora does not automatically merge the branch. Commit and integrate the changes using your repository's normal process. Push or open a pull request only when you intend to publish.
+Kaban does not automatically merge the branch. Commit and integrate the changes using your repository's normal process. Push or open a pull request only when you intend to publish.
 
 After accepting and saving the work:
 
 ```sh
-kontora done TICKET_ID
+kaban done TICKET_ID
 ```
 
-Completion removes a clean worktree but keeps the branch. Kontora preserves a worktree with uncommitted changes. `done` does not commit or merge for you.
+Completion removes a clean worktree but keeps the branch. Kaban preserves a worktree with uncommitted changes. `done` does not commit or merge for you.
 
 On the desktop board, the Done column marks branches that local Git checks report as unmerged. An edited squash merge can still show this mark.
 

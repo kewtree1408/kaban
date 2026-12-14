@@ -3,9 +3,9 @@ package daemon
 import (
 	"fmt"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/tmux"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func (d *Daemon) AutomationRunningAgents() int { return int(d.automationActive.Load()) }
