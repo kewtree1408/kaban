@@ -11,12 +11,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func readWorkflowWaitTestProbeJournal(t *testing.T, h *testHarness) *workflowProbeJournal {
@@ -105,7 +105,7 @@ func TestWorkflowWaitFrozenSuspensionRecovery(t *testing.T) {
 			cfg := workflowWaitTestConfig(t, h)
 			clock := newWorkflowWaitTestClock()
 			marker := filepath.Join(t.TempDir(), "hook-runs")
-			cfg.Hooks = config.Hooks{config.HookStageEnd: {{Run: fmt.Sprintf(`echo hook >> %q; chmod 444 "$KONTORA_TICKET_FILE"`, marker), OnFailure: "pause"}}}
+			cfg.Hooks = config.Hooks{config.HookStageEnd: {{Run: fmt.Sprintf(`echo hook >> %q; chmod 444 "$KABAN_TICKET_FILE"`, marker), OnFailure: "pause"}}}
 			var calls atomic.Int32
 			first := h.newDaemon(cfg, WithWorkflowWaitClock(clock), WithRunner(func(_ context.Context, p RunnerParams) (process.Result, error) {
 				calls.Add(1)

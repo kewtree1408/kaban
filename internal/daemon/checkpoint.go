@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 // maxCheckpointsPerRun bounds how many phase boundaries one run is driven
@@ -126,7 +126,7 @@ func newCheckpointController(setup checkpointSetup, env map[string]string, sessi
 // as soon as ctx is cancelled: the runner is inside this call, so a wait that
 // ignored ctx would hold up a shutdown or a stage timeout.
 func (c *checkpointController) onIdle(ctx context.Context, ev tmux.IdleEvent) tmux.IdleDecision {
-	if terminalReported(c.env["KONTORA_RESULT_FILE"]) {
+	if terminalReported(c.env["KABAN_RESULT_FILE"]) {
 		return tmux.IdleDecision{Action: tmux.IdleFinish}
 	}
 	compacted := c.settlePending(ev.CompactErr)
@@ -135,7 +135,7 @@ func (c *checkpointController) onIdle(ctx context.Context, ev tmux.IdleEvent) tm
 	if !ok && c.suspectStaleWake(compacted) {
 		rec, ok = c.awaitCheckpoint(ctx)
 	}
-	if !ok || terminalReported(c.env["KONTORA_RESULT_FILE"]) {
+	if !ok || terminalReported(c.env["KABAN_RESULT_FILE"]) {
 		return tmux.IdleDecision{Action: tmux.IdleFinish}
 	}
 
@@ -463,7 +463,7 @@ type transcriptScan struct {
 	// called with. hasContext is false when no entry carried usable usage.
 	contextTokens int
 	hasContext    bool
-	// manualCompacts counts compact boundaries kontora asked for, and
+	// manualCompacts counts compact boundaries kaban asked for, and
 	// lastPreTokens is the context the last of them started from.
 	manualCompacts int
 	lastPreTokens  int

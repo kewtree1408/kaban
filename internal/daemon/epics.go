@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/event"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 )
 
 // Epic activation publishes under the same board mutation lock. Read the
@@ -65,7 +65,7 @@ This ticket is part of an epic.
 - Epic title: %s
 
 Before starting work, read the epic brief with:
-  kontora view --body -- %s
+  kaban view --body -- %s
 
 Keep your work scoped to this child ticket; the epic provides shared context.`,
 		parentID, parent.ticket.Title(), shellQuote(parentID))

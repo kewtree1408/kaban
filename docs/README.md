@@ -14,4 +14,4 @@ Start with [Getting started](getting-started.md) to configure an agent, run your
 - [Tickets](tickets.md): file format, lifecycle, dependencies, and epics.
 - [API](api.md): HTTP endpoints used by the board and remote CLI.
 
-For coding agents, start with [llms.txt](https://raw.githubusercontent.com/worksonmyai/kontora/main/llms.txt) or run `kontora skills list` for the installed version's reference.
+For coding agents, start with [llms.txt](https://raw.githubusercontent.com/kewtree1408/kaban/main/llms.txt) or run `kaban skills list` for the installed version's reference.

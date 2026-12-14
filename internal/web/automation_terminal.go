@@ -9,8 +9,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/creack/pty/v2"
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 type AutomationTerminalTarget struct {
@@ -95,7 +95,7 @@ func (s *Server) handleAutomationTerminalWS(w http.ResponseWriter, r *http.Reque
 		conn.Close(websocket.StatusNormalClosure, "run ended")
 		return
 	}
-	view, err := createRenderedViewer(ctx, target.Identity, "kontora-auto-view-", cols, rows)
+	view, err := createRenderedViewer(ctx, target.Identity, "kaban-auto-view-", cols, rows)
 	if err != nil {
 		conn.Close(websocket.StatusInternalError, "cannot create viewer")
 		return

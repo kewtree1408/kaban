@@ -21,13 +21,13 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/configload"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/configload"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // reloadHarness pairs the daemon test harness with a real config file on disk,
@@ -108,7 +108,7 @@ func (h *reloadHarness) yaml(o configOpts) string {
 		o.defaultAgent = "agent1"
 	}
 	if o.branchPrefix == "" {
-		o.branchPrefix = "kontora"
+		o.branchPrefix = "kaban"
 	}
 	if o.pipelines == "" {
 		o.pipelines = `  one-stage:
@@ -134,7 +134,7 @@ branch_prefix: %s
 default_agent: %s
 max_concurrent_agents: 4
 instance_name: test-instance
-tmux_session: kontora-test
+tmux_session: kaban-test
 web:
   enabled: false
 agents:
@@ -366,8 +366,8 @@ func TestReload_GetConfigAdvertisesRuntimeIdentity(t *testing.T) {
 	t.Cleanup(func() { _ = listener.Close() })
 	binDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(binDir, "tmux"), []byte(`#!/bin/sh
-[ "$#" = 6 ] && [ "$1" = -N ] && [ "$2" = display-message ] && [ "$3" = -p ] && [ "$4" = -t ] && [ "$5" = '=kontora-test:' ] && [ "$6" = '#{session_name}:#{socket_path}' ] || exit 99
-printf 'kontora-test:%s\n' "$TEST_TMUX_SOCKET"
+[ "$#" = 6 ] && [ "$1" = -N ] && [ "$2" = display-message ] && [ "$3" = -p ] && [ "$4" = -t ] && [ "$5" = '=kaban-test:' ] && [ "$6" = '#{session_name}:#{socket_path}' ] || exit 99
+printf 'kaban-test:%s\n' "$TEST_TMUX_SOCKET"
 `), 0o755))
 	t.Setenv("PATH", binDir)
 	t.Setenv("TEST_TMUX_SOCKET", socket)
@@ -387,7 +387,7 @@ printf 'kontora-test:%s\n' "$TEST_TMUX_SOCKET"
 		assert.False(t, got.InstanceNameSynthetic)
 		assert.Equal(t, mustEvalDir(t, store), got.TicketsDir)
 		assert.True(t, filepath.IsAbs(got.TicketsDir))
-		assert.Equal(t, "kontora-test", got.TmuxSession)
+		assert.Equal(t, "kaban-test", got.TmuxSession)
 		assert.Equal(t, socket, got.TmuxSocket)
 		assert.Equal(t, "test-instance", got.InstanceName)
 		data, err := json.Marshal(got)
@@ -403,7 +403,7 @@ printf 'kontora-test:%s\n' "$TEST_TMUX_SOCKET"
 	assertIdentity("mauve")
 
 	changed := strings.Replace(h.yaml(configOpts{branchPrefix: "reloaded"}), "tickets_dir: "+h.tasksDir, "tickets_dir: "+t.TempDir(), 1)
-	changed = strings.Replace(changed, "tmux_session: kontora-test", "tmux_session: edited-session", 1)
+	changed = strings.Replace(changed, "tmux_session: kaban-test", "tmux_session: edited-session", 1)
 	changed = strings.Replace(changed, "instance_name: test-instance", "instance_name: edited-instance", 1) + "\ninstance_color: cyan\n"
 	h.writeConfig(t, changed)
 	require.NoError(t, d.reloadConfig())
@@ -592,7 +592,7 @@ notifications:
   channels:
     tg:
       type: telegram
-      secret_env: KONTORA_TG_BEFORE
+      secret_env: KABAN_TG_BEFORE
       chat_id: "1"
   default: [tg]
 `
@@ -612,7 +612,7 @@ notifications:
   channels:
     tg:
       type: telegram
-      secret_env: KONTORA_TG_ROTATED
+      secret_env: KABAN_TG_ROTATED
       chat_id: "2"
   default: []
 `
@@ -631,8 +631,8 @@ notifications:
 	changed += "plugins_dir: " + otherDir + "\n"
 	changed = strings.Replace(changed, "max_concurrent_agents: 4", "max_concurrent_agents: 8", 1)
 	changed = strings.Replace(changed, "instance_name: test-instance", "instance_name: other-instance", 1)
-	changed = strings.Replace(changed, "tmux_session: kontora-test", "tmux_session: kontora-other", 1)
-	changed = strings.Replace(changed, "  enabled: false", "  enabled: false\n  host: 0.0.0.0\n  port: 9090\n  token: secret\n  allowed_hosts: [kontora.example]", 1)
+	changed = strings.Replace(changed, "tmux_session: kaban-test", "tmux_session: kaban-other", 1)
+	changed = strings.Replace(changed, "  enabled: false", "  enabled: false\n  host: 0.0.0.0\n  port: 9090\n  token: secret\n  allowed_hosts: [kaban.example]", 1)
 
 	h.writeConfig(t, changed)
 	require.NoError(t, d.reloadConfig())
@@ -644,7 +644,7 @@ notifications:
 	assert.Equal(t, h.logsDir, got.LogsDir)
 	assert.Equal(t, config.DefaultPluginsDir, got.PluginsDir)
 	assert.Equal(t, "test-instance", got.InstanceName)
-	assert.Equal(t, "kontora-test", got.TmuxSession)
+	assert.Equal(t, "kaban-test", got.TmuxSession)
 	assert.Equal(t, 8, got.MaxConcurrentAgents)
 	assert.Equal(t, 8, got.MaxConcurrentEpicSupervisors)
 	assert.Equal(t, reviewsDir, got.Plannotator.ReviewsDir)
@@ -652,7 +652,7 @@ notifications:
 	assert.Equal(t, before.Metrics, got.Metrics, "the metrics block is pinned whole")
 	assert.Equal(t, "localhost:4318", got.Metrics.Endpoint, "the running exporter's endpoint survives the reload")
 	assert.False(t, *got.Notifications.Enabled)
-	assert.Equal(t, "KONTORA_TG_ROTATED", got.Notifications.Channels["tg"].SecretEnv)
+	assert.Equal(t, "KABAN_TG_ROTATED", got.Notifications.Channels["tg"].SecretEnv)
 
 	logs := h.logBuf.String()
 	for _, field := range []string{
@@ -663,7 +663,7 @@ notifications:
 		assert.Contains(t, logs, "field="+field, "expected a restart-only warning for %s", field)
 	}
 	assert.NotContains(t, logs, "secret", "the web token and metrics header values must never be logged")
-	assert.NotContains(t, logs, "KONTORA_TG_", "notification credentials must never be logged")
+	assert.NotContains(t, logs, "KABAN_TG_", "notification credentials must never be logged")
 	assert.NotContains(t, logs, "field=notifications.")
 	assert.NotContains(t, logs, "field=max_concurrent_")
 }
@@ -873,7 +873,7 @@ func TestReload_ValidatesSecondarySourcesAfterOverrides(t *testing.T) {
 	}
 }
 
-// TestReload_ReappliesConfigOverride covers `kontora start --address/--port`.
+// TestReload_ReappliesConfigOverride covers `kaban start --address/--port`.
 // The flags are applied in memory and never written to the file, so a reload
 // must re-apply them. Without that, the reloaded config carries the file's own
 // host and port, and pinRestartOnly warns on every reload about a change the
@@ -1205,7 +1205,7 @@ func TestReload_StrandedTicketPauses(t *testing.T) {
 			// The ticket is on pipeline one-stage / stage step1 before the reload.
 			h.writeTicket("tst-strand.md", `---
 id: tst-strand
-kontora: true
+kaban: true
 status: todo
 pipeline: one-stage
 stage: step1
@@ -1281,7 +1281,7 @@ func TestReload_OnFileWrite(t *testing.T) {
 		before := d.config()
 		dir := filepath.Dir(h.configPath)
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "lock"), []byte("1"), 0o644))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, ".kontora-config-abc.tmp"), []byte("x"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".kaban-config-abc.tmp"), []byte("x"), 0o644))
 		time.Sleep(500 * time.Millisecond)
 		assert.Same(t, before, d.config(), "unrelated files in the config dir must not reload")
 	})
@@ -1567,7 +1567,7 @@ func TestReload_ProjectCanNameANewChannel(t *testing.T) {
   channels:
     tg:
       type: telegram
-      secret_env: KONTORA_TG
+      secret_env: KABAN_TG
       chat_id: "1"
   default: [tg]
 `

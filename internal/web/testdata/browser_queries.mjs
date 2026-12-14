@@ -12,7 +12,7 @@ const primary = t => folderOf(t) === 'primary';
 const compareIdentity = (a, b) => order(folderOf(a), folderOf(b)) || order(a.id, b.id);
 const passive = t => primary(t) && t.kind === 'epic' && t.epic_execution !== 'agent';
 const active = t => !passive(t) && (t.execution_active ?? t.status === 'in_progress');
-const waiting = t => primary(t) && t.kontora && t.waiting_for_input && active(t) && !passive(t);
+const waiting = t => primary(t) && t.kaban && t.waiting_for_input && active(t) && !passive(t);
 const mergeRank = t => t.merge_state === 'unmerged' ? 0 : t.merge_state === 'merged' ? 2 : 1;
 const millis = value => Date.parse(value) || 0;
 const order = (a, b) => a < b ? -1 : a > b ? 1 : 0;
@@ -150,8 +150,8 @@ export function scopedQueries({ records, sources, config, projectName, projectFo
   };
   const projectSnapshot = t => ({ ...projectTicket(t), project: projectForPath(t.path)?.name, execution_active: active(t) });
   const lookupRow = t => {
-    const { id, title, status, kind, epic_execution, kontora, stage, pipeline, agent, path, parent } = t;
-    return { source: folderOf(t), id, title, status, kind, epic_execution, kontora, stage, pipeline, agent, path,
+    const { id, title, status, kind, epic_execution, kaban, stage, pipeline, agent, path, parent } = t;
+    return { source: folderOf(t), id, title, status, kind, epic_execution, kaban, stage, pipeline, agent, path,
       project: projectForPath(path)?.name, parent: parent ? { id: parent.id } : undefined, execution_active: active(t) };
   };
 
@@ -180,7 +180,7 @@ export function scopedQueries({ records, sources, config, projectName, projectFo
     const inColumn = all.filter(t => !primary(t) || active(t) || menuStatuses.includes(t.status));
     for (const t of inColumn) {
       inc(sourceCounts, folderOf(t));
-      if (primary(t) && t.kontora) {
+      if (primary(t) && t.kaban) {
         if (active(t)) { inc(statusCounts, 'in_progress'); if (t.agent) inc(agentRunning, t.agent); }
         else if (['todo', 'paused', 'done'].includes(t.status)) inc(statusCounts, t.status);
         if (t.waiting_for_input) inc(statusCounts, 'needsInput');
@@ -229,7 +229,7 @@ export function scopedQueries({ records, sources, config, projectName, projectFo
     attention.sort((a, b) => attentionRank(a) - attentionRank(b) ||
       (attentionRank(a) < 2 ? millis(b.started_at) - millis(a.started_at) : 0) || compareIdentity(a, b));
     const rowsInColumn = key => Object.hasOwn(byColumn, key) ? byColumn[key] : [];
-    const eligible = (grouped ? rowsInColumn(query.column) : []).filter(t => primary(t) && t.kontora === true && t.can_control !== false && !active(t) &&
+    const eligible = (grouped ? rowsInColumn(query.column) : []).filter(t => primary(t) && t.kaban === true && t.can_control !== false && !active(t) &&
       (t.status === 'open' ? !t.scheduled_at && t.kind !== 'epic' : t.status === 'human_review' && !passive(t)));
     const groups = new Map();
     if (grouped) {
@@ -342,7 +342,7 @@ export function scopedQueries({ records, sources, config, projectName, projectFo
         for (const t of all) {
           const running = active(t) && !passive(t);
           if (!primary(t) || (!running && !builtinStatuses.includes(t.status) && !config.custom_statuses?.includes(t.status))) continue;
-          if (t.kontora) {
+          if (t.kaban) {
             inc(statuses, t.status);
             if (running && t.agent) inc(agents, t.agent);
           }

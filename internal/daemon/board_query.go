@@ -10,16 +10,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func (d *Daemon) primaryBoardInfo(cfg *config.Config, ts *ticketState) web.TicketInfo {
 	t := ts.ticket
 	info := web.TicketInfo{
-		ID: t.ID, Title: t.Title(), Status: string(t.Status), Kontora: t.Kontora,
+		ID: t.ID, Title: t.Title(), Status: string(t.Status), Kaban: t.Kaban,
 		Kind: string(t.Kind), EpicExecution: t.EpicExecution, Stage: t.Stage, Pipeline: t.Pipeline,
 		Path: t.Path, Agent: app.ResolveViewAgent(cfg, t), Attempt: t.Attempt,
 		ExecutionActive: t.IsRunning() && !t.IsPassiveEpic(), CanControl: !t.HasOwnershipMetadata(),
@@ -79,7 +79,7 @@ func primaryBoardVisible(cfg *config.Config, t *ticket.Ticket) bool {
 }
 
 func boardNeedsInput(t web.TicketInfo) bool {
-	return (t.Source == "" || t.Source == "primary") && t.Kontora && t.WaitingForInput && t.ExecutionActive
+	return (t.Source == "" || t.Source == "primary") && t.Kaban && t.WaitingForInput && t.ExecutionActive
 }
 
 var boardLegacyFlags = [...]string{"needs-input", "unmerged", "retry", "scheduled"}
@@ -141,10 +141,10 @@ func (f *boardTodayFilter) matches(flag string, primary boardTodayTicket, waitin
 	case "shipped-today":
 		return t.Status == ticket.StatusDone && todayObserved(f.day, todayTime(t.CompletedAt))
 	case "waiting":
-		return primary.running && t.Kontora && waiting || t.Status == ticket.StatusHumanReview ||
+		return primary.running && t.Kaban && waiting || t.Status == ticket.StatusHumanReview ||
 			!primary.running && todayBlockedRun(t) != nil
 	case "scheduled-today":
-		if t.Status != ticket.StatusOpen || !t.Kontora || t.Kind == ticket.KindEpic ||
+		if t.Status != ticket.StatusOpen || !t.Kaban || t.Kind == ticket.KindEpic ||
 			t.HasOwnershipMetadata() || t.HasWorkflowWaitAuthority() || primary.running {
 			return false
 		}
@@ -267,7 +267,7 @@ func boardGroup(row *boardRow, mode string, today time.Time, loc *time.Location)
 
 func boardEligible(row *boardRow) bool {
 	t := row.info
-	if t.Source != "" || !t.Kontora || !t.CanControl || t.ExecutionActive {
+	if t.Source != "" || !t.Kaban || !t.CanControl || t.ExecutionActive {
 		return false
 	}
 	return t.Status == "human_review" || t.Status == "open" && t.Kind != string(ticket.KindEpic) && t.ScheduledAt == ""
@@ -305,7 +305,7 @@ func (d *Daemon) BoardActivity() web.BoardActivity {
 	result := newBoardActivity(len(d.running))
 	for _, ts := range d.tickets {
 		t := ts.ticket
-		if !t.Kontora || t.IsPassiveEpic() || (!cfg.IsBoardStatus(string(t.Status)) && !t.IsRunning()) {
+		if !t.Kaban || t.IsPassiveEpic() || (!cfg.IsBoardStatus(string(t.Status)) && !t.IsRunning()) {
 			continue
 		}
 		_, waiting := d.waiting[t.ID]
@@ -420,7 +420,7 @@ func countBoardInventory(res *web.BoardQueryResponse, row *boardRow, statuses ma
 		res.Statuses = append(res.Statuses, t.Status)
 	}
 	res.SourceCounts[row.source]++
-	if t.Source == "" && t.Kontora {
+	if t.Source == "" && t.Kaban {
 		countBoardActivity(&res.BoardActivity, t.Status, t.Agent, t.ExecutionActive, t.WaitingForInput)
 	}
 	count := res.Columns[row.column]

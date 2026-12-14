@@ -1,21 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { kontoraAssistant } from '../ui/assistant.js';
-import { kontoraBoardFilters } from '../ui/board_filters.js';
-import { kontoraBoardQuery } from '../ui/board_query.js';
-import { kontoraEpics } from '../ui/epics.js';
-import { kontoraFilter } from '../ui/filter.js';
-import { kontoraMarkdown } from '../ui/markdown.js';
-import { kontoraPalette } from '../ui/palette.js';
-import { kontoraRelations } from '../ui/relations.js';
-import { kontoraSettings } from '../ui/settings.js';
-import { kontoraSources } from '../ui/sources.js';
-import { kontoraTicketLookup } from '../ui/ticket_lookup.js';
+import { kabanAssistant } from '../ui/assistant.js';
+import { kabanBoardFilters } from '../ui/board_filters.js';
+import { kabanBoardQuery } from '../ui/board_query.js';
+import { kabanEpics } from '../ui/epics.js';
+import { kabanFilter } from '../ui/filter.js';
+import { kabanMarkdown } from '../ui/markdown.js';
+import { kabanPalette } from '../ui/palette.js';
+import { kabanRelations } from '../ui/relations.js';
+import { kabanSettings } from '../ui/settings.js';
+import { kabanSources } from '../ui/sources.js';
+import { kabanTicketLookup } from '../ui/ticket_lookup.js';
 
 function lookupApp(t, ...mixins) {
   const requests = [];
-  const state = Object.assign({}, ...mixins, kontoraFilter(), kontoraSources(), kontoraTicketLookup(), {
+  const state = Object.assign({}, ...mixins, kabanFilter(), kabanSources(), kabanTicketLookup(), {
     boardScoped: true,
     currentView: 'board',
     executionActive: t => !!t.execution_active,
@@ -62,7 +62,7 @@ test('a replaced search owns both the HTTP body and the applied result', async t
 });
 
 test('Today flags survive Board URL normalization and reach both scoped APIs', async t => {
-  const { state, requests } = lookupApp(t, kontoraBoardFilters(), kontoraBoardQuery(), {
+  const { state, requests } = lookupApp(t, kabanBoardFilters(), kabanBoardQuery(), {
     _boardScopeStarting: false,
     expandedColumns: () => [{ key: 'done' }],
   });
@@ -83,7 +83,7 @@ test('Today flags survive Board URL normalization and reach both scoped APIs', a
 });
 
 test('exact refs batch, preserve folder identity and fence off invalidated results', async t => {
-  const { state, requests } = lookupApp(t, kontoraMarkdown(), kontoraRelations(), {
+  const { state, requests } = lookupApp(t, kabanMarkdown(), kabanRelations(), {
     ticketTip: ref => ref.title,
     relationChipClass: ref => ref.status,
   });
@@ -112,7 +112,7 @@ test('exact refs batch, preserve folder identity and fence off invalidated resul
 });
 
 test('mounted prose shares a lookup budget and does not requeue evicted refs', async t => {
-  const { state, requests } = lookupApp(t, kontoraMarkdown(), kontoraRelations(), {
+  const { state, requests } = lookupApp(t, kabanMarkdown(), kabanRelations(), {
     renderMarkdown: text => text, _markTicketIds() {},
     ticketTip: ref => ref.title, relationChipClass: ref => ref.status,
   });
@@ -147,7 +147,7 @@ test('mounted prose shares a lookup budget and does not requeue evicted refs', a
 });
 
 test('unchanged prose retries invalidated identities and cached misses after a global refresh', async t => {
-  const { state, requests } = lookupApp(t, kontoraMarkdown(), kontoraRelations(), {
+  const { state, requests } = lookupApp(t, kabanMarkdown(), kabanRelations(), {
     renderMarkdown: text => text, _markTicketIds() {},
     ticketTip: ref => ref.title, relationChipClass: ref => ref.status,
   });
@@ -182,7 +182,7 @@ test('unchanged prose retries invalidated identities and cached misses after a g
 });
 
 test('palette search and recent refs stay separate from the current page', async t => {
-  const { state, requests } = lookupApp(t, kontoraPalette(), {
+  const { state, requests } = lookupApp(t, kabanPalette(), {
     paletteOpen: true, paletteScope: null, paletteScopeKind: 'actions', paletteQuery: '',
     recentTickets: ['team/old', 'primary-id'], paletteSel: 0,
     parseTitleTag: ({ title }) => ({ rest: title }),
@@ -205,7 +205,7 @@ test('palette search and recent refs stay separate from the current page', async
 });
 
 test('assistant mentions only primary and ignores an answer after dismissal', async t => {
-  const { state, requests } = lookupApp(t, kontoraAssistant(), { companionThread: () => null });
+  const { state, requests } = lookupApp(t, kabanAssistant(), { companionThread: () => null });
   state.assistantDraft = '@off-page';
   state.assistantDraftChanged();
   await nextFetch();
@@ -218,7 +218,7 @@ test('assistant mentions only primary and ignores an answer after dismissal', as
 });
 
 test('Assistant keeps normal Enter and Tab behavior until a mention can be selected', async t => {
-  const { state, requests } = lookupApp(t, kontoraAssistant(), { companionThread: () => null });
+  const { state, requests } = lookupApp(t, kabanAssistant(), { companionThread: () => null });
   let sends = 0;
   state.sendAssistantMessage = () => { sends++; };
   const press = (key, shiftKey = false) => {
@@ -242,7 +242,7 @@ test('Assistant keeps normal Enter and Tab behavior until a mention can be selec
 });
 
 test('Settings counts and epic rail read independent scopes', async t => {
-  const { state, requests } = lookupApp(t, kontoraSettings(), kontoraEpics(), { renderBoard() {} });
+  const { state, requests } = lookupApp(t, kabanSettings(), kabanEpics(), { renderBoard() {} });
   state.currentView = 'settings';
   const settings = state.settingsRefreshTicketCounts();
   assert.deepEqual(requests[0].body, { mode: 'aggregates' });

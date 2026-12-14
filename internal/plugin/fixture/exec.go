@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 
-	"github.com/worksonmyai/kontora/internal/plugin/lua"
+	"github.com/kewtree1408/kaban/internal/plugin/lua"
 )
 
 func (f *Fixture) exec(_ context.Context, req lua.ExecRequest) (lua.ExecResult, error) {

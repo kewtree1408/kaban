@@ -15,7 +15,7 @@ func TestViewerGuardsReusedServer(t *testing.T) {
 	id, err := newWindowIdentity(testSession, "viewer-target-"+randomSuffix(), t.TempDir(), "sleep 30")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = KillWindowIdentity(id) })
-	view, err := OpenViewer(ctx, id, "kontora-view-"+randomSuffix(), 80, 24)
+	view, err := OpenViewer(ctx, id, "kaban-view-"+randomSuffix(), 80, 24)
 	require.NoError(t, err)
 	defer view.Close()
 	other, err := newWindowIdentity(testSession, "viewer-sibling-"+randomSuffix(), t.TempDir(), "sleep 30")
@@ -29,7 +29,7 @@ func TestViewerGuardsReusedServer(t *testing.T) {
 			} else {
 				stale.identity.ServerStartedAt++
 			}
-			const blocked = "kontora-viewer-identity-changed"
+			const blocked = "kaban-viewer-identity-changed"
 			out, err := stale.run(ctx, id.WindowID, "link-window", "-k", "-s", other.WindowID, "-t", stale.WindowTarget())
 			require.Error(t, err)
 			assert.Contains(t, out, blocked)
@@ -64,7 +64,7 @@ func TestViewerClosePreservesLastLink(t *testing.T) {
 			id, err := newWindowIdentity("viewer-origin-"+randomSuffix(), "run", t.TempDir(), "sleep 30")
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = KillWindowIdentity(id) })
-			view, err := OpenViewer(t.Context(), id, "kontora-view-"+randomSuffix(), 80, 24)
+			view, err := OpenViewer(t.Context(), id, "kaban-view-"+randomSuffix(), 80, 24)
 			require.NoError(t, err)
 			if tt.duplicate {
 				controlTmux(t, "link-window", "-s", id.WindowID, "-t", view.SessionID()+":99")
@@ -94,7 +94,7 @@ func TestViewerRejectsAdditionalWindow(t *testing.T) {
 			id, err := newWindowIdentity(testSession, "viewer-target-"+randomSuffix(), t.TempDir(), "sleep 30")
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = KillWindowIdentity(id) })
-			viewer := "kontora-view-" + randomSuffix()
+			viewer := "kaban-view-" + randomSuffix()
 			if when == "during setup" {
 				const hook = "after-new-session[9999]"
 				controlTmux(t, "set-hook", "-g", hook, "new-window -d -- /bin/sleep 30")
@@ -108,7 +108,7 @@ func TestViewerRejectsAdditionalWindow(t *testing.T) {
 				controlTmux(t, "new-window", "-d", "-t", view.SessionID()+":", "--", "/bin/sleep", "30")
 				out, err := view.AttachCommand(t.Context(), true, false).CombinedOutput()
 				require.Error(t, err)
-				assert.Contains(t, string(out), "kontora-viewer-identity-changed")
+				assert.Contains(t, string(out), "kaban-viewer-identity-changed")
 				view.Close()
 			}
 			err = exec.Command("tmux", "has-session", "-t", "="+viewer).Run()

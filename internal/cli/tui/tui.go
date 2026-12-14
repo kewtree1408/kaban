@@ -6,8 +6,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 // Run starts the interactive TUI. It auto-detects the data source

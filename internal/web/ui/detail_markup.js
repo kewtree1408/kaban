@@ -53,7 +53,7 @@ const RUN_STATE = { complete: 'done', failed: 'failed', protocol_error: 'failed'
 
 // Constant x-html companions, like the Agent picker. No editor, request or
 // terminal ownership here; responsive shells mount only one set at a time.
-export function kontoraDetailMarkup() {
+export function kabanDetailMarkup() {
   return {
     detailMetadataMarkup: DETAIL_METADATA,
     detailInputsMarkup: DETAIL_INPUTS,

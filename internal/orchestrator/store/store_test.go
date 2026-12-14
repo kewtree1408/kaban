@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/orchestrator"
+	"github.com/kewtree1408/kaban/internal/orchestrator"
 )
 
 func openTestStore(t *testing.T, dir string) *Store {

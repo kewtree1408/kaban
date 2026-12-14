@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
 )
 
 func TestUploadRejectsShadowedAliasExpansion(t *testing.T) {
@@ -236,7 +236,7 @@ id: tst-epic
 kind: epic
 epic_execution: agent
 status: paused
-branch: kontora/epic-tst-epic
+branch: kaban/epic-tst-epic
 supervisor_state:
   version: 1
   turns: 3
@@ -257,7 +257,7 @@ supervisor_state:
     decision: pull_request
     remote: origin
     repository: owner/name
-    head: kontora/epic-tst-epic
+    head: kaban/epic-tst-epic
     base: main
     request_id: p1
     decided_at: 2026-01-02T00:00:00Z

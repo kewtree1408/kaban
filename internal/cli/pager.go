@@ -11,14 +11,14 @@ import (
 	"syscall"
 )
 
-// PagerEnvVar is kontora's own pager setting.
-const PagerEnvVar = "KONTORA_PAGER"
+// PagerEnvVar is kaban's own pager setting.
+const PagerEnvVar = "KABAN_PAGER"
 
 // TicketPagerEnvVar is the name the standalone `ticket` CLI used, honoured after
-// KONTORA_PAGER so a shell that still exports it keeps working.
+// KABAN_PAGER so a shell that still exports it keeps working.
 const TicketPagerEnvVar = "TICKET_PAGER"
 
-// PagerCommand resolves the pager command line: KONTORA_PAGER, then
+// PagerCommand resolves the pager command line: KABAN_PAGER, then
 // TICKET_PAGER, then PAGER, then the config's pager. A variable that is set but
 // blank means "no pager" and stops the search rather than falling through, which
 // is the per-invocation way to turn paging off.
@@ -81,7 +81,7 @@ func pageSpawn(out, warn io.Writer, pager string, fn func(w io.Writer) error) er
 	}
 
 	// Ctrl-C belongs to the pager while it runs, so it can restore the screen
-	// instead of being orphaned by a dying kontora.
+	// instead of being orphaned by a dying kaban.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
 

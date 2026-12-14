@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/worktree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/worktree"
 )
 
 func TestResultMalformedStartupProtectsJournalResources(t *testing.T) {
@@ -214,7 +214,7 @@ func TestResultLiveUncertainInspectionReleasesReservation(t *testing.T) {
 			require.NoError(t, f.tkt.SetField("status", "todo"))
 			f.write(t)
 			d := f.h.newDaemon(f.h.cfg, WithRunner(func(_ context.Context, p RunnerParams) (process.Result, error) {
-				publishDaemonResult(t, p.Env["KONTORA_RESULT_FILE"], "complete")
+				publishDaemonResult(t, p.Env["KABAN_RESULT_FILE"], "complete")
 				return process.Result{}, process.ErrTerminationUncertain
 			}))
 			d.tickets[f.tkt.ID] = newTicketState(f.tkt, f.path)
@@ -294,7 +294,7 @@ func TestResultStartupCommittedTransitionCleanup(t *testing.T) {
 				after, err := os.ReadFile(f.path)
 				require.NoError(t, err)
 				assert.Equal(t, before, after, "a committed transition must not rewrite operator state or history")
-				assert.NotContains(t, collect(), "kontora.stage.runs", "recovery must not count a live run again")
+				assert.NotContains(t, collect(), "kaban.stage.runs", "recovery must not count a live run again")
 			}
 			assert.NoFileExists(t, hookMarker)
 			if mismatch == "none" {

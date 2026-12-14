@@ -16,9 +16,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestPocketIDBoardHost(t *testing.T) {
@@ -97,7 +97,7 @@ func writePocketIDConfig(t *testing.T, issuer string) string {
 
 func markRestrictedPocketIDBoard(t *testing.T, dir string) {
 	t.Helper()
-	control := filepath.Join(dir, ".kontora")
+	control := filepath.Join(dir, ".kaban")
 	require.NoError(t, os.MkdirAll(control, 0o700))
 	// The daemon must refuse ordinary access even if control state is corrupt.
 	require.NoError(t, os.WriteFile(filepath.Join(control, "authority.json"), []byte("{}"), 0o600))
@@ -128,7 +128,7 @@ func TestDaemon_PocketIDStartupFailsClosed(t *testing.T) {
 			case "restricted authority":
 				markRestrictedPocketIDBoard(t, h.tasksDir)
 			case "unverifiable authority":
-				require.NoError(t, os.WriteFile(filepath.Join(h.tasksDir, ".kontora"), nil, 0o600))
+				require.NoError(t, os.WriteFile(filepath.Join(h.tasksDir, ".kaban"), nil, 0o600))
 			case "discovery failure":
 				path = writePocketIDConfig(t, pocketIDIssuer(t, http.StatusBadGateway))
 			}
@@ -173,7 +173,7 @@ func TestDaemon_PocketIDConfigMutationGuards(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(root, "board"), 0o700))
 	markRestrictedPocketIDBoard(t, restrictedDir)
 	unverifiableDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(unverifiableDir, ".kontora"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(unverifiableDir, ".kaban"), nil, 0o600))
 	for _, tc := range []struct{ name, old, next, want string }{
 		{"remove Pocket ID", "pocket_id: /startup-only.yaml\n", "", "change pocket_id in the config file while the daemon is stopped"},
 		{"change Pocket ID", "/startup-only.yaml", "/new.yaml", "change pocket_id in the config file while the daemon is stopped"},
@@ -326,7 +326,7 @@ func TestDaemon_PocketIDAssistantReadiness(t *testing.T) {
 				require.NoError(t, err)
 				_ = resp.Body.Close()
 				require.Equal(t, call.status, resp.StatusCode, "request host %s, bearer supplied: %t", req.Host, call.token != "")
-				require.Equal(t, "pocket-id", resp.Header.Get("X-Kontora-Auth-Mode"))
+				require.Equal(t, "pocket-id", resp.Header.Get("X-Kaban-Auth-Mode"))
 			}
 
 			stop()
@@ -379,7 +379,7 @@ func TestDaemon_PocketIDRawSettingsAndReload(t *testing.T) {
 		body, err := io.ReadAll(response.Body)
 		require.NoError(t, err)
 		require.Equal(t, want, response.StatusCode, "%s", body)
-		require.Equal(t, "pocket-id", response.Header.Get("X-Kontora-Auth-Mode"))
+		require.Equal(t, "pocket-id", response.Header.Get("X-Kaban-Auth-Mode"))
 		if want != http.StatusOK {
 			return ""
 		}

@@ -19,13 +19,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/assistant"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/assistant"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 //go:embed assistant_extension.js
@@ -59,10 +59,10 @@ const assistantHookTimeout = 360
 // this daemon rather than editing ticket files behind its back, and so the gate
 // can tell its calls from an unrelated local process's.
 const (
-	assistantURLEnv    = "KONTORA_URL"
-	assistantTokenEnv  = "KONTORA_TOKEN"
-	assistantThreadEnv = "KONTORA_ASSISTANT_THREAD"
-	assistantNonceEnv  = "KONTORA_ASSISTANT_NONCE"
+	assistantURLEnv    = "KABAN_URL"
+	assistantTokenEnv  = "KABAN_TOKEN"
+	assistantThreadEnv = "KABAN_ASSISTANT_THREAD"
+	assistantNonceEnv  = "KABAN_ASSISTANT_NONCE"
 )
 
 // TurnSpawner runs one assistant turn and returns the agent's stdout. It is a
@@ -1374,7 +1374,7 @@ func (d *Daemon) assistantCallbackAddr() string {
 }
 
 // assistantEnv is the agent environment plus what the turn needs on top: the
-// daemon's own address and token, so the agent's `kontora` calls go through the
+// daemon's own address and token, so the agent's `kaban` calls go through the
 // API the pane is watching rather than editing ticket files behind it, and the
 // thread ID. Only Claude's separate hook process needs the nonce in its environment.
 func (d *Daemon) assistantEnv(cfg *config.Config, agentCfg config.Agent, thread assistant.Thread, nonce string) map[string]string {
@@ -1401,7 +1401,7 @@ func (d *Daemon) assistantEnv(cfg *config.Config, agentCfg config.Agent, thread 
 // assistantLoopbackAddr rewrites a wildcard bind to loopback. The agent reaches
 // the daemon over its own listener, and a Host header of 0.0.0.0 is neither
 // loopback nor an allowed host, so with `web.host: 0.0.0.0` every gate call and
-// every `kontora` call the agent makes would answer 403.
+// every `kaban` call the agent makes would answer 403.
 func assistantLoopbackAddr(addr string) string {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || !web.UnspecifiedHost(host) {
@@ -1421,7 +1421,7 @@ func (d *Daemon) writeAssistantGateFile(kind string, env map[string]string, nonc
 	case config.AgentKindClaude:
 		self, err := os.Executable()
 		if err != nil {
-			return "", fmt.Errorf("locating the kontora binary the hook runs: %w", err)
+			return "", fmt.Errorf("locating the kaban binary the hook runs: %w", err)
 		}
 		hook := map[string]any{
 			"hooks": map[string]any{
@@ -1441,9 +1441,9 @@ func (d *Daemon) writeAssistantGateFile(kind string, env map[string]string, nonc
 		if err != nil {
 			return "", err
 		}
-		return writeTempFile("kontora-assistant-settings-*.json", string(data))
+		return writeTempFile("kaban-assistant-settings-*.json", string(data))
 	case config.AgentKindPi:
-		return writeTempFile("kontora-assistant-ext-*.js", renderAssistantExtension(env, nonce))
+		return writeTempFile("kaban-assistant-ext-*.js", renderAssistantExtension(env, nonce))
 	}
 	return "", fmt.Errorf("agent kind %q has no tool gate", kind)
 }
@@ -1453,10 +1453,10 @@ func (d *Daemon) writeAssistantGateFile(kind string, env map[string]string, nonc
 func renderAssistantExtension(env map[string]string, nonce string) string {
 	gate, _, _ := strings.Cut(assistantExtensionJS, assistantBotExtensionMarker)
 	return strings.NewReplacer(
-		"__KONTORA_URL__", jsStringEscape(env[assistantURLEnv]),
-		"__KONTORA_TOKEN__", jsStringEscape(env[assistantTokenEnv]),
-		"__KONTORA_THREAD__", jsStringEscape(env[assistantThreadEnv]),
-		"__KONTORA_NONCE__", jsStringEscape(nonce),
+		"__KABAN_URL__", jsStringEscape(env[assistantURLEnv]),
+		"__KABAN_TOKEN__", jsStringEscape(env[assistantTokenEnv]),
+		"__KABAN_THREAD__", jsStringEscape(env[assistantThreadEnv]),
+		"__KABAN_NONCE__", jsStringEscape(nonce),
 	).Replace(gate)
 }
 

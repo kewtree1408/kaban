@@ -85,7 +85,7 @@ func TestAuthorityAttemptRoutes(t *testing.T) {
 			if tc.token != "" {
 				r.Header.Set("Authorization", "Bearer "+tc.token)
 			}
-			r.Header.Set("X-Kontora-Operator-ID", "alice")
+			r.Header.Set("X-Kaban-Operator-ID", "alice")
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
 			assert.Equal(t, tc.want, w.Code, w.Body.String())

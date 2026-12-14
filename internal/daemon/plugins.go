@@ -7,10 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/configload"
-	"github.com/worksonmyai/kontora/internal/event"
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/configload"
+	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
 )
 
 func WithPluginRegistry(plugins registry.Caller) Option {

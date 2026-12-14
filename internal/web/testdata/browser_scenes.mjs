@@ -82,7 +82,7 @@ export function iosPwaOptions(now) {
     row('ios-112', 'Add test data for returns', api, { updated_at: since(32), pipeline: '' }),
     row('ios-113', 'Document the release checklist', docs, { updated_at: since(38) }),
     row('ios-114', 'Verify scheduled index rollout', api, { updated_at: since(43), scheduled_at: since(-660) }),
-    row('ios-115', 'Triage partner feedback', web, { updated_at: since(50), kontora: false }),
+    row('ios-115', 'Triage partner feedback', web, { updated_at: since(50), kaban: false }),
     review(iosPwa.firstReview, 'Check the accessible checkout flow', web, 18),
     review('ios-122', 'Review error handling changes', api, 53),
     review('ios-123', 'Check the onboarding guide', docs, 95),

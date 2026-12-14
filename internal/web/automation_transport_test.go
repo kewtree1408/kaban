@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/automation"
+	"github.com/kewtree1408/kaban/internal/automation"
 )
 
 var automationProtectedRoutes = []struct{ method, path, body string }{
@@ -91,9 +91,9 @@ func TestAutomationSharedTokenProtection(t *testing.T) {
 			}{
 				{name: "missing"},
 				{name: "wrong bearer", headers: map[string]string{"Authorization": "Bearer wrong"}},
-				{name: "wrong cookie", headers: map[string]string{"Cookie": "kontora_token=wrong"}},
+				{name: "wrong cookie", headers: map[string]string{"Cookie": "kaban_token=wrong"}},
 				{name: "bearer", headers: map[string]string{"Authorization": "Bearer secret"}, allowed: true},
-				{name: "cookie", headers: map[string]string{"Cookie": "kontora_token=secret"}, allowed: true},
+				{name: "cookie", headers: map[string]string{"Cookie": "kaban_token=secret"}, allowed: true},
 				{name: "query", query: "?token=secret", allowed: true},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
@@ -181,7 +181,7 @@ func TestAutomationAuthorityProtection(t *testing.T) {
 		}{
 			{"missing", nil, 401},
 			{"shared bearer", map[string]string{"Authorization": "Bearer shared-secret"}, 401},
-			{"shared cookie", map[string]string{"Cookie": "kontora_token=shared-secret"}, 401},
+			{"shared cookie", map[string]string{"Cookie": "kaban_token=shared-secret"}, 401},
 			{"operator bearer", map[string]string{"Authorization": "Bearer operator-secret"}, 401},
 			{"reader", map[string]string{"Authorization": "Bearer reader-secret"}, 403},
 			{"worker", map[string]string{"Authorization": "Bearer worker-secret"}, 403},

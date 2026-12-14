@@ -7,11 +7,11 @@ ENV PATH="/usr/local/go/bin:${PATH}" \
     GOWORK=off \
     GOFLAGS=-mod=vendor \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
-    KONTORA_VISUAL_GO_VERSION=go1.27.5 \
-    KONTORA_VISUAL_PLAYWRIGHT_VERSION=1.65.0
+    KABAN_VISUAL_GO_VERSION=go1.27.5 \
+    KABAN_VISUAL_PLAYWRIGHT_VERSION=1.65.0
 
 # The wrapper stages only this Dockerfile and the browser test npm manifests.
-WORKDIR /opt/kontora-visual
+WORKDIR /opt/kaban-visual
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 

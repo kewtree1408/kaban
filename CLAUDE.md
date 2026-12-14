@@ -11,8 +11,8 @@ When investigating issues, do NOT fabricate answers. If search results or tool o
 ## Build & Test
 
 ```bash
-make build          # Build binary to ./kontora
-make install        # go install ./cmd/kontora
+make build          # Build binary to ./kaban
+make install        # go install ./cmd/kaban
 make test           # Run Go tests with the daemon package split across four processes
 make test-race      # Run the same suite with the race detector
 make test-scripts   # Run shell script tests
@@ -33,23 +33,23 @@ Use the [screen design guidelines](.design-sync/conventions.md#screen-design) wh
 go test ./internal/web                   # Go and JavaScript tests; Node.js on PATH
 make test-browser-install                # Install pinned Playwright and browsers if missing
 make test-browser                        # Run behavior tests in Chromium and WebKit
-KONTORA_BROWSER_TEST_FILTER='^phone home previews' make test-browser BROWSER_ENGINE=chromium
+KABAN_BROWSER_TEST_FILTER='^phone home previews' make test-browser BROWSER_ENGINE=chromium
 make test-visual                         # Compare screenshots in the pinned Linux x64 Docker renderer
 make test-visual-update                  # Generate candidates without changing baselines
 make test-visual-repeat                  # Repeat every screenshot comparison ten times
 ```
 
-Replace `KONTORA_BROWSER_TEST_FILTER` with a test name or regex. Browser tests use a loopback fixture server and do not need a daemon.
+Replace `KABAN_BROWSER_TEST_FILTER` with a test name or regex. Browser tests use a loopback fixture server and do not need a daemon.
 
 For screenshot updates, follow [the visual test workflow](docs/visual-tests.md). Review the candidates under `test-results/visual-candidates/linux-x64-chromium/`. Get human approval before copying the changed PNGs into the baseline directory, then run the check and repeat commands. Allow about 11 minutes for the repeat run on an Arm Mac. Run visual commands one at a time because they share report directories.
 
 ## Architecture
 
-Kontora is an agent orchestration daemon that coordinates AI coding agents through multi-stage pipelines, managing ticket lifecycle with retries, rollbacks, and git worktree isolation. Inspired by [wedow/ticket](https://github.com/wedow/ticket) — tickets are markdown files, no database.
+Kaban is an agent orchestration daemon that coordinates AI coding agents through multi-stage pipelines, managing ticket lifecycle with retries, rollbacks, and git worktree isolation. Inspired by [wedow/ticket](https://github.com/wedow/ticket) — tickets are markdown files, no database.
 
 ### How the pieces fit together
 
-`cmd/kontora/main.go` dispatches on `os.Args[1]` (no framework, just stdlib `flag`). All commands are flat top-level verbs.
+`cmd/kaban/main.go` dispatches on `os.Args[1]` (no framework, just stdlib `flag`). All commands are flat top-level verbs.
 
 **Config** (`internal/config`) — YAML with `KnownFields(true)` (unknown fields rejected). Paths store `~` literally; tilde expansion is deferred to the daemon/CLI layer.
 
@@ -69,8 +69,8 @@ Do not create an orchestrator authority registry on a live board. Daemon startup
 
 The web UI is a single-page Alpine app served by the daemon: markup and vendored assets in `internal/web/static/`, component sources in `internal/web/ui/`. Both are embedded into the binary (`//go:embed static`, `//go:embed ui` in `internal/web/server.go`), so the page makes no external CDN requests at runtime. This keeps the localhost UI fast and fully offline.
 
-- **The JS is bundled, not served file by file.** `internal/web/ui/*.js` are ES modules; `bundle.go` compiles them with esbuild (linked as a Go library, so `go build` stays offline) into one IIFE that `buildAssets` inserts as the synthetic `/app.js`. Nothing under `ui/` is served raw. The output must stay an IIFE: `index.html` loads `/app.js` as a plain non-deferred tag and Alpine is `defer`, so a `type="module"` bundle would run after Alpine started. The bundle links a sourcemap served as `/app.js.map`, so a DevTools stack trace points back at the module it came from. It is linked, not inline, because the map is twice the size of the script and a browser fetches a linked map only while DevTools is open. Set `KONTORA_WEB_DIR=<repo root>` to serve the UI from that working copy on every request instead of from the embed: `/app.js` is recompiled, and every other asset is re-read from `internal/web/static/`, so a markup edit or a `make css` run shows up on the same reload. Only names the embedded table already carries are overlaid. A dev build that fails answers 500 and writes the esbuild message to the daemon log.
-- **The component is a set of mixins.** Each `ui/*.js` exports a factory returning part of one flat Alpine object; `ui/index.js` merges them and assigns `kontora`, `termState` and `statsDerive` to `globalThis`. No two mixins may define the same key — `merge()` throws on a repeat, and `testdata/ui_mixins.test.mjs` names both owners. A key repeated inside one mixin is an esbuild warning, which fails the build. The assistant pane is `ui/assistant.js`; every key it defines is prefixed `assistant*` or `_assistant*`, because `ui/activity.js` already owns the unprefixed tool-row helpers (`toolKey`, `toolExpanded`, `toolFailed`, `toggleTool`, `eventTime`) for the ticket transcript.
+- **The JS is bundled, not served file by file.** `internal/web/ui/*.js` are ES modules; `bundle.go` compiles them with esbuild (linked as a Go library, so `go build` stays offline) into one IIFE that `buildAssets` inserts as the synthetic `/app.js`. Nothing under `ui/` is served raw. The output must stay an IIFE: `index.html` loads `/app.js` as a plain non-deferred tag and Alpine is `defer`, so a `type="module"` bundle would run after Alpine started. The bundle links a sourcemap served as `/app.js.map`, so a DevTools stack trace points back at the module it came from. It is linked, not inline, because the map is twice the size of the script and a browser fetches a linked map only while DevTools is open. Set `KABAN_WEB_DIR=<repo root>` to serve the UI from that working copy on every request instead of from the embed: `/app.js` is recompiled, and every other asset is re-read from `internal/web/static/`, so a markup edit or a `make css` run shows up on the same reload. Only names the embedded table already carries are overlaid. A dev build that fails answers 500 and writes the esbuild message to the daemon log.
+- **The component is a set of mixins.** Each `ui/*.js` exports a factory returning part of one flat Alpine object; `ui/index.js` merges them and assigns `kaban`, `termState` and `statsDerive` to `globalThis`. No two mixins may define the same key — `merge()` throws on a repeat, and `testdata/ui_mixins.test.mjs` names both owners. A key repeated inside one mixin is an esbuild warning, which fails the build. The assistant pane is `ui/assistant.js`; every key it defines is prefixed `assistant*` or `_assistant*`, because `ui/activity.js` already owns the unprefixed tool-row helpers (`toolKey`, `toolExpanded`, `toolFailed`, `toggleTool`, `eventTime`) for the ticket transcript.
 - **Vendored libs** live under `static/vendor/<name>@<version>/`. The version sits in the path so a bump is an obvious diff. `static/index.html` and the dynamic `import()`s in `ui/terminal.js` (xterm) and `ui/settings.js` (yaml) reference these local paths. Only a dynamic `import()` reaches them: `bundle.go` rejects a static one, which esbuild would compile into a `__require()` call that throws in the browser, and it rejects a path with no embedded file behind it.
 - **Tailwind is precompiled**, not loaded from the Play CDN. `make css` runs the standalone Tailwind 4 CLI against `hack/tailwind.css` and writes the committed `static/app.css`. The browser does no runtime JIT compile. Run `make css` after changing Tailwind classes in `index.html` or `ui/`, otherwise the new classes have no styles.
 - **Fonts** (DM Sans, JetBrains Mono) are self-hosted woff2 under `static/vendor/fonts/`, wired up with local `@font-face` in `fonts.css`.
@@ -81,7 +81,7 @@ These regeneration steps are NOT part of `go build`: the outputs are committed a
 
 ## Go dependencies
 
-`go mod vendor` overwrites Kontora's patches in `vendor/github.com/yuin/gopher-lua/`. Preserve that directory when updating other modules, then run `go test ./vendor/github.com/yuin/gopher-lua`.
+`go mod vendor` overwrites Kaban's patches in `vendor/github.com/yuin/gopher-lua/`. Preserve that directory when updating other modules, then run `go test ./vendor/github.com/yuin/gopher-lua`.
 
 ## Go Version
 
@@ -101,7 +101,7 @@ When working on ticket workflows, follow the sequence: plan → create ticket �
 ## Conventions
 
 ### Tests
-- Before a stage starts a preview Kontora daemon, unset `KONTORA_TICKETS_DIR` and `TICKETS_DIR`. The inherited live store overrides `tickets_dir` in the preview config. `auto_pick_up: false` does not stop stale self-claim recovery. Use `env -u KONTORA_TICKETS_DIR -u TICKETS_DIR KONTORA_CONFIG=<path> kontora start`.
+- Before a stage starts a preview Kaban daemon, unset `KABAN_TICKETS_DIR` and `TICKETS_DIR`. The inherited live store overrides `tickets_dir` in the preview config. `auto_pick_up: false` does not stop stale self-claim recovery. Use `env -u KABAN_TICKETS_DIR -u TICKETS_DIR KABAN_CONFIG=<path> kaban start`.
 - Use table test cases pattern as much as possible.
 - Prefer high-level tests that cover behaviour over testing implementation details.
 - Daemon tests use `testHarness`: `newHarness(t)` → `h.newDaemon(cfg, opts...)` → `go func() { errCh <- d.Run(ctx) }()`, with `DirectRunner` to avoid a tmux dependency. End with `cancel(); require.NoError(t, <-errCh)`.

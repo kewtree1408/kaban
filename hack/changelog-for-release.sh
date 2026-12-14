@@ -15,7 +15,7 @@
 #   hack/changelog-for-release.sh 0.28.0 v0.27.0 v0.28.0  # explicit range
 #   hack/changelog-for-release.sh --from-root 0.5.0 "" v0.5.0
 #
-# Kontora writes plain imperative commit subjects, not conventional commits, so
+# Kaban writes plain imperative commit subjects, not conventional commits, so
 # there is nothing to group by. Every non-merge subject becomes a bullet, except
 # the release bot's own commits, and dependency bumps move to a trailing section.
 #

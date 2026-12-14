@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/orchestrator"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/orchestrator"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestObjectiveFeedbackBlocksAcceptance(t *testing.T) {

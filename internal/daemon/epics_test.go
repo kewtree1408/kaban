@@ -7,14 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
-// epicMD is a pipeline-less epic file, the shape `kontora new -kind epic`
+// epicMD is a pipeline-less epic file, the shape `kaban new -kind epic`
 // writes. status is whatever a hand edit left behind; the daemon derives it.
 func (h *testHarness) epicMD(id, status string, children ...string) string {
 	list := ""
@@ -30,7 +30,7 @@ func (h *testHarness) epicMD(id, status string, children ...string) string {
 	}
 	return fmt.Sprintf(`---
 id: %s
-kontora: true
+kaban: true
 kind: epic
 status: %s
 path: %s
@@ -45,7 +45,7 @@ path: %s
 func (h *testHarness) epicChildMD(id, status, parent, created string) string {
 	return fmt.Sprintf(`---
 id: %s
-kontora: true
+kaban: true
 status: %s
 pipeline: one-stage
 path: %s
@@ -133,12 +133,12 @@ func TestEpicContextInAgentPrompt(t *testing.T) {
 				assert.Contains(t, got, "## Epic context")
 				assert.Contains(t, got, "Epic ID: epc-a")
 				assert.Contains(t, got, "Epic title: Epic epc-a")
-				assert.Contains(t, got, "kontora view --body -- 'epc-a'")
+				assert.Contains(t, got, "kaban view --body -- 'epc-a'")
 				assert.Contains(t, got, "Before starting work, read the epic brief")
 				assert.Contains(t, got, "Keep your work scoped to this child ticket")
 			} else {
 				assert.NotContains(t, got, "## Epic context")
-				assert.NotContains(t, got, "kontora view --body")
+				assert.NotContains(t, got, "kaban view --body")
 			}
 			assert.NotContains(t, got, "Epic brief that must not be inlined")
 			if tc.supervised {
@@ -191,7 +191,7 @@ func TestPassiveEpicIsNeverEnqueuedOrClaimed(t *testing.T) {
 	}
 }
 
-// Crash recovery resets a running kontora ticket to todo. An epic must be left
+// Crash recovery resets a running kaban ticket to todo. An epic must be left
 // out of that: it is never running, and todo is the one status that would spend
 // money on it. Its status is derived from the children instead.
 func TestCrashRecoveryLeavesAnEpicAlone(t *testing.T) {

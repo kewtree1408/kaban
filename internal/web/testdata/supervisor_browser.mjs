@@ -3,7 +3,7 @@ import { expect } from 'playwright/test';
 import { routeTo, ticket } from './browser_fixture.mjs';
 
 const epicID = 'kon-sup';
-const branch = 'kontora/supervised-rollout-kon-sup';
+const branch = 'kaban/supervised-rollout-kon-sup';
 const question = { id: 'q-1', revision: 1, text: 'Keep the old API for one release?',
   recommendation: 'Keep it; removing it breaks two callers.', asked_at: '2026-12-01T10:00:00Z' };
 const answer = 'Keep it for one release.';

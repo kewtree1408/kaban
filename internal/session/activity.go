@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
-	"github.com/worksonmyai/kontora/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/logfmt"
 )
 
 // Artifact keeps its directory open so validation cannot follow an escaping symlink.

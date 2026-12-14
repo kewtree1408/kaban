@@ -1,6 +1,6 @@
 const AGENT_PICKER_HOSTS = ['init', 'create', 'edit', 'move', 'mobile-create', 'automations', 'settings-default', 'settings-assistant'];
 const AGENT_PICKER_SETTINGS_HOSTS = ['settings-default', 'settings-assistant'];
-const AGENT_PICKER_RECENTS_KEY = 'kontora-recent-agents';
+const AGENT_PICKER_RECENTS_KEY = 'kaban-recent-agents';
 const AGENT_PICKER_RECENTS_MAX = 3;
 const AGENT_PICKER_FILTER_MIN = 6;
 const AGENT_PICKER_FOCUS_FRAMES = 6;
@@ -132,7 +132,7 @@ function pickerStates() {
   return states;
 }
 
-export function kontoraAgentPicker() {
+export function kabanAgentPicker() {
   return {
     agentPickerControl: AGENT_PICKER_CONTROL,
     recentAgents: recentAgents(),

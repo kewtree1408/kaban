@@ -75,7 +75,7 @@ export const withInsets = ({ top = 0, right = 0, bottom = 0, left = 0 }) => page
 
 export function ticket(id, title, extra = {}) {
   const description = `# ${title}\n\nFixture description.\n\n`;
-  return { id, title, status: 'open', kontora: true, source: 'primary',
+  return { id, title, status: 'open', kaban: true, source: 'primary',
     path: '/fixtures/repository-with-a-long-name', pipeline: 'standard', agent: 'fixture-agent',
     stages: ['plan', 'code'], stage: 'plan', created_at: stamp, updated_at: stamp,
     history: [], dependencies: [], children: [], links: [],
@@ -191,7 +191,7 @@ export function boardActivityFixture(records, config = {}) {
   const statuses = new Set(['open', 'todo', 'in_progress', 'paused', 'human_review', 'done', 'cancelled', ...(config.custom_statuses || [])]);
   let global_needs_input = 0;
   for (const t of records.values()) {
-    if ((t.source && t.source !== 'primary') || !t.kontora || (t.kind === 'epic' && t.epic_execution !== 'agent')) continue;
+    if ((t.source && t.source !== 'primary') || !t.kaban || (t.kind === 'epic' && t.epic_execution !== 'agent')) continue;
     const running = t.execution_active ?? (t.status === 'in_progress');
     if (!running && (!statuses.has(t.status) || isArchived(t))) continue;
     if (running) {
@@ -262,7 +262,7 @@ export function populatedToday(project = '') {
     shipped: project ? 2 : 4, unmerged: 2, questions: 1, review: 2, blocked: 1, running: 2, slots: 4, queued: 1,
     oldest_waiting: '2026-12-09T14:00:00Z', failed_runs: 1, failed_automations: 0, scheduled_tickets: 1,
     scheduled_automations: 1, stage_runs: 23, automation_runs: 4, automations_available: true, hours,
-    projects: [{ name: project || 'kontora', shipped: 2, waiting: 1, running: 2 }], briefing_enabled: true,
+    projects: [{ name: project || 'kaban', shipped: 2, waiting: 1, running: 2 }], briefing_enabled: true,
     spend: { shipped: { micro_usd: 3280000, tokens: 1300000, priced: 10 }, other: { micro_usd: 1810000, tokens: 700000, priced: 8 },
       automations: { micro_usd: 1060000, tokens: 400000, priced: 4 } } };
 }
@@ -320,7 +320,7 @@ export async function servePocketIDFixture(environment, { signedIn = false } = {
 
 export function fixtures({ base, assets, engine }, options = {}) {
   const { pocketID } = options;
-  const authHeaders = pocketID ? { 'X-Kontora-Auth-Mode': 'pocket-id' } : {};
+  const authHeaders = pocketID ? { 'X-Kaban-Auth-Mode': 'pocket-id' } : {};
   const todayBriefings = new Map();
   // Keys include source and id so a primary PUT cannot save a secondary namesake.
   const records = new Map();
@@ -346,16 +346,16 @@ export function fixtures({ base, assets, engine }, options = {}) {
   put(ticket('kon-draft', 'Primary draft', options.ticket));
   put(ticket(longID, 'Long identifier fixture'));
   put(ticket('kon-archived', 'Archived fixture', { status: 'done', archived_at: stamp }));
-  put(ticket('kon-draft', 'Secondary namesake', { source, kontora: false,
+  put(ticket('kon-draft', 'Secondary namesake', { source, kaban: false,
     can_control: false, can_claim: false, refusal_reason: 'Fixture is edit-only',
     description: 'Secondary-only description.\n', body: 'Secondary-only description.\n' + tail }));
   if (options.secondSecondary) {
-    put(ticket('kon-draft', 'Second secondary namesake', { source: secondSource, kontora: false,
+    put(ticket('kon-draft', 'Second secondary namesake', { source: secondSource, kaban: false,
       can_control: false, can_claim: false, description: 'Other secondary-only description.\n', body: 'Other secondary-only description.\n' + tail }));
     for (const folder of [source, secondSource]) {
       Object.assign(records.get(key(folder, 'kon-draft')), { summary: 'Shared summary references kon-reference.',
         history: [{ stage: 'code', run: 0, completed_at: stamp, exit_code: 0, summary: 'Shared summary references kon-reference.' }] });
-      put(ticket('kon-reference', `${folder} reference target`, { source: folder, kontora: false, can_control: false }));
+      put(ticket('kon-reference', `${folder} reference target`, { source: folder, kaban: false, can_control: false }));
     }
   }
   put(ticket('kon-live', liveTitle, { status: 'in_progress', stage: 'code', stages: ['plan', 'code', 'test'], started_at: stamp,
@@ -759,7 +759,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
             assert.ok(definition.running && definition.current_run.n === n);
             return json(route, { session: 'fixture-automation-session', window: '@7', identity: { window_id: '@7', session_id: '$3' } });
           }
-          const lines = [{ at: fires[0], source: 'kontora', kind: 'lifecycle', text: `automation ${id} · run #${n} · trigger schedule` },
+          const lines = [{ at: fires[0], source: 'kaban', kind: 'lifecycle', text: `automation ${id} · run #${n} · trigger schedule` },
             { at: fires[0], source: 'agent', kind: 'tool_call', text: 'Inspect repository' },
             { at: fires[0], source: 'agent', kind: 'success', text: 'No regressions <script>not markup</script>' }];
           const raw = lines.map(line => line.text).join('\n') + '\n';
@@ -893,7 +893,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
       config.theme = body.theme;
       config.revision++;
       return route.fulfill({ status: 204, headers: {
-        'X-Kontora-Theme': config.theme, 'X-Kontora-Config-Revision': String(config.revision),
+        'X-Kaban-Theme': config.theme, 'X-Kaban-Config-Revision': String(config.revision),
       } });
     }
     if (method === 'PUT' && path === '/api/config/raw') {
@@ -933,7 +933,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
       return route.fulfill({ status: 204 });
     }
     if (method === 'POST' && path === '/api/tickets/upload') {
-      assert.equal(request.headers()['x-kontora-confirm'], 'upload-tickets');
+      assert.equal(request.headers()['x-kaban-confirm'], 'upload-tickets');
       const contentType = request.headers()['content-type'];
       assert.match(contentType, /^multipart\/form-data; boundary=/);
       const form = await new Response(request.postDataBuffer(), { headers: { 'Content-Type': contentType } }).formData();
@@ -1184,7 +1184,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
         const detail = isArchived(record) ? { ...record, status: 'archived', archived_from: record.archived_from ??
           (['archived', 'closed'].includes(record.status) ? '' : record.status) } : { ...record };
         const moving = folder !== 'primary' && record.can_claim;
-        if (record.kontora && (moving || (folder === 'primary' && record.status === 'open' && !record.scheduled_at))) {
+        if (record.kaban && (moving || (folder === 'primary' && record.status === 'open' && !record.scheduled_at))) {
           detail.run_preview ??= runPreview(record, moving);
         }
         return readResponse(route, path, detail);
@@ -1233,7 +1233,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
         records.delete(key(folder, id));
         put(moved);
         mutations.push({ method, path, body, ticket: structuredClone(moved) });
-        return json(route, body.settings && moved.kontora ? { ...moved, run_preview: runPreview(moved) } : moved);
+        return json(route, body.settings && moved.kaban ? { ...moved, run_preview: runPreview(moved) } : moved);
       }
       if (method === 'POST' && action === 'move' && folder !== 'primary') {
         const body = request.postDataJSON();
@@ -1320,7 +1320,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
               return refuse('scheduled_at must be an RFC 3339 timestamp');
             }
             if (at < (options.scheduleNow ?? Date.now()) - 60_000) return refuse('scheduled_at is in the past');
-            if (!record.kontora || record.kind === 'epic' || !['open', 'todo'].includes(record.status)) {
+            if (!record.kaban || record.kind === 'epic' || !['open', 'todo'].includes(record.status)) {
               return refuse('Schedule requires an initialized open or todo ticket', 409);
             }
             record.scheduled_at = new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -1337,7 +1337,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
           if (record.status === body.status) return refuse('Ticket already has that status');
           if (body.status === 'paused' && ['done', 'cancelled'].includes(record.status)) return refuse('Use retry to reopen');
           record.status = body.status;
-          record.kontora = true;
+          record.kaban = true;
           record.last_error = '';
           delete record.annotation_return_status;
           if (body.status !== 'open') delete record.scheduled_at;
@@ -1348,8 +1348,8 @@ export function fixtures({ base, assets, engine }, options = {}) {
           record.status = 'paused'; delete record.scheduled_at;
         } else {
           if (active(record)) return refuse('Ticket is already running');
-          if (action === 'retry' && (!record.kontora || record.status === 'todo')) return refuse('Cannot retry this status');
-          if (action === 'run' && (!record.kontora || !['open', 'todo'].includes(record.status))) return refuse('Run requires an initialized open or todo ticket');
+          if (action === 'retry' && (!record.kaban || record.status === 'todo')) return refuse('Cannot retry this status');
+          if (action === 'run' && (!record.kaban || !['open', 'todo'].includes(record.status))) return refuse('Run requires an initialized open or todo ticket');
           if (action === 'run') {
             assert.deepEqual(body, {}, 'Run uses saved ticket settings');
             Object.assign(record, { status: 'todo', last_error: '' });
@@ -1418,7 +1418,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
         if (startupRead && unloading) throw new DOMException('Fixture document is unloading', 'AbortError');
         if (isApi && testName) {
           const headers = new Headers(init?.headers ?? inputRequest?.headers);
-          headers.set('X-Kontora-Browser-Fixture', testName);
+          headers.set('X-Kaban-Browser-Fixture', testName);
           init = { ...init, headers };
         }
         if (materializeMultipart && init?.body instanceof FormData) {
@@ -1612,11 +1612,11 @@ export function fixtureSession(context, environment, options = {}, fixture = fix
     await context.addInitScript(({ sidebar, savedThread, assistantOpen, preserveChatStorage, base, pocketID }) => {
       // Teardown navigates to an opaque about:blank document with no storage.
       if (location.origin !== base) return;
-      if (!preserveChatStorage || localStorage.getItem('kontora-assistant-open') === null) {
-        localStorage.setItem('kontora-assistant-open', assistantOpen ? '1' : '0');
+      if (!preserveChatStorage || localStorage.getItem('kaban-assistant-open') === null) {
+        localStorage.setItem('kaban-assistant-open', assistantOpen ? '1' : '0');
       }
-      if (savedThread) localStorage.setItem('kontora-assistant-thread', savedThread);
-      localStorage.setItem('kontora-sidebar-hidden', sidebar ? '0' : '1');
+      if (savedThread) localStorage.setItem('kaban-assistant-thread', savedThread);
+      localStorage.setItem('kaban-sidebar-hidden', sidebar ? '0' : '1');
       window.__fixtureSSE = [];
       window.EventSource = class extends EventTarget {
         constructor(url) {

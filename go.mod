@@ -1,4 +1,4 @@
-module github.com/worksonmyai/kontora
+module github.com/kewtree1408/kaban
 
 go 1.27.5
 

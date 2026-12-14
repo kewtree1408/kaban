@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 func automationOwner(run automation.Run) worktree.BranchOwnership {
@@ -134,7 +134,7 @@ func (d *Daemon) cleanupAutomationWorkspace(ctx context.Context, run automation.
 	if status != "" {
 		return d.automationEvent(run, "lifecycle", "worktree retained: uncommitted files")
 	}
-	ref := fmt.Sprintf("refs/kontora/results/automations/%s/%d", run.AutomationID, run.N)
+	ref := fmt.Sprintf("refs/kaban/results/automations/%s/%d", run.AutomationID, run.N)
 	if err := automationWorkspaceOperation(ctx, func() error {
 		return worktree.RemoveExact(launch.RepoPath, run.Branch, automationOwner(run), run.BaseCommit, ref)
 	}); err != nil {
@@ -170,11 +170,11 @@ func (d *Daemon) runAutomationHooks(ctx context.Context, launch automationLaunch
 	}
 	defer func() { _ = out.Close() }()
 	env := automationExecutionEnv(launch)
-	env["KONTORA_EVENT"], env["KONTORA_WORKTREE"], env["KONTORA_REPO_PATH"] = event, run.Worktree, launch.RepoPath
-	env["KONTORA_BRANCH"], env["KONTORA_PROJECT"], env["KONTORA_RUN_OUTCOME"] = run.Branch, launch.Project, outcome
-	env["KONTORA_TICKET_ID"], env["KONTORA_TICKET_FILE"], env["KONTORA_STAGE"], env["KONTORA_EXIT_CODE"] = "", "", "", ""
+	env["KABAN_EVENT"], env["KABAN_WORKTREE"], env["KABAN_REPO_PATH"] = event, run.Worktree, launch.RepoPath
+	env["KABAN_BRANCH"], env["KABAN_PROJECT"], env["KABAN_RUN_OUTCOME"] = run.Branch, launch.Project, outcome
+	env["KABAN_TICKET_ID"], env["KABAN_TICKET_FILE"], env["KABAN_STAGE"], env["KABAN_EXIT_CODE"] = "", "", "", ""
 	if exit != nil {
-		env["KONTORA_EXIT_CODE"] = fmt.Sprint(*exit)
+		env["KABAN_EXIT_CODE"] = fmt.Sprint(*exit)
 	}
 	for i, spec := range specs {
 		if err := ctx.Err(); err != nil {

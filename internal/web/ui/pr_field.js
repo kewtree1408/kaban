@@ -61,12 +61,12 @@ export function prFieldView(field) {
   const ref = number ? `${repo}#${number}` : 'the pull request';
   let message = '';
   switch (status) {
-    case 'empty': message = 'Paste a link to an open pull request. Kontora reads the repository and branches from GitHub.'; break;
+    case 'empty': message = 'Paste a link to an open pull request. Kaban reads the repository and branches from GitHub.'; break;
     case 'invalid': message = 'Not a pull request link. Use https://github.com/OWNER/REPO/pull/NUMBER.'; break;
     case 'looking': message = `Looking up ${ref} on GitHub…`; break;
-    case 'unconfigured': message = field.error || `${repo} is not set up in Kontora. Add it under projects: in the config file on the daemon host, then retry.`; break;
-    case 'merged': case 'closed': message = `PR #${number} is ${status}. Kontora only runs workflows on open pull requests.`; break;
-    case 'fork': message = field.error || `PR #${number} comes from ${pr?.fork || 'a fork'}. Kontora cannot run on pull requests from forks.`; break;
+    case 'unconfigured': message = field.error || `${repo} is not set up in Kaban. Add it under projects: in the config file on the daemon host, then retry.`; break;
+    case 'merged': case 'closed': message = `PR #${number} is ${status}. Kaban only runs workflows on open pull requests.`; break;
+    case 'fork': message = field.error || `PR #${number} comes from ${pr?.fork || 'a fork'}. Kaban cannot run on pull requests from forks.`; break;
     case 'notfound': message = `GitHub did not return ${ref}. The pull request may not exist, or the GitHub account on the daemon host cannot see it.`; break;
     case 'auth': message = field.error || 'The GitHub CLI is not signed in on the daemon host. Sign in there, then retry.'; break;
     case 'network': message = field.error || 'Could not look up the pull request on GitHub. Try again.'; break;

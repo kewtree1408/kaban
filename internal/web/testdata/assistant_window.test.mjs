@@ -13,7 +13,7 @@ function fixture() {
   const scroll = { scrollHeight: 1000, clientHeight: 100, scrollTop: 100 };
   const context = vm.createContext({ stableTapeCount, toolResultRecorded, localStorage: { getItem: () => null, setItem() {} },
     document: { getElementById: () => scroll }, clearTimeout() {}, clearInterval() {} });
-  vm.runInContext(script + '\nthis.state = kontoraAssistant();', context);
+  vm.runInContext(script + '\nthis.state = kabanAssistant();', context);
   const state = context.state;
   Object.assign(state, { companionThread: () => false, assistantOpen: true, assistantThread: { id: 'old' },
     $nextTick: cb => ticks.push(cb) });

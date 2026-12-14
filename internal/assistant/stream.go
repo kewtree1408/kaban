@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 // streamLineMax bounds one line. A longer one is dropped whole rather than

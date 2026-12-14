@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/frontmatter"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/frontmatter"
-	"github.com/worksonmyai/kontora/internal/ticket"
 	"gopkg.in/yaml.v3"
 )
 
@@ -74,7 +74,7 @@ func TestBugHuntT2TransferPublishesSourceReadWritePermissions(t *testing.T) {
 }
 
 func TestTransferPreservesDocumentAndNormalizesRuntime(t *testing.T) {
-	for _, enrollment := range []string{"", "kontora: false\n", "kontora: true\n"} {
+	for _, enrollment := range []string{"", "kaban: false\n", "kaban: true\n"} {
 		t.Run(strings.TrimSpace(enrollment), func(t *testing.T) {
 			req := transferFixture(t, enrollment+`stage: implement
 running_status: awaiting_data
@@ -154,7 +154,7 @@ history:
 				assert.NotContains(t, string(out), field)
 			}
 			if enrollment == "" {
-				assert.NotContains(t, string(out), "kontora:")
+				assert.NotContains(t, string(out), "kaban:")
 			} else {
 				assert.Contains(t, string(out), strings.TrimSpace(enrollment))
 			}
@@ -313,10 +313,10 @@ func TestTransferRefusalsLeaveSourceUntouched(t *testing.T) {
 			require.NoError(t, os.Symlink("missing", filepath.Join(req.DestinationDir, req.ID+".notes.json")))
 		}},
 		{name: "controlled source", setup: func(t *testing.T, req *TransferRequest) {
-			require.NoError(t, os.MkdirAll(filepath.Join(req.SourceDir, ".kontora", "state"), 0o700))
+			require.NoError(t, os.MkdirAll(filepath.Join(req.SourceDir, ".kaban", "state"), 0o700))
 		}},
 		{name: "controlled destination", setup: func(t *testing.T, req *TransferRequest) {
-			require.NoError(t, os.MkdirAll(filepath.Join(req.DestinationDir, ".kontora", "state"), 0o700))
+			require.NoError(t, os.MkdirAll(filepath.Join(req.DestinationDir, ".kaban", "state"), 0o700))
 		}},
 		{name: "parent conflict", setup: func(_ *testing.T, req *TransferRequest) {
 			req.Validate = func(*ticket.Ticket) error { return errors.New("cached execution or artifact collision") }

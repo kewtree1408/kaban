@@ -10,15 +10,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/orchestrator"
+	controlstore "github.com/kewtree1408/kaban/internal/orchestrator/store"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	ticketstore "github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/worktree"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/orchestrator"
-	controlstore "github.com/worksonmyai/kontora/internal/orchestrator/store"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	ticketstore "github.com/worksonmyai/kontora/internal/ticket/store"
-	"github.com/worksonmyai/kontora/internal/worktree"
 )
 
 type managedFixture struct {
@@ -31,7 +31,7 @@ type managedFixture struct {
 func newManagedFixture(t *testing.T) *managedFixture {
 	t.Helper()
 	f := &managedFixture{dir: t.TempDir(), authority: controlstore.Authority{Version: 1, BoardID: "board", OwnerID: "owner", StateDir: t.TempDir()}}
-	data := []byte("---\nid: tst-001\nkind: epic\nstatus: open\nkontora: true\ncustom: [keep, these] # preserved\n---\n# Ticket\n\nOriginal specification.\n")
+	data := []byte("---\nid: tst-001\nkind: epic\nstatus: open\nkaban: true\ncustom: [keep, these] # preserved\n---\n# Ticket\n\nOriginal specification.\n")
 	require.NoError(t, os.WriteFile(filepath.Join(f.dir, "tst-001.md"), data, 0o644))
 	m, err := OpenManagedTickets(f.dir, f.authority, ManagedTicketHooks{Reserve: func(_ string, commit func() error) error { return commit() }, AfterSave: func(st *app.StoredTicket) { f.cached = st }})
 	require.NoError(t, err)
@@ -295,7 +295,7 @@ func TestOrdinaryMutationExcludesAuthorityAcquisition(t *testing.T) {
 			release, err := ticket.LockOrdinaryRouting(h.tasksDir)
 			require.NoError(t, err)
 			release()
-			probe, err := os.OpenFile(filepath.Join(h.tasksDir, ".kontora", "board.lock"), os.O_RDWR, 0o600)
+			probe, err := os.OpenFile(filepath.Join(h.tasksDir, ".kaban", "board.lock"), os.O_RDWR, 0o600)
 			require.NoError(t, err)
 			defer probe.Close()
 			d.mu.Lock()
@@ -422,7 +422,7 @@ func TestManagedEnrollmentRepositoryPolicy(t *testing.T) {
 	after, err := f.m.Control.State()
 	require.NoError(t, err)
 	require.Equal(t, before, after)
-	require.NoFileExists(t, filepath.Join(repository, ".git", "kontora", "branches.json"))
+	require.NoFileExists(t, filepath.Join(repository, ".git", "kaban", "branches.json"))
 	tk, err := ticket.ParseFile(filepath.Join(f.dir, "tst-001.md"))
 	require.NoError(t, err)
 	require.Nil(t, tk.Managed)
@@ -459,7 +459,7 @@ func TestManagedBranchEnrollmentRecovery(t *testing.T) {
 			require.Error(t, err)
 			if phase == "stale revision" {
 				require.ErrorIs(t, err, orchestrator.ErrStale)
-				require.NoFileExists(t, filepath.Join(repository, ".git", "kontora", "branches.json"))
+				require.NoFileExists(t, filepath.Join(repository, ".git", "kaban", "branches.json"))
 			}
 			state, err := f.m.Control.State()
 			require.NoError(t, err)

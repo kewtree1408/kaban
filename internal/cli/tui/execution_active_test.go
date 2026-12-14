@@ -8,10 +8,10 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestCustomActivityControls(t *testing.T) {
@@ -50,10 +50,10 @@ func TestCustomActivityControls(t *testing.T) {
 
 func TestCustomActivityColumnsAndSameStatusEvent(t *testing.T) {
 	started := time.Now().Add(-time.Minute)
-	active := web.TicketInfo{ID: "active", Title: "Active", Status: "awaiting_data", Kontora: true, ExecutionActive: true, StartedAt: &started}
-	parked := web.TicketInfo{ID: "parked", Title: "Parked", Status: "awaiting_data", Kontora: true, StartedAt: &started}
-	passive := web.TicketInfo{ID: "epic", Status: "in_progress", Kontora: true, Kind: "epic"}
-	secondary := web.TicketInfo{ID: "secondary", Status: "awaiting_data", Kontora: true, Source: "other", ExecutionActive: true}
+	active := web.TicketInfo{ID: "active", Title: "Active", Status: "awaiting_data", Kaban: true, ExecutionActive: true, StartedAt: &started}
+	parked := web.TicketInfo{ID: "parked", Title: "Parked", Status: "awaiting_data", Kaban: true, StartedAt: &started}
+	passive := web.TicketInfo{ID: "epic", Status: "in_progress", Kaban: true, Kind: "epic"}
+	secondary := web.TicketInfo{ID: "secondary", Status: "awaiting_data", Kaban: true, Source: "other", ExecutionActive: true}
 	m := newModel(&mockSource{connected: true})
 	m.list.setTickets([]web.TicketInfo{active, parked, passive, secondary}, 0)
 	m.countRunning()
@@ -85,7 +85,7 @@ func TestFileSourceCustomActivity(t *testing.T) {
 		"parked": "status: awaiting_data\n",
 		"epic":   "status: in_progress\nkind: epic\n",
 	} {
-		content := "---\nid: " + id + "\nkontora: true\n" + fields + "---\n# Work\n"
+		content := "---\nid: " + id + "\nkaban: true\n" + fields + "---\n# Work\n"
 		require.NoError(t, os.WriteFile(filepath.Join(dir, id+".md"), []byte(content), 0o644))
 	}
 	src := &fileSource{cfg: &config.Config{TicketsDir: dir, LogsDir: t.TempDir()}}

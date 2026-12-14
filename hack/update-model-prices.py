@@ -78,7 +78,7 @@ def read_response(input_path: str | None, url: str) -> Any:
         with open(input_path, "r", encoding="utf-8") as source:
             return json.load(source)
 
-    request = Request(url, headers={"User-Agent": "kontora-model-price-refresh/1"})
+    request = Request(url, headers={"User-Agent": "kaban-model-price-refresh/1"})
     with urlopen(request, timeout=60) as response:  # noqa: S310 - maintainer-selected URL
         return json.load(response)
 

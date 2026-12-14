@@ -9,12 +9,12 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
 )
 
 func TestAction(t *testing.T) {
-	source := `local k = require('kontora')
+	source := `local k = require('kaban')
 return k.plugin {name='script', actions={{
   name='report', doc='Send a report', ports={'done', 'skipped'},
   settings={{name='label', type='string', default='test'}},
@@ -61,7 +61,7 @@ func TestActionDeclarationErrors(t *testing.T) {
 		{"duplicate action", `{name='report', ports={'done'}, run=fn}, {name='report', ports={'done'}, run=fn}`, `duplicate plugin type "report"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			source := fmt.Sprintf(`local k = require('kontora')
+			source := fmt.Sprintf(`local k = require('kaban')
 local function fn() end
 return k.plugin {name='script',
   waits={{mode='wait', default_poll='1m', probe=fn}},
@@ -135,7 +135,7 @@ func TestActionDeadline(t *testing.T) {
 }
 
 func actionScript(body string) string {
-	return fmt.Sprintf(`local k = require('kontora')
+	return fmt.Sprintf(`local k = require('kaban')
 return k.plugin {name='script', actions={{name='report', ports={'done'}, run=function(i) %s end}}}`, body)
 }
 

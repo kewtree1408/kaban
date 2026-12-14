@@ -1,4 +1,4 @@
-local k = require("kontora")
+local k = require("kaban")
 
 local function gh_options(plugin, dir, ...)
   return {
@@ -315,7 +315,7 @@ return k.plugin {
     min_poll = "30s",
     settings = {
       {name = "repo", type = "string",
-        doc = "GitHub repository in [HOST/]OWNER/REPO format. If unset, gh repo view selects a repository from the worktree. Kontora caches the result for this wait. Set repo if you push elsewhere."},
+        doc = "GitHub repository in [HOST/]OWNER/REPO format. If unset, gh repo view selects a repository from the worktree. Kaban caches the result for this wait. Set repo if you push elsewhere."},
       {name = "ignore", type = "string_list", doc = "Exclude check run names and commit status contexts by exact, case-sensitive match."},
       {name = "no_checks", type = "string", enum = {"wait", "pass", "fail"}, default = "wait",
         doc = "What to do if the result is valid and empty, or GitHub reports the frozen commit missing before returning any valid rows."

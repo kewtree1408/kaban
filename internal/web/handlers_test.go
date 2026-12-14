@@ -19,11 +19,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/stats"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/stats"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 // mockService implements TicketService for handler tests.
@@ -971,7 +971,7 @@ func TestHandleGetChanges_Success(t *testing.T) {
 	svc := &mockService{changesFn: func(id string) (ChangesInfo, error) {
 		return ChangesInfo{
 			Base:    "main",
-			Branch:  "kontora/" + id,
+			Branch:  "kaban/" + id,
 			Commits: []CommitInfo{{SHA: "abc1234", Subject: "add feature"}},
 			Files:   []FileChangeInfo{{Path: "a.go", Added: 10, Deleted: 2}},
 		}, nil
@@ -984,7 +984,7 @@ func TestHandleGetChanges_Success(t *testing.T) {
 	var changes ChangesInfo
 	require.NoError(t, json.Unmarshal([]byte(res.body), &changes))
 	assert.Equal(t, "main", changes.Base)
-	assert.Equal(t, "kontora/t-001", changes.Branch)
+	assert.Equal(t, "kaban/t-001", changes.Branch)
 	require.Len(t, changes.Commits, 1)
 	assert.Equal(t, "add feature", changes.Commits[0].Subject)
 	require.Len(t, changes.Files, 1)
@@ -1111,13 +1111,13 @@ func TestHandleArchiveEndpoints(t *testing.T) {
 			path:   "/api/tickets/archived",
 			svc: &mockService{archivedList: []ArchivedTicketInfo{{
 				ID: "t-001", Title: "Old work", Project: "web", Pipeline: "default",
-				Agent: "claude", Branch: "kontora/t-001", Status: "done",
+				Agent: "claude", Branch: "kaban/t-001", Status: "done",
 				WallSeconds: 900, ArchivedAt: &archivedAt, ArchivedBy: "sweep",
 			}}},
 			wantStatus: http.StatusOK,
 			wantBody: []string{
 				`"id":"t-001"`, `"title":"Old work"`, `"project":"web"`,
-				`"pipeline":"default"`, `"agent":"claude"`, `"branch":"kontora/t-001"`,
+				`"pipeline":"default"`, `"agent":"claude"`, `"branch":"kaban/t-001"`,
 				`"status":"done"`, `"wall_seconds":900`,
 				`"archived_at":"2026-08-20T09:12:00Z"`, `"archived_by":"sweep"`,
 			},
@@ -1378,14 +1378,14 @@ func TestHandleCreateTicket_BaseBranch(t *testing.T) {
 // --- POST /api/tickets/{id}/init ---
 
 func TestHandleInit_Success(t *testing.T) {
-	tkt := TicketInfo{ID: "t-001", Title: "My ticket", Status: "open", Kontora: false}
+	tkt := TicketInfo{ID: "t-001", Title: "My ticket", Status: "open", Kaban: false}
 	svc := &mockService{
 		tickets: []TicketInfo{tkt},
 	}
 	svc.initFn = func(_ string, req InitTicketRequest) error {
 		assert.Equal(t, "default", req.Pipeline)
 		assert.Equal(t, "~/projects/myrepo", req.Path)
-		svc.tickets[0].Kontora = true
+		svc.tickets[0].Kaban = true
 		svc.tickets[0].Status = "todo"
 		svc.tickets[0].Pipeline = req.Pipeline
 		svc.tickets[0].Path = req.Path
@@ -1399,7 +1399,7 @@ func TestHandleInit_Success(t *testing.T) {
 	var result TicketInfo
 	require.NoError(t, json.Unmarshal([]byte(res.body), &result))
 	assert.Equal(t, "t-001", result.ID)
-	assert.True(t, result.Kontora)
+	assert.True(t, result.Kaban)
 	assert.Equal(t, "todo", result.Status)
 	assert.Equal(t, "default", result.Pipeline)
 	assert.Equal(t, "~/projects/myrepo", result.Path)
@@ -1412,7 +1412,7 @@ func TestHandleInit_NoPipeline(t *testing.T) {
 		assert.Equal(t, "~/projects/myrepo", req.Path)
 		return nil
 	}
-	svc.getTicket = &TicketInfo{ID: "t-001", Kontora: true, Status: "todo", Path: "~/projects/myrepo"}
+	svc.getTicket = &TicketInfo{ID: "t-001", Kaban: true, Status: "todo", Path: "~/projects/myrepo"}
 	srv := startHandlerTestServer(t, svc)
 
 	res := post(t, srv, "/api/tickets/t-001/init", `{"path":"~/projects/myrepo"}`)
@@ -2218,9 +2218,9 @@ func TestHandleGetStats(t *testing.T) {
 		},
 		{
 			name:       "range and filters reach the service",
-			query:      "?range=30d&project=kontora&pipeline=default",
+			query:      "?range=30d&project=kaban&pipeline=default",
 			wantStatus: http.StatusOK,
-			wantQuery:  &StatsQuery{Days: 35, Project: "kontora", Pipeline: "default"},
+			wantQuery:  &StatsQuery{Days: 35, Project: "kaban", Pipeline: "default"},
 		},
 		{
 			name:       "all range",
@@ -2524,11 +2524,11 @@ func TestHandlePutThemePreference_Outcomes(t *testing.T) {
 			assert.Equal(t, tc.want, res.statusCode)
 			if tc.err == nil {
 				assert.Empty(t, res.body)
-				assert.Equal(t, mode, res.headers.Get("X-Kontora-Theme"))
-				assert.Equal(t, "42", res.headers.Get("X-Kontora-Config-Revision"))
+				assert.Equal(t, mode, res.headers.Get("X-Kaban-Theme"))
+				assert.Equal(t, "42", res.headers.Get("X-Kaban-Config-Revision"))
 				return
 			}
-			assert.Empty(t, res.headers.Get("X-Kontora-Config-Revision"))
+			assert.Empty(t, res.headers.Get("X-Kaban-Config-Revision"))
 			var body map[string]string
 			require.NoError(t, json.Unmarshal([]byte(res.body), &body))
 			assert.Equal(t, tc.err.Error(), body["error"])
@@ -2596,7 +2596,7 @@ func TestHandleInit_WithAgent(t *testing.T) {
 		assert.Equal(t, "opus", req.Agent)
 		return nil
 	}
-	svc.getTicket = &TicketInfo{ID: "t-001", Kontora: true, Status: "todo", Agent: "opus"}
+	svc.getTicket = &TicketInfo{ID: "t-001", Kaban: true, Status: "todo", Agent: "opus"}
 	srv := startHandlerTestServer(t, svc)
 
 	res := post(t, srv, "/api/tickets/t-001/init", `{"pipeline":"default","path":"~/projects/myrepo","agent":"opus"}`)
@@ -2635,7 +2635,7 @@ func TestHandleInit_Branch(t *testing.T) {
 				got = req.Branch
 				return nil
 			}
-			svc.getTicket = &TicketInfo{ID: "t-001", Kontora: true, Status: "todo"}
+			svc.getTicket = &TicketInfo{ID: "t-001", Kaban: true, Status: "todo"}
 			srv := startHandlerTestServer(t, svc)
 
 			res := post(t, srv, "/api/tickets/t-001/init", tc.body)
@@ -2937,7 +2937,7 @@ func postMultipart(t *testing.T, srv *Server, path string, files map[string][]by
 	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://%s%s", srv.Addr(), path), &buf)
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", w.FormDataContentType())
-	req.Header.Set("X-Kontora-Confirm", "upload-tickets")
+	req.Header.Set("X-Kaban-Confirm", "upload-tickets")
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	defer resp.Body.Close()
@@ -2964,7 +2964,7 @@ func del(t *testing.T, srv *Server, path string) httpResult {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodDelete, fmt.Sprintf("http://%s%s", srv.Addr(), path), nil)
 	require.NoError(t, err)
-	req.Header.Set("X-Kontora-Confirm", "delete-ticket-file")
+	req.Header.Set("X-Kaban-Confirm", "delete-ticket-file")
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	defer resp.Body.Close()

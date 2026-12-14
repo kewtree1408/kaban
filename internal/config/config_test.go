@@ -22,7 +22,7 @@ func TestLoadValid(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "~/org/tickets", cfg.TicketsDir)
-	assert.Equal(t, "~/kontora/worktrees", cfg.WorktreesDir)
+	assert.Equal(t, "~/kaban/worktrees", cfg.WorktreesDir)
 	assert.Equal(t, 3, cfg.MaxConcurrentAgents)
 
 	// Branch prefix
@@ -54,7 +54,7 @@ func TestLoadMinimalDefaults(t *testing.T) {
 	cfg, err := Load("testdata/minimal.yaml")
 	require.NoError(t, err)
 
-	assert.Equal(t, "~/.kontora/worktrees", cfg.WorktreesDir)
+	assert.Equal(t, "~/.kaban/worktrees", cfg.WorktreesDir)
 	assert.Equal(t, 3, cfg.MaxConcurrentAgents)
 	assert.Equal(t, 4, cfg.MaxConcurrentEpicSupervisors)
 	assert.Equal(t, BranchNaming{Mode: BranchNamingModeSlug}, cfg.BranchNaming)
@@ -103,24 +103,24 @@ func TestApplyEnvOverridesTicketsDir(t *testing.T) {
 
 	cases := []struct {
 		name       string
-		kontoraEnv string
+		kabanEnv   string
 		legacyEnv  string
 		cfgDir     string
 		wantDir    string
 		wantSource string
 	}{
 		{"both blank keeps the file", "", "", "/from/file", "/from/file", ""},
-		{"kontora var alone", "/from/kontora", "", "/from/file", "/from/kontora", TicketsDirEnvVar},
+		{"kaban var alone", "/from/kaban", "", "/from/file", "/from/kaban", TicketsDirEnvVar},
 		{"legacy var alone", "", "/from/legacy", "/from/file", "/from/legacy", LegacyTicketsDirEnvVar},
-		{"kontora beats legacy", "/from/kontora", "/from/legacy", "/from/file", "/from/kontora", TicketsDirEnvVar},
-		{"blank kontora falls through", "   ", "/from/legacy", "/from/file", "/from/legacy", LegacyTicketsDirEnvVar},
+		{"kaban beats legacy", "/from/kaban", "/from/legacy", "/from/file", "/from/kaban", TicketsDirEnvVar},
+		{"blank kaban falls through", "   ", "/from/legacy", "/from/file", "/from/legacy", LegacyTicketsDirEnvVar},
 		{"tilde is expanded", "~/store", "", "/from/file", filepath.Join(home, "store"), TicketsDirEnvVar},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			// Both are always set, so an exported value cannot leak in.
-			t.Setenv(TicketsDirEnvVar, tc.kontoraEnv)
+			t.Setenv(TicketsDirEnvVar, tc.kabanEnv)
 			t.Setenv(LegacyTicketsDirEnvVar, tc.legacyEnv)
 
 			cfg := &Config{TicketsDir: tc.cfgDir}
@@ -255,9 +255,9 @@ func TestAuthorDefault(t *testing.T) {
 		},
 		{
 			name:     "explicit value preserved",
-			explicit: "kontora-bot",
+			explicit: "kaban-bot",
 			username: func() (string, error) { return "alexander", nil },
-			want:     "kontora-bot",
+			want:     "kaban-bot",
 		},
 		{
 			name:     "lookup failure leaves it empty",
@@ -275,7 +275,7 @@ func TestAuthorDefault(t *testing.T) {
 	}
 }
 
-// TestAuthorRoundTrip covers the `kontora config` output: it is re-encoded from
+// TestAuthorRoundTrip covers the `kaban config` output: it is re-encoded from
 // the loaded config and must load again through the strict decoder.
 func TestAuthorRoundTrip(t *testing.T) {
 	const src = `tickets_dir: ~/org/tickets
@@ -326,7 +326,7 @@ func TestLoadInvalidOnFailure(t *testing.T) {
 func TestLoadMissingTicketsDir(t *testing.T) {
 	cfg, err := Load("testdata/missing_tickets_dir.yaml")
 	require.NoError(t, err)
-	assert.Equal(t, "~/.kontora/tickets", cfg.TicketsDir)
+	assert.Equal(t, "~/.kaban/tickets", cfg.TicketsDir)
 }
 
 func TestLoadMissingAgentBinary(t *testing.T) {
@@ -715,7 +715,7 @@ func TestPerAgentUnmarshalYAML(t *testing.T) {
 	}
 }
 
-// TestPerAgentRoundTrip covers the `kontora config` output: it is re-encoded
+// TestPerAgentRoundTrip covers the `kaban config` output: it is re-encoded
 // from the loaded config and must load again through the strict decoder.
 func TestPerAgentRoundTrip(t *testing.T) {
 	const src = `tickets_dir: ~/org/tickets
@@ -1191,7 +1191,7 @@ pipelines:
 func TestLoadMinimalDefaultsBranchPrefix(t *testing.T) {
 	cfg, err := Load("testdata/minimal.yaml")
 	require.NoError(t, err)
-	assert.Equal(t, "kontora", cfg.BranchPrefix)
+	assert.Equal(t, "kaban", cfg.BranchPrefix)
 }
 
 func TestLoadBranchNaming(t *testing.T) {
@@ -1221,12 +1221,12 @@ func TestLoadBranchNaming(t *testing.T) {
 func TestLoadMinimalDefaultsTmuxSession(t *testing.T) {
 	cfg, err := Load("testdata/minimal.yaml")
 	require.NoError(t, err)
-	assert.Equal(t, "kontora", cfg.TmuxSession)
-	assert.Equal(t, "kontora", cfg.TmuxSessionName())
+	assert.Equal(t, "kaban", cfg.TmuxSession)
+	assert.Equal(t, "kaban", cfg.TmuxSessionName())
 
 	// Configs built in memory skip applyDefaults, so TmuxSessionName has to
 	// carry the fallback as well. The daemon, CLI, TUI, and web all read it.
-	assert.Equal(t, "kontora", (&Config{}).TmuxSessionName())
+	assert.Equal(t, "kaban", (&Config{}).TmuxSessionName())
 }
 
 // A tmux session name reaches both a JSON string literal and a shell command
@@ -1239,8 +1239,8 @@ func TestValidateTmuxSession(t *testing.T) {
 		session string
 		wantErr bool
 	}{
-		{name: "default", session: "kontora"},
-		{name: "hyphen", session: "kontora-work"},
+		{name: "default", session: "kaban"},
+		{name: "hyphen", session: "kaban-work"},
 		{name: "underscore and digit", session: "k_1"},
 		{name: "64 characters", session: strings.Repeat("a", 64)},
 		{name: "empty", session: "", wantErr: true},
@@ -1533,7 +1533,7 @@ metrics:
 func TestValidateMetricsInterval(t *testing.T) {
 	cfg := &Config{
 		DefaultAgent: "a",
-		TmuxSession:  "kontora",
+		TmuxSession:  "kaban",
 		BranchNaming: BranchNaming{Mode: BranchNamingModeSlug},
 		Agents:       map[string]Agent{"a": {Binary: "agent-bin"}},
 		Metrics:      Metrics{Enabled: new(true)},
@@ -1839,7 +1839,7 @@ func TestPlannotatorDefaults(t *testing.T) {
 
 	assert.Equal(t, "plannotator", cfg.Plannotator.Binary)
 	assert.Equal(t, 30*time.Minute, cfg.Plannotator.Timeout.Duration)
-	assert.Equal(t, "~/.kontora/plannotator-reviews", cfg.Plannotator.ReviewsDir)
+	assert.Equal(t, "~/.kaban/plannotator-reviews", cfg.Plannotator.ReviewsDir)
 }
 
 func TestPlannotatorOverride(t *testing.T) {
@@ -1974,9 +1974,9 @@ func TestLoadProjects(t *testing.T) {
 		wantChildPipeline string
 	}{
 		{
-			name: "kontora",
+			name: "kaban",
 			want: Project{
-				Path: "~/projects/kontora", Pipeline: "implement", EpicChildPipeline: "epic-child",
+				Path: "~/projects/kaban", Pipeline: "implement", EpicChildPipeline: "epic-child",
 				Agent: "claude", BranchPrefix: "feature",
 			},
 			wantPipeline:      "implement",
@@ -2025,27 +2025,27 @@ func TestLoadProjectsRejected(t *testing.T) {
 		{
 			name:    "missing path",
 			fixture: "project_missing_path.yaml",
-			wantErr: []string{`project "kontora"`, "path is required"},
+			wantErr: []string{`project "kaban"`, "path is required"},
 		},
 		{
 			name:    "unknown pipeline",
 			fixture: "project_unknown_pipeline.yaml",
-			wantErr: []string{`project "kontora"`, `unknown pipeline "missing-pipeline"`},
+			wantErr: []string{`project "kaban"`, `unknown pipeline "missing-pipeline"`},
 		},
 		{
 			name:    "unknown epic child pipeline",
 			fixture: "project_unknown_epic_child_pipeline.yaml",
-			wantErr: []string{`project "kontora"`, "epic_child_pipeline", `unknown pipeline "missing-pipeline"`},
+			wantErr: []string{`project "kaban"`, "epic_child_pipeline", `unknown pipeline "missing-pipeline"`},
 		},
 		{
 			name:    "epic child pipeline cannot opt out",
 			fixture: "project_none_epic_child_pipeline.yaml",
-			wantErr: []string{`project "kontora"`, "epic_child_pipeline", `must name a pipeline, not "none"`},
+			wantErr: []string{`project "kaban"`, "epic_child_pipeline", `must name a pipeline, not "none"`},
 		},
 		{
 			name:    "unknown agent",
 			fixture: "project_unknown_agent.yaml",
-			wantErr: []string{`project "kontora"`, `unknown agent "missing-agent"`},
+			wantErr: []string{`project "kaban"`, `unknown agent "missing-agent"`},
 		},
 		{
 			name:    "duplicate normalized path",
@@ -2124,10 +2124,10 @@ func TestLoadProjectsRejected(t *testing.T) {
 
 func TestProjectFor(t *testing.T) {
 	home := t.TempDir()
-	abs := filepath.Join(home, "projects", "kontora")
+	abs := filepath.Join(home, "projects", "kaban")
 
 	configured := &Config{Projects: map[string]Project{
-		"kontora": {Path: "~/projects/kontora", Pipeline: "implement", Agent: "claude"},
+		"kaban": {Path: "~/projects/kaban", Pipeline: "implement", Agent: "claude"},
 	}}
 
 	cases := []struct {
@@ -2136,9 +2136,9 @@ func TestProjectFor(t *testing.T) {
 		lookup   string
 		wantName string
 	}{
-		{name: "tilde form", cfg: configured, lookup: "~/projects/kontora", wantName: "kontora"},
-		{name: "absolute form", cfg: configured, lookup: abs, wantName: "kontora"},
-		{name: "trailing slash", cfg: configured, lookup: abs + "/", wantName: "kontora"},
+		{name: "tilde form", cfg: configured, lookup: "~/projects/kaban", wantName: "kaban"},
+		{name: "absolute form", cfg: configured, lookup: abs, wantName: "kaban"},
+		{name: "trailing slash", cfg: configured, lookup: abs + "/", wantName: "kaban"},
 		{name: "subdirectory does not match", cfg: configured, lookup: filepath.Join(abs, "internal")},
 		{name: "parent does not match", cfg: configured, lookup: filepath.Dir(abs)},
 		{name: "empty lookup", cfg: configured, lookup: ""},
@@ -2166,7 +2166,7 @@ func TestProjectFor(t *testing.T) {
 
 func TestResolveTicketDefaults(t *testing.T) {
 	home := t.TempDir()
-	inProject := filepath.Join(home, "projects", "kontora")
+	inProject := filepath.Join(home, "projects", "kaban")
 	unlisted := filepath.Join(home, "projects", "elsewhere")
 
 	cases := []struct {
@@ -2423,7 +2423,7 @@ func TestResolveTicketDefaults(t *testing.T) {
 		{
 			name:              "an epic child matches the normalized project path",
 			epicChildPipeline: "child-implement",
-			repoPath:          "~/projects/kontora/",
+			repoPath:          "~/projects/kaban/",
 			epicChild:         true,
 			wantPipeline:      "child-implement",
 			wantAgent:         "claude",
@@ -2437,8 +2437,8 @@ func TestResolveTicketDefaults(t *testing.T) {
 			cfg := &Config{
 				DefaultPipeline: tc.defaultPipeline,
 				Projects: map[string]Project{
-					"kontora": {
-						Path: "~/projects/kontora", Pipeline: tc.projectPipeline,
+					"kaban": {
+						Path: "~/projects/kaban", Pipeline: tc.projectPipeline,
 						EpicChildPipeline: tc.epicChildPipeline, Agent: "claude",
 					},
 				},
@@ -2526,9 +2526,9 @@ func TestBranchNamingFor(t *testing.T) {
 func TestBranchPrefixFor(t *testing.T) {
 	home := t.TempDir()
 	cfg := &Config{
-		BranchPrefix: "kontora",
+		BranchPrefix: "kaban",
 		Projects: map[string]Project{
-			"kontora":    {Path: "~/projects/kontora", BranchPrefix: "feature"},
+			"kaban":      {Path: "~/projects/kaban", BranchPrefix: "feature"},
 			"widget-api": {Path: "~/projects/widget-api"},
 		},
 	}
@@ -2538,11 +2538,11 @@ func TestBranchPrefixFor(t *testing.T) {
 		lookup string
 		want   string
 	}{
-		{name: "project prefix", lookup: "~/projects/kontora", want: "feature"},
-		{name: "project prefix by absolute path", lookup: filepath.Join(home, "projects", "kontora"), want: "feature"},
-		{name: "project without a prefix falls back", lookup: "~/projects/widget-api", want: "kontora"},
-		{name: "unconfigured path falls back", lookup: "~/projects/other", want: "kontora"},
-		{name: "no path falls back", lookup: "", want: "kontora"},
+		{name: "project prefix", lookup: "~/projects/kaban", want: "feature"},
+		{name: "project prefix by absolute path", lookup: filepath.Join(home, "projects", "kaban"), want: "feature"},
+		{name: "project without a prefix falls back", lookup: "~/projects/widget-api", want: "kaban"},
+		{name: "unconfigured path falls back", lookup: "~/projects/other", want: "kaban"},
+		{name: "no path falls back", lookup: "", want: "kaban"},
 	}
 
 	for _, tc := range cases {
@@ -2559,7 +2559,7 @@ func TestTicketPrefixFor(t *testing.T) {
 	cfg := &Config{
 		Projects: map[string]Project{
 			"sigil-sdk": {Path: "~/projects/sigil-sdk", Prefix: "ss"},
-			"kontora":   {Path: "~/projects/kontora"},
+			"kaban":     {Path: "~/projects/kaban"},
 		},
 	}
 
@@ -2570,7 +2570,7 @@ func TestTicketPrefixFor(t *testing.T) {
 	}{
 		{name: "pinned prefix", lookup: "~/projects/sigil-sdk", want: "ss"},
 		{name: "pinned prefix by absolute path", lookup: filepath.Join(home, "projects", "sigil-sdk"), want: "ss"},
-		{name: "project pinning none", lookup: "~/projects/kontora", want: ""},
+		{name: "project pinning none", lookup: "~/projects/kaban", want: ""},
 		{name: "unconfigured path", lookup: "~/projects/other", want: ""},
 		{name: "no path", lookup: "", want: ""},
 	}
@@ -2626,7 +2626,7 @@ func TestLoadHooks(t *testing.T) {
 	assert.Equal(t, 5*time.Minute, global[0].Timeout.Duration)
 	assert.Equal(t, HookOnFailurePause, global[0].OnFailure)
 
-	project := cfg.Projects["kontora"].Hooks
+	project := cfg.Projects["kaban"].Hooks
 	require.Len(t, project[HookWorktreeCreated], 1)
 	assert.Equal(t, 30*time.Second, project[HookWorktreeCreated][0].Timeout.Duration)
 	assert.Equal(t, HookOnFailurePause, project[HookWorktreeCreated][0].OnFailure)
@@ -2655,7 +2655,7 @@ func TestLoadInvalidHooks(t *testing.T) {
 		{
 			name:    "unsupported on_failure",
 			fixture: "hooks_bad_on_failure.yaml",
-			wantErr: []string{`project "kontora" hooks stage_end[0]`, `on_failure "ignore"`},
+			wantErr: []string{`project "kaban" hooks stage_end[0]`, `on_failure "ignore"`},
 		},
 		{
 			name:    "negative timeout",
@@ -2700,7 +2700,7 @@ func TestHooksFor(t *testing.T) {
 			HookStageEnd:        {{Name: "global end", Run: "echo end"}},
 		},
 		Projects: map[string]Project{
-			"kontora": {Path: "~/projects/kontora", Hooks: Hooks{
+			"kaban": {Path: "~/projects/kaban", Hooks: Hooks{
 				HookWorktreeCreated: {{Name: "project", Run: "echo project"}},
 			}},
 			"widget-api": {Path: "~/projects/widget-api"},
@@ -2715,13 +2715,13 @@ func TestHooksFor(t *testing.T) {
 	}{
 		{
 			name:     "global runs before project",
-			repoPath: "~/projects/kontora",
+			repoPath: "~/projects/kaban",
 			event:    HookWorktreeCreated,
 			want:     []string{"global", "project"},
 		},
 		{
 			name:     "project without hooks for the event runs global only",
-			repoPath: "~/projects/kontora",
+			repoPath: "~/projects/kaban",
 			event:    HookStageEnd,
 			want:     []string{"global end"},
 		},
@@ -2739,7 +2739,7 @@ func TestHooksFor(t *testing.T) {
 		},
 		{
 			name:     "event with no hooks resolves to nothing",
-			repoPath: "~/projects/kontora",
+			repoPath: "~/projects/kaban",
 			event:    HookStageStart,
 		},
 	}
@@ -3017,10 +3017,10 @@ func TestLoadNotificationsValid(t *testing.T) {
 	assert.Equal(t, time.Second, n.Backoff.Duration)
 
 	assert.Equal(t, NotifyChannel{
-		Type: NotifyTelegram, SecretEnv: "KONTORA_TELEGRAM_TOKEN", ChatID: "123456789",
+		Type: NotifyTelegram, SecretEnv: "KABAN_TELEGRAM_TOKEN", ChatID: "123456789",
 	}, n.Channels["tg"])
 	assert.Equal(t, NotifyChannel{
-		Type: NotifyMattermost, SecretFile: "~/.config/kontora/mattermost-webhook", Channel: "town-square",
+		Type: NotifyMattermost, SecretFile: "~/.config/kaban/mattermost-webhook", Channel: "town-square",
 	}, n.Channels["mm"])
 	assert.Equal(t, http.MethodPost, n.Channels["hook"].Method, "a webhook without a method defaults to POST")
 	assert.Equal(t, http.MethodPut, n.Channels["put"].Method, "a method is uppercased, because http sends it as written")

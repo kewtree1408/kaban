@@ -86,7 +86,7 @@ func TestRemainingTime(t *testing.T) {
 
 func TestRemainingTimeRejectsLoad(t *testing.T) {
 	const path = "budget.lua"
-	_, _, err := Load(t.Context(), scriptFS(path, `require('kontora').remaining_time()`), path, Options{})
+	_, _, err := Load(t.Context(), scriptFS(path, `require('kaban').remaining_time()`), path, Options{})
 	require.ErrorContains(t, err, "k.remaining_time is only available during a call")
 }
 

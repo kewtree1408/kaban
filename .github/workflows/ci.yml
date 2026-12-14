@@ -71,7 +71,7 @@ jobs:
           go-version-file: go.mod
 
       - name: Build
-        run: go build ./cmd/kontora
+        run: go build ./cmd/kaban
 
   browser:
     runs-on: ubuntu-latest
@@ -111,7 +111,7 @@ jobs:
 
       - name: Test real embedded UI with offline browser fixtures
         env:
-          KONTORA_TEST_BROWSER: '1'
+          KABAN_TEST_BROWSER: '1'
           PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
           BROWSER_ENGINE: ${{ matrix.browser }}
         run: go test -count=1 -timeout 42m ./internal/web -run "^(TestMobileBrowserJS|TestBBFrameBrowser)$/^${BROWSER_ENGINE}$" -v
@@ -140,7 +140,7 @@ jobs:
 
       - name: Test Pi lifecycle with offline models
         env:
-          KONTORA_PI_SDK_DIR: ${{ runner.temp }}/pi-sdk/node_modules/@earendil-works/pi-coding-agent
+          KABAN_PI_SDK_DIR: ${{ runner.temp }}/pi-sdk/node_modules/@earendil-works/pi-coding-agent
         run: node --test internal/daemon/testdata/pi_extension.sdk.test.mjs
 
   scripts:

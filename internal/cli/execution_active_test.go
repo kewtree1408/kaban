@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestLocalExecutionActivityProjections(t *testing.T) {
@@ -28,7 +28,7 @@ func TestLocalExecutionActivityProjections(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			writeTicket(t, dir, "tst-001.md", "---\nid: tst-001\nkontora: true\n"+tc.fields+"started_at: 2026-01-01T00:00:00Z\n---\n# Searchable work\n")
+			writeTicket(t, dir, "tst-001.md", "---\nid: tst-001\nkaban: true\n"+tc.fields+"started_at: 2026-01-01T00:00:00Z\n---\n# Searchable work\n")
 			// The active snapshot must work after its declaration disappears.
 			cfg := &config.Config{TicketsDir: dir}
 			var list bytes.Buffer

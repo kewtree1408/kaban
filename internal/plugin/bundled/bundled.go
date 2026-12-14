@@ -5,7 +5,7 @@ import (
 	"io/fs"
 	"path"
 
-	"github.com/worksonmyai/kontora/plugins"
+	"github.com/kewtree1408/kaban/plugins"
 )
 
 func Names() []string {

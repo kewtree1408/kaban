@@ -9,15 +9,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/configload"
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/configload"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
 	"gopkg.in/yaml.v3"
 )
 
@@ -71,7 +71,7 @@ func TestWorkflowPluginAction(t *testing.T) {
 			h.cfg.Web.Enabled = new(false)
 			h.cfg.PluginsDir = t.TempDir()
 			h.cfg.Plugins = map[string]config.Plugin{"ci": {Path: "pr.lua"}}
-			script := fmt.Sprintf(`return require('kontora').plugin {name = 'pr', actions = {{
+			script := fmt.Sprintf(`return require('kaban').plugin {name = 'pr', actions = {{
  name = 'open', ports = {'opened'}, run = function(input)
    assert(input.mode == 'ci/open' and input.ticket_id == 'tst-action' and input.node_id == 'open')
    assert(input.execution_id and input.visit_id and input.invocation_id and input.worktree)
@@ -84,8 +84,8 @@ func TestWorkflowPluginAction(t *testing.T) {
 				timeout = 50 * time.Millisecond
 			}
 			h.cfg.Hooks = config.Hooks{
-				config.HookStageStart: {{Run: `echo "start $KONTORA_STAGE"`}},
-				config.HookStageEnd:   {{Run: `echo "end $KONTORA_STAGE $KONTORA_RUN_OUTCOME"`}},
+				config.HookStageStart: {{Run: `echo "start $KABAN_STAGE"`}},
+				config.HookStageEnd:   {{Run: `echo "end $KABAN_STAGE $KABAN_RUN_OUTCOME"`}},
 			}
 			if tc.hookFails {
 				h.cfg.Hooks[config.HookStageEnd] = append(h.cfg.Hooks[config.HookStageEnd], config.Hook{Run: "exit 7", OnFailure: "pause"})

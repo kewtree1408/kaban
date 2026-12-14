@@ -1,6 +1,6 @@
-Independently review the uncommitted work for ticket {{ .Ticket.ID }}. Read the ticket with `kontora view {{ .Ticket.ID }}` and read the repository instructions. Use prior notes as context, not as evidence that the changes are correct.
+Independently review the uncommitted work for ticket {{ .Ticket.ID }}. Read the ticket with `kaban view {{ .Ticket.ID }}` and read the repository instructions. Use prior notes as context, not as evidence that the changes are correct.
 
-1. Compare the Git checkout root with the worktree path in the run context. Compare `git branch --show-current` with the branch reported by `kontora view`. Record the branch and `git rev-parse HEAD`.
+1. Compare the Git checkout root with the worktree path in the run context. Compare `git branch --show-current` with the branch reported by `kaban view`. Record the branch and `git rev-parse HEAD`.
 2. If the path or branch does not match, or you cannot verify the target, skip inspection. Do not switch branches or search for a different candidate.
 3. Inspect these three layers separately from the verified checkout root:
    - Staged changes against `HEAD`: `git --no-optional-locks --no-pager -c core.fsmonitor=false diff --no-ext-diff --no-textconv --submodule=short --ignore-submodules=none --cached HEAD --`

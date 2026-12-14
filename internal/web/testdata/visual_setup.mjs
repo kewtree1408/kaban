@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url';
 export const candidateDir = fileURLToPath(new URL('../../../test-results/visual-candidates/', import.meta.url));
 
 export default async function verifySnapshotMode(config) {
-  const update = process.env.KONTORA_VISUAL_MODE === 'update';
-  if (update && (process.env.CI || process.env.GITHUB_ACTIONS || process.env.KONTORA_VISUAL_RENDERER !== '1' ||
+  const update = process.env.KABAN_VISUAL_MODE === 'update';
+  if (update && (process.env.CI || process.env.GITHUB_ACTIONS || process.env.KABAN_VISUAL_RENDERER !== '1' ||
       process.platform !== 'linux' || process.arch !== 'x64')) {
     throw new Error('Visual baseline updates require make test-visual-update outside CI');
   }

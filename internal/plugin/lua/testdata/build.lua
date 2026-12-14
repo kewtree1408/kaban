@@ -1,4 +1,4 @@
-local k = require("kontora")
+local k = require("kaban")
 local count = 0
 
 return k.plugin {

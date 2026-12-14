@@ -3,7 +3,7 @@
 all: build
 
 build:
-	go build $(if $(VERSION),-ldflags '-X main.version=$(VERSION)') -o kontora ./cmd/kontora
+	go build $(if $(VERSION),-ldflags '-X main.version=$(VERSION)') -o kaban ./cmd/kaban
 
 # Re-download all vendored web assets and rebuild app.css. Run after bumping a
 # version in hack/vendor-assets.sh. Not a build dependency: the outputs are
@@ -22,7 +22,7 @@ test:
 test-race:
 	./hack/test-go.sh -race
 
-BROWSER_CACHE ?= $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/kontora-playwright
+BROWSER_CACHE ?= $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/kaban-playwright
 BROWSER_ENGINE ?= chromium|webkit
 
 test-browser-install:
@@ -30,7 +30,7 @@ test-browser-install:
 	PLAYWRIGHT_BROWSERS_PATH="$(BROWSER_CACHE)" node internal/web/testdata/node_modules/playwright/cli.js install chromium webkit
 
 test-browser:
-	KONTORA_TEST_BROWSER=1 PLAYWRIGHT_BROWSERS_PATH="$(BROWSER_CACHE)" go test -count=1 -timeout 62m ./internal/web -run '^(TestMobileBrowserJS|TestBBFrameBrowser)$$/($(BROWSER_ENGINE))$$' -v
+	KABAN_TEST_BROWSER=1 PLAYWRIGHT_BROWSERS_PATH="$(BROWSER_CACHE)" go test -count=1 -timeout 62m ./internal/web -run '^(TestMobileBrowserJS|TestBBFrameBrowser)$$/($(BROWSER_ENGINE))$$' -v
 
 .PHONY: test-visual test-visual-update test-visual-repeat
 test-visual:
@@ -66,8 +66,8 @@ fmt:
 	golangci-lint fmt
 
 install:
-	go install ./cmd/kontora
+	go install ./cmd/kaban
 
 clean:
-	rm -f kontora
+	rm -f kaban
 	go clean ./...

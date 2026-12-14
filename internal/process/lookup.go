@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// fallbackBinDirs lists directories kontora consults when a binary isn't on
+// fallbackBinDirs lists directories kaban consults when a binary isn't on
 // $PATH. Daemons launched from launchd / macOS Login Items inherit a stripped
 // PATH that omits these common install locations, so a user's `claude` or
 // `plannotator` on ~/.local/bin is invisible to the daemon without this
@@ -25,7 +25,7 @@ var fallbackBinDirs = []string{
 // CommonBinDirs is the directory list LookupBinary falls back to, in the order
 // it searches them: ~/.local/bin first, then fallbackBinDirs. Callers that
 // spawn a process hand these to it as well, so a wrapper binary such as `nono`
-// resolves the agent behind its `--` the same way kontora resolved the wrapper.
+// resolves the agent behind its `--` the same way kaban resolved the wrapper.
 func CommonBinDirs() []string {
 	dirs := make([]string, 0, len(fallbackBinDirs)+1)
 	if home, err := os.UserHomeDir(); err == nil && home != "" {

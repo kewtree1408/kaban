@@ -11,14 +11,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/cli/remote"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/cli/remote"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // Source abstracts the data backend for the TUI. There are two
@@ -209,7 +209,7 @@ func (s *fileSource) FetchTickets() ([]web.TicketInfo, int, error) {
 	for _, v := range views {
 		s.augmentStages(&v)
 		info := web.TicketInfoFromView(v)
-		if info.Kontora && info.Source == "" && info.IsRunning() {
+		if info.Kaban && info.Source == "" && info.IsRunning() {
 			running++
 		}
 		tickets = append(tickets, info)
@@ -281,7 +281,7 @@ func renderRunTape(tape *logfmt.Tape) string {
 }
 
 var errDaemonNotRunning = fmt.Errorf("daemon not verified; actions and attachment unavailable in file mode")
-var errAttachmentFileMode = fmt.Errorf("attachment is disabled in file mode. Connect to the daemon serving this board, or use `kontora attach TICKET_ID` with the daemon's local config")
+var errAttachmentFileMode = fmt.Errorf("attachment is disabled in file mode. Connect to the daemon serving this board, or use `kaban attach TICKET_ID` with the daemon's local config")
 var errAttachmentUnavailable = fmt.Errorf("attachment requires a verified board and its local launch journal")
 
 func attachmentError(s Source) error {
@@ -308,9 +308,9 @@ func (s *fileSource) newService() *app.Service {
 	return app.New(app.Static(s.cfg), store.NewDiskRepo(s.cfg.TicketsDir), app.NoopRuntime{})
 }
 
-// augmentStages discovers log-file stages for simple kontora tickets.
+// augmentStages discovers log-file stages for simple kaban tickets.
 func (s *fileSource) augmentStages(v *app.View) {
-	if !v.Kontora || v.Pipeline != "" || len(v.Stages) == 0 {
+	if !v.Kaban || v.Pipeline != "" || len(v.Stages) == 0 {
 		return
 	}
 	if v.Stages[0] != "default" {

@@ -6,7 +6,7 @@ import { boardActivityFixture, boardActivityPath as ACTIVITY } from './browser_f
 import { scopedQueries } from './browser_queries.mjs';
 
 // Startup ordering in the compiled IIFE, with fake network, timers and stream.
-const bundle = fs.readFileSync(process.env.KONTORA_BUNDLE, 'utf8');
+const bundle = fs.readFileSync(process.env.KABAN_BUNDLE, 'utf8');
 const themeScript = fs.readFileSync(new URL('../static/theme.js', import.meta.url), 'utf8');
 
 // The light side of every preference renders as the notebook palette, with
@@ -42,7 +42,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(reso
 
 function themeSaved(config) {
   return { status: 204, headers: new Headers({
-    'X-Kontora-Theme': config.theme, 'X-Kontora-Config-Revision': String(config.revision),
+    'X-Kaban-Theme': config.theme, 'X-Kaban-Config-Revision': String(config.revision),
   }) };
 }
 
@@ -180,7 +180,7 @@ function harness({ status = 200, preference = 'system', dark = true, width = 120
   vm.createContext(ctx);
   vm.runInContext(themeScript, ctx);
   vm.runInContext(bundle, ctx);
-  const state = ctx.kontora();
+  const state = ctx.kaban();
   Object.assign(state, {
     $watch(expression, callback) {
       if (expression === 'scopedBoardSignature()') boardWatch = callback;
@@ -350,7 +350,7 @@ test('a reconnect under a detail keeps the same board query dirty until the list
   assert.equal(h.state.selectedTicket?.id, h.detail.id);
 
   const ticket = h.tickets.get('kon-1');
-  Object.assign(ticket, { title: 'Changed during disconnect', kontora: true, status: 'in_progress' });
+  Object.assign(ticket, { title: 'Changed during disconnect', kaban: true, status: 'in_progress' });
   h.streams[0].fail();
   h.fireTimer(3000);
   h.streams[1].emit('open');
@@ -622,7 +622,7 @@ test('cold detail initializes activity and coalesces off-page events and deletes
     const before = boardActivityFixture(h.tickets, h.config);
     return { ok: true, json: () => new Promise(resolve => { release = () => resolve(before); }) };
   } });
-  const runner = { id: 'off-page', title: 'Runner', kontora: true, status: 'in_progress', agent: '__proto__', waiting_for_input: true };
+  const runner = { id: 'off-page', title: 'Runner', kaban: true, status: 'in_progress', agent: '__proto__', waiting_for_input: true };
   h.config.hostname = 'mac-studio.LOCAL';
   h.tickets.set(runner.id, runner);
   await openStartup(h);
@@ -667,18 +667,18 @@ test('config refresh updates the idle tab, and theme changes recolor the favicon
   const h = harness();
   Object.assign(h.config, { instance_name: 'default', instance_name_synthetic: true });
   await openStartup(h);
-  assert.equal(h.document.title, 'kontora');
+  assert.equal(h.document.title, 'kaban');
   assert.match(decodeURIComponent(h.favicon.href), /<circle cx='8' cy='8' r='7'/);
   assert.doesNotMatch(decodeURIComponent(h.favicon.href), /<rect/);
 
   Object.assign(h.config, { revision: 2, instance_name: 'build-station.local', instance_name_synthetic: false, instance_color: 'cyan' });
   h.streams[0].emit('config_reloaded', {});
   await h.flushWork();
-  assert.equal(h.document.title, 'build-station · kontora');
+  assert.equal(h.document.title, 'build-station · kaban');
   assert.match(decodeURIComponent(h.favicon.href), /<rect .*fill='hsl\(202 100% 75%\)'/);
 
   h.media.change(false);
-  assert.equal(h.document.title, 'build-station · kontora');
+  assert.equal(h.document.title, 'build-station · kaban');
   assert.match(decodeURIComponent(h.favicon.href), /<rect .*fill='hsl\(202 80% 35%\)'/);
 });
 
@@ -712,7 +712,7 @@ test('board windows cannot replace the global activity metadata', async () => {
   assert.equal(h.state.runningAgents, 0);
   assert.equal(h.state.globalNeedsInputCount, 0);
   assert.equal(h.state.agentRunningCount('constructor'), 0);
-  assert.equal(h.document.title, 'kontora');
+  assert.equal(h.document.title, 'kaban');
 });
 
 for (const [name, release] of [

@@ -87,7 +87,7 @@ export function deferred() {
 
 export async function settingsState(text = settingsFixture, globals = {}) {
   const source = fs.readFileSync(new URL('../ui/settings.js', import.meta.url), 'utf8')
-    .replace(/^import .*;\n/gm, '').replace('export function kontoraSettings', 'function kontoraSettings');
+    .replace(/^import .*;\n/gm, '').replace('export function kabanSettings', 'function kabanSettings');
   const context = vm.createContext({ console, URL, URLSearchParams, setTimeout, clearTimeout,
     requestAnimationFrame: fn => setTimeout(fn, 0), cancelAnimationFrame: clearTimeout,
     clockHM: () => '12:00', buildWorkflowGraph, conditionLabel, ...globals });
@@ -96,7 +96,7 @@ export async function settingsState(text = settingsFixture, globals = {}) {
   const ticketsSource = fs.readFileSync(new URL('../ui/tickets.js', import.meta.url), 'utf8')
     .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
   vm.runInContext(ticketsSource + '\n' + notifySource + '\n' + source
-    + '\nthis.makeSettings = kontoraSettings; this.makeTickets = kontoraTickets;', context);
+    + '\nthis.makeSettings = kabanSettings; this.makeTickets = kabanTickets;', context);
   const state = Object.assign(context.makeTickets(), context.makeSettings());
   Object.assign(state, { _settingsYAML: yaml, _navigationSeq: 0, currentView: 'settings',
     $nextTick: fn => Promise.resolve().then(fn), closeAgentPicker() {},

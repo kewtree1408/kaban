@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/stats"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/stats"
 )
 
 func TestAutomationArtifactRegularFile(t *testing.T) {
@@ -140,12 +140,12 @@ func TestAutomationLogSidecarCompatibility(t *testing.T) {
 		{
 			name:    "truncated sidecar still displays its prefix",
 			sidecar: `{"version":1,"events":[{"kind":"text","text":"retained"}],"truncated":true}`,
-			want:    []automation.LogLine{{Source: "agent", Kind: "text", Text: "retained"}, {Source: "kontora", Kind: "warning", Text: "Activity log is incomplete; inspect the original session on the daemon host."}},
+			want:    []automation.LogLine{{Source: "agent", Kind: "text", Text: "retained"}, {Source: "kaban", Kind: "warning", Text: "Activity log is incomplete; inspect the original session on the daemon host."}},
 		},
 		{
 			name:     "oversized legacy sidecar falls back to terminal capture",
 			oversize: true,
-			want:     []automation.LogLine{{Source: "agent", Kind: "text", Text: "captured"}, {Source: "kontora", Kind: "warning", Text: "Activity sidecar exceeds the display limit; showing terminal capture if available. Inspect the sidecar on the daemon host."}},
+			want:     []automation.LogLine{{Source: "agent", Kind: "text", Text: "captured"}, {Source: "kaban", Kind: "warning", Text: "Activity sidecar exceeds the display limit; showing terminal capture if available. Inspect the sidecar on the daemon host."}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -221,7 +221,7 @@ func TestAutomationArtifactFIFO(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestAutomationArtifactFIFOHelper$", "-test.timeout=3s")
-			cmd.Env = append(os.Environ(), "KONTORA_TEST_ARTIFACT_FIFO="+path, "KONTORA_TEST_ARTIFACT_MODE="+mode)
+			cmd.Env = append(os.Environ(), "KABAN_TEST_ARTIFACT_FIFO="+path, "KABAN_TEST_ARTIFACT_MODE="+mode)
 			output, err := cmd.CombinedOutput()
 			require.NoError(t, err, "FIFO %s: %s", mode, output)
 		})
@@ -229,11 +229,11 @@ func TestAutomationArtifactFIFO(t *testing.T) {
 }
 
 func TestAutomationArtifactFIFOHelper(t *testing.T) {
-	path := os.Getenv("KONTORA_TEST_ARTIFACT_FIFO")
+	path := os.Getenv("KABAN_TEST_ARTIFACT_FIFO")
 	if path == "" {
 		t.Skip("subprocess only")
 	}
-	if os.Getenv("KONTORA_TEST_ARTIFACT_MODE") == "read" {
+	if os.Getenv("KABAN_TEST_ARTIFACT_MODE") == "read" {
 		_, err := readAutomationArtifact(path)
 		require.ErrorContains(t, err, "not a regular file")
 		return
@@ -243,7 +243,7 @@ func TestAutomationArtifactFIFOHelper(t *testing.T) {
 		require.NoError(t, f.Close())
 	}
 	require.Error(t, err)
-	if os.Getenv("KONTORA_TEST_ARTIFACT_MODE") == "write_with_reader" {
+	if os.Getenv("KABAN_TEST_ARTIFACT_MODE") == "write_with_reader" {
 		require.ErrorContains(t, err, "not a regular file")
 	}
 }
@@ -289,7 +289,7 @@ func TestWriteAutomationEvent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &automationEventTestFile{writeErr: tc.writeErr, syncErr: tc.syncErr, closeErr: tc.closeErr}
-			line := automation.LogLine{At: time.Now().UTC(), Source: "kontora", Kind: "lifecycle", Text: "started"}
+			line := automation.LogLine{At: time.Now().UTC(), Source: "kaban", Kind: "lifecycle", Text: "started"}
 			err := writeAutomationEvent(f, line)
 			for _, want := range []error{tc.writeErr, tc.syncErr, tc.closeErr} {
 				if want != nil {

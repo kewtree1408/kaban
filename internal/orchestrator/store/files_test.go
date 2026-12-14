@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/worksonmyai/kontora/internal/orchestrator"
+	"github.com/kewtree1408/kaban/internal/orchestrator"
 )
 
 func TestBoardAuthorityDiscovery(t *testing.T) {
@@ -28,7 +28,7 @@ func TestBoardAuthorityDiscovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if path != filepath.Join(home, ".kontora", "orchestrator", id) {
+			if path != filepath.Join(home, ".kaban", "orchestrator", id) {
 				t.Fatalf("unexpected default state directory: %s", path)
 			}
 		})
@@ -48,7 +48,7 @@ func TestBoardAuthorityDiscovery(t *testing.T) {
 	if err != nil || discovered != a {
 		t.Fatalf("authority discovery: %+v %v", discovered, err)
 	}
-	lockPath := filepath.Join(tickets, ".kontora", "board.lock")
+	lockPath := filepath.Join(tickets, ".kaban", "board.lock")
 	info, err := os.Stat(lockPath)
 	if err != nil {
 		t.Fatal(err)
@@ -154,10 +154,10 @@ func TestCorruptAuthorityFailsClosed(t *testing.T) {
 	for _, data := range [][]byte{[]byte("{"), []byte(`{"authority":{},"checksum":"wrong"}`), []byte("null"), []byte(`{}\n{}`)} {
 		t.Run(string(data), func(t *testing.T) {
 			tickets := t.TempDir()
-			if err := os.Mkdir(filepath.Join(tickets, ".kontora"), 0700); err != nil {
+			if err := os.Mkdir(filepath.Join(tickets, ".kaban"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			path := filepath.Join(tickets, ".kontora", "authority.json")
+			path := filepath.Join(tickets, ".kaban", "authority.json")
 			mustWrite(t, path, data)
 			a := Authority{Version: 1, BoardID: "board", OwnerID: "owner", StateDir: t.TempDir()}
 			if _, err := Discover(tickets); err == nil {
@@ -207,7 +207,7 @@ func TestOpenBoardReservesBeforeProjection(t *testing.T) {
 	if err = s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = os.Stat(filepath.Join(tickets, ".kontora", "board.lock")); err != nil {
+	if _, err = os.Stat(filepath.Join(tickets, ".kaban", "board.lock")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -231,7 +231,7 @@ func TestRegisteredStateLossFailsClosed(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			registryPath := filepath.Join(tickets, ".kontora", "authority.json")
+			registryPath := filepath.Join(tickets, ".kaban", "authority.json")
 			registry := mustRead(t, registryPath)
 			if missing == "state-directory" {
 				err = os.RemoveAll(a.StateDir)

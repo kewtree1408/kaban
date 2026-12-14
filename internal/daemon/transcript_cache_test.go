@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestTranscriptCacheVersions(t *testing.T) {
@@ -100,10 +100,10 @@ func TestTranscriptCacheDetachedResponses(t *testing.T) {
 	full, _, err := c.read(path, true)
 	require.NoError(t, err)
 	expected := cloneTape(full, true)
-	assert.Equal(t, "kontora ls", full.Events[1].Input)
+	assert.Equal(t, "kaban ls", full.Events[1].Input)
 	withoutInput := cloneTape(full, false)
 	withoutInput.Events[1].Input = ""
-	assert.Equal(t, len("kontora ls"), tapeBytes(full)-tapeBytes(withoutInput))
+	assert.Equal(t, len("kaban ls"), tapeBytes(full)-tapeBytes(withoutInput))
 	full.Events[1].Input = "changed"
 	full.SliceAt(2)
 	full.Events[0].Text = "changed"

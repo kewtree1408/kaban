@@ -4,7 +4,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { assistantBotWorkspaceMarkup, assistantFloatingBotMarkup, kontoraAssistantMarkup } from '../ui/assistant_markup.js';
+import { assistantBotWorkspaceMarkup, assistantFloatingBotMarkup, kabanAssistantMarkup } from '../ui/assistant_markup.js';
 import { stableTapeCount, toolResultRecorded } from '../ui/tape.js';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,14 +23,14 @@ const shippedPane = () => {
 };
 const paneFixture = `
   window.fixture = () => {
-    const state = Object.assign(kontoraAssistant(), kontoraCompanion(), kontoraAssistantMarkup(), {
+    const state = Object.assign(kabanAssistant(), kabanCompanion(), kabanAssistantMarkup(), {
       assistantOpen: true, assistantAgent: { enabled: true }, assistantThread: { id: 'a' }, isMobile: false, isMac: false,
       botsRows: [], botsHash: () => '#/',
       selectedTicket: null, tickets: [], isSecondary: () => false,
       setProse(el, text) { el.textContent = text; },
       ...window.transcriptFixture,
     });
-    return Object.defineProperties(state, Object.getOwnPropertyDescriptors(kontoraAssistantFloating()));
+    return Object.defineProperties(state, Object.getOwnPropertyDescriptors(kabanAssistantFloating()));
   };
 `;
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
@@ -101,7 +101,7 @@ function harness(fetcher = async () => response()) {
       emit(name, data) { this.handlers.get(name)?.({ data: JSON.stringify(data) }); }
     },
   });
-  vm.runInContext(assistant + '\n' + companion + '\nthis.state = Object.assign(kontoraAssistant(), kontoraCompanion()); this.stream = assistantStream;', context);
+  vm.runInContext(assistant + '\n' + companion + '\nthis.state = Object.assign(kabanAssistant(), kabanCompanion()); this.stream = assistantStream;', context);
   const state = context.state;
   Object.assign(state, { assistantOpen: true, assistantAgent: { enabled: true }, assistantThread: { id: 'a' }, isSecondary: () => false,
     $nextTick: cb => ticks.push(cb), tickets: [], selectedTicket: null });
@@ -781,7 +781,7 @@ test('a reader holding older history keeps the visible start when new rows arriv
 
 test('shipped chat tool bodies use x-if, and every history exposes load-earlier controls', () => {
   const html = source('static/index.html');
-  const fragments = kontoraAssistantMarkup();
+  const fragments = kabanAssistantMarkup();
   const chats = {
     assistantTranscriptMarkup: fragments.assistantTranscriptMarkup,
     assistantPageTranscriptMarkup: fragments.assistantPageTranscriptMarkup,
@@ -800,7 +800,7 @@ test('shipped chat tool bodies use x-if, and every history exposes load-earlier 
 });
 
 // Opt-in because ordinary Go tests do not install browser dependencies.
-test('actual Alpine mounts the shipped pane, memoizes proxy reads and defers tool bodies', { skip: process.env.KONTORA_ASSISTANT_BROWSER !== '1' }, async () => {
+test('actual Alpine mounts the shipped pane, memoizes proxy reads and defers tool bodies', { skip: process.env.KABAN_ASSISTANT_BROWSER !== '1' }, async () => {
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true });
   try {
@@ -864,7 +864,7 @@ test('actual Alpine mounts the shipped pane, memoizes proxy reads and defers too
   } finally { await browser.close(); }
 });
 
-test('actual Alpine recovers failed writes without changing replacement panes', { skip: process.env.KONTORA_ASSISTANT_BROWSER !== '1' }, async t => {
+test('actual Alpine recovers failed writes without changing replacement panes', { skip: process.env.KABAN_ASSISTANT_BROWSER !== '1' }, async t => {
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true });
   const pane = shippedPane();
@@ -916,7 +916,7 @@ test('actual Alpine recovers failed writes without changing replacement panes', 
             const approval = kind === 'approve' || kind === 'skip';
             let tag = 'initial', body = { running: kind !== 'send', messages: [],
               ...(kind !== 'send' && { partial: 'In progress', partial_gen: 1 }) };
-            if (approval) body.gate = { id: 'g', kind: 'write', tool: 'Bash', arg: 'kontora move T done' };
+            if (approval) body.gate = { id: 'g', kind: 'write', tool: 'Bash', arg: 'kaban move T done' };
             window.fetch = (url, options) => {
               if (options?.method === 'POST') return write.promise;
               if (url.includes('/activity')) {

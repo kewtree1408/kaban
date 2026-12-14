@@ -1,6 +1,6 @@
 import { clockHM } from './format.js';
 
-// Stats view. Merged into the kontora() component by index.js, so `this` here is
+// Stats view. Merged into the kaban() component by index.js, so `this` here is
 // the same Alpine object the board and Settings run on.
 //
 // Every figure arrives pre-aggregated from GET /api/stats. This file lays out
@@ -421,7 +421,7 @@ export function statsDerive(payload) {
   };
 }
 
-export function kontoraStats() {
+export function kabanStats() {
   return {
     // What the assistant is told about the Stats view. Null anywhere else, so a
     // question asked from the board is not answered about a window it cannot
@@ -436,13 +436,13 @@ export function kontoraStats() {
 
     statsRange: (function() {
       try {
-        const saved = localStorage.getItem('kontora-stats-range');
+        const saved = localStorage.getItem('kaban-stats-range');
         return STATS_RANGES.indexOf(saved) >= 0 ? saved : '90d';
       } catch (e) { return '90d'; }
     })(),
     statsStageMode: (function() {
       try {
-        const saved = localStorage.getItem('kontora-stats-mode');
+        const saved = localStorage.getItem('kaban-stats-mode');
         return STATS_STAGE_MODES.indexOf(saved) >= 0 ? saved : 'time';
       } catch (e) { return 'time'; }
     })(),
@@ -539,7 +539,7 @@ export function kontoraStats() {
     setStatsRange(range) {
       if (this.statsRange === range) return;
       this.statsRange = range;
-      try { localStorage.setItem('kontora-stats-range', range); } catch (e) { /* private mode */ }
+      try { localStorage.setItem('kaban-stats-range', range); } catch (e) { /* private mode */ }
       this.fetchStats();
     },
 
@@ -548,7 +548,7 @@ export function kontoraStats() {
     setStatsStageMode(mode) {
       if (this.statsStageMode === mode) return;
       this.statsStageMode = mode;
-      try { localStorage.setItem('kontora-stats-mode', mode); } catch (e) { /* private mode */ }
+      try { localStorage.setItem('kaban-stats-mode', mode); } catch (e) { /* private mode */ }
     },
 
     statsStageRows() {

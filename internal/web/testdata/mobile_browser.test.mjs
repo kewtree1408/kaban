@@ -1,6 +1,6 @@
 // Run through make test-browser against embedded assets, never a daemon.
-// Management: KONTORA_BROWSER_TEST_FILTER='management parity' make test-browser
-// Projects: KONTORA_BROWSER_TEST_FILTER='^Settings Projects' make test-browser
+// Management: KABAN_BROWSER_TEST_FILTER='management parity' make test-browser
+// Projects: KABAN_BROWSER_TEST_FILTER='^Settings Projects' make test-browser
 import assert from 'node:assert/strict';
 import { after, before, describe, test as nodeTest } from 'node:test';
 import { createRequire } from 'node:module';
@@ -31,12 +31,12 @@ import {
 
 const require = createRequire(import.meta.url);
 assert.equal(require('playwright/package.json').version, '1.65.0');
-const base = process.env.KONTORA_BROWSER_URL;
+const base = process.env.KABAN_BROWSER_URL;
 assert.ok(base, 'Run make test-browser (the Go test provides embedded loopback assets)');
 assert.equal(new URL(base).hostname, '127.0.0.1');
-const assets = new Set(JSON.parse(process.env.KONTORA_BROWSER_ASSETS));
+const assets = new Set(JSON.parse(process.env.KABAN_BROWSER_ASSETS));
 // The embedded Go runner cannot pass Node CLI filters.
-const browserFilter = process.env.KONTORA_BROWSER_TEST_FILTER;
+const browserFilter = process.env.KABAN_BROWSER_TEST_FILTER;
 function test(name, options, run) {
   if (typeof options === 'function') { run = options; options = {}; }
   return nodeTest(name, { ...options, skip: options?.skip || (browserFilter && !new RegExp(browserFilter).test(name)) }, run);
@@ -56,7 +56,7 @@ const companionTitle = 'Saved observation';
 const ordinaryTitle = 'Saved ordinary chat';
 const companionQuestion = 'Explain the saved attention.';
 let browser;
-const engine = process.env.KONTORA_BROWSER_ENGINE;
+const engine = process.env.KABAN_BROWSER_ENGINE;
 assert.ok(['chromium', 'webkit'].includes(engine), 'The Go runner must select a browser engine');
 const fixtureEnvironment = { base, assets, engine };
 const fixtures = options => createFixtures(fixtureEnvironment, options);
@@ -723,7 +723,7 @@ for (const draft of ['graph', 'legacy', 'omitted']) test(`Settings plugin workfl
 });
 
 for (const width of [390, 1280]) test(`Settings shows the inherited web token file at ${width}px`, async t => {
-  const path = '/run/kontora-token';
+  const path = '/run/kaban-token';
   const rawConfig = `web: { ! <<: { token: { file: ${path} } } }\n`;
   await withPage(t, width, 'dark', async (page, fixture) => {
     await routeTo(page, '#/settings/web');
@@ -731,7 +731,7 @@ for (const width of [390, 1280]) test(`Settings shows the inherited web token fi
     const token = view.getByRole('textbox', { name: 'Access token file', exact: true });
     await expect(token).toHaveValue(path);
     await expect(token).not.toBeEditable();
-    await expect(token).toHaveAccessibleDescription(/On the daemon host, run kontora config edit --config PATH/);
+    await expect(token).toHaveAccessibleDescription(/On the daemon host, run kaban config edit --config PATH/);
     await expect(view.getByText(/Startup fails if the file cannot supply a valid token/)).toBeVisible();
     await expect(view.getByRole('button', { name: 'Show access token' })).toHaveCount(0);
     await view.getByRole('radio', { name: 'All interfaces', exact: true }).check();
@@ -1241,7 +1241,7 @@ describe('Settings configuration workflows', { concurrency: 2 }, () => {
         await expect(page.locator('#settings-default-agent')).toBeFocused();
         assert.equal(settingsWrites(fixture).length, 0);
         assert.equal(fixture.mutations.length, 0, 'Settings pickers must not save operational forms');
-        assert.equal(await page.evaluate(() => localStorage.getItem('kontora-recent-agents')), null);
+        assert.equal(await page.evaluate(() => localStorage.getItem('kaban-recent-agents')), null);
       }, options);
     });
 
@@ -1266,7 +1266,7 @@ describe('Settings configuration workflows', { concurrency: 2 }, () => {
         assert.equal(await defaults.inputValue(), 'a_2Fb');
         await noPageOverflow(page);
         assert.equal(settingsWrites(fixture).length, 0);
-        assert.equal(await page.evaluate(() => localStorage.getItem('kontora-recent-agents')), null);
+        assert.equal(await page.evaluate(() => localStorage.getItem('kaban-recent-agents')), null);
       }, { nativeAgentPicker: true, rawConfig: settingsRaw.replace('default_agent: fixture-agent', "default_agent: ''").replace('assistant:\n  agent: fixture-agent', 'assistant:\n  agent: unsupported') });
     });
 
@@ -1410,7 +1410,7 @@ test('Settings Review resets a modified directory to the saved default', async t
     await routeTo(page, '#/settings/plannotator');
     const directory = page.locator('#pl-reviews_dir');
     await expect(directory).toHaveValue('');
-    await expect(directory).toHaveAttribute('placeholder', 'Default: ~/.kontora/plannotator-reviews');
+    await expect(directory).toHaveAttribute('placeholder', 'Default: ~/.kaban/plannotator-reviews');
     await directory.fill('~/new-reviews');
     await expect(directory).toHaveAttribute('data-modified', 'true');
     await settingsButton(page, 'Reset').click();
@@ -1434,7 +1434,7 @@ test('Machine identity distinguishes the board, remote ticket and tab at the com
     await expect(chipLabel).toHaveText(label);
     assert.ok(await chipLabel.evaluate(el => el.scrollWidth > el.clientWidth), 'Long names truncate in the chip');
     await expect(page.locator('.sidebar-machine-name')).toHaveText(name);
-    await expect(page).toHaveTitle(`${label} · kontora`);
+    await expect(page).toHaveTitle(`${label} · kaban`);
     assert.match(await favicon(), /<rect .*fill='hsl\(202 100% 75%\)'/);
     await cycleTheme(page).click();
     await expectTheme(page, 'light');
@@ -1494,7 +1494,7 @@ test('The header theme toggle flips between notebook and dark', async t => {
     themePreference: 'system',
     // A conflicting old browser-local preference must not override System or be imported.
     beforeNavigation: page => page.addInitScript(origin => {
-      if (location.origin === origin) localStorage.setItem('kontora-theme', 'light');
+      if (location.origin === origin) localStorage.setItem('kaban-theme', 'light');
     }, base),
   });
 });
@@ -1521,7 +1521,7 @@ test('Device theme saved in Appearance applies to a fresh light-device context',
       await second.goto(base, { waitUntil: 'domcontentloaded' });
       await expectTheme(second, 'dark');
       assert.deepEqual(await second.evaluate(() => [matchMedia('(prefers-color-scheme: light)').matches,
-        localStorage.getItem('kontora-theme')]), [true, null]);
+        localStorage.getItem('kaban-theme')]), [true, null]);
       config.release();
       await ready(second);
       await expectTheme(second, 'dark');
@@ -2511,13 +2511,13 @@ describe('API-backed Automations', { concurrency: 2 }, () => {
 });
 
 async function automationScreenshot(page, label) {
-  const directory = process.env.KONTORA_BROWSER_SCREENSHOTS || join(tmpdir(), 'kontora-automation-browser');
+  const directory = process.env.KABAN_BROWSER_SCREENSHOTS || join(tmpdir(), 'kaban-automation-browser');
   await mkdir(directory, { recursive: true });
   const png = await page.screenshot({ path: join(directory, `${engine}-${label}.png`), animations: 'disabled' });
   assert.equal(png.subarray(1, 4).toString(), 'PNG'); assert.ok(png.length > 10000);
 }
 // Fixture-only before/after evidence; the output directory must be outside the checkout.
-const captureDirectory = process.env.KONTORA_MOBILE_CAPTURE_DIR;
+const captureDirectory = process.env.KABAN_MOBILE_CAPTURE_DIR;
 async function mobileCapture(page, width, theme, state) {
   await page.evaluate(() => document.fonts.ready);
   const directory = join(captureDirectory, engine, `${width}-${theme}`);
@@ -3255,7 +3255,7 @@ for (const width of [390, 1280]) test(`workflow trace and human release / ${widt
       await expect(attempts.nth(0)).toContainText(/attempt 1.*complete.*verdict approved/s);
       await expect(attempts.nth(1)).toContainText(/attempt 2.*failed.*exit 1/s);
       await expect(attempts.nth(2)).toContainText(/attempt 3.*failed.*exit 2/s);
-      const screenshot = process.env.KONTORA_WORKFLOW_SCREENSHOT;
+      const screenshot = process.env.KABAN_WORKFLOW_SCREENSHOT;
       if (screenshot) await page.screenshot({ path: screenshot, animations: 'disabled' });
     }
     await expect(runs.getByRole('button', { name: /^Open Activity:/ })).toHaveCount(2);
@@ -3379,7 +3379,7 @@ test('workflow release band toggles disarmed evidence and copies the inspected C
     await band.getByRole('button', { name: /copy CLI command/ }).click();
     await expect(band.getByRole('button', { name: /copied/ })).toBeVisible();
     assert.equal(await page.evaluate(() => window.__fixtureCopied),
-      `kontora release ${id} --execution-id exec --wait-id wait-one --revision 5 --request-id <unique-id> --reason <reason>`);
+      `kaban release ${id} --execution-id exec --wait-id wait-one --revision 5 --request-id <unique-id> --reason <reason>`);
     assert.deepEqual(fixture.mutations, []);
   }, { records: [record], config: { pipeline_infos: [{ name: record.pipeline, graph_definition }] } });
 });
@@ -3404,7 +3404,7 @@ for (const width of [390, 1280]) test(`workflow plugin wait keeps evidence throu
     if (!mobile) await workflowTab(page).click();
     const pane = mobile ? page.getByRole('region', { name: 'Workflow graph' }) : workflowInspector(workflowPane(page));
     const summary = pane.getByText(mobile ? 'Wait details and probe evidence' : 'Wait evidence', { exact: true });
-    const recipe = pane.getByText(/^kontora release .*--port PORT/);
+    const recipe = pane.getByText(/^kaban release .*--port PORT/);
     const server = fixture.records.get(`primary/${record.id}`);
     const update = async (patch, ticketPatch = {}) => {
       Object.assign(server, ticketPatch);
@@ -3426,7 +3426,7 @@ for (const width of [390, 1280]) test(`workflow plugin wait keeps evidence throu
     await expect(pane.getByText("'pass, operator'\\''s review'", { exact: true })).toBeVisible();
     await expect(pane.getByText("'timeout'", { exact: true })).toBeVisible();
     await expect(pane.getByText(/retry the same command unchanged/)).toBeVisible();
-    await expect(pane.getByText(/--url.*KONTORA_URL.*KONTORA_TOKEN.*--token/)).toBeVisible();
+    await expect(pane.getByText(/--url.*KABAN_URL.*KABAN_TOKEN.*--token/)).toBeVisible();
     await expect(pane.getByRole('button', { name: 'Release wait', exact: true })).toHaveCount(0);
     if (!mobile) {
       await workflowNode(workflowPane(page), 'end').click();
@@ -3468,7 +3468,7 @@ test('workflow plugin release waits for current config and detail after reload a
   await withPage(t, 1280, 'dark', async (page, fixture) => {
     await openTicket(page, record.id);
     await workflowTab(page).click();
-    const recipe = workflowInspector(workflowPane(page)).getByText(/^kontora release .*--port PORT/);
+    const recipe = workflowInspector(workflowPane(page)).getByText(/^kaban release .*--port PORT/);
     const server = fixture.records.get(`primary/${record.id}`);
     const emit = type => page.evaluate(type => window.__fixtureSSE.findLast(s => s.url === '/api/events' && !s.closed)?.emit(type), type);
     await expect(recipe).toContainText('--revision 1');
@@ -4902,7 +4902,7 @@ async function mobileTerminalLayout(page, typing, height, top = 0) {
 // only as the needs-input chip's title. The full header shows its text.
 function expandedSessionHeader(page) {
   return page.addInitScript(() => {
-    if (location.protocol === 'http:') localStorage.setItem('kontora-session-header-expanded', '1');
+    if (location.protocol === 'http:') localStorage.setItem('kaban-session-header-expanded', '1');
   });
 }
 
@@ -5067,7 +5067,7 @@ test('Archived rail shows the count before secondary rows load', async t => {
     await expect(page.locator('#col-archived [data-ticket-id]')).toHaveCount(1);
     await expect(page.locator('#col-archived')).toContainText(old.title);
   }, { records: [old], beforeNavigation: page => page.addInitScript(origin => {
-    if (location.origin === origin) localStorage.setItem('kontora-collapsed-cols', '["archived", "cancelled"]');
+    if (location.origin === origin) localStorage.setItem('kaban-collapsed-cols', '["archived", "cancelled"]');
   }, base) });
 });
 
@@ -5709,7 +5709,7 @@ function desktopRibbonFixtures(extra = {}) {
     can_edit: false, history, ...extra });
   return { records: [record],
     beforeNavigation: page => page.addInitScript(() => {
-      if (location.protocol === 'http:') localStorage.setItem('kontora-session-header-expanded', '1');
+      if (location.protocol === 'http:') localStorage.setItem('kaban-session-header-expanded', '1');
     }),
     config: { pipeline_infos: [{ name: 'standard', stages: ribbonStages, max_retries: ribbonStages.map(() => 3),
       graph_definition: extra.graph_definition }] },
@@ -5750,7 +5750,7 @@ async function ribbonBoundary(page, direction) {
   assert.ok(Math.abs(position.left - (direction === 'start' ? 0 : position.end)) <= 2, JSON.stringify(position));
 }
 async function ribbonScreenshot(page, label) {
-  const directory = join(tmpdir(), 'kontora-stage-ribbon-browser');
+  const directory = join(tmpdir(), 'kaban-stage-ribbon-browser');
   await mkdir(directory, { recursive: true });
   const path = join(directory, `${engine}-${label}.png`);
   const png = await page.screenshot({ path, animations: 'disabled' });
@@ -6909,7 +6909,7 @@ describe('phone ticket navigation and recovery', () => {
   test('Direct-link Back returns to Tickets; row Back restores list scroll and focus; Forward reopens detail', async t => {
     const route = `#/s/${source}/t/kon-draft`;
     const records = Array.from({ length: 20 }, (_, i) => ticket(`kon-history-${i}`, `History list ticket ${i}`,
-      { source, kontora: false, created_at: '2026-10-02T10:00:00Z' }));
+      { source, kaban: false, created_at: '2026-10-02T10:00:00Z' }));
     await withPage(t, 390, 'dark', async (page, fixture) => {
       const back = mobileDetail(page).getByRole('button', { name: 'Back', exact: true });
       const description = mobileDetail(page).locator('#mobile-secondary-description');
@@ -7134,7 +7134,7 @@ describe('embedded responsive browser UI', { concurrency: 4 }, () => {
         });
         await t.test('native Status picker filters rows, including a long discovered status', async () => {
           const status = 'awaiting_external_dependency_approval_review_before_production_deployment';
-          const geometry = ticket('kon-geometry', 'Status geometry fixture', { source, status, kontora: false });
+          const geometry = ticket('kon-geometry', 'Status geometry fixture', { source, status, kaban: false });
           fixture.records.set(`${source}/${geometry.id}`, geometry);
           await page.reload({ waitUntil: 'domcontentloaded' });
           await ready(page);
@@ -7640,7 +7640,7 @@ describe('embedded responsive browser UI', { concurrency: 4 }, () => {
       const copy = tabs.getByRole('button', { name: 'Copy attach', exact: true });
       await copy.click();
       await expect(tabs.getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
-      assert.equal(await page.evaluate(() => window.__fixtureCopied), 'kontora attach kon-live');
+      assert.equal(await page.evaluate(() => window.__fixtureCopied), 'kaban attach kon-live');
       const follow = tabs.getByRole('button', { name: 'Follow output', exact: true });
       const following = await follow.getAttribute('aria-pressed');
       await follow.click();
@@ -7941,7 +7941,7 @@ describe('embedded responsive browser UI', { concurrency: 4 }, () => {
         const copy = detail.getByRole('button', { name: 'Copy attach command', exact: true });
         await copy.focus();
         await page.keyboard.press('Enter');
-        assert.equal(await page.evaluate(() => window.__fixtureCopied), 'kontora attach kon-live');
+        assert.equal(await page.evaluate(() => window.__fixtureCopied), 'kaban attach kon-live');
         await phoneOutputView(page, 'Terminal');
         await page.waitForFunction(() => Alpine.$data(document.body).terminalConnected);
         assert.equal(await page.locator('#terminal-container-mobile textarea').evaluate(el => el.readOnly), true);
@@ -9340,7 +9340,7 @@ describe('mobile terminal reading and history', { concurrency: 2 }, () => {
   }
 });
 
-test('mobile terminal video demo', { skip: !process.env.KONTORA_MOBILE_VIDEO_DIR, timeout: 90000 }, async t => {
+test('mobile terminal video demo', { skip: !process.env.KABAN_MOBILE_VIDEO_DIR, timeout: 90000 }, async t => {
   await withPage(t, 390, 'dark', async (page, fixture) => {
     async function caption(text, keyboard = false) {
       await page.evaluate(({ text, engine, keyboard }) => {
@@ -9412,7 +9412,7 @@ test('mobile terminal video demo', { skip: !process.env.KONTORA_MOBILE_VIDEO_DIR
     await mobileTerminalDone(page).click();
     await visualViewport(page, 668);
     await caption('Done returns to read-only reading. No daemon or real ticket store was used.');
-  }, { hasTouch: true, height: 668, video: process.env.KONTORA_MOBILE_VIDEO_DIR });
+  }, { hasTouch: true, height: 668, video: process.env.KABAN_MOBILE_VIDEO_DIR });
 });
 
 async function focusedEditorGeometry(page, height, top = 0, error = false) {
@@ -9957,7 +9957,7 @@ describe('start-dialog notification availability', { concurrency: 2 }, () => {
     await visible(help);
     assert.match((await help.innerText()).replace(/\s+/g, ' '), /No notification channels are configured\..*notifications\.channels.*restart the daemon\. To start without notifications, select off first, even if it is already selected\./);
     const link = help.getByRole('link');
-    assert.equal(await link.getAttribute('href'), 'https://worksonmyai.github.io/kontora/configuration/#notifications');
+    assert.equal(await link.getAttribute('href'), 'https://kewtree1408.github.io/kaban/configuration/#notifications');
     assert.equal(await link.getAttribute('target'), '_blank');
     assert.deepEqual((await link.getAttribute('rel')).split(/\s+/).sort(), ['noopener', 'noreferrer']);
     await link.scrollIntoViewIfNeeded();
@@ -10372,7 +10372,7 @@ for (const width of [390, 1280]) {
 
   test(`large-board search finds a secondary row beyond the initial window / ${width}px`, async t => {
     const records = Array.from({ length: 110 }, (_, i) => ticket(`kon-offpage-${i}`, `Secondary ${String(i).padStart(3, '0')}`,
-      { source, kontora: false, can_control: false }));
+      { source, kaban: false, can_control: false }));
     const last = records.at(-1), key = `${source}/${last.id}`;
     await withPage(t, width, 'dark', async (page, fixture) => {
       const phone = width === 390;
@@ -10401,7 +10401,7 @@ for (const width of [390, 1280]) {
 
 test('off-page secondary deep link starts with the exact source-qualified detail', async t => {
   const id = 'kon-namesake';
-  const records = [ticket(id, 'Local namesake'), ticket(id, 'Remote namesake', { source, kontora: false, can_control: false })];
+  const records = [ticket(id, 'Local namesake'), ticket(id, 'Remote namesake', { source, kaban: false, can_control: false })];
   for (const width of [390, 1280]) await t.test(String(width), async t => {
     await withPage(t, width, 'dark', async (page, fixture) => {
       const hash = `#/s/${source}/t/${id}`;
@@ -11506,7 +11506,7 @@ describe('kon91cx core detail workflows', { concurrency: 2 }, () => {
       assert.deepEqual(fixture.artifactReads, []);
       assert.ok(!fixture.requests.some(r => /GET \/api\/(?:sources\/secondary\/)?tickets\/kon-readonly\/(activity|logs|changes)/.test(r)), 'Secondary panels never fetch primary-only artifacts');
       assert.deepEqual(fixture.mutations, []);
-    }, { records: [ticket('kon-readonly', 'Secondary read-only evidence', { source, kontora: false, can_edit: false, can_control: false,
+    }, { records: [ticket('kon-readonly', 'Secondary read-only evidence', { source, kaban: false, can_edit: false, can_control: false,
       status: 'done', stage: 'code', history: [{ ...coreHistory()[0], summary: 'Secondary historical summary.' }],
       notes: [{ id: 'readonly-note', author: 'Other author', author_kind: 'human', at: stamp, text: 'Secondary conversation evidence.' }] })] });
   });
@@ -11612,7 +11612,7 @@ for (const outcome of ['accepted', 'refused', 'uncertain']) test(`audit32-notes 
       }
     } finally { gate.resolve(); fixture.behavior.noteDispatchWait = null; }
   }, { secondSecondary: true, config: { author: 'Browser author' }, records: [ticket('kon-draft', 'Secondary conversation', {
-    source: folder, kontora: false, can_control: false,
+    source: folder, kaban: false, can_control: false,
     notes: [{ id: 'stable-note', at: stamp, author: 'Browser author', text: 'Original source-owned note', reactions: [] }],
   })] });
 });
@@ -11675,7 +11675,7 @@ test('audit32-notes reopen waits for accepted tail before detail hydration', asy
       assert.equal(fixture.records.get(`${secondSource}/kon-draft`).notes?.length || 0, 0);
     } finally { gate.resolve(); fixture.behavior.noteDispatchWait = null; }
   }, { secondSecondary: true, config: { author: 'Browser author' }, records: [ticket('kon-draft', 'Secondary queued conversation', {
-    source, kontora: false, can_control: false,
+    source, kaban: false, can_control: false,
     notes: [{ id: 'stable-note', at: stamp, author: 'Browser author', text: 'Existing note', reactions: [] }],
   })] });
 });
@@ -11962,7 +11962,7 @@ for (const recoveryStatus of [200, 304]) test(`audit32-assistant retains transcr
 });
 
 // Phase 0 checks validate fixture transports, not the product defects they enable.
-// Keep these leaves independently selectable with KONTORA_BROWSER_TEST_FILTER.
+// Keep these leaves independently selectable with KABAN_BROWSER_TEST_FILTER.
 test('audit32-fixture captured config headers body and reordered reloads', async t => {
   await withPage(t, 1280, 'light', async (page, fixture) => {
     fixture.config.custom_statuses = ['old-status'];
@@ -12146,7 +12146,7 @@ test('audit32-fixture multipart uploads and one-time stylesheet failures', async
       fixture.behavior.uploadResponse = failure;
       const received = await page.evaluate(async () => {
         const form = new FormData(); form.append('files', new File(['# Upload fixture\n'], 'fixture.md', { type: 'text/markdown' }));
-        const r = await fetch('/api/tickets/upload', { method: 'POST', headers: { 'X-Kontora-Confirm': 'upload-tickets' }, body: form });
+        const r = await fetch('/api/tickets/upload', { method: 'POST', headers: { 'X-Kaban-Confirm': 'upload-tickets' }, body: form });
         return { status: r.status, body: await r.text() };
       });
       assert.deepEqual(received, { status: failure.status, body: failure.body });
@@ -12155,7 +12155,7 @@ test('audit32-fixture multipart uploads and one-time stylesheet failures', async
     fixture.behavior.uploadResponse = { failure: 'network' };
     assert.equal(await page.evaluate(async () => {
       const form = new FormData(); form.append('files', new File(['# Retry explicitly'], 'lost.md'));
-      try { await fetch('/api/tickets/upload', { method: 'POST', headers: { 'X-Kontora-Confirm': 'upload-tickets' }, body: form }); return 'unexpected success'; }
+      try { await fetch('/api/tickets/upload', { method: 'POST', headers: { 'X-Kaban-Confirm': 'upload-tickets' }, body: form }); return 'unexpected success'; }
       catch { return 'network failure'; }
     }), 'network failure');
     assert.equal(fixture.uploads.length, 5); assert.equal(fixture.mutations.length, 0);
@@ -12429,7 +12429,7 @@ for (const layer of ['init', 'delete']) test(`review-dialog body file drop is bl
     await expect(overlay).toBeHidden();
     await expect.poll(() => fixture.uploads.flatMap(u => u.files.map(f => f.name))).toEqual(['allowed.md']);
     assert.deepEqual(fixture.mutations, []);
-  }, { ticket: { kontora: false }, uploadResponse: { status: 200, contentType: 'application/json', body: '{"tickets":[],"errors":[]}' } });
+  }, { ticket: { kaban: false }, uploadResponse: { status: 200, contentType: 'application/json', body: '{"tickets":[],"errors":[]}' } });
 });
 
 test('review-dialog mobile note deletion returns focus to the visible detail Back control', async t => {
@@ -12489,7 +12489,7 @@ test('phone sign-in remains hittable in the visual viewport', async t => {
   }, { hasTouch: true, authRequired: true });
 });
 
-const pocketIDDialog = page => page.getByRole('dialog', { name: 'Sign in to Kontora', exact: true });
+const pocketIDDialog = page => page.getByRole('dialog', { name: 'Sign in to Kaban', exact: true });
 const pocketIDSignIn = page => pocketIDDialog(page).getByRole('link', { name: 'Sign in with Pocket ID', exact: true });
 const pocketIDSignOut = page => page.getByRole('button', { name: 'Sign out', exact: true });
 
@@ -13359,7 +13359,7 @@ test('audit32-fixture fake authentication redirect inherits browser fragment', a
   } finally { await fixture.releaseReads(); await closeFixtureContext(context); }
 });
 
-// Optional Hallmark bridge: KONTORA_PHASES_BRIDGE_MS=300000 with filter
+// Optional Hallmark bridge: KABAN_PHASES_BRIDGE_MS=300000 with filter
 // 'management parity rendered fixture bridge'. The generated bridge.json gives the URL.
 // This exposes only the in-memory fixture and embedded loopback assets, never
 // a daemon/store; mutation endpoints are deliberately read-only here.
@@ -13370,7 +13370,7 @@ async function parityFixtureBridge() {
     assert.equal(response.status, 200, `Embedded asset failed: ${path}`);
     let body = Buffer.from(await response.arrayBuffer());
     if (path === '/') {
-      const setup = `<script>localStorage.setItem('kontora-assistant-thread', '${ordinaryThreadID}');localStorage.setItem('kontora-assistant-open','0');localStorage.setItem('kontora-sidebar-hidden','1');</script>`;
+      const setup = `<script>localStorage.setItem('kaban-assistant-thread', '${ordinaryThreadID}');localStorage.setItem('kaban-assistant-open','0');localStorage.setItem('kaban-sidebar-hidden','1');</script>`;
       body = Buffer.from(body.toString().replace('<head>', '<head>' + setup));
     }
     return [path, { body, contentType: response.headers.get('content-type') || 'application/octet-stream' }];
@@ -13439,7 +13439,7 @@ test('rendered fixture bridge serves allowlisted bodies without request-time fet
     }
     const index = await request('/');
     assert.equal(index.status, 200);
-    assert.match(index.body, /localStorage.setItem\('kontora-assistant-thread'/);
+    assert.match(index.body, /localStorage.setItem\('kaban-assistant-thread'/);
     for (const path of ['/missing.js', '/app.js?url=http://127.0.0.1:9/',
       'http://127.0.0.1:9/app.js', '//127.0.0.1:9/app.js']) {
       assert.ok((await request(path)).status >= 400, path);
@@ -13454,7 +13454,7 @@ test('rendered fixture bridge serves allowlisted bodies without request-time fet
 
 let parityCaptureDirectory;
 async function parityCapture(t, page, surface) {
-  parityCaptureDirectory ||= mkdtemp(join(tmpdir(), `kontora-management-${engine}-`));
+  parityCaptureDirectory ||= mkdtemp(join(tmpdir(), `kaban-management-${engine}-`));
   const directory = await parityCaptureDirectory;
   const { width, height } = page.viewportSize();
   const path = join(directory, `${surface}-${width}x${height}.png`);
@@ -13475,11 +13475,11 @@ async function parityTicketEvent(page, fixture, id) {
     .forEach(s => s.emit('ticket_updated', record)), record);
 }
 
-const parityBridgeMS = Number(process.env.KONTORA_PHASES_BRIDGE_MS || 0);
+const parityBridgeMS = Number(process.env.KABAN_PHASES_BRIDGE_MS || 0);
 test('management parity rendered fixture bridge', { skip: !parityBridgeMS, timeout: Math.min(parityBridgeMS, 600000) + 30000 }, async t => {
   assert.ok(Number.isFinite(parityBridgeMS) && parityBridgeMS > 0);
   const bridge = await parityFixtureBridge();
-  parityCaptureDirectory ||= mkdtemp(join(tmpdir(), `kontora-management-${engine}-`));
+  parityCaptureDirectory ||= mkdtemp(join(tmpdir(), `kaban-management-${engine}-`));
   const manifest = join(await parityCaptureDirectory, 'bridge.json');
   await writeFile(manifest, JSON.stringify({ url: bridge.url, expires: new Date(Date.now() + Math.min(parityBridgeMS, 600000)),
     routes: ['#/e/kon-order', '#/automations/auto-review', '#/new', '#/t/kon-draft'], readOnly: true }, null, 2));
@@ -14014,7 +14014,7 @@ describe('mobile management and Assistant real-control parity', { concurrency: 2
       await automationButton(page, '#29').click();
       await visible(detail.getByText('Inspect repository', { exact: true }));
       const lines = detail.locator('.automations-log-line');
-      await expect(lines.first().locator('span').first()).toHaveText('kontora');
+      await expect(lines.first().locator('span').first()).toHaveText('kaban');
       await expect(lines.nth(1).locator('span').first()).toHaveText('agent');
       assert.notEqual(await lines.first().locator('span').first().evaluate(el => getComputedStyle(el).display), 'none');
       await lines.first().scrollIntoViewIfNeeded();
@@ -14290,7 +14290,7 @@ describe('secondary handoff', () => {
     ['changed settings', 1280, 'light'], ['run refused', 1280, 'dark'], ['changed source', 1280, 'dark'],
   ]) test(`secondary handoff: ${mode}`, async t => {
     const queues = ['run', 'queue'].includes(mode);
-    const starting = record({ kontora: mode !== 'setup', claim_warnings: ['kon-related is missing in primary.'],
+    const starting = record({ kaban: mode !== 'setup', claim_warnings: ['kon-related is missing in primary.'],
       blockers: mode === 'queue' ? ['kon-related'] : [] });
     await withPage(t, width, theme, async (page, fixture) => {
       await openTicket(page, id, source);
@@ -14480,7 +14480,7 @@ describe('secondary handoff', () => {
       await moved.click();
       await expect.poll(() => new URL(page.url()).hash).toBe(`#/t/${id}`);
       await expect.poll(() => fixture.requests.includes(chainRead)).toBe(true);
-    }, { records: [record({ kontora: action !== 'Move & set up', move_statuses: ['open', 'done', 'cancelled'] })] });
+    }, { records: [record({ kaban: action !== 'Move & set up', move_statuses: ['open', 'done', 'cancelled'] })] });
   });
 
   for (const width of [390, 1280]) test(`secondary status picker at ${width}px`, async t => {
@@ -14565,7 +14565,7 @@ for (const outcome of ['run', 'queue', 'blocker']) test(`desktop Run confirmatio
 });
 
 for (const [label, ticketFields] of [
-  ['an imported ticket', { kontora: false }],
+  ['an imported ticket', { kaban: false }],
   ['a scheduled ticket', { scheduled_at: '2099-01-01T10:00:00Z' }],
 ]) test(`desktop Run opens the start form for ${label}`, async t => {
   await withPage(t, 1280, 'light', async (page, fixture) => {
@@ -14667,7 +14667,7 @@ test('desktop Run confirmation names a removed pipeline and allows a saved stage
 });
 
 test('desktop Run confirmation wraps a long blocker and setup Cancel returns focus', async t => {
-  const blocker = ticket(longID, 'Imported prerequisite', { kontora: false });
+  const blocker = ticket(longID, 'Imported prerequisite', { kaban: false });
   const deps = [{ id: longID, title: blocker.title, status: blocker.status }];
   await withPage(t, 768, 'dark', async page => {
     await openTicket(page, 'kon-draft');
@@ -14953,7 +14953,7 @@ describe('bb dashboard layout', () => {
   const app = page => page.evaluate(() => {
     const state = Alpine.$data(document.body);
     return { assistantOpen: state.assistantOpen, sidebarHidden: state.sidebarHidden,
-      storage: [localStorage.getItem('kontora-sidebar-hidden'), localStorage.getItem('kontora-assistant-open')] };
+      storage: [localStorage.getItem('kaban-sidebar-hidden'), localStorage.getItem('kaban-assistant-open')] };
   });
   const token = (page, name) => page.evaluate(name => getComputedStyle(document.documentElement).getPropertyValue(name).replace(/\s/g, ''), name);
   const record = ticket('kon-bb', 'bb layout fixture');
@@ -15091,7 +15091,7 @@ describe('bb dashboard layout', () => {
 
   test('the BB Assistant requires explicit open and keeps the saved open and position preferences', async t => {
     await withPage(t, 1280, 'dark', async page => {
-      const saved = () => page.evaluate(() => ['kontora-assistant-open', 'kontora-chat-position'].map(key => localStorage.getItem(key)));
+      const saved = () => page.evaluate(() => ['kaban-assistant-open', 'kaban-chat-position'].map(key => localStorage.getItem(key)));
       assert.deepEqual(await saved(), ['1', null]);
       const pane = page.locator('#assistant-pane'), launcher = page.locator('#assistant-launcher');
       await expect(pane).toBeHidden();

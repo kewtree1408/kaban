@@ -191,7 +191,7 @@ func TestRunsClassification(t *testing.T) {
 			wantNote: noSessionRecorded,
 		},
 		{
-			name: "an agent Kontora cannot locate a session for",
+			name: "an agent Kaban cannot locate a session for",
 			plant: func(*fixture) Run {
 				return Run{Stage: "code", Agent: "shell-runner"}
 			},
@@ -304,7 +304,7 @@ func TestRunsSharedFile(t *testing.T) {
 	assert.Equal(t, "resumed: same file as run 0", got[1].Note)
 }
 
-// TestRunsArtifactSelection covers the two Kontora artifacts. The stage log is
+// TestRunsArtifactSelection covers the two Kaban artifacts. The stage log is
 // per stage: a stage run twice yields one log row, and it carries no run.
 func TestRunsArtifactSelection(t *testing.T) {
 	f := newFixture(t)

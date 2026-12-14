@@ -33,8 +33,8 @@ func TestBotToolTransport(t *testing.T) {
 		{"shared token is not a bot", "/api/bot-tool", "operator-token", call, "credential expired or invalid", http.StatusUnauthorized, 0},
 		{"no raw config", "/api/config/raw", botTransportTestToken, `{}`, "only authorizes bot tools", http.StatusForbidden, 0},
 		{"MCP handshake", "/api/bot-mcp", botTransportTestToken, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`, `"protocolVersion":"2025-03-26"`, http.StatusOK, 0},
-		{"MCP discovery", "/api/bot-mcp", botTransportTestToken, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`, `"name":"kontora_action"`, http.StatusOK, 0},
-		{"MCP invocation", "/api/bot-mcp", botTransportTestToken, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"kontora_action","arguments":` + call + `}}`, `"isError":false`, http.StatusOK, 1},
+		{"MCP discovery", "/api/bot-mcp", botTransportTestToken, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`, `"name":"kaban_action"`, http.StatusOK, 0},
+		{"MCP invocation", "/api/bot-mcp", botTransportTestToken, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"kaban_action","arguments":` + call + `}}`, `"isError":false`, http.StatusOK, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &botToolStub{}

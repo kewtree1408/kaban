@@ -7,13 +7,13 @@ import (
 	"sort"
 	"text/tabwriter"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 )
 
-// SessionsOptions selects what `kontora sessions` prints.
+// SessionsOptions selects what `kaban sessions` prints.
 type SessionsOptions struct {
 	// Stage, when set, keeps only that stage and the annotation runs that
 	// borrowed its name.

@@ -12,8 +12,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/cli/remote"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/cli/remote"
 )
 
 func NewAutomation(client *remote.Client, key, requestID string, spec automation.Spec, diagnostics io.Writer) (automation.Definition, error) {

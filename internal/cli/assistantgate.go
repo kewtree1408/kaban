@@ -11,10 +11,10 @@ import (
 // address and the nonce together are what lets the gate tell this turn's agent
 // from an unrelated local process on a tokenless loopback daemon.
 const (
-	AssistantURLEnv    = "KONTORA_URL"
-	AssistantTokenEnv  = "KONTORA_TOKEN"
-	AssistantThreadEnv = "KONTORA_ASSISTANT_THREAD"
-	AssistantNonceEnv  = "KONTORA_ASSISTANT_NONCE"
+	AssistantURLEnv    = "KABAN_URL"
+	AssistantTokenEnv  = "KABAN_TOKEN"
+	AssistantThreadEnv = "KABAN_ASSISTANT_THREAD"
+	AssistantNonceEnv  = "KABAN_ASSISTANT_NONCE"
 )
 
 // claudeHookInput is the PreToolUse payload claude writes on the hook's stdin.
@@ -43,15 +43,15 @@ func AssistantGate(in io.Reader, out io.Writer, ask AssistantGateAsker) error {
 
 	var payload claudeHookInput
 	if err := json.NewDecoder(in).Decode(&payload); err != nil {
-		return writeClaudeDecision(out, false, "The Kontora assistant gate could not read the tool call: "+err.Error())
+		return writeClaudeDecision(out, false, "The Kaban assistant gate could not read the tool call: "+err.Error())
 	}
 	if thread == "" || nonce == "" {
-		return writeClaudeDecision(out, false, "The Kontora assistant gate is not configured for this run, so no tool call can be approved.")
+		return writeClaudeDecision(out, false, "The Kaban assistant gate is not configured for this run, so no tool call can be approved.")
 	}
 
 	allow, reason, err := ask.Ask(thread, nonce, payload.ToolName, payload.ToolInput)
 	if err != nil {
-		return writeClaudeDecision(out, false, "The Kontora assistant gate could not be reached: "+err.Error())
+		return writeClaudeDecision(out, false, "The Kaban assistant gate could not be reached: "+err.Error())
 	}
 	return writeClaudeDecision(out, allow, reason)
 }

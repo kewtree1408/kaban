@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/testutil"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/testutil"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 type sharedPointerRepo struct{ *memRepo }
@@ -31,7 +31,7 @@ func (r *reenteringRuntime) Cancel(string) {
 func TestMutationEffectsCanReenterPublicMutation(t *testing.T) {
 	repo := newMemRepo()
 	repo.add("first", "---\nid: first\nstatus: todo\n---\n# First\n")
-	repo.add("second", "---\nid: second\nkontora: true\nstatus: paused\n---\n# Second\n")
+	repo.add("second", "---\nid: second\nkaban: true\nstatus: paused\n---\n# Second\n")
 	runtime := &reenteringRuntime{}
 	svc := New(Static(testCfg()), repo, runtime)
 	runtime.svc = svc
@@ -126,7 +126,7 @@ func TestLifecycleDecisionsUseFreshScopedState(t *testing.T) {
 	for _, operation := range []string{"retry", "skip", "init"} {
 		t.Run(operation, func(t *testing.T) {
 			repo := newMemRepo()
-			repo.add("test", "---\nid: test\nkontora: true\nstatus: open\npipeline: default\nstage: code\n---\n# Test\n")
+			repo.add("test", "---\nid: test\nkaban: true\nstatus: open\npipeline: default\nstage: code\n---\n# Test\n")
 			repo.beforeMutation = func() { require.NoError(t, repo.tickets["test"].Ticket.SetField("status", "archived")) }
 			runtime := &spyRuntime{}
 			svc := New(Static(testCfg()), repo, runtime)
@@ -151,7 +151,7 @@ func TestRetryRejectsExecutionInputsChangedAfterPreparation(t *testing.T) {
 	for _, field := range []string{"path", "branch", "base_branch", "parent", "kind", "pipeline", "stage", "agent"} {
 		t.Run(field, func(t *testing.T) {
 			repo := newMemRepo()
-			repo.add("test", "---\nid: test\nkontora: true\nstatus: paused\n---\n# Test\n")
+			repo.add("test", "---\nid: test\nkaban: true\nstatus: paused\n---\n# Test\n")
 			repo.beforeMutation = func() { require.NoError(t, repo.tickets["test"].Ticket.SetField(field, "changed")) }
 			runtime := &spyRuntime{}
 			_, err := New(Static(testCfg()), repo, runtime).Retry("test")
@@ -198,7 +198,7 @@ func TestInitRejectsFreshEpicMembershipChanges(t *testing.T) {
 
 func TestMutationRefusalDoesNotChangeSharedPointers(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("ordinary", "---\nid: ordinary\nkontora: true\nstatus: open\n---\n# Ordinary\n")
+	repo.add("ordinary", "---\nid: ordinary\nkaban: true\nstatus: open\n---\n# Ordinary\n")
 	repo.tickets["ordinary"].FilePath = ""
 	repo.saveErr = fmt.Errorf("stale storage revision")
 	runtime := &spyRuntime{}

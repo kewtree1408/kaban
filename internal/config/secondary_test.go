@@ -295,7 +295,7 @@ func TestSecondarySourcesPrimaryEnvironmentPrecedence(t *testing.T) {
 	t.Setenv(TicketsDirEnvVar, primary)
 	assert.Equal(t, TicketsDirEnvVar, cfg.ApplyEnvOverrides())
 	sources, err := cfg.SecondarySources()
-	require.NoError(t, err, "KONTORA_TICKETS_DIR must beat TICKETS_DIR")
+	require.NoError(t, err, "KABAN_TICKETS_DIR must beat TICKETS_DIR")
 	require.Len(t, sources, 1)
 	identity, err := DirectoryIdentity(secondary)
 	require.NoError(t, err)

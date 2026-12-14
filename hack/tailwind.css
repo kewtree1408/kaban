@@ -212,9 +212,9 @@
   --tx-faint:166,155,141;
 }
 
-/* ?ui=bb in dark: surfaces and text sampled from bb's window so Kontora sits
-   inside it without a darker frame. Accent and status hues stay Kontora's,
-   and light keeps Kontora's palette. */
+/* ?ui=bb in dark: surfaces and text sampled from bb's window so Kaban sits
+   inside it without a darker frame. Accent and status hues stay Kaban's,
+   and light keeps Kaban's palette. */
 :root[data-ui="bb"][data-theme="dark"] {
   --surface-deep:30,32,48;
   --surface-950:36,39,58;

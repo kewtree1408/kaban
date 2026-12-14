@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/worksonmyai/kontora/internal/session"
+	"github.com/kewtree1408/kaban/internal/session"
 )
 
 // ReportResult submits terminal stage output only to the environment-bound

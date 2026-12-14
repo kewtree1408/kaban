@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/metrics"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/metrics"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 const workflowRestartReason = "daemon stopped before saving a workflow transition"
@@ -72,7 +72,7 @@ func freezeWorkflowRestartRecovery(cfg *config.Config, t *ticket.Ticket, rec *ex
 	default:
 		return nil
 	}
-	if !t.Kontora || (!executionMatches(t, rec) && !preparingExecutionMatches(t, rec)) || !matchingRecoveryGraph(cfg, t) {
+	if !t.Kaban || (!executionMatches(t, rec) && !preparingExecutionMatches(t, rec)) || !matchingRecoveryGraph(cfg, t) {
 		return nil
 	}
 	next := t.Clone()

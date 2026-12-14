@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/event"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestSecondaryObservation(t *testing.T) {
@@ -48,10 +48,10 @@ func TestSecondaryObservation(t *testing.T) {
 				{"scheduled", "open", "scheduled_at: 2020-01-01T00:00:00Z\n"},
 				{"epic", "in_progress", "kind: epic\nepic_execution: agent\n"},
 				{"archived", "archived", ""},
-				{"foreign", "outside", "kontora: false\n"},
+				{"foreign", "outside", "kaban: false\n"},
 			} {
 				path := filepath.Join(dir, tc.id+".md")
-				enrollment := "kontora: true\n"
+				enrollment := "kaban: true\n"
 				if tc.id == "foreign" {
 					enrollment = ""
 				}
@@ -342,7 +342,7 @@ func TestSecondaryStatusMove(t *testing.T) {
 			st, err := ticket.ParseFile(path)
 			require.NoError(t, err)
 			assert.Equal(t, ticket.Status(tc.to), st.Status)
-			assert.False(t, st.Kontora, "moving a ticket must not enroll it")
+			assert.False(t, st.Kaban, "moving a ticket must not enroll it")
 			assert.Empty(t, st.ScheduledAt)
 			assert.Empty(t, st.RunningStatus)
 			assert.Equal(t, tc.to == "done", st.CompletedAt != nil)
@@ -380,7 +380,7 @@ func TestSecondaryClaim(t *testing.T) {
 				status = ""
 			}
 			path := filepath.Join(dir, "claim.md")
-			data := []byte("---\nid: claim\nkontora: true\npipeline: two-stage\npath: " + h.repoDir + "\ndeps: [missing-dep]\n" + status + tc.extra + "stage: step2\nattempt: 4\nscheduled_at: 2020-01-01T00:00:00Z\nstarted_at: 2020-01-01T00:00:00Z\nhistory:\n - {stage: step1, summary: imported}\ncustom: kept\n---\n# Claim me\n")
+			data := []byte("---\nid: claim\nkaban: true\npipeline: two-stage\npath: " + h.repoDir + "\ndeps: [missing-dep]\n" + status + tc.extra + "stage: step2\nattempt: 4\nscheduled_at: 2020-01-01T00:00:00Z\nstarted_at: 2020-01-01T00:00:00Z\nhistory:\n - {stage: step1, summary: imported}\ncustom: kept\n---\n# Claim me\n")
 			require.NoError(t, os.WriteFile(path, data, 0o644))
 			d := h.newDaemon(h.cfg)
 			stop, err := d.startSecondary(context.Background())
@@ -429,7 +429,7 @@ func TestSecondaryClaim(t *testing.T) {
 
 func TestBugHuntT1StrayTransferFileDoesNotBlockPrimaryBoard(t *testing.T) {
 	h := newHarness(t)
-	root := filepath.Join(h.tasksDir, ".kontora-transfers")
+	root := filepath.Join(h.tasksDir, ".kaban-transfers")
 	require.NoError(t, os.Mkdir(root, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".DS_Store"), []byte("metadata"), 0o600))
 	h.writeTicket("tst-start.md", h.taskMD("tst-start", "open", "one-stage"))
@@ -473,7 +473,7 @@ func TestBugHuntT3FailedClaimDoesNotRecoverUnrelatedTransfer(t *testing.T) {
 	require.NoError(t, os.Remove(otherDestination))
 
 	require.NoError(t, os.WriteFile(filepath.Join(claimSource, claim+".md"), []byte(h.taskMD(claim, "open", "one-stage")), 0o644))
-	capturePath := filepath.Join(claimSource, ".kontora-transfer-captures")
+	capturePath := filepath.Join(claimSource, ".kaban-transfer-captures")
 	require.NoError(t, os.WriteFile(capturePath, nil, 0o600))
 	d := h.newDaemon(h.cfg)
 	d.transferBlocked = blocked

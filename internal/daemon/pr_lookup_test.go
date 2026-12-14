@@ -12,7 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 const (
@@ -26,27 +26,27 @@ func stubPRLookupGH(t *testing.T) string {
 	dir := t.TempDir()
 	capture := filepath.Join(dir, "argv")
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "gh"), []byte(`#!/bin/sh
-printf '%s\n' "$@" > "$KONTORA_TEST_PR_ARGV"
+printf '%s\n' "$@" > "$KABAN_TEST_PR_ARGV"
 if [ "$GH_PROMPT_DISABLED" != 1 ]; then
   exit 1
 fi
-if [ "$KONTORA_TEST_PR_WAIT" = 1 ]; then
+if [ "$KABAN_TEST_PR_WAIT" = 1 ]; then
   exec /bin/sleep 5
 fi
-if [ -n "$KONTORA_TEST_PR_PROCEED" ]; then
-  while [ ! -f "$KONTORA_TEST_PR_PROCEED" ]; do /bin/sleep 0.02; done
+if [ -n "$KABAN_TEST_PR_PROCEED" ]; then
+  while [ ! -f "$KABAN_TEST_PR_PROCEED" ]; do /bin/sleep 0.02; done
 fi
-if [ -n "$KONTORA_TEST_PR_ERROR" ]; then
-  printf '%s\n' "$KONTORA_TEST_PR_ERROR" >&2
+if [ -n "$KABAN_TEST_PR_ERROR" ]; then
+  printf '%s\n' "$KABAN_TEST_PR_ERROR" >&2
   exit 1
 fi
-printf '%s\n' "$KONTORA_TEST_PR_RESPONSE"
+printf '%s\n' "$KABAN_TEST_PR_RESPONSE"
 `), 0o700))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("KONTORA_TEST_PR_ARGV", capture)
-	t.Setenv("KONTORA_TEST_PR_WAIT", "")
-	t.Setenv("KONTORA_TEST_PR_PROCEED", "")
-	t.Setenv("KONTORA_TEST_PR_ERROR", "")
+	t.Setenv("KABAN_TEST_PR_ARGV", capture)
+	t.Setenv("KABAN_TEST_PR_WAIT", "")
+	t.Setenv("KABAN_TEST_PR_PROCEED", "")
+	t.Setenv("KABAN_TEST_PR_ERROR", "")
 	return capture
 }
 
@@ -63,7 +63,7 @@ func setPRLookupRepoReply(t *testing.T, number int, state, headRepo, baseRepo, h
 		"base": map[string]any{"ref": baseRef, "repo": map[string]string{"full_name": baseRepo}},
 	})
 	require.NoError(t, err)
-	t.Setenv("KONTORA_TEST_PR_RESPONSE", string(response))
+	t.Setenv("KABAN_TEST_PR_RESPONSE", string(response))
 }
 
 func TestPRLookupCanonicalizesAndUsesConfiguredRepo(t *testing.T) {
@@ -136,7 +136,7 @@ func TestPRLookupClassifiesGitHubStatesAndSanitizesFailures(t *testing.T) {
 		t.Run(fmt.Sprintf("%s/%s/%s", tc.want, tc.headRef, tc.stderr), func(t *testing.T) {
 			setPRLookupReply(t, 42, tc.state, tc.headRepo, tc.headRef, "main", tc.sha, "PR title", tc.merged)
 			if tc.stderr != "" {
-				t.Setenv("KONTORA_TEST_PR_ERROR", tc.stderr+"\nprivate-token-xyz")
+				t.Setenv("KABAN_TEST_PR_ERROR", tc.stderr+"\nprivate-token-xyz")
 			}
 			result := lookupPullRequest(t.Context(), cfg, prTestURL)
 			require.Equal(t, tc.want, result.Status, result.Error)
@@ -147,7 +147,7 @@ func TestPRLookupClassifiesGitHubStatesAndSanitizesFailures(t *testing.T) {
 		})
 	}
 
-	t.Setenv("KONTORA_TEST_PR_WAIT", "1")
+	t.Setenv("KABAN_TEST_PR_WAIT", "1")
 	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
 	defer cancel()
 	start := time.Now()

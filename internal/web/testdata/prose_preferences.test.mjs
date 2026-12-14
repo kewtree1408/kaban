@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { kontoraAssistantMarkup } from '../ui/assistant_markup.js';
+import { kabanAssistantMarkup } from '../ui/assistant_markup.js';
 import { DETAIL_NOTES } from '../ui/detail_markup/notes.js';
-import { kontoraMarkdown } from '../ui/markdown.js';
-import { kontoraNotify } from '../ui/notify.js';
-import { kontoraRelations } from '../ui/relations.js';
-import { kontoraSources } from '../ui/sources.js';
+import { kabanMarkdown } from '../ui/markdown.js';
+import { kabanNotify } from '../ui/notify.js';
+import { kabanRelations } from '../ui/relations.js';
+import { kabanSources } from '../ui/sources.js';
 
 const response = data => ({ ok: true, json: async () => structuredClone(data) });
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 function preferences(fields) {
   const ticket = { id: 'kon-1234', status: 'open', body: 'current body', notes: ['current note'], ...fields };
-  return Object.assign({}, kontoraSources(), kontoraNotify(), {
+  return Object.assign({}, kabanSources(), kabanNotify(), {
     selectedTicket: structuredClone(ticket), tickets: [structuredClone(ticket)],
     _ticketDetailSeq: 1, _selectedTicketUpdateSeq: 0,
     configCache: { default_channels: ['ops'] },
@@ -132,7 +132,7 @@ function prose(t) {
   const counts = { parse: 0, sanitize: 0 };
   replaceGlobal('marked', { parse: text => { counts.parse++; return text; } });
   replaceGlobal('DOMPurify', { sanitize: text => { counts.sanitize++; return text; } });
-  const state = Object.assign({}, kontoraSources(), kontoraRelations(), kontoraMarkdown(), {
+  const state = Object.assign({}, kabanSources(), kabanRelations(), kabanMarkdown(), {
     tickets: [{ id: 'kon-1234', title: '[web] First title', status: 'open' }],
     selectedTicket: { id: 'kon-5678', branch: 'topic', deps: [] },
     ticketChanges: { base: 'main', remote: 'https://github.com/a/repo', commits: [{ sha: 'abc1234', subject: 'First subject' }], files: [{ path: 'src/app.js', added: 2, deleted: 1 }] },
@@ -227,7 +227,7 @@ test('context invalidation and separate elements reuse the text-keyed sanitizer 
 });
 
 test('recorded Assistant replies use shared prose styling in both shells without ticket-read', () => {
-  const { assistantTranscriptMarkup, assistantPageTranscriptMarkup } = kontoraAssistantMarkup();
+  const { assistantTranscriptMarkup, assistantPageTranscriptMarkup } = kabanAssistantMarkup();
   for (const transcript of [assistantTranscriptMarkup, assistantPageTranscriptMarkup]) {
     const classes = transcript.match(/<div class="([^"]+)" x-effect="setProse\(\$el, row\.event\.text\)"><\/div>/)?.[1].split(/\s+/) || [];
     assert.ok(classes.includes('ticket-prose'));

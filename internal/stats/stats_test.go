@@ -69,9 +69,9 @@ func TestCompute(t *testing.T) {
 		{
 			name: "35 day window excludes older tickets",
 			tickets: []Ticket{
-				{ID: "a", Status: "done", Project: "kontora", StartedAt: ago(4, 9), CompletedAt: ago(3, 9)},
-				{ID: "b", Status: "done", Project: "kontora", StartedAt: ago(41, 9), CompletedAt: ago(40, 9)},
-				{ID: "c", Status: "done", Project: "kontora", StartedAt: ago(121, 9), CompletedAt: ago(120, 9)},
+				{ID: "a", Status: "done", Project: "kaban", StartedAt: ago(4, 9), CompletedAt: ago(3, 9)},
+				{ID: "b", Status: "done", Project: "kaban", StartedAt: ago(41, 9), CompletedAt: ago(40, 9)},
+				{ID: "c", Status: "done", Project: "kaban", StartedAt: ago(121, 9), CompletedAt: ago(120, 9)},
 			},
 			opts: Options{Now: testNow, Days: 35},
 			check: func(t *testing.T, r Result) {
@@ -374,7 +374,7 @@ func TestCompute(t *testing.T) {
 		{
 			name: "project falls back to the path basename",
 			tickets: []Ticket{
-				{ID: "a", Status: "done", Project: "kontora", Path: "/repos/kontora", StartedAt: ago(4, 9), CompletedAt: ago(3, 9)},
+				{ID: "a", Status: "done", Project: "kaban", Path: "/repos/kaban", StartedAt: ago(4, 9), CompletedAt: ago(3, 9)},
 				{ID: "b", Status: "done", Path: "/elsewhere/acme-web", StartedAt: ago(4, 9), CompletedAt: ago(3, 9)},
 				{ID: "c", Status: "done", Path: "/elsewhere/acme-web", StartedAt: ago(4, 9), CompletedAt: ago(3, 9)},
 			},
@@ -383,14 +383,14 @@ func TestCompute(t *testing.T) {
 				require.Len(t, r.Projects, 2)
 				require.Equal(t, "acme-web", r.Projects[0].Name)
 				require.Equal(t, 2, r.Projects[0].Done)
-				require.Equal(t, "kontora", r.Projects[1].Name)
+				require.Equal(t, "kaban", r.Projects[1].Name)
 				require.Equal(t, (24 * time.Hour).Milliseconds(), r.Projects[1].MedianCycleMS)
 			},
 		},
 		{
 			name: "project filter matches the resolved name",
 			tickets: []Ticket{
-				{ID: "a", Status: "done", Project: "kontora", StartedAt: ago(4, 9), CompletedAt: ago(3, 9)},
+				{ID: "a", Status: "done", Project: "kaban", StartedAt: ago(4, 9), CompletedAt: ago(3, 9)},
 				{ID: "b", Status: "done", Path: "/elsewhere/acme-web", StartedAt: ago(4, 9), CompletedAt: ago(3, 9)},
 			},
 			opts: Options{Now: testNow, Days: 35, Project: "acme-web"},
@@ -414,7 +414,7 @@ func TestCompute(t *testing.T) {
 		{
 			name: "an unknown filter value matches nothing",
 			tickets: []Ticket{
-				{ID: "a", Status: "done", Project: "kontora", StartedAt: ago(4, 9), CompletedAt: ago(3, 9)},
+				{ID: "a", Status: "done", Project: "kaban", StartedAt: ago(4, 9), CompletedAt: ago(3, 9)},
 			},
 			opts: Options{Now: testNow, Days: 35, Project: "gone"},
 			check: func(t *testing.T, r Result) {

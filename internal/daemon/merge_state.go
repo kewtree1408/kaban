@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 const mergeStateInterval = 30 * time.Second

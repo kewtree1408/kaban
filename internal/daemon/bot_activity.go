@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/assistant"
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/bot"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/assistant"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/bot"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func (d *Daemon) ListBots() ([]web.BotListRow, error) {

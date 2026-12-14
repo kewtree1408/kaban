@@ -19,14 +19,14 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/hook"
-	"github.com/worksonmyai/kontora/internal/metrics"
-	"github.com/worksonmyai/kontora/internal/pipeline"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/prompt"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/hook"
+	"github.com/kewtree1408/kaban/internal/metrics"
+	"github.com/kewtree1408/kaban/internal/pipeline"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/prompt"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 var (
@@ -506,13 +506,13 @@ func graphResultInstructions(inv session.Invocation) string {
 	text := "\n\n## Workflow result\n"
 	if inv.ExitCodeCompletion {
 		text += "If you publish no result, a normal runner exit with status 0 can complete this node. End normally only when the assigned work is done.\n"
-		text += "Use kontora_result or kontora result to publish an explicit result, including when you are blocked.\n"
+		text += "Use kaban_result or kaban result to publish an explicit result, including when you are blocked.\n"
 	} else {
-		text += fmt.Sprintf("Publish an invocation-bound version %d result with kontora_result or kontora result before ending.\n", inv.Version)
+		text += fmt.Sprintf("Publish an invocation-bound version %d result with kaban_result or kaban result before ending.\n", inv.Version)
 	}
 	text += "Use complete only when this node's assigned work is done. A blocked result requires next_step. Workflow participation grants no Git or publication permissions.\n"
 	if inv.Version == session.WaitResultVersion {
-		text += "Use kontora wait or kontora_wait to suspend until a timer or condition is ready. Include continuation instructions. Publication is not confirmation that suspension committed.\n"
+		text += "Use kaban wait or kaban_wait to suspend until a timer or condition is ready. Include continuation instructions. Publication is not confirmation that suspension committed.\n"
 	}
 	if len(inv.Verdicts) != 0 {
 		verdicts, _ := json.Marshal(inv.Verdicts)

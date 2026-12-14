@@ -1,12 +1,12 @@
-# Kontora setup brief
+# Kaban setup brief
 
-You are a coding agent configuring Kontora for the user on this machine.
+You are a coding agent configuring Kaban for the user on this machine.
 
-Kontora is an agent orchestration daemon. It watches a directory of markdown
+Kaban is an agent orchestration daemon. It watches a directory of markdown
 tickets, creates a git worktree and a tmux window per ticket, and runs coding
 agent CLIs through pipeline stages.
 
-The installed `kontora` binary printed this brief, so it describes the config
+The installed `kaban` binary printed this brief, so it describes the config
 schema that binary accepts. Do not follow a schema you remember from elsewhere.
 
 ## Current state
@@ -20,7 +20,7 @@ schema that binary accepts. Do not follow a schema you remember from elsewhere.
 There is no file at that path. You will create one.
 [[- end ]]
 [[- if .Invalid ]]
-The file at that path does not load. Kontora reported:
+The file at that path does not load. Kaban reported:
 
     [[ .ValidationError ]]
 
@@ -41,7 +41,7 @@ file nothing reads.
 
 ## Rules for this task
 
-1. Read the raw config file at the path above. Do not use `kontora config` as
+1. Read the raw config file at the path above. Do not use `kaban config` as
    the source you write back: it prints the effective config, which includes
    built-in defaults such as the `rework` stage. Writing that output to disk
    turns defaults into user settings.
@@ -51,9 +51,9 @@ file nothing reads.
    write, and where automation stops for human review. Get an explicit yes.
 4. Write the file only after the user agrees and after validation passes.
 
-An ordinary `kontora new` defaults to `todo`. With `auto_pick_up: true` (the default),
+An ordinary `kaban new` defaults to `todo`. With `auto_pick_up: true` (the default),
 a running daemon can start it immediately.
-Use `new --status open` for a draft, then an explicit `kontora run` after review.
+Use `new --status open` for a draft, then an explicit `kaban run` after review.
 
 ## Interview
 
@@ -73,21 +73,21 @@ it and the user does not want it changed.
   Both project fields must name configured pipelines. Neither accepts `none`.
 - Should a pipeline run a test command, send work back when a review asks for
   changes, or wait for CI or an approval? Each of those needs a graph. Read
-  `kontora skills show pipelines 'Legacy pipelines and graphs'` before you
+  `kaban skills show pipelines 'Legacy pipelines and graphs'` before you
   choose.
-- What git branch prefix should Kontora use for work branches?
+- What git branch prefix should Kaban use for work branches?
 - How many agents may run at once?
 - Where must automation stop and wait for a human?
 - May a stage commit? May a stage push or open a pull request?
 - Should Kotik observe ticket attention? It is off by default and shares one
   inbox and read state across devices. Model explanations run only when requested.
 
-Kontora resolves `binary` as an executable and passes `args` literally.
+Kaban resolves `binary` as an executable and passes `args` literally.
 It does not use shell functions or aliases, or read your interactive shell configuration.
 A wrapper must be configured explicitly in `binary` and `args`.
 
 Use this example only if the user already has `nono` and a configured profile.
-Replace `<existing-profile>` with that profile's actual name. Kontora does not install or create profiles.
+Replace `<existing-profile>` with that profile's actual name. Kaban does not install or create profiles.
 
 ```yaml
 agents:
@@ -96,13 +96,13 @@ agents:
     args: ["run", "--profile", "<existing-profile>", "--", "claude", "--dangerously-skip-permissions"]
 ```
 
-Kontora reads the real agent through the `--` separator for `nono` and `op`, so
+Kaban reads the real agent through the `--` separator for `nono` and `op`, so
 resume support still works behind those two wrappers.
 
 For OpenCode ticket stages, use `binary: opencode` and `args: ["run", "--"]`.
 Put OpenCode options before `--`. Use `failure_patterns: []` for new OpenCode
 entries so a provider error that OpenCode retries does not pause the ticket.
-Kontora uses the process exit code and keeps the raw log.
+Kaban uses the process exit code and keeps the raw log.
 
 ## Config shape
 
@@ -117,13 +117,13 @@ Top-level keys: `tickets_dir`, `secondary_tickets_dirs`, `logs_dir`, `worktrees_
 `summary_prompt` sets plain-text instructions for the background final outcome
 pass. Graph pipelines can override it. Use `final_outcome: true` on a terminal
 legacy step or eligible graph agent node to use the run's own summary instead.
-See `kontora skills show pipelines` for the routing rules.
+See `kaban skills show pipelines` for the routing rules.
 
 Plugins add notification channel types such as `slack/message` and graph wait
 modes such as `github/checks`. Leave them disabled unless the user asks for them.
 Enable a bundled script with an entry such as `plugins: {slack: {}}`. Set `path`
 for a local Lua script; relative paths start at `plugins_dir`. Keep credentials
-out of `with`. Use `kontora skills show plugins` for setup, local testing, and
+out of `with`. Use `kaban skills show plugins` for setup, local testing, and
 script examples. Plugins run inside the daemon with its permissions. Do not
 run plugin callbacks from a config you do not trust.
 
@@ -133,10 +133,10 @@ to label the folder's tickets on the board. A name must be non-blank and contain
 no newline.
 
 ```yaml
-tickets_dir: ~/.kontora/tickets
-logs_dir: ~/.kontora/logs
-worktrees_dir: ~/.kontora/worktrees
-branch_prefix: kontora
+tickets_dir: ~/.kaban/tickets
+logs_dir: ~/.kaban/logs
+worktrees_dir: ~/.kaban/worktrees
+branch_prefix: kaban
 max_concurrent_agents: 3
 default_agent: claude
 default_pipeline: default
@@ -158,7 +158,7 @@ stages:
 
       Do NOT commit or push. Only implement the code and run tests.
     timeout: 60m
-    # Optional `model:`. Kontora passes it to the agent as `--model`, replacing
+    # Optional `model:`. Kaban passes it to the agent as `--model`, replacing
     # any `--model` in the agent's args. It is one pattern for every agent
     # (model: haiku), or a map from agent name or agent kind to a pattern
     # (model: {claude: haiku, pi: anthropic/claude-haiku-4-5}).
@@ -182,7 +182,7 @@ projects:
 Without `prefix`, a ticket ID takes the first alphanumeric of each `-` or `_`
 separated segment of the directory name (`customer-portal-app` gives `cpa`),
 falling back to the name's first 3 alphanumerics when that gives fewer than two
-(`kontora` gives `kon`). Set `prefix` only to override that.
+(`kaban` gives `kon`). Set `prefix` only to override that.
 
 A stage prompt is a Go `text/template` string. Available expressions:
 `{{ .Ticket.ID }}`, `{{ .Ticket.Title }}`, `{{ .Ticket.Description }}`,
@@ -217,10 +217,10 @@ activation. Missing or ordinary-ticket parents do not qualify. Initialization re
 actual membership before filling a blank pipeline. Project matching remains lexical;
 linked worktrees and symlinks do not gain a match.
 
-Kontora stores defaults at creation or initialization. Config changes, reparenting,
+Kaban stores defaults at creation or initialization. Config changes, reparenting,
 and path edits do not replace stored pipelines. Epic activation, Run, and Retry
 require `epic_child_pipeline` and apply it to `open` or `todo` children with no
-recorded run activity or pending annotation. Kontora resets initialized children to
+recorded run activity or pending annotation. Kaban resets initialized children to
 the pipeline entry stage and clears the stage on uninitialized children. Other
 children keep their pipelines. Local Move and Plannotator rework do not retarget
 children. Raw uploads and daemon startup do not apply defaults. `none` stores a
@@ -272,7 +272,7 @@ and ticket-directory paths.
 Briefings, investigations and follow-ups require explicit user requests and
 `assistant.agent`, naming an existing `claude` or `pi` agent. No model runs on
 startup, polling, reload or browser reconnection. Each request accepts at most
-five selected tickets and 32 KiB of server-built evidence. Kontora saves the
+five selected tickets and 32 KiB of server-built evidence. Kaban saves the
 evidence before starting the model. Capture metadata and omissions remain
 available when reopening chats. Changed sources mark explanations outdated;
 they do not rewrite historical answers or current attention.
@@ -280,12 +280,12 @@ they do not rewrite historical answers or current attention.
 Companion chats deny all tools and autonomy escalation. They cannot run
 commands, inspect arbitrary files, mutate tickets, answer agents, execute
 approvals or send outbound messages. `assistant.autonomy` and `assistant.prompt`
-do not override companion restrictions. Kontora uses runtime hooks with a
+do not override companion restrictions. Kaban uses runtime hooks with a
 trusted configured agent; this is not an OS sandbox against malicious binaries
 or installed extensions. Existing notifications remain independent.
 
 If storage is corrupt, unsupported or unavailable, the companion reports
-degraded health and preserves the file. Kontora refuses read-state updates it
+degraded health and preserves the file. Kaban refuses read-state updates it
 cannot save, while task execution and notifications continue. Polling can miss
 short-lived transitions, and offline events are not a complete history.
 A disappeared question is not proof that someone answered it.
@@ -301,20 +301,20 @@ Offer these. Create only the ones the user picks. Do not write all of them.
    explicitly, in that session, for that repository.
 5. Plan only, when the user asks for a plan before any code.
 
-Use `kontora setup --recipe implement-review` or `kontora setup --recipe plan-only`
+Use `kaban setup --recipe implement-review` or `kaban setup --recipe plan-only`
 for the editable starter YAML. Each command prints a fragment and writes nothing.
 Replace `YOUR_AGENT` with a configured agent name in each step. Create `stages:`
 or `pipelines:` if absent. Otherwise, copy only the recipe entries under each key.
 Keep existing entries and rename any colliding recipe entry. Update recipe steps
 that refer to a renamed stage. Select a renamed pipeline by its new name. Keep one
-YAML document. Do not use `kontora config` as the editable source. Validate the merged
-config with `kontora doctor`. Keep `plan-only` a per-ticket choice.
+YAML document. Do not use `kaban config` as the editable source. Validate the merged
+config with `kaban doctor`. Keep `plan-only` a per-ticket choice.
 
 The default boundary is `human_review`. A pipeline that ends in `done` gives the
 user no place to look at the result before the ticket closes. `human_review` is
 not approval and can release dependent tickets. Check the ticket note for the plan
 or review findings. Use the worktree for uncommitted changes: the Changes tab and
-`kontora changes` show only committed changes.
+`kaban changes` show only committed changes.
 
 ## Validation rules
 
@@ -338,8 +338,8 @@ The config fails to load when any of these does not hold:
 - The last step of a legacy pipeline does not use `on_success: next`.
 - A stage appears at most once in the same legacy pipeline.
 - A `version: 2` graph pipeline follows the rules in
-  `kontora skills show pipelines 'Workflow graphs'`.
-  `kontora workflow-simulate --config FILE --pipeline NAME --preflight` checks
+  `kaban skills show pipelines 'Workflow graphs'`.
+  `kaban workflow-simulate --config FILE --pipeline NAME --preflight` checks
   one graph.
 - Every project has a `path`, and no two projects normalize to the same
   directory.
@@ -361,7 +361,7 @@ The config fails to load when any of these does not hold:
   map key is a configured agent name or an agent kind (`claude`, `pi`). A list
   does not parse.
 - No pipeline step runs a stage that resolves a model on an agent that is
-  neither `claude` nor `pi`. Those two are the only CLIs Kontora passes
+  neither `claude` nor `pi`. Those two are the only CLIs Kaban passes
   `--model` to.
 - Every `hooks` key, at the top level and inside a project, is one of
   `worktree_created`, `stage_start`, `stage_end`, `ticket_created`,
@@ -375,9 +375,9 @@ invent will not be ignored. Keep the settings the user already has, and do not
 drop a block you do not recognize without asking.
 
 Do not put secrets in the config. For the web token, tell the user to pass
-`KONTORA_WEB_TOKEN` to `kontora start` instead of writing `web.token`. Local
-commands that need the daemon, such as `kontora run`, then read the same value
-from `KONTORA_TOKEN`.
+`KABAN_WEB_TOKEN` to `kaban start` instead of writing `web.token`. Local
+commands that need the daemon, such as `kaban run`, then read the same value
+from `KABAN_TOKEN`.
 
 ## Apply procedure
 
@@ -390,7 +390,7 @@ from `KONTORA_TOKEN`.
    `[[ .ConfigDir ]]/config.candidate.yaml`.
 3. Validate it:
 
-       kontora doctor --config [[ .ConfigDir ]]/config.candidate.yaml
+       kaban doctor --config [[ .ConfigDir ]]/config.candidate.yaml
 
    `doctor` fails when the config does not parse or validate, when `git` or
    `tmux` is missing, and when an agent binary cannot be resolved. It resolves
@@ -402,7 +402,7 @@ from `KONTORA_TOKEN`.
    Fix failures and read warnings even when `doctor` exits zero. A missing
    tickets or logs directory can be normal before first use. A running daemon
    can occupy the web port. Missing notification credentials require attention.
-   If a plugin reload failed, inspect `kontora plugin list`. The daemon may
+   If a plugin reload failed, inspect `kaban plugin list`. The daemon may
    still be using the previous script even if the draft config is valid.
 4. Back up the current file when one exists.
 [[ if .SymlinkTarget -]]
@@ -414,7 +414,7 @@ from `KONTORA_TOKEN`.
 6. Delete the candidate file.
 7. Validate the live path:
 
-       kontora doctor --config [[ .ConfigPath ]]
+       kaban doctor --config [[ .ConfigPath ]]
 
 `doctor` does not parse stage prompt templates. A broken `{{` in a prompt is
 found when that stage starts, not before. Read every prompt you write.
@@ -460,14 +460,14 @@ Replace the example repository path with the user's actual path.
 
 If no daemon is running, start it in one terminal. It runs until Ctrl-C:
 
-    kontora start --config [[ .ConfigPath ]]
+    kaban start --config [[ .ConfigPath ]]
 
 In another terminal, create a draft:
 
-    kontora new --config [[ .ConfigPath ]] --status open --path ~/projects/myrepo "Add a health check endpoint"
+    kaban new --config [[ .ConfigPath ]] --status open --path ~/projects/myrepo "Add a health check endpoint"
 
 Review the ticket before starting work. Replace `TICKET_ID` with the ID printed by `new`:
 
-    kontora run --config [[ .ConfigPath ]] TICKET_ID
+    kaban run --config [[ .ConfigPath ]] TICKET_ID
 
 The daemon watches the config file, so a later edit reloads on its own.

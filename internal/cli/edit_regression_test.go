@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	controlstore "github.com/kewtree1408/kaban/internal/orchestrator/store"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/require"
-	controlstore "github.com/worksonmyai/kontora/internal/orchestrator/store"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestEditReleasesMutationLockDuringHumanInteraction(t *testing.T) {

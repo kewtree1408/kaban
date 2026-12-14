@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 func TestStageChangesRejectInvalidState(t *testing.T) {
@@ -20,15 +20,15 @@ func TestStageChangesRejectInvalidState(t *testing.T) {
 			{"inherited active", "status: awaiting_data\n<<: {running_status: awaiting_data}\n"},
 			{"archived", "status: archived\n"},
 			{"epic", "status: paused\nkind: epic\n"},
-			{"uninitialized", "status: paused\nkontora: false\n"},
-			{"uninitialized running", "status: in_progress\nkontora: false\n"},
+			{"uninitialized", "status: paused\nkaban: false\n"},
+			{"uninitialized running", "status: in_progress\nkaban: false\n"},
 		} {
 			if operation == "set-stage" && tc.name == "uninitialized" {
 				continue
 			}
 			t.Run(operation+"/"+tc.name, func(t *testing.T) {
 				repo := newMemRepo()
-				initialized := "kontora: true\n"
+				initialized := "kaban: true\n"
 				if tc.name == "uninitialized" || tc.name == "uninitialized running" {
 					initialized = ""
 				}
@@ -60,7 +60,7 @@ func TestStageChangesValidateFreshStateInsideTransaction(t *testing.T) {
 	for _, operation := range []string{"skip", "set-stage"} {
 		t.Run(operation, func(t *testing.T) {
 			repo := newMemRepo()
-			repo.add("tst-001", "---\nid: tst-001\nkontora: true\nstatus: paused\npipeline: default\nstage: code\n---\n")
+			repo.add("tst-001", "---\nid: tst-001\nkaban: true\nstatus: paused\npipeline: default\nstage: code\n---\n")
 			repo.beforeMutation = func() {
 				require.NoError(t, repo.tickets["tst-001"].Ticket.SetField("status", "in_progress"))
 			}
@@ -92,7 +92,7 @@ func TestSetStagePreservesStoppedState(t *testing.T) {
 		t.Run(fmt.Sprintf("%s/managed=%t", tc.status, tc.managed), func(t *testing.T) {
 			status := tc.status
 			repo := newMemRepo()
-			repo.add("tst-001", fmt.Sprintf("---\nid: tst-001\nkontora: %t\nstatus: %s\npipeline: default\nstage: code\nattempt: 3\nlast_error: keep me\nsummary: keep summary\n---\n# Body\n", tc.managed, status))
+			repo.add("tst-001", fmt.Sprintf("---\nid: tst-001\nkaban: %t\nstatus: %s\npipeline: default\nstage: code\nattempt: 3\nlast_error: keep me\nsummary: keep summary\n---\n# Body\n", tc.managed, status))
 			rt := &spyRuntime{}
 			svc := New(Static(testCfg()), repo, rt)
 			result, err := svc.SetStage("tst", "review")
@@ -100,7 +100,7 @@ func TestSetStagePreservesStoppedState(t *testing.T) {
 			assert.Equal(t, status, result.Status)
 			stored := repo.tickets["tst-001"].Ticket
 			assert.Equal(t, "review", stored.Stage)
-			assert.Equal(t, tc.managed, stored.Kontora)
+			assert.Equal(t, tc.managed, stored.Kaban)
 			assert.Equal(t, ticket.Status(status), stored.Status)
 			assert.Equal(t, 3, stored.Attempt)
 			assert.Equal(t, "keep me", stored.LastError)
@@ -118,7 +118,7 @@ func TestSetStageRejectsUnknownStageAndPipeline(t *testing.T) {
 	} {
 		t.Run(tc.pipeline+"/"+tc.stage, func(t *testing.T) {
 			repo := newMemRepo()
-			repo.add("tst-001", fmt.Sprintf("---\nid: tst-001\nkontora: true\nstatus: paused\npipeline: %s\nstage: code\n---\n", tc.pipeline))
+			repo.add("tst-001", fmt.Sprintf("---\nid: tst-001\nkaban: true\nstatus: paused\npipeline: %s\nstage: code\n---\n", tc.pipeline))
 			rt := &spyRuntime{}
 			_, err := New(Static(testCfg()), repo, rt).SetStage("tst-001", tc.stage)
 			require.ErrorIs(t, err, ErrInvalidState)

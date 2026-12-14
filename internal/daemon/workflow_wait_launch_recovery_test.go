@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/tmux"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func saveWorkflowTestStoppedLaunch(t *testing.T, d *Daemon, r launchjournal.Record) {

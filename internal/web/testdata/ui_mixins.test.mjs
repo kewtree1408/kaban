@@ -16,7 +16,7 @@ globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
 Object.defineProperty(globalThis, "navigator", { value: { platform: "" }, configurable: true });
 globalThis.document = { documentElement: { dataset: { themePreference: 'system', theme: 'dark' } } };
 
-// Every kontora* factory the tree exports, found by importing each module
+// Every kaban* factory the tree exports, found by importing each module
 // rather than by reading index.js. A module that index.js forgot to merge is
 // then still checked, and reformatting the import list changes nothing here.
 // The walk is recursive because the bundler resolves ./sub/mod.js too.
@@ -28,7 +28,7 @@ async function mixins() {
   for (const file of files) {
     const mod = await import(path.join(uiDir, file));
     for (const [name, value] of Object.entries(mod)) {
-      if (name.startsWith("kontora") && typeof value === "function") out.push([name, value]);
+      if (name.startsWith("kaban") && typeof value === "function") out.push([name, value]);
     }
   }
   return out.sort();
@@ -53,8 +53,8 @@ test("no two mixins define the same key", async () => {
 });
 
 test("automation mixin owns prefixed state and the full route/action contract", async () => {
-  const { kontoraAutomations } = await import(path.join(uiDir, "automations.js"));
-  const state = kontoraAutomations();
+  const { kabanAutomations } = await import(path.join(uiDir, "automations.js"));
+  const state = kabanAutomations();
   assert.deepEqual(Object.keys(state).filter(key => !key.startsWith("automations")), []);
   for (const name of ["Open", "Refresh", "Select", "New", "Edit", "Back", "ApplyRoute", "Dirty", "ConfirmReplace", "Reload",
     "SaveDraft", "Run", "Stop", "Toggle", "OpenDelete", "CloseDelete", "Delete", "SchedulePreview", "LoadHistory", "OpenRun", "StepRun", "RawURL", "OutputSubject", "Dispose"]) {
@@ -66,14 +66,14 @@ test("automation mixin owns prefixed state and the full route/action contract", 
   assert.equal(state.automationsDraft.overlap, "skip");
   assert.equal(state.automationsDraft.enabled, true);
   assert.equal(state.automationsDraft.unattended, false);
-  const other = kontoraAutomations();
+  const other = kabanAutomations();
   state.automationsDraft.name = "Unsaved"; state.automationsRunReceipts.example = "request-1";
   assert.equal(other.automationsDraft.name, ""); assert.deepEqual(other.automationsRunReceipts, {});
 });
 
 test("automation markup bindings resolve against the merged component", async () => {
   await import(entry);
-  const merged = globalThis.kontora();
+  const merged = globalThis.kaban();
   const html = fs.readFileSync(path.join(dirname, "../static/index.html"), "utf8");
   const names = new Set();
   for (const [, attribute, expression] of html.matchAll(/(x-[\w.:-]+|@[\w.:-]+|:[\w.:-]+)="([^"]*)"/g)) {
@@ -85,8 +85,8 @@ test("automation markup bindings resolve against the merged component", async ()
 });
 
 test("companion mixin owns only uniquely prefixed companion keys", async () => {
-  const { kontoraCompanion } = await import(path.join(uiDir, "companion.js"));
-  const keys = Object.keys(kontoraCompanion());
+  const { kabanCompanion } = await import(path.join(uiDir, "companion.js"));
+  const keys = Object.keys(kabanCompanion());
   assert.ok(keys.length > 20);
   assert.deepEqual(keys.filter(key => !/^_?companion/.test(key)), []);
 });
@@ -96,7 +96,7 @@ test("companion mixin owns only uniquely prefixed companion keys", async () => {
 // view. Named here so the build catches it instead.
 test("every page-context hook the assistant names exists", async () => {
   await import(entry);
-  const merged = globalThis.kontora();
+  const merged = globalThis.kaban();
 
   assert.ok(Array.isArray(merged._assistantContextHooks));
   assert.ok(merged._assistantContextHooks.length > 0);
@@ -119,7 +119,7 @@ test("settings markup methods belong to the merged component", async () => {
 for (const [selected, expected] of [[{ id: 'a' }, 'retry'], [{ id: 'b' }, null], [{ id: 'a', source: 'secondary' }, null], [null, null]]) {
   test(`lifecycle feedback follows the selected identity: ${JSON.stringify(selected)}`, async () => {
     await import(entry);
-    const merged = globalThis.kontora();
+    const merged = globalThis.kaban();
     merged.lifecyclePending = { a: 'retry' };
     merged.selectedTicket = selected;
     assert.equal(merged.actionLoading, expected);
@@ -128,7 +128,7 @@ for (const [selected, expected] of [[{ id: 'a' }, 'retry'], [{ id: 'b' }, null],
 
 test("index.js merges every mixin the tree exports", async () => {
   await import(entry);
-  const merged = globalThis.kontora();
+  const merged = globalThis.kaban();
 
   const missing = [];
   for (const [name, factory] of await mixins()) {

@@ -179,7 +179,7 @@ function ownCardMenuPlacement(card, btn, menu) {
 
 // The board: card markup, the keyed column reconcile that patches only what
 // changed, drag and drop, and the global key bindings.
-export function kontoraBoard() {
+export function kabanBoard() {
   let openMenu = null;
   let removeGlobalEvents = null;
   let removeBoardEvents = null;
@@ -324,7 +324,7 @@ export function kontoraBoard() {
       var epic = secondary ? null : this.epicCardInfo(ticket);
       if (epic && epic.id === epicHoverTrigger?.dataset.epicId) cls.push('is-epic-match');
       if (selected) cls.push('is-selected');
-      if (!ticket.kontora) cls.push('border-dashed');
+      if (!ticket.kaban) cls.push('border-dashed');
       if (ticket.status === 'cancelled') cls.push('opacity-60');
       else if (col.key === 'open' && ticket.scheduled_at) cls.push('kt-card-scheduled');
       if (running) cls.push('card-state-running');
@@ -385,14 +385,14 @@ export function kontoraBoard() {
           + '</span>'
         : '';
 
-      var notKontoraBadge = (!ticket.kontora && ticket.status !== 'open')
-        ? '<span class="px-1.5 py-px rounded-full border border-warn/20 bg-warn/10 text-warn text-[10px] font-mono shrink-0">not a kontora ticket</span>'
+      var notKabanBadge = (!ticket.kaban && ticket.status !== 'open')
+        ? '<span class="px-1.5 py-px rounded-full border border-warn/20 bg-warn/10 text-warn text-[10px] font-mono shrink-0">not a kaban ticket</span>'
         : '';
 
       var retry = (ticket.attempt > 0 && ticket.status !== 'done' && ticket.status !== 'cancelled')
         ? '<span class="px-1.5 py-px rounded text-[10px] bg-err/15 text-err">' + esc('retry ' + ticket.attempt) + '</span>'
         : '';
-      var chips = sourceChip + ownerChip + notKontoraBadge + scheduled + waiting + retry;
+      var chips = sourceChip + ownerChip + notKabanBadge + scheduled + waiting + retry;
       var mergeLabel = '';
       if (col.key === 'done' && ticket.branch && ticket.merge_target) {
         if (ticket.merge_state === 'unmerged') {
@@ -537,7 +537,7 @@ export function kontoraBoard() {
       return [col.key, ticket.id, ticket.source, sourcePath, machine, source?.instance_color, this.remoteRunOwner(ticket), ticket.can_control, ticket.can_claim,
               secondary && this.sourceAvailable(ticket), ticket._boardStale, ticket.move_statuses?.join(','), ticket.title, ticket.status, ticket.execution_active, ticket.stage,
               ticket.pipeline, ticket.path, ticket.agent, ticket.attempt,
-              ticket.kontora ? 1 : 0, ticket.started_at, ticket.created_at,
+              ticket.kaban ? 1 : 0, ticket.started_at, ticket.created_at,
               ticket.waiting_for_input ? 1 : 0, ticket.waiting_since,
               ticket.waiting_tool, ticket.waiting_question,
               ticket.scheduled_at,
@@ -566,7 +566,7 @@ export function kontoraBoard() {
     },
 
     // Markup for one card's action menu, built only while that menu is open:
-    // Setup (non-kontora) + actions + destinations. data-act carries the
+    // Setup (non-kaban) + actions + destinations. data-act carries the
     // endpoint ("init" for the init modal); data-status carries the target
     // status for move actions. The delegated handler matches .card-menu-item at
     // click time, so it needs no rebinding.
@@ -580,7 +580,7 @@ export function kontoraBoard() {
       var items = '';
       var supervisor = this.epicIsAgent(ticket);
       if (canControl && supervisor) items += item('epic-overview', 'Epic overview');
-      if (canControl && !ticket.kontora) items += item('init', 'Set up and run…', '', true);
+      if (canControl && !ticket.kaban) items += item('init', 'Set up and run…', '', true);
       var moves = this.ticketMoves(ticket);
       moves.filter(mv => mv.kind !== 'move').forEach((mv) => {
         var label = mv.label;
@@ -1365,7 +1365,7 @@ export function kontoraBoard() {
         board[col.key] = [];
         col.statuses.forEach(s => { colOf[s] = col.key; });
       });
-      // Global kontora tallies for the favicon/running pill, computed ignoring
+      // Global kaban tallies for the favicon/running pill, computed ignoring
       // the search filter so they reflect all tickets.
       // needsInput is camelCase on purpose: the loop below writes any key a
       // ticket's status names, and "waiting" is a legal status.
@@ -1386,12 +1386,12 @@ export function kontoraBoard() {
           epics.push(t);
           if (!this.epicIsAgent(t)) continue;
         }
-        if (!this.isSecondary(t) && t.kontora) {
+        if (!this.isSecondary(t) && t.kaban) {
           if (this.executionActive(t)) counts.in_progress++;
           else if (t.status !== 'in_progress' && counts[t.status] !== undefined) counts[t.status]++;
         }
-        if (!this.isSecondary(t) && t.kontora && t.waiting_for_input) counts.needsInput++;
-        if (!this.isSecondary(t) && t.kontora && this.executionActive(t) && t.agent) {
+        if (!this.isSecondary(t) && t.kaban && t.waiting_for_input) counts.needsInput++;
+        if (!this.isSecondary(t) && t.kaban && this.executionActive(t) && t.agent) {
           running[t.agent] = (running[t.agent] || 0) + 1;
         }
         var needsInput = this.needsLiveInput(t);

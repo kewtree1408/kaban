@@ -12,11 +12,11 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/plugin/bundled"
-	"github.com/worksonmyai/kontora/internal/plugin/catalog"
-	"github.com/worksonmyai/kontora/internal/plugin/lua"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/plugin/bundled"
+	"github.com/kewtree1408/kaban/internal/plugin/catalog"
+	"github.com/kewtree1408/kaban/internal/plugin/lua"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 )
 
 func Load(path string) (*config.Config, error) {

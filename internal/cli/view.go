@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // historyStage labels a history row with its stage, marking a run that rewrote
@@ -123,7 +123,7 @@ func ViewJSON(cfg *config.Config, taskID string, w io.Writer) error {
 
 // ViewBody prints the ticket's stored markdown body and nothing else: no
 // metadata, no styling, and no relation sections. It is the counterpart of
-// `kontora update --body-file`, so a caller can read a body out, edit it, and
+// `kaban update --body-file`, so a caller can read a body out, edit it, and
 // write it back without the round trip changing anything.
 func ViewBody(cfg *config.Config, taskID string, w io.Writer) error {
 	t, err := readTicketByID(cfg, taskID)

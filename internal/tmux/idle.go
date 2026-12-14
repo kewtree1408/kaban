@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/process"
+	"github.com/kewtree1408/kaban/internal/process"
 )
 
 // IdleAction is what the daemon wants done when an interactive agent goes idle.
@@ -90,7 +90,7 @@ func (w identityTmux) WaitFor(ctx context.Context, channel string) error {
 	// Address the launch's socket and check its server ID inside tmux before
 	// arming the wait. The socket alone can point at a replacement server.
 	guard := fmt.Sprintf("#{&&:#{==:#{pid},%d},#{==:#{start_time},%d}}", w.id.ServerPID, w.id.ServerStartedAt)
-	out, err := w.id.command(ctx, "if-shell", "-F", guard, "wait-for "+shellQuote(channel), "display-message -p kontora-server-identity-changed").CombinedOutput()
+	out, err := w.id.command(ctx, "if-shell", "-F", guard, "wait-for "+shellQuote(channel), "display-message -p kaban-server-identity-changed").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s: %w", strings.TrimSpace(string(out)), err)
 	}

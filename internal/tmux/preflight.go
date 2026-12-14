@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/process"
+	"github.com/kewtree1408/kaban/internal/process"
 )
 
 // EnsureWindowAbsent refuses duplicate names and kills a single match by ID.

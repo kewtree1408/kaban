@@ -3,7 +3,7 @@ import { defineConfig } from 'playwright/test';
 import { candidateDir } from './visual_setup.mjs';
 
 const fromHere = path => fileURLToPath(new URL(path, import.meta.url));
-const update = process.env.KONTORA_VISUAL_MODE === 'update';
+const update = process.env.KABAN_VISUAL_MODE === 'update';
 
 export default defineConfig({
   globalSetup: fromHere('./visual_setup.mjs'),

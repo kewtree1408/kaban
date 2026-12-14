@@ -9,8 +9,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 func poolUsed(d *Daemon, pool *slotPool) int {
@@ -204,7 +204,7 @@ func TestDequeueAutoPickup(t *testing.T) {
 		t.Run(fmt.Sprintf("explicit=%t", explicit), func(t *testing.T) {
 			h := newHarness(t)
 			d := h.newDaemon(h.cfg)
-			task := &ticket.Ticket{ID: "pickup-toggle", Kontora: true, Status: ticket.StatusTodo}
+			task := &ticket.Ticket{ID: "pickup-toggle", Kaban: true, Status: ticket.StatusTodo}
 			d.mu.Lock()
 			defer d.mu.Unlock()
 			d.tickets[task.ID] = &ticketState{ticket: task}

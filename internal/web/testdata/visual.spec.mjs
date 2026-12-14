@@ -14,11 +14,11 @@ async function prepareCapture(page, base) {
   await page.addInitScript(origin => {
     if (location.origin !== origin) return;
     // The fixture supplies the document theme and seeds sidebar and Assistant state separately.
-    localStorage.setItem('kontora-collapsed-cols', '["cancelled"]');
-    localStorage.setItem('kontora-show-badges', '1');
-    localStorage.setItem('kontora-show-agent-meta', '1');
-    localStorage.setItem('kontora-stats-range', '90d');
-    localStorage.setItem('kontora-stats-mode', 'time');
+    localStorage.setItem('kaban-collapsed-cols', '["cancelled"]');
+    localStorage.setItem('kaban-show-badges', '1');
+    localStorage.setItem('kaban-show-agent-meta', '1');
+    localStorage.setItem('kaban-stats-range', '90d');
+    localStorage.setItem('kaban-stats-mode', 'time');
   }, base);
 }
 
@@ -42,7 +42,7 @@ async function attachError(testInfo, name, error) {
 }
 
 async function withCapturePage(context, testInfo, name, theme, options, run) {
-  const { KONTORA_BROWSER_URL: base, KONTORA_BROWSER_ASSETS: manifest, KONTORA_BROWSER_ENGINE: engine } = process.env;
+  const { KABAN_BROWSER_URL: base, KABAN_BROWSER_ASSETS: manifest, KABAN_BROWSER_ENGINE: engine } = process.env;
   assert.ok(base && manifest, 'Missing the embedded asset server URL or asset manifest. Run `make test-visual`.');
   assert.equal(new URL(base).hostname, '127.0.0.1');
   assert.equal(engine, 'chromium', 'The visual Go harness must select Chromium');
@@ -118,7 +118,7 @@ async function withCapturePage(context, testInfo, name, theme, options, run) {
     await cleanup('Escaped browser requests', async () => {
       // Use Playwright's request client, not a request from the page or its routes.
       const response = await context.request.get(new URL('/__visual/escaped-requests', base).href, {
-        headers: { 'X-Kontora-Visual-Diagnostics': '1' },
+        headers: { 'X-Kaban-Visual-Diagnostics': '1' },
         timeout: 3000,
         maxRedirects: 0,
       });
@@ -523,7 +523,7 @@ async function automationCompletedLog(page) {
 
   const lines = detail.locator('.automations-log-line');
   const expected = [
-    ['kontora', 'automation auto-review · run #29 · trigger schedule'],
+    ['kaban', 'automation auto-review · run #29 · trigger schedule'],
     ['agent', 'Inspect repository'],
     ['agent', 'No regressions <script>not markup</script>'],
   ];

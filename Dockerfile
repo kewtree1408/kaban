@@ -16,14 +16,14 @@ COPY . .
 RUN go build \
     -trimpath \
     -ldflags "-s -w -X main.version=${VERSION}" \
-    -o kontora ./cmd/kontora
+    -o kaban ./cmd/kaban
 
 # Runtime stage
 FROM ubuntu:26.04
 
-LABEL org.opencontainers.image.title="kontora"
+LABEL org.opencontainers.image.title="kaban"
 LABEL org.opencontainers.image.description="Agent orchestration daemon for AI coding agents"
-LABEL org.opencontainers.image.source="https://github.com/worksonmyai/kontora"
+LABEL org.opencontainers.image.source="https://github.com/kewtree1408/kaban"
 
 ARG GH_VERSION=2.107.0
 ARG DCG_VERSION=0.18.1
@@ -97,13 +97,13 @@ RUN ARCH="$(dpkg --print-architecture)" \
     && echo "${CC_SHA256}  /usr/local/bin/claude" | sha256sum -c - \
     && chmod +x /usr/local/bin/claude
 
-# Install default kontora config
-COPY --chown=ubuntu:ubuntu docker/kontora/config.yaml /home/ubuntu/.config/kontora/config.yaml
+# Install default kaban config
+COPY --chown=ubuntu:ubuntu docker/kaban/config.yaml /home/ubuntu/.config/kaban/config.yaml
 
 # Copy binary from builder
-COPY --from=builder /app/kontora /app/kontora
+COPY --from=builder /app/kaban /app/kaban
 
 USER ubuntu
 
-ENTRYPOINT ["/app/kontora"]
+ENTRYPOINT ["/app/kaban"]
 CMD ["start", "--address", "0.0.0.0"]

@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 // IsEpicChild resolves parent kind without requiring the daemon to have indexed
@@ -79,7 +79,7 @@ func (s *Service) initEpic(st *StoredTicket, req InitRequest) (Result, error) {
 	if t.IsPassiveEpic() && req.Status != string(ticket.StatusTodo) {
 		return Result{}, fmt.Errorf("%w: starting a passive epic requires explicit init status todo", ErrInvalidState)
 	}
-	if t.Kontora && !t.IsPassiveEpic() && t.Status != ticket.StatusOpen {
+	if t.Kaban && !t.IsPassiveEpic() && t.Status != ticket.StatusOpen {
 		return Result{}, fmt.Errorf("%w: ticket already initialized", ErrInvalidState)
 	}
 	status := req.Status
@@ -224,7 +224,7 @@ func planEpicRetarget(repo MutationRepository, cfg *config.Config, epic *ticket.
 				return nil, err
 			}
 		}
-		if child.Kontora {
+		if child.Kaban {
 			if err := initStage(cfg, child, InitRequest{}, false, "", ""); err != nil {
 				return nil, err
 			}

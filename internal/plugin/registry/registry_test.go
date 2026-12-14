@@ -18,14 +18,14 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/worksonmyai/kontora/internal/metrics"
-	"github.com/worksonmyai/kontora/internal/plugin/lua"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
-	"github.com/worksonmyai/kontora/internal/process"
+	"github.com/kewtree1408/kaban/internal/metrics"
+	"github.com/kewtree1408/kaban/internal/plugin/lua"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/process"
 )
 
 const testScript = `
-local k = require('kontora')
+local k = require('kaban')
 local count = 0
 return k.plugin {
   name = 'script', version = '1',
@@ -43,7 +43,7 @@ return k.plugin {
     if event.text == 'fail' then error(k.permanent('invalid ' .. channel.secret .. ': ' .. channel.secret)) end
     assert(channel.plugin.name == 'ci')
   end}},
-  doctor = function(p) return {{level = 'ok', name = p.instance, detail = p.kontora_version}} end,
+  doctor = function(p) return {{level = 'ok', name = p.instance, detail = p.kaban_version}} end,
 }
 `
 
@@ -68,7 +68,7 @@ func newRegistry(t *testing.T, logsDir string, rec *metrics.Recorder) *Registry 
 
 func TestActionDispatch(t *testing.T) {
 	const script = `
-local k = require('kontora')
+local k = require('kaban')
 return k.plugin {
   name = 'script',
   settings = {{name='prefix', type='string', default='unset'}},
@@ -76,7 +76,7 @@ return k.plugin {
     settings = {{name='suffix', type='string', default='!'}},
     run = function(i)
       assert(i.mode == 'ci/report')
-      assert(i.plugin.name == 'ci' and i.plugin.instance == 'studio' and i.plugin.kontora_version == 'dev')
+      assert(i.plugin.name == 'ci' and i.plugin.instance == 'studio' and i.plugin.kaban_version == 'dev')
       return {port='done', summary=i.plugin.settings.prefix .. i.invocation_id .. i.settings.suffix}
     end}},
 }
@@ -114,7 +114,7 @@ return k.plugin {
 }
 
 const actionFailureScript = `
-local k = require('kontora')
+local k = require('kaban')
 return k.plugin {name = 'script', actions = {{name = 'report', ports = {'pass'}, run = function(i)
   if i.ticket_id == 'raise' then error('handler error') end
   if i.ticket_id == 'invalid' then return {port = 'unknown'} end
@@ -283,7 +283,7 @@ func TestCallsAndStatus(t *testing.T) {
 		}
 	}
 	gotCalls := map[[3]string]int64{}
-	for _, dp := range metricsByName["kontora.plugin.calls"].(metricdata.Sum[int64]).DataPoints {
+	for _, dp := range metricsByName["kaban.plugin.calls"].(metricdata.Sum[int64]).DataPoints {
 		name, _ := dp.Attributes.Value("plugin")
 		method, _ := dp.Attributes.Value("method")
 		result, _ := dp.Attributes.Value("result")
@@ -295,12 +295,12 @@ func TestCallsAndStatus(t *testing.T) {
 		{"missing", "probe", "unavailable"}: 1,
 	}, gotCalls)
 	var durationCount uint64
-	for _, dp := range metricsByName["kontora.plugin.call.duration"].(metricdata.Histogram[float64]).DataPoints {
+	for _, dp := range metricsByName["kaban.plugin.call.duration"].(metricdata.Histogram[float64]).DataPoints {
 		durationCount += dp.Count
 	}
 	require.Equal(t, uint64(8), durationCount)
 	gotReloads := map[string]int64{}
-	for _, dp := range metricsByName["kontora.plugin.reloads"].(metricdata.Sum[int64]).DataPoints {
+	for _, dp := range metricsByName["kaban.plugin.reloads"].(metricdata.Sum[int64]).DataPoints {
 		name, _ := dp.Attributes.Value("plugin")
 		require.Equal(t, "ci", name.AsString())
 		result, _ := dp.Attributes.Value("result")
@@ -354,7 +354,7 @@ func TestReplaceIdentity(t *testing.T) {
 }
 
 func TestReplaceChangedDescriptorWithSameSource(t *testing.T) {
-	const env = "KONTORA_REGISTRY_TEST_PORT"
+	const env = "KABAN_REGISTRY_TEST_PORT"
 	script := "local port = os.getenv('" + env + "')\n" + strings.ReplaceAll(testScript, "'pass'", "port")
 	r := newRegistry(t, "", nil)
 	t.Setenv(env, "pass")

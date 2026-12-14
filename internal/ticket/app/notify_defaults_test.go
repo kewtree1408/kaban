@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestApplyNotifyDefaults(t *testing.T) {
@@ -111,7 +111,7 @@ func TestExecutionNotifyDefaults(t *testing.T) {
 		} {
 			t.Run(boundary.name+"/"+choice.name, func(t *testing.T) {
 				repo := newMemRepo()
-				repo.add("tst-001", fmt.Sprintf("---\nid: tst-001\nkontora: true\npath: /original\nstatus: %s\npipeline: default\nstage: %s\n%s---\n# Test\n", boundary.status, boundary.stage, choice.field))
+				repo.add("tst-001", fmt.Sprintf("---\nid: tst-001\nkaban: true\npath: /original\nstatus: %s\npipeline: default\nstage: %s\n%s---\n# Test\n", boundary.status, boundary.stage, choice.field))
 				cfg := testCfg()
 				cfg.Projects = map[string]config.Project{
 					"original": {Path: "/original", Notify: []string{"paused"}},

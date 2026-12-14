@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/worktree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/worktree"
 )
 
 func TestResultRecoveryReservationRelease(t *testing.T) {
@@ -146,7 +146,7 @@ func TestResultRecoveryOverfullPool(t *testing.T) {
 			f.reconcile(t)
 			other := f.tkt.Clone()
 			require.NoError(t, other.SetField("id", "tst-second-recovery"))
-			require.NoError(t, other.SetField("branch", "kontora/second"))
+			require.NoError(t, other.SetField("branch", "kaban/second"))
 			second := *f.rec
 			second.Invocation.TicketID = other.ID
 			second.Invocation.ResultPath = filepath.Join(f.h.logsDir, other.ID, "results", second.Invocation.ID+".json")
@@ -167,7 +167,7 @@ func TestResultRecoveryOverfullPool(t *testing.T) {
 			candidate := f.h.readTask(resultTicketID + ".md").Clone()
 			require.NoError(t, candidate.SetField("id", "tst-next"))
 			require.NoError(t, candidate.SetField("status", "todo"))
-			require.NoError(t, candidate.SetField("branch", "kontora/next"))
+			require.NoError(t, candidate.SetField("branch", "kaban/next"))
 			if supervisor {
 				require.NoError(t, candidate.SetField("kind", "epic"))
 				require.NoError(t, candidate.SetField("epic_execution", "agent"))
@@ -210,11 +210,11 @@ func TestResultSameDaemonTransitionReplay(t *testing.T) {
 		t.Run("pipeline="+pipelineName, func(t *testing.T) {
 			h := newHarness(t)
 			h.writeTicket("epc-result.md", "---\nid: epc-result\nkind: epic\nepic_execution: agent\nstatus: paused\n---\n# Supervisor\n")
-			md := strings.Replace(h.taskMD("tst-replay", "todo", pipelineName), "kontora: true\n", "kontora: true\nparent: epc-result\n", 1)
+			md := strings.Replace(h.taskMD("tst-replay", "todo", pipelineName), "kaban: true\n", "kaban: true\nparent: epc-result\n", 1)
 			path := h.writeTicket("tst-replay.md", md)
-			h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Name: "fail-ticket-write", Run: `chmod 444 "$KONTORA_TICKET_FILE"`}}}
+			h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Name: "fail-ticket-write", Run: `chmod 444 "$KABAN_TICKET_FILE"`}}}
 			d, collect := h.newMetricsDaemon(h.cfg, WithRunner(func(_ context.Context, p RunnerParams) (process.Result, error) {
-				publishDaemonResult(t, p.Env["KONTORA_RESULT_FILE"], "complete")
+				publishDaemonResult(t, p.Env["KABAN_RESULT_FILE"], "complete")
 				now := time.Now()
 				return process.Result{StartedAt: now, ExitedAt: now, Termination: process.TerminationWindowGone}, nil
 			}))
@@ -243,7 +243,7 @@ func TestResultSameDaemonTransitionReplay(t *testing.T) {
 			assert.Empty(t, d.running)
 			assert.Zero(t, d.sem.used)
 			assert.Empty(t, d.pendingFinalizations)
-			metric, ok := collect()["kontora.stage.runs"]
+			metric, ok := collect()["kaban.stage.runs"]
 			require.True(t, ok)
 			assert.Equal(t, map[string]int64{"success": 1}, sumByAttr(t, metric, "outcome"))
 		})
@@ -253,11 +253,11 @@ func TestResultSameDaemonTransitionReplay(t *testing.T) {
 func TestResultFailedFinalWriteRetainsDispatcherToken(t *testing.T) {
 	f := newResultFixture(t)
 	f.h.cfg.MaxConcurrentAgents = 1
-	f.h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Name: "fail-ticket-write", Run: `chmod 444 "$KONTORA_TICKET_FILE"`}}}
+	f.h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Name: "fail-ticket-write", Run: `chmod 444 "$KABAN_TICKET_FILE"`}}}
 	require.NoError(t, f.tkt.SetField("status", "todo"))
 	f.write(t)
 	d := f.h.newDaemon(f.h.cfg, WithRunner(func(_ context.Context, p RunnerParams) (process.Result, error) {
-		publishDaemonResult(t, p.Env["KONTORA_RESULT_FILE"], "complete")
+		publishDaemonResult(t, p.Env["KABAN_RESULT_FILE"], "complete")
 		now := time.Now()
 		return process.Result{StartedAt: now, ExitedAt: now, Termination: process.TerminationWindowGone}, nil
 	}))

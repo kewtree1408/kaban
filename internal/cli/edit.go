@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // Edit opens a ticket file in the user's editor.
@@ -28,7 +28,7 @@ func Edit(tasksDir, editor, taskID string) error {
 		return err
 	}
 
-	f, err := os.CreateTemp("", "kontora-edit-*.md")
+	f, err := os.CreateTemp("", "kaban-edit-*.md")
 	if err != nil {
 		return err
 	}

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"os"
 
-	"github.com/worksonmyai/kontora/internal/watcher"
+	"github.com/kewtree1408/kaban/internal/watcher"
 )
 
 // Kqueue can miss a file created and deleted before its directory scan.

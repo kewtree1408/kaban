@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/frontmatter"
+	"github.com/kewtree1408/kaban/internal/frontmatter"
 	"gopkg.in/yaml.v3"
 )
 
@@ -54,7 +54,7 @@ func ListFiles(dir string) ([]string, error) {
 // i.e. its basename is exactly "<id>.md". Sync tools (iCloud, Syncthing)
 // leave stale conflict copies like "<id> 2.md" or "<id>.sync-conflict-*.md"
 // whose frontmatter still carries the same id; those must not be treated as
-// the live ticket. This applies to all tickets, kontora or not: tickets are
+// the live ticket. This applies to all tickets, kaban or not: tickets are
 // keyed by id, so a stale copy of a foreign ticket would otherwise alias the
 // live one and shadow its content.
 func IsCanonicalPath(path, id string) bool {
@@ -130,7 +130,7 @@ const (
 	// tickets stay on disk but are hidden from the CLI, TUI, and WebUI lists.
 	StatusArchived Status = "archived"
 	// StatusLegacyClosed is the terminal status tickets written by the external
-	// ticket CLI carry. Kontora reads it as closed: a dependency on such a
+	// ticket CLI carry. Kaban reads it as closed: a dependency on such a
 	// ticket counts as finished, and the archive sweep accepts one as input. No
 	// command writes it.
 	StatusLegacyClosed Status = "closed"
@@ -198,9 +198,9 @@ type HistoryEntry struct {
 	InvocationID  string     `yaml:"invocation_id,omitempty" json:"invocation_id,omitempty"`
 	Stage         string     `yaml:"stage"`
 	Agent         string     `yaml:"agent"`
-	// Model and Effort are what Kontora passed the agent, resolved from the
+	// Model and Effort are what Kaban passed the agent, resolved from the
 	// stage override and the agent's own default, not what the agent reported
-	// running as. Empty means Kontora passed no flag and the agent used its own
+	// running as. Empty means Kaban passed no flag and the agent used its own
 	// default.
 	Model    string `yaml:"model,omitempty"`
 	Effort   string `yaml:"effort,omitempty"`
@@ -226,10 +226,10 @@ type HistoryEntry struct {
 	// the time the row is read.
 	SessionKind string `yaml:"session_kind,omitempty"`
 	// SessionRef locates the run's session JSONL without naming a path only one
-	// machine has. For claude it is the session UUID Kontora minted, resolved
+	// machine has. For claude it is the session UUID Kaban minted, resolved
 	// against $CLAUDE_CONFIG_DIR/projects/*/<uuid>.jsonl; for pi it is the
 	// file's path relative to <logs_dir>/<ticket-id>, because pi names its own
-	// file. Empty means the run wrote no session Kontora can point at.
+	// file. Empty means the run wrote no session Kaban can point at.
 	SessionRef string `yaml:"session_ref,omitempty"`
 }
 
@@ -250,7 +250,7 @@ type ManagedOwnership struct {
 type Ticket struct {
 	Managed       *ManagedOwnership `yaml:"managed,omitempty"`
 	ID            string            `yaml:"id"`
-	Kontora       bool              `yaml:"kontora"`
+	Kaban         bool              `yaml:"kaban"`
 	Status        Status            `yaml:"status"`
 	RunningStatus Status            `yaml:"running_status,omitempty"`
 	Kind          Kind              `yaml:"kind,omitempty"`
@@ -282,7 +282,7 @@ type Ticket struct {
 	// Deps, Links and Parent are the ticket's relations: deps lists the tickets
 	// this one is blocked by, links is a symmetric "related" list, and parent
 	// names the epic or parent task. Deps and links are written by the relation
-	// commands; parent is not written by kontora. The reverse of deps is not
+	// commands; parent is not written by kaban. The reverse of deps is not
 	// stored; it is derived by scanning the store.
 	Deps   []string `yaml:"deps"`
 	Links  []string `yaml:"links"`

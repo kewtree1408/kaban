@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/daemon"
+	"github.com/kewtree1408/kaban/internal/orchestrator"
+	controlstore "github.com/kewtree1408/kaban/internal/orchestrator/store"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/daemon"
-	"github.com/worksonmyai/kontora/internal/orchestrator"
-	controlstore "github.com/worksonmyai/kontora/internal/orchestrator/store"
 )
 
 func TestObserveInvalidatesLiveConsumer(t *testing.T) {
@@ -26,7 +26,7 @@ func TestObserveInvalidatesLiveConsumer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "tst-001.md")
-			require.NoError(t, os.WriteFile(path, []byte("---\nid: tst-001\nkind: epic\nstatus: open\nkontora: true\n---\n# Producer\n"), 0o600))
+			require.NoError(t, os.WriteFile(path, []byte("---\nid: tst-001\nkind: epic\nstatus: open\nkaban: true\n---\n# Producer\n"), 0o600))
 			authority := controlstore.Authority{Version: 1, BoardID: "board", OwnerID: "owner", StateDir: t.TempDir()}
 			managed, err := daemon.OpenManagedTickets(dir, authority, daemon.ManagedTicketHooks{Reserve: func(_ string, commit func() error) error { return commit() }})
 			require.NoError(t, err)

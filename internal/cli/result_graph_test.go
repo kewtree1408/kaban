@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/session"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/session"
 )
 
 func TestReportGraphResult(t *testing.T) {

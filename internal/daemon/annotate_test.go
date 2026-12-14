@@ -16,11 +16,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // annotateJSON is what `plannotator annotate --gate --json` prints.
@@ -51,7 +51,7 @@ func (h *plannotatorHarness) simpleTicketMD(id, status, extra string) string {
 func (h *plannotatorHarness) ticketMDWithPipeline(id, status, pipeline, extra string) string {
 	return `---
 id: ` + id + `
-kontora: true
+kaban: true
 status: ` + status + `
 ` + pipeline + `path: ` + h.repoDir + `
 created: 2026-01-01T00:00:00Z
@@ -361,7 +361,7 @@ func TestAnnotate_StatusRules(t *testing.T) {
 	cases := []struct {
 		name   string
 		status string
-		// unmanaged drops `kontora: true` from the ticket.
+		// unmanaged drops `kaban: true` from the ticket.
 		unmanaged bool
 		// extra is appended to the frontmatter.
 		extra   string
@@ -403,7 +403,7 @@ func TestAnnotate_StatusRules(t *testing.T) {
 
 			md := h.annotationTicketMD("tst-an03", tc.status, tc.extra)
 			if tc.unmanaged {
-				md = strings.Replace(md, "kontora: true\n", "", 1)
+				md = strings.Replace(md, "kaban: true\n", "", 1)
 			}
 			_, stop := startAnnotationDaemon(t, h, d, "tst-an03", md)
 			defer stop()
@@ -480,7 +480,7 @@ func TestAnnotate_InFlightGuard(t *testing.T) {
 			defer stop()
 
 			h.seedReviewWorktree("tst-an04")
-			h.writeTicket("tst-an04.md", h.reviewTaskMD("tst-an04", tc.status, "kontora/tst-an04"))
+			h.writeTicket("tst-an04.md", h.reviewTaskMD("tst-an04", tc.status, "kaban/tst-an04"))
 			require.Eventually(t, func() bool {
 				_, err := d.GetTicket("tst-an04")
 				return err == nil
@@ -489,7 +489,7 @@ func TestAnnotate_InFlightGuard(t *testing.T) {
 			require.NoError(t, tc.first(d, "tst-an04"))
 
 			if tc.moveTo != "" {
-				h.writeTicket("tst-an04.md", h.reviewTaskMD("tst-an04", tc.moveTo, "kontora/tst-an04"))
+				h.writeTicket("tst-an04.md", h.reviewTaskMD("tst-an04", tc.moveTo, "kaban/tst-an04"))
 				require.Eventually(t, func() bool {
 					info, err := d.GetTicket("tst-an04")
 					return err == nil && info.Status == tc.moveTo
@@ -569,7 +569,7 @@ func TestAnnotate_RewritesTicketAndRestoresStatus(t *testing.T) {
 		require.NoError(t, err)
 		tk.SetBody("# Test ticket tst-an06\n\nrewritten from the annotations\n")
 		// The operational appendix asks every run for a summary, so the agent
-		// writes one the way `kontora summary` does.
+		// writes one the way `kaban summary` does.
 		require.NoError(t, tk.SetField("summary", "answered the notes"))
 		data, mErr := tk.Marshal()
 		require.NoError(t, mErr)
@@ -588,7 +588,7 @@ func TestAnnotate_RewritesTicketAndRestoresStatus(t *testing.T) {
 	h.seedReviewWorktree("tst-an06")
 	_, stop := startAnnotationDaemon(t, h, d, "tst-an06",
 		h.annotationTicketMD("tst-an06", "open",
-			"branch: kontora/tst-an06\nsummary: coded it\nfinal_summary: the whole ticket\n"+
+			"branch: kaban/tst-an06\nsummary: coded it\nfinal_summary: the whole ticket\n"+
 				"history:\n  - stage: step2\n    agent: agent2\n    exit_code: 0\n"))
 	defer stop()
 
@@ -663,7 +663,7 @@ func TestAnnotate_InheritsStageModel(t *testing.T) {
 
 	h.seedReviewWorktree(id)
 	_, stop := startAnnotationDaemon(t, h, d, id,
-		h.annotationTicketMD(id, "open", "branch: kontora/"+id+"\n"+
+		h.annotationTicketMD(id, "open", "branch: kaban/"+id+"\n"+
 			"history:\n  - stage: step2\n    agent: agent2\n    exit_code: 0\n"))
 	defer stop()
 
@@ -706,7 +706,7 @@ func TestAnnotate_FailedRunKeepsFeedback(t *testing.T) {
 
 	h.seedReviewWorktree("tst-an07")
 	_, stop := startAnnotationDaemon(t, h, d, "tst-an07",
-		h.annotationTicketMD("tst-an07", "open", "branch: kontora/tst-an07\n"))
+		h.annotationTicketMD("tst-an07", "open", "branch: kaban/tst-an07\n"))
 	defer stop()
 
 	require.NoError(t, d.StartPlannotatorAnnotate("tst-an07"))
@@ -758,7 +758,7 @@ func TestAnnotate_WorkDir(t *testing.T) {
 			name:     "existing worktree is reused",
 			worktree: true,
 			status:   "open",
-			extra:    "branch: kontora/tst-an08\n",
+			extra:    "branch: kaban/tst-an08\n",
 		},
 		{
 			name:   "no prior run works in the repository",
@@ -807,7 +807,7 @@ func TestAnnotate_WorkDir(t *testing.T) {
 			switch {
 			case tc.worktree:
 				assert.Equal(t, wtPath, spawns[0].Dir)
-				assert.Equal(t, "kontora/tst-an08", got.Branch)
+				assert.Equal(t, "kaban/tst-an08", got.Branch)
 			case tc.noPath:
 				assert.Equal(t, mustEvalDir(t, h.tasksDir), spawns[0].Dir, "no repository means the ticket's own directory")
 				assert.Empty(t, got.Branch)
@@ -824,7 +824,7 @@ func TestAnnotate_WorkDir(t *testing.T) {
 }
 
 // TestAnnotate_AdoptsUninitializedTicket pins the park's side effect: a ticket
-// written by something other than kontora carries no `kontora: true`, and the
+// written by something other than kaban carries no `kaban: true`, and the
 // scheduler would never pick it up, so the park sets the field. The ticket keeps
 // its empty pipeline and runs under the simple stage key.
 func TestAnnotate_AdoptsUninitializedTicket(t *testing.T) {
@@ -838,13 +838,13 @@ func TestAnnotate_AdoptsUninitializedTicket(t *testing.T) {
 	}
 	d := h.newAnnotationDaemon(runner)
 
-	md := strings.Replace(h.simpleTicketMD("tst-an14", "open", ""), "kontora: true\n", "", 1)
+	md := strings.Replace(h.simpleTicketMD("tst-an14", "open", ""), "kaban: true\n", "", 1)
 	_, stop := startAnnotationDaemon(t, h, d, "tst-an14", md)
 	defer stop()
 
 	before, err := ticket.ParseFile(filePath)
 	require.NoError(t, err)
-	require.False(t, before.Kontora, "the ticket starts unmanaged")
+	require.False(t, before.Kaban, "the ticket starts unmanaged")
 
 	require.NoError(t, d.StartPlannotatorAnnotate("tst-an14"))
 	require.Eventually(t, func() bool { return h.callCount.Load() == 1 },
@@ -852,7 +852,7 @@ func TestAnnotate_AdoptsUninitializedTicket(t *testing.T) {
 	h.stdoutCh <- annotateJSON(annotateAnnotated, "sharpen the goal")
 
 	got := h.waitForAnnotationRuns("tst-an14", 1, ticket.StatusOpen)
-	assert.True(t, got.Kontora, "the park adopts the ticket")
+	assert.True(t, got.Kaban, "the park adopts the ticket")
 	assert.Empty(t, got.Pipeline, "adoption must not invent a pipeline")
 	assert.Empty(t, got.AnnotationReturnStatus)
 	assert.Empty(t, got.Branch, "a annotation run must not stamp a branch")
@@ -932,7 +932,7 @@ func TestAnnotate_SessionReuse(t *testing.T) {
 			h.seedReviewWorktree(id)
 			wtPath := filepath.Join(h.wtDir, h.repoName, id)
 
-			frontmatter := "branch: kontora/" + id + "\n"
+			frontmatter := "branch: kaban/" + id + "\n"
 			stageKey := "step2"
 			md := h.annotationTicketMD(id, "open", frontmatter)
 			if tc.simple {
@@ -1075,7 +1075,7 @@ func TestAnnotate_ConfiguredPrompt(t *testing.T) {
 
 			h.seedReviewWorktree(id)
 			_, stop := startAnnotationDaemon(t, h, d, id,
-				h.annotationTicketMD(id, "open", "branch: kontora/"+id+"\n"))
+				h.annotationTicketMD(id, "open", "branch: kaban/"+id+"\n"))
 			defer stop()
 
 			require.NoError(t, d.StartPlannotatorAnnotate(id))
@@ -1159,7 +1159,7 @@ func TestAnnotate_LeavesStageSessionRecordsAlone(t *testing.T) {
 	plantedDone := plant(completedRecord, doneSession)
 
 	_, stop := startAnnotationDaemon(t, h, d, id,
-		h.annotationTicketMD(id, "open", "branch: kontora/"+id+"\n"))
+		h.annotationTicketMD(id, "open", "branch: kaban/"+id+"\n"))
 	defer stop()
 
 	require.NoError(t, d.StartPlannotatorAnnotate(id))
@@ -1355,7 +1355,7 @@ func TestAnnotate_PiSessionDir(t *testing.T) {
 			}
 
 			_, stop := startAnnotationDaemon(t, h, d, id,
-				h.annotationTicketMD(id, "open", "branch: kontora/"+id+"\n"))
+				h.annotationTicketMD(id, "open", "branch: kaban/"+id+"\n"))
 			defer stop()
 
 			require.NoError(t, d.StartPlannotatorAnnotate(id))
@@ -1505,7 +1505,7 @@ func TestAnnotate_ClaudeCheckpointDisabled(t *testing.T) {
 	})
 
 	_, stop := startAnnotationDaemon(t, h, d, id,
-		h.annotationTicketMD(id, "open", "branch: kontora/"+id+"\n"))
+		h.annotationTicketMD(id, "open", "branch: kaban/"+id+"\n"))
 	defer stop()
 
 	require.NoError(t, d.StartPlannotatorAnnotate(id))

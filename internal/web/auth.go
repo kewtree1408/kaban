@@ -11,7 +11,7 @@ import (
 // tokenCookieName is the cookie the browser UI uses to authenticate. The
 // browser cannot set an Authorization header on EventSource/WebSocket, so it
 // bootstraps a same-origin cookie via /?token=... instead.
-const tokenCookieName = "kontora_token"
+const tokenCookieName = "kaban_token"
 
 // tokenCookieMaxAge is how long the auth cookie persists. A fixed lifetime
 // makes it a persistent cookie rather than a session cookie, so the user does
@@ -28,7 +28,7 @@ func authMiddleware(token string, next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if requiresAuth(r.URL.Path) && !tokenMatches(token, extractToken(r)) {
-			writeJSONError(w, http.StatusUnauthorized, "unauthorized: set KONTORA_TOKEN, or open the UI once with ?token=...")
+			writeJSONError(w, http.StatusUnauthorized, "unauthorized: set KABAN_TOKEN, or open the UI once with ?token=...")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -41,7 +41,7 @@ func requiresAuth(path string) bool {
 }
 
 // extractToken pulls the presented token from, in order: the Authorization
-// Bearer header (CLI), the kontora_token cookie (browser), or a token query
+// Bearer header (CLI), the kaban_token cookie (browser), or a token query
 // parameter (SSE/WebSocket bootstrap where headers cannot be set).
 func extractToken(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); h != "" {

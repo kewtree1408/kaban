@@ -2,7 +2,7 @@ import { filterSplitTerms, filterUnquote } from './filter.js';
 import { managementRowClickConsumed, managementRowGesture } from './mobile-management.js';
 
 // Archive view: the list of archived tickets, its filters, and the read-only
-// detail overlay one row opens. Merged into the kontora() component by
+// detail overlay one row opens. Merged into the kaban() component by
 // index.js, so `this` here is the same Alpine object the board runs on. The
 // overlay drives the board's own `selectedTicket`, which is what lets
 // stageRibbon(), churn(), ticketWall() and tapeTokens() work on it untouched.
@@ -185,7 +185,7 @@ function archiveOrderRows(rows, state) {
   });
 }
 
-export function kontoraArchive() {
+export function kabanArchive() {
   let flight = null;
   let generation = 0;
   let searchTimer;

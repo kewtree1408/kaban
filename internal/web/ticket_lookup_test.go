@@ -81,7 +81,7 @@ func TestTicketLookupResponse(t *testing.T) {
 		{`{"mode":"search","scope":"primary","limit":6}`, TicketLookupResponse{Tickets: []TicketLookupRow{}, Total: new(0)}, `{"tickets":[],"total":0}`},
 		{`{"mode":"refs","refs":[{"source":"primary","id":"unknown"}]}`, TicketLookupResponse{Tickets: []TicketLookupRow{}}, `{"tickets":[]}`},
 		{`{"mode":"refs","refs":[{"source":"team","id":"a"}]}`, TicketLookupResponse{Tickets: []TicketLookupRow{{Source: "team", ID: "a", Title: "Found", Status: "open"}}},
-			`{"tickets":[{"source":"team","id":"a","title":"Found","status":"open","kontora":false,"execution_active":false,"stage":"","pipeline":"","agent":"","path":""}]}`},
+			`{"tickets":[{"source":"team","id":"a","title":"Found","status":"open","kaban":false,"execution_active":false,"stage":"","pipeline":"","agent":"","path":""}]}`},
 		{`{"mode":"epics"}`, TicketLookupResponse{Epics: []TicketEpicLookup{}}, `{"epics":[]}`},
 	} {
 		s := Server{svc: ticketLookupTestService{lookup: func(TicketLookupRequest) (TicketLookupResponse, error) { return tc.out, nil }}}

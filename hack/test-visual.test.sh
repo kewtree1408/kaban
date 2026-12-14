@@ -49,7 +49,7 @@ report = mounts.pop('/out/playwright-report')
 assert report == root / 'playwright-report'
 report.joinpath('evidence').write_text('renderer evidence\n')
 
-if 'KONTORA_VISUAL_MODE=update' in args:
+if 'KABAN_VISUAL_MODE=update' in args:
     staging = mounts.pop('/work/test-results/visual-candidates')
     final = root / 'test-results/visual-candidates'
     assert not final.exists(), 'stale candidates still exposed'
@@ -70,7 +70,7 @@ chmod +x "$tmp/bin/docker"
 export PATH="$tmp/bin:$PATH" DOCKER_TEST="$tmp"
 export DOCKER_CONTEXT=fixture-context DOCKER_CONFIG="$tmp/docker-config"
 export CI='' GITHUB_ACTIONS=''
-export KONTORA_CONFIG=/secrets/config.yaml KONTORA_TICKETS_DIR=/secrets/tickets OPENAI_API_KEY=not-a-real-key
+export KABAN_CONFIG=/secrets/config.yaml KABAN_TICKETS_DIR=/secrets/tickets OPENAI_API_KEY=not-a-real-key
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 
 cd "$repo"
@@ -140,13 +140,13 @@ for mode in check repeat update; do
         fail "CI env forwarded for $mode"
     fi
     grep -Fxq linux/amd64 "$tmp/build.args"
-    for arg in linux/amd64 none KONTORA_TEST_VISUAL=1 "KONTORA_VISUAL_MODE=$mode" sha256:fixture; do
+    for arg in linux/amd64 none KABAN_TEST_VISUAL=1 "KABAN_VISUAL_MODE=$mode" sha256:fixture; do
         grep -Fxq -- "$arg" "$tmp/run.args"
     done
     grep -Fq 'timeout=15m' "$tmp/run.args"
-    grep -Fq 'if [[ $KONTORA_VISUAL_MODE == repeat ]]; then timeout=25m; fi' "$tmp/run.args"
+    grep -Fq 'if [[ $KABAN_VISUAL_MODE == repeat ]]; then timeout=25m; fi' "$tmp/run.args"
     grep -Fq 'go test -count=1 -v -timeout "$timeout" ./internal/web -run "^TestVisualBrowserJS$"' "$tmp/run.args"
-    if grep -Eq 'KONTORA_CONFIG|KONTORA_TICKETS_DIR|OPENAI_API_KEY|not-a-real-key' "$tmp/run.args"; then
+    if grep -Eq 'KABAN_CONFIG|KABAN_TICKETS_DIR|OPENAI_API_KEY|not-a-real-key' "$tmp/run.args"; then
         fail 'host configuration or credentials forwarded'
     fi
 done

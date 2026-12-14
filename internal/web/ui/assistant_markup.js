@@ -312,7 +312,7 @@ export const assistantBotWorkspaceMarkup = `
   </section>
 </aside>`;
 
-export function kontoraAssistantMarkup() {
+export function kabanAssistantMarkup() {
   return {
     assistantContextMarkup: ASSISTANT_CONTEXT,
     assistantHistoryMarkup: ASSISTANT_HISTORY,

@@ -3,8 +3,8 @@ package pipeline
 import (
 	"errors"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // ValidateSavedGraphAssignment checks whether a graph can represent a saved

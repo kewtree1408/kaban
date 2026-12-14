@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/cli/remote"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/cli/remote"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // WorkflowRestart requires the daemon: only it can inspect invocation journals
@@ -168,7 +168,7 @@ func PluginWaitRelease(id string, definition *app.GraphDefinitionView, execution
 		return nil, nil
 	}
 	return []string{
-		"kontora release",
+		"kaban release",
 		"--execution-id " + QuoteShellArg(execution.ExecutionID),
 		"--wait-id " + QuoteShellArg(wait.ID),
 		fmt.Sprintf("--revision %d", execution.Revision),
@@ -219,10 +219,10 @@ func printWorkflowWait(w io.Writer, id string, definition *app.GraphDefinitionVi
 		}
 		fmt.Fprintln(w)
 		if wait.Kind == "human" {
-			fmt.Fprintf(w, "release:   kontora release --execution-id %s --wait-id %s --revision %d --request-id REQUEST --reason REASON TICKET_ID\n", execution.ExecutionID, wait.ID, execution.Revision)
+			fmt.Fprintf(w, "release:   kaban release --execution-id %s --wait-id %s --revision %d --request-id REQUEST --reason REASON TICKET_ID\n", execution.ExecutionID, wait.ID, execution.Revision)
 		}
 		if wait.Kind == "deployment" {
-			fmt.Fprintf(w, "release:   kontora release --repo REPO --environment %s --rev DEPLOYED_FULL_COMMIT --event-id EVENT_ID (required commit %s)\n", QuoteShellArg(wait.Environment), wait.RequiredCommit)
+			fmt.Fprintf(w, "release:   kaban release --repo REPO --environment %s --rev DEPLOYED_FULL_COMMIT --event-id EVENT_ID (required commit %s)\n", QuoteShellArg(wait.Environment), wait.RequiredCommit)
 		}
 		if command, ports := PluginWaitRelease(id, definition, execution); len(command) > 0 {
 			if remoteView {
@@ -230,8 +230,8 @@ func printWorkflowWait(w io.Writer, id string, definition *app.GraphDefinitionVi
 			}
 			fmt.Fprintf(w, "release template: %s\nports:     %s\n%s\n", strings.Join(command, " "), strings.Join(ports, ", "), PluginWaitReleaseInstructions)
 			if remoteView {
-				fmt.Fprintln(w, "Replace URL with the daemon URL used for kontora view.")
-				fmt.Fprintln(w, "Use the same authentication options as kontora view.")
+				fmt.Fprintln(w, "Replace URL with the daemon URL used for kaban view.")
+				fmt.Fprintln(w, "Use the same authentication options as kaban view.")
 			}
 		}
 	}

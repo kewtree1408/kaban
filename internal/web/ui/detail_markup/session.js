@@ -7,9 +7,9 @@ export const DETAIL_SESSION_CONTROLS = `
     <svg x-show="!terminalRW" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
     <span x-text="terminalRW ? 'In control · hand back' : (sessionFocused() ? 'Take over' : 'Watching · take over')"></span>
   </button>
-  <button type="button" class="session-button" @click="copyCmd('kontora attach ' + selectedTicket?.id)"
-          :title="'kontora attach ' + selectedTicket?.id"
-          x-text="copiedCmd === 'kontora attach ' + selectedTicket?.id ? 'Copied' : 'Copy attach'"></button>
+  <button type="button" class="session-button" @click="copyCmd('kaban attach ' + selectedTicket?.id)"
+          :title="'kaban attach ' + selectedTicket?.id"
+          x-text="copiedCmd === 'kaban attach ' + selectedTicket?.id ? 'Copied' : 'Copy attach'"></button>
   <button type="button" class="session-button" @click="toggleLogFollow()" :aria-pressed="logFollow"
           :class="logFollow ? 'text-tx-2 border-edge-hover' : ''"
           data-tip-t="Scroll to the newest output when enabled">Follow output</button>`;

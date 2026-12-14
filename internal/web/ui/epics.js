@@ -53,7 +53,7 @@ var EPIC_GROUPS = [
   { key: 'done', label: 'done', statuses: ['done', 'closed', 'cancelled'], dropStatus: 'done' },
 ];
 
-export function kontoraEpics() {
+export function kabanEpics() {
   const sortableLists = new Map();
   return {
     // The rail has its own rollups. Only the open epic loads children.

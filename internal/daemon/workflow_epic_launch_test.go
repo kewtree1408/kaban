@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestWorkflowExitCodeEpicLaunchScope(t *testing.T) {
@@ -61,7 +61,7 @@ func TestWorkflowExitCodeEpicLaunchScope(t *testing.T) {
 						require.NoError(t, d.runTicketRequest(ctx, epicID))
 					}
 					if err := p.withLaunchScope(func() error {
-						lock, err := os.Open(filepath.Join(h.tasksDir, ".kontora", "mutation.lock"))
+						lock, err := os.Open(filepath.Join(h.tasksDir, ".kaban", "mutation.lock"))
 						require.NoError(t, err)
 						defer lock.Close()
 						require.ErrorIs(t, syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB), syscall.EWOULDBLOCK)

@@ -12,11 +12,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/event"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestPluginHostTicketCallsFromLua(t *testing.T) {
@@ -27,7 +27,7 @@ func TestPluginHostTicketCallsFromLua(t *testing.T) {
 	h.writeTicket(hidden+".md", h.taskMD(hidden, "archived", "one-stage"))
 	path := filepath.Join(t.TempDir(), "host.lua")
 	require.NoError(t, os.WriteFile(path, []byte(`
-local k = require('kontora')
+local k = require('kaban')
 local function has_ticket(rows, id)
   for _, row in ipairs(rows) do
     if row.id == id then return true end
@@ -85,7 +85,7 @@ func TestPluginHostLifecycleWritesDoNotReenterPlugin(t *testing.T) {
 	h := newReloadHarness(t)
 	path := filepath.Join(t.TempDir(), "events.lua")
 	require.NoError(t, os.WriteFile(path, []byte(`
-local k = require('kontora')
+local k = require('kaban')
 return k.plugin {
   name = 'host-event-test',
   on = {

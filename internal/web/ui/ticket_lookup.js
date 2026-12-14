@@ -17,7 +17,7 @@ function validRef(ref) {
 
 // Search results belong to a surface, not the board. Only short ref rows are
 // shared between surfaces; a missing ref is cached too until invalidation.
-export function kontoraTicketLookup() {
+export function kabanTicketLookup() {
   const requests = new Map();
   const refs = new Map();
   const pending = new Map();

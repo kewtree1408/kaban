@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestGetTicketRunPreviewSavedSettings(t *testing.T) {
@@ -58,7 +58,7 @@ func TestGetTicketRunPreviewSavedSettings(t *testing.T) {
 			fields: map[string]any{"annotation_return_status": "open", "history": []ticket.HistoryEntry{{Stage: "step1", Agent: "agent2"}}}},
 		{name: "missing annotations send ticket back without an agent", pipeline: "two-stage", kind: "annotation",
 			fields: map[string]any{"annotation_return_status": "open", "path": ""}},
-		{name: "unmanaged", omitted: true, fields: map[string]any{"kontora": false}},
+		{name: "unmanaged", omitted: true, fields: map[string]any{"kaban": false}},
 		{name: "epic", omitted: true, fields: map[string]any{"kind": "epic"}},
 		{name: "queued", omitted: true, fields: map[string]any{"status": "todo"}},
 		{name: "scheduled", omitted: true, fields: map[string]any{"scheduled_at": "2099-01-01T10:00:00Z"}},

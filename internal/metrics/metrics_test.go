@@ -119,8 +119,8 @@ func TestStageRunCountsOnceWithAgentScaleBuckets(t *testing.T) {
 
 	got := collect()
 
-	runs, ok := got["kontora.stage.runs"]
-	require.True(t, ok, "kontora.stage.runs must be exported")
+	runs, ok := got["kaban.stage.runs"]
+	require.True(t, ok, "kaban.stage.runs must be exported")
 	assert.Equal(t, "{run}", runs.Unit)
 	sum, ok := runs.Data.(metricdata.Sum[int64])
 	require.True(t, ok, "stage.runs must be a counter, got %T", runs.Data)
@@ -132,8 +132,8 @@ func TestStageRunCountsOnceWithAgentScaleBuckets(t *testing.T) {
 		"outcome": "success", "exit_code": "0", "annotation": "false",
 	}, attrMap(t, runs))
 
-	dur, ok := got["kontora.stage.duration"]
-	require.True(t, ok, "kontora.stage.duration must be exported")
+	dur, ok := got["kaban.stage.duration"]
+	require.True(t, ok, "kaban.stage.duration must be exported")
 	assert.Equal(t, "s", dur.Unit)
 	hist, ok := dur.Data.(metricdata.Histogram[float64])
 	require.True(t, ok, "stage.duration must be a histogram, got %T", dur.Data)
@@ -175,11 +175,11 @@ func TestStageRunOutcomes(t *testing.T) {
 			}, 30*time.Second)
 
 			got := collect()
-			a := attrMap(t, got["kontora.stage.runs"])
+			a := attrMap(t, got["kaban.stage.runs"])
 			assert.Equal(t, tt.outcome, a["outcome"])
 			assert.Equal(t, "rework", a["stage"])
 
-			hist := got["kontora.stage.duration"].Data.(metricdata.Histogram[float64])
+			hist := got["kaban.stage.duration"].Data.(metricdata.Histogram[float64])
 			require.Len(t, hist.DataPoints, 1)
 			assert.Equal(t, uint64(1), hist.DataPoints[0].Count,
 				"a failed or cancelled attempt still records one duration sample")
@@ -202,7 +202,7 @@ func TestStageRunSeparatesAnnotationRuns(t *testing.T) {
 	got := collect()
 
 	byAnnotation := map[string]int64{}
-	for _, dp := range got["kontora.stage.runs"].Data.(metricdata.Sum[int64]).DataPoints {
+	for _, dp := range got["kaban.stage.runs"].Data.(metricdata.Sum[int64]).DataPoints {
 		for _, kv := range dp.Attributes.ToSlice() {
 			if kv.Key == "annotation" {
 				byAnnotation[kv.Value.String()] = dp.Value
@@ -212,7 +212,7 @@ func TestStageRunSeparatesAnnotationRuns(t *testing.T) {
 	assert.Equal(t, map[string]int64{"false": 1, "true": 1}, byAnnotation,
 		"an annotation run must not be counted as a run of the stage it borrows")
 
-	hist := got["kontora.stage.duration"].Data.(metricdata.Histogram[float64])
+	hist := got["kaban.stage.duration"].Data.(metricdata.Histogram[float64])
 	assert.Len(t, hist.DataPoints, 2, "the durations stay in separate series too")
 }
 
@@ -231,15 +231,15 @@ func TestExecutionEventMetrics(t *testing.T) {
 
 	got := collect()
 
-	trans := got["kontora.stage.transitions"]
+	trans := got["kaban.stage.transitions"]
 	assert.Equal(t, "{transition}", trans.Unit)
 	transSum := trans.Data.(metricdata.Sum[int64])
 	require.Len(t, transSum.DataPoints, 1)
 	assert.Equal(t, int64(1), transSum.DataPoints[0].Value)
 	assert.Equal(t, map[string]string{"stage": "implement", "action": "advance"}, attrMap(t, trans))
 
-	errSum := got["kontora.agent.errors"].Data.(metricdata.Sum[int64])
-	assert.Equal(t, "{error}", got["kontora.agent.errors"].Unit)
+	errSum := got["kaban.agent.errors"].Data.(metricdata.Sum[int64])
+	assert.Equal(t, "{error}", got["kaban.agent.errors"].Unit)
 	kinds := map[string]int64{}
 	for _, dp := range errSum.DataPoints {
 		for _, kv := range dp.Attributes.ToSlice() {
@@ -252,8 +252,8 @@ func TestExecutionEventMetrics(t *testing.T) {
 		ErrorKindSessionAPI: 1, ErrorKindFailurePattern: 1,
 	}, kinds, "each detection layer is counted under its own kind")
 
-	tokSum := got["kontora.agent.tokens"].Data.(metricdata.Sum[int64])
-	assert.Equal(t, "{token}", got["kontora.agent.tokens"].Unit)
+	tokSum := got["kaban.agent.tokens"].Data.(metricdata.Sum[int64])
+	assert.Equal(t, "{token}", got["kaban.agent.tokens"].Unit)
 	byKind := map[string]int64{}
 	for _, dp := range tokSum.DataPoints {
 		for _, kv := range dp.Attributes.ToSlice() {
@@ -271,7 +271,7 @@ func TestQueueWaitUsesItsOwnBuckets(t *testing.T) {
 	rec, collect := newTestRecorder(t)
 	rec.QueueWait(context.Background(), 5*time.Second)
 
-	m := collect()["kontora.queue.wait"]
+	m := collect()["kaban.queue.wait"]
 	assert.Equal(t, "s", m.Unit)
 	hist, ok := m.Data.(metricdata.Histogram[float64])
 	require.True(t, ok, "queue.wait must be a histogram, got %T", m.Data)
@@ -309,15 +309,15 @@ func TestObserveSchedulerReadsCallbacksOnCollect(t *testing.T) {
 	}
 
 	got := collect()
-	assertGauge(t, got, "kontora.scheduler.active", "{agent}", 2)
-	assertGauge(t, got, "kontora.scheduler.capacity", "{agent}", 4)
-	assertGauge(t, got, "kontora.queue.depth", "{ticket}", 3)
+	assertGauge(t, got, "kaban.scheduler.active", "{agent}", 2)
+	assertGauge(t, got, "kaban.scheduler.capacity", "{agent}", 4)
+	assertGauge(t, got, "kaban.queue.depth", "{ticket}", 3)
 
 	// The callbacks are read at collect time, not at registration.
 	active, queued = 0, 0
 	got = collect()
-	assertGauge(t, got, "kontora.scheduler.active", "{agent}", 0)
-	assertGauge(t, got, "kontora.queue.depth", "{ticket}", 0)
+	assertGauge(t, got, "kaban.scheduler.active", "{agent}", 0)
+	assertGauge(t, got, "kaban.queue.depth", "{ticket}", 0)
 }
 
 func TestParseEndpoint(t *testing.T) {
@@ -424,8 +424,8 @@ func TestResourceCarriesServiceIdentity(t *testing.T) {
 		opts        Options
 		wantService string
 	}{
-		{"defaults to kontora", Options{}, DefaultServiceName},
-		{"honors an explicit name", Options{ServiceName: "kontora-staging"}, "kontora-staging"},
+		{"defaults to kaban", Options{}, DefaultServiceName},
+		{"honors an explicit name", Options{ServiceName: "kaban-staging"}, "kaban-staging"},
 	}
 
 	for _, tt := range tests {
@@ -524,10 +524,10 @@ func TestExportReachesCollector(t *testing.T) {
 		assert.Equal(t, "application/x-protobuf", req.encoding)
 		assert.Equal(t, "Bearer tok", req.partial, "configured headers must reach the collector")
 		for _, name := range []string{
-			"kontora.stage.runs", "kontora.stage.duration", "kontora.stage.transitions",
-			"kontora.agent.errors", "kontora.agent.tokens", "kontora.queue.wait",
-			"kontora.notifications.sent",
-			"kontora.scheduler.active", "kontora.scheduler.capacity", "kontora.queue.depth",
+			"kaban.stage.runs", "kaban.stage.duration", "kaban.stage.transitions",
+			"kaban.agent.errors", "kaban.agent.tokens", "kaban.queue.wait",
+			"kaban.notifications.sent",
+			"kaban.scheduler.active", "kaban.scheduler.capacity", "kaban.queue.depth",
 		} {
 			assert.Contains(t, string(req.body), name, "%s must reach the collector", name)
 		}
@@ -546,7 +546,7 @@ func TestNotification(t *testing.T) {
 	rec.Notification(ctx, "tg", "ok")
 	rec.Notification(ctx, "mm", "failed")
 
-	m := collect()["kontora.notifications.sent"]
+	m := collect()["kaban.notifications.sent"]
 	assert.Equal(t, "{notification}", m.Unit)
 
 	got := map[string]int64{}
@@ -565,7 +565,7 @@ func TestLifecycleEvents(t *testing.T) {
 	rec.LifecycleEvents(ctx, "hooks", "error", 1)
 	rec.LifecycleEvents(ctx, "hooks", "dropped", 3)
 
-	m := collect()["kontora.lifecycle.events"]
+	m := collect()["kaban.lifecycle.events"]
 	assert.Equal(t, "{event}", m.Unit)
 	got := map[string]int64{}
 	for _, dp := range m.Data.(metricdata.Sum[int64]).DataPoints {

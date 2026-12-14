@@ -4,7 +4,7 @@ var CHILDREN_CAP = 12;
 const RESOLVED_DEP_STATUSES = new Set(['human_review', 'done', 'cancelled', 'archived', 'closed']);
 
 // The relation rail and the sub-ticket tree.
-export function kontoraRelations() {
+export function kabanRelations() {
   return {
     // Relation metadata from detail is available without a lookup. Resolve an
     // otherwise unknown ID in the selected ticket's folder, never across it.

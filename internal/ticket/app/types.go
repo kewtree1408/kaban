@@ -1,7 +1,7 @@
 package app
 
 import (
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // MutationRepository is the reader/writer available inside a mutation scope.

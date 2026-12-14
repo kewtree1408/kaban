@@ -7,14 +7,14 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/pipeline"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/pipeline"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 var errExecutionChanged = errors.New("ticket execution changed")
@@ -25,7 +25,7 @@ type executionIdentity struct {
 	annotation, status, runningStatus                                        ticket.Status
 	attempt                                                                  int
 	started                                                                  string
-	kontora                                                                  bool
+	kaban                                                                    bool
 	workflow, visit, definition                                              string
 	revision                                                                 uint64
 	inputs                                                                   [32]byte
@@ -45,7 +45,7 @@ func executionOf(t *ticket.Ticket) executionIdentity {
 		epic: t.EpicExecution, parent: t.Parent, kind: t.Kind,
 		annotation: t.AnnotationReturnStatus, status: t.Status, runningStatus: t.RunningStatus,
 		attempt: t.Attempt, invocation: t.InvocationID,
-		started: derefTime(t.StartedAt).UTC().Format(time.RFC3339Nano), kontora: t.Kontora, inputs: launchInputsDigest(t),
+		started: derefTime(t.StartedAt).UTC().Format(time.RFC3339Nano), kaban: t.Kaban, inputs: launchInputsDigest(t),
 	}
 }
 
@@ -277,7 +277,7 @@ func (d *Daemon) claimExecution(ctx context.Context, cfg *config.Config, id stri
 			return err
 		}
 		t := st.Ticket
-		if ctx.Err() != nil || !t.Kontora || t.Status != ticket.StatusTodo || t.IsPassiveEpic() || t.HasOwnershipMetadata() {
+		if ctx.Err() != nil || !t.Kaban || t.Status != ticket.StatusTodo || t.IsPassiveEpic() || t.HasOwnershipMetadata() {
 			return errExecutionChanged
 		}
 		if t.Path != before.Path || t.Branch != before.Branch || t.AnnotationReturnStatus != before.AnnotationReturnStatus {

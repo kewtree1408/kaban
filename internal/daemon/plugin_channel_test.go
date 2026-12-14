@@ -18,11 +18,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 type notificationPluginRegistry struct {
@@ -36,7 +36,7 @@ func (r *notificationPluginRegistry) Deliver(_ context.Context, ch pluginwire.Ch
 
 func TestPluginNotifications(t *testing.T) {
 	const secret = "xoxb-123"
-	t.Setenv("KONTORA_TEST_PLUGIN_TOKEN", secret)
+	t.Setenv("KABAN_TEST_PLUGIN_TOKEN", secret)
 	for _, tt := range []struct {
 		name     string
 		waiting  bool
@@ -70,7 +70,7 @@ func TestPluginNotifications(t *testing.T) {
 			cfg := h.cfg
 			cfg.Notifications = config.Notifications{
 				Attempts: new(2), Backoff: config.Duration{Duration: time.Millisecond},
-				Channels: map[string]config.NotifyChannel{"team": {Type: "fake/post", With: with, SecretEnv: "KONTORA_TEST_PLUGIN_TOKEN"}},
+				Channels: map[string]config.NotifyChannel{"team": {Type: "fake/post", With: with, SecretEnv: "KABAN_TEST_PLUGIN_TOKEN"}},
 			}
 			d, collect := h.newMetricsDaemon(cfg, WithPluginRegistry(fake), WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
 			stop := runDaemon(t, d)
@@ -108,7 +108,7 @@ func TestPluginNotifications(t *testing.T) {
 				assert.Equal(t, pluginwire.Channel{Name: "team", Type: "fake/post", Settings: with, Secret: secret}, channels[i])
 			}
 			assert.NotContains(t, logs.String(), secret)
-			metric := collect()["kontora.notifications.sent"]
+			metric := collect()["kaban.notifications.sent"]
 			assert.Equal(t, map[string]int64{tt.result: 1}, sumByAttr(t, metric, "result"))
 			assert.Equal(t, map[string]int64{"team": 1}, sumByAttr(t, metric, "channel"))
 		})
@@ -117,7 +117,7 @@ func TestPluginNotifications(t *testing.T) {
 
 func TestBundledSlackNotification(t *testing.T) {
 	const id, ts, token = "kon-a1b2", "1730000000.000001", "test-bot-token"
-	t.Setenv("KONTORA_TEST_SLACK_TOKEN", token)
+	t.Setenv("KABAN_TEST_SLACK_TOKEN", token)
 	h := newReloadHarness(t)
 	srv, requests := notifyWireServer(t, http.StatusOK, fmt.Sprintf(`{"ok":true,"ts":%q}`, ts))
 	d := h.newDaemonWithConfig(t, h.yaml(configOpts{extra: fmt.Sprintf(`plugins_dir: %q
@@ -129,7 +129,7 @@ notifications:
   channels:
     team:
       type: slack/message
-      secret_env: KONTORA_TEST_SLACK_TOKEN
+      secret_env: KABAN_TEST_SLACK_TOKEN
       with: {channel: C0123ABCD}
 `, t.TempDir(), srv.URL)}))
 	runDaemon(t, d)
@@ -160,7 +160,7 @@ func TestSavePluginChannelCredentialWithMergedSettings(t *testing.T) {
 			h := newReloadHarness(t)
 			path := filepath.Join(t.TempDir(), "chat.lua")
 			require.NoError(t, os.WriteFile(path, []byte(`
-local k = require('kontora')
+local k = require('kaban')
 return k.plugin {
   name = 'chat', version = '1',
   channels = {{type = 'post', settings = {{name = 'room', type = 'string', required = true}},
@@ -224,7 +224,7 @@ func TestPluginNotificationReloadWithLua(t *testing.T) {
 			srv, requests := notifyWireServer(t, http.StatusOK, "ok")
 			script := func(kind, field, url, tail string) string {
 				return fmt.Sprintf(`
-local k = require('kontora')
+local k = require('kaban')
 return k.plugin {
   name = 'chat', version = '1',
   channels = {{type = %q, settings = {{name = %q, type = 'string', required = true}},

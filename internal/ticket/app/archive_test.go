@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // fakeFileInfo is a minimal fs.FileInfo that only carries a mod time.
@@ -244,7 +244,7 @@ func TestArchive(t *testing.T) {
 				if f.path != "" {
 					path = fmt.Sprintf("path: %s\n", f.path)
 				}
-				repo.add(f.id, fmt.Sprintf("---\nid: %s\nstatus: %s\nkontora: true\n%s---\n# %s\n", f.id, f.status, path, f.id))
+				repo.add(f.id, fmt.Sprintf("---\nid: %s\nstatus: %s\nkaban: true\n%s---\n# %s\n", f.id, f.status, path, f.id))
 				mtimes[repo.tickets[f.id].FilePath] = archiveNow.AddDate(0, 0, -f.ageDays)
 			}
 			if tc.saveErr {
@@ -307,8 +307,8 @@ func TestArchive(t *testing.T) {
 
 func TestArchive_EntriesCarryTitlePathAndClosedStatus(t *testing.T) {
 	repo := newMemRepo()
-	repo.add("tst-001", "---\nid: tst-001\nstatus: cancelled\nkontora: true\npath: /repos/a\n---\n# Fix the flaky watcher test\n")
-	repo.add("tst-002", "---\nid: tst-002\nstatus: done\nkontora: true\n---\n")
+	repo.add("tst-001", "---\nid: tst-001\nstatus: cancelled\nkaban: true\npath: /repos/a\n---\n# Fix the flaky watcher test\n")
+	repo.add("tst-002", "---\nid: tst-002\nstatus: done\nkaban: true\n---\n")
 	mtime := archiveNow.AddDate(0, 0, -40)
 	stat := func(string) (fs.FileInfo, error) { return fakeFileInfo{modTime: mtime}, nil }
 
@@ -325,7 +325,7 @@ func TestArchive_EntriesCarryTitlePathAndClosedStatus(t *testing.T) {
 
 func TestArchive_PreservesBodyAndUnknownFields(t *testing.T) {
 	repo := newMemRepo()
-	content := "---\nid: tst-001\nstatus: done\nkontora: true\npriority: high\n---\n# Title\n\nBody paragraph.\n"
+	content := "---\nid: tst-001\nstatus: done\nkaban: true\npriority: high\n---\n# Title\n\nBody paragraph.\n"
 	repo.add("tst-001", content)
 	mtime := archiveNow.AddDate(0, 0, -40)
 	stat := func(string) (fs.FileInfo, error) { return fakeFileInfo{modTime: mtime}, nil }
@@ -430,7 +430,7 @@ func TestArchiveTicketAndRestoreTicket(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := newMemRepo()
-			repo.add("tst-001", "---\nid: tst-001\nkontora: true\n"+tc.frontmatter+"---\n# Title\n\nBody paragraph.\n")
+			repo.add("tst-001", "---\nid: tst-001\nkaban: true\n"+tc.frontmatter+"---\n# Title\n\nBody paragraph.\n")
 			rt := &spyRuntime{}
 			cfg := testCfg()
 			cfg.Statuses = tc.customStatuses

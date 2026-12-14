@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // ValidateCreateTicketRequest checks the fields shared by HTTP and plugin

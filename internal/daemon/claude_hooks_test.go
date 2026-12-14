@@ -28,7 +28,7 @@ func requireClaudeHookChannels(t *testing.T, data []byte, p RunnerParams, compac
 	}
 	require.NoError(t, json.Unmarshal(data, &settings))
 	require.True(t, p.Interactive)
-	require.Regexp(t, `^kontora-[A-Z2-7]+-idle$`, p.IdleChannel)
+	require.Regexp(t, `^kaban-[A-Z2-7]+-idle$`, p.IdleChannel)
 	for name, matcher := range map[string]string{"Stop": "", "Notification": "idle_prompt"} {
 		require.Len(t, settings.Hooks[name], 1)
 		entry := settings.Hooks[name][0]
@@ -38,7 +38,7 @@ func requireClaudeHookChannels(t *testing.T, data []byte, p RunnerParams, compac
 		require.Equal(t, "tmux wait-for -S "+p.IdleChannel, entry.Hooks[0].Command)
 	}
 	if compact {
-		require.Regexp(t, `^kontora-[A-Z2-7]+-compact$`, p.CompactChannel)
+		require.Regexp(t, `^kaban-[A-Z2-7]+-compact$`, p.CompactChannel)
 		require.Len(t, settings.Hooks["PostCompact"], 1)
 		hooks := settings.Hooks["PostCompact"][0].Hooks
 		require.Len(t, hooks, 1)

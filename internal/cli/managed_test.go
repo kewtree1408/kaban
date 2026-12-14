@@ -14,12 +14,12 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestEditorRejectsImportedOwnership(t *testing.T) {
@@ -65,7 +65,7 @@ func TestLocalManagedRoutingRefusesAnotherDaemon(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, client.Summary("same-id", "ordinary"))
 	require.Equal(t, int32(1), writes.Load())
-	require.NoError(t, os.WriteFile(filepath.Join(dir, ".kontora", "authority.json"), []byte("persisted ownership"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".kaban", "authority.json"), []byte("persisted ownership"), 0o600))
 	require.ErrorIs(t, client.Summary("same-id", "must not reach another board"), ticket.ErrManaged)
 	require.Equal(t, int32(1), writes.Load())
 }
@@ -74,11 +74,11 @@ func TestManagedOfflineWritersRefusePersistedReservation(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{TicketsDir: dir, Pipelines: map[string]config.PipelineDefinition{"default": {Legacy: config.Pipeline{{Stage: "code"}, {Stage: "review"}}}}}
 	for _, id := range []string{"tst-001", "tst-002"} {
-		data := []byte("---\nid: " + id + "\nstatus: open\nkontora: true\npipeline: default\nstage: code\n---\n# Ticket\n")
+		data := []byte("---\nid: " + id + "\nstatus: open\nkaban: true\npipeline: default\nstage: code\n---\n# Ticket\n")
 		require.NoError(t, os.WriteFile(filepath.Join(dir, id+".md"), data, 0o644))
 	}
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".kontora"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, ".kontora", "authority.json"), []byte("corrupt or unavailable authority"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".kaban"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".kaban", "authority.json"), []byte("corrupt or unavailable authority"), 0o600))
 	path := filepath.Join(dir, "tst-001.md")
 	before, err := os.ReadFile(path)
 	require.NoError(t, err)

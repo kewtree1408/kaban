@@ -3,7 +3,7 @@ package web
 import (
 	"encoding/json"
 
-	"github.com/worksonmyai/kontora/internal/automation"
+	"github.com/kewtree1408/kaban/internal/automation"
 )
 
 type AutomationService interface {

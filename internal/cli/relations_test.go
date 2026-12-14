@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 )
 
 // relationFixture writes the named tickets and returns a config pointing at them.
@@ -18,7 +18,7 @@ func relationFixture(t *testing.T, ids ...string) *config.Config {
 	t.Helper()
 	dir := t.TempDir()
 	for _, id := range ids {
-		content := "---\nid: " + id + "\nstatus: todo\nkontora: true\ndeps: []\nlinks: []\n---\n# " + id + "\n"
+		content := "---\nid: " + id + "\nstatus: todo\nkaban: true\ndeps: []\nlinks: []\n---\n# " + id + "\n"
 		require.NoError(t, os.WriteFile(filepath.Join(dir, id+".md"), []byte(content), 0o644))
 	}
 	return &config.Config{TicketsDir: dir}

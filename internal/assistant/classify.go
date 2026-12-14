@@ -3,10 +3,10 @@ package assistant
 import (
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
-// Decision is what one tool call would do to Kontora's state.
+// Decision is what one tool call would do to Kaban's state.
 type Decision string
 
 const (
@@ -49,18 +49,18 @@ var readTools = map[string]bool{
 	"todowrite": true,
 }
 
-// kontoraReadVerbs are the CLI verbs that only print. `config` is here for its
+// kabanReadVerbs are the CLI verbs that only print. `config` is here for its
 // printing form only: `config edit` opens $EDITOR on the daemon config and is
 // caught by classifyCall before this map is read.
-var kontoraReadVerbs = map[string]bool{
+var kabanReadVerbs = map[string]bool{
 	"ls": true, "view": true, "logs": true, "activity": true,
 	"changes": true, "stats": true, "sessions": true, "config": true,
 	"help": true, "version": true, "fmt": true, "completion": true,
 	"skills": true,
 }
 
-// kontoraWriteVerbs are the CLI verbs that change a ticket.
-var kontoraWriteVerbs = map[string]bool{
+// kabanWriteVerbs are the CLI verbs that change a ticket.
+var kabanWriteVerbs = map[string]bool{
 	"new": true, "update": true, "init": true, "run": true, "schedule": true, "pause": true,
 	"retry": true, "cancel": true, "done": true, "move": true, "skip": true,
 	"set-stage": true, "note": true, "summary": true, "dep": true, "undep": true,

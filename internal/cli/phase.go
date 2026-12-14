@@ -13,7 +13,7 @@ import (
 // its agent. It is set only for runs whose agent has a positive
 // checkpoint_compaction_tokens, so its absence means the run does not
 // checkpoint.
-const CheckpointFileEnvVar = "KONTORA_CHECKPOINT_FILE"
+const CheckpointFileEnvVar = "KABAN_CHECKPOINT_FILE"
 
 // Kinds of checkpoint sidecar record. The agent writes phase_complete; the
 // daemon writes accepted the moment it takes that boundary on, and outcome once
@@ -90,6 +90,6 @@ func PhaseComplete(path, completed, next string, now time.Time, out io.Writer) e
 		return fmt.Errorf("appending checkpoint record: %w", err)
 	}
 
-	fmt.Fprintf(out, "Checkpoint recorded for %s.\nEnd your turn now. Do not start %s: kontora compacts the context if it needs to and then prompts you to continue.\n", completed, next)
+	fmt.Fprintf(out, "Checkpoint recorded for %s.\nEnd your turn now. Do not start %s: kaban compacts the context if it needs to and then prompts you to continue.\n", completed, next)
 	return nil
 }

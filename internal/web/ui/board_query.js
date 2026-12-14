@@ -2,7 +2,7 @@ const BOARD_PAGE_SIZE = 50;
 const BOARD_REFRESH_DELAY = 40;
 const windowKey = (column, group = '') => JSON.stringify([column, group]);
 
-export function kontoraBoardQuery() {
+export function kabanBoardQuery() {
   let firstRead;
   let pageRead;
   let pending = false;

@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/process"
 )
 
 func TestRunScanPreparationFailure(t *testing.T) {
@@ -191,7 +191,7 @@ func TestRunMissingScanCompletionFailsClosed(t *testing.T) {
 		TicketID: "scan-missing-" + randomSuffix(), SessionName: testSession,
 		FailurePatterns: []string{"provider error"}, Timeout: 2 * time.Second,
 		OnReady: func() {
-			paths, err := filepath.Glob(filepath.Join(dir, "kontora-scan-*"))
+			paths, err := filepath.Glob(filepath.Join(dir, "kaban-scan-*"))
 			require.NoError(t, err)
 			require.Len(t, paths, 1)
 			require.NoError(t, os.RemoveAll(paths[0]))

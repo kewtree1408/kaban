@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { kontoraActivity } from '../ui/activity.js';
-import { kontoraDetail } from '../ui/detail.js';
-import { kontoraNotes } from '../ui/notes.js';
-import { kontoraNotify } from '../ui/notify.js';
-import { kontoraSources } from '../ui/sources.js';
-import { kontoraTickets } from '../ui/tickets.js';
-import { kontoraMobile } from '../ui/mobile.js';
+import { kabanActivity } from '../ui/activity.js';
+import { kabanDetail } from '../ui/detail.js';
+import { kabanNotes } from '../ui/notes.js';
+import { kabanNotify } from '../ui/notify.js';
+import { kabanSources } from '../ui/sources.js';
+import { kabanTickets } from '../ui/tickets.js';
+import { kabanMobile } from '../ui/mobile.js';
 
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 const tick = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 const response = data => ({ ok: true, headers: { get: () => null }, json: async () => structuredClone(data) });
 function fixture(ticket = {}) {
-  const state = Object.assign({}, kontoraSources(), kontoraActivity(), kontoraDetail(), kontoraNotes(), kontoraNotify(), { mobileSwitchTab: kontoraMobile().mobileSwitchTab }, {
+  const state = Object.assign({}, kabanSources(), kabanActivity(), kabanDetail(), kabanNotes(), kabanNotify(), { mobileSwitchTab: kabanMobile().mobileSwitchTab }, {
     selectedTicket: { id: 'one', status: 'open', notify: [], notify_channels: [], notes: [], description: 'Description\n', description_tail: '', ...ticket },
     tickets: [], secondaryTickets: [], _selectedTicketUpdateSeq: 0, _ticketDetailSeq: 1, _editorSaves: {}, _editorAckVersions: Object.create(null),
     _activityLoadSeq: 0, _activityPoll: null, activityStage: null, activityRun: 0, activity: null,
@@ -286,7 +286,7 @@ for (const [name, before, after, expected] of [
 test('accepted tail is awaited by detail hydration, not by leaving', async t => {
   const state = fixture({ source: 'team', can_edit: true });
   const gate = deferred(), calls = [];
-  const { ticketRead, readTicketJSON } = kontoraTickets();
+  const { ticketRead, readTicketJSON } = kabanTickets();
   Object.assign(state, {
     ticketRead, readTicketJSON,
     _navigationSeq: 0, currentView: 'board', _editorGeneration: 0,
@@ -329,7 +329,7 @@ test('ambiguous queued target stays visible and never dispatches, even after a l
 
 for (const source of ['primary', 'team']) test(`accepted SSE snapshots remap only their source-qualified draft: ${source}`, () => {
   const state = fixture({ source, can_edit: true, notes: [legacy('#0')] });
-  const store = kontoraTickets();
+  const store = kabanTickets();
   Object.assign(state, { applyTicketUpdate: store.applyTicketUpdate, _mergeDetailProjection: store._mergeDetailProjection,
     refreshInitContext() {}, reconcileOutput() {}, logTabActive: () => false, createForm: {}, secondaryTickets: [] });
   state.noteOpenReply(state.selectedTicket.notes[0]); state.noteReplyDraft = 'source-owned';

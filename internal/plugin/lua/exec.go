@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/process"
+	"github.com/kewtree1408/kaban/internal/process"
 	glua "github.com/yuin/gopher-lua"
 )
 

@@ -14,8 +14,8 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/configload"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/configload"
 )
 
 var knownAgents = map[string]agentInfo{
@@ -163,11 +163,11 @@ func initialSetupModel() setupModel {
 		argsInputs:   make(map[string]textinput.Model),
 		dirLabels:    [3]string{"tickets_dir", "logs_dir", "worktrees_dir"},
 		dirDescs:     [3]string{"where ticket markdown files are stored", "where agent stdout/stderr logs go", "base directory for git worktrees created per ticket"},
-		dirDefaults:  [3]string{"~/.kontora/tickets", "~/.kontora/logs", "~/.kontora/worktrees"},
+		dirDefaults:  [3]string{"~/.kaban/tickets", "~/.kaban/logs", "~/.kaban/worktrees"},
 		dirFields: [3]textinput.Model{
-			newSetupInput("~/.kontora/tickets"),
-			newSetupInput("~/.kontora/logs"),
-			newSetupInput("~/.kontora/worktrees"),
+			newSetupInput("~/.kaban/tickets"),
+			newSetupInput("~/.kaban/logs"),
+			newSetupInput("~/.kaban/worktrees"),
 		},
 		maxConcurrent: newSetupInput("3"),
 		webEnabled:    true,
@@ -568,7 +568,7 @@ func (m setupModel) updateConfirm(key tea.KeyMsg) (setupModel, tea.Cmd) {
 
 func (m setupModel) View() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s (%d/%d)\n\n", styleBold.Render("kontora setup"), m.step+1, totalSetupSteps)
+	fmt.Fprintf(&b, "%s (%d/%d)\n\n", styleBold.Render("kaban setup"), m.step+1, totalSetupSteps)
 
 	switch m.step {
 	case stepAgents:
@@ -589,7 +589,7 @@ func (m setupModel) View() string {
 
 func (m setupModel) viewAgents(b *strings.Builder) {
 	b.WriteString(styleBold.Render("Select agents to configure:") + "\n")
-	b.WriteString(styleFaint.Render("  Agents are the AI coding tools kontora will orchestrate.") + "\n\n")
+	b.WriteString(styleFaint.Render("  Agents are the AI coding tools kaban will orchestrate.") + "\n\n")
 	for i, name := range m.agentNames {
 		cursor := "  "
 		if i == m.agentCursor {
@@ -636,7 +636,7 @@ func (m setupModel) viewArgs(b *strings.Builder) {
 
 func (m setupModel) viewDirs(b *strings.Builder) {
 	b.WriteString(styleBold.Render("Directories:") + "\n")
-	b.WriteString(styleFaint.Render("  kontora stores all state as files — no database.") + "\n\n")
+	b.WriteString(styleFaint.Render("  kaban stores all state as files — no database.") + "\n\n")
 	for i := range 3 {
 		prefix := "  "
 		if i == m.dirCursor {
@@ -981,7 +981,7 @@ func writeSetupConfig(configPath string, ans *SetupAnswers, w io.Writer) error {
 
 func publishSetupConfig(path, content string) error {
 	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, ".kontora-setup-*")
+	f, err := os.CreateTemp(dir, ".kaban-setup-*")
 	if err != nil {
 		return fmt.Errorf("creating config temporary file: %w", err)
 	}
@@ -1014,15 +1014,15 @@ func RunSetup(configPath string, w io.Writer) error {
 		fmt.Fprintln(w, "To change it:")
 		// Pad before styling: the ANSI codes make the rendered string longer
 		// than it looks, so a %-Ns on the styled value aligns nothing.
-		fmt.Fprintf(w, "  %s  %s\n", styleCyan.Render(fmt.Sprintf("%-21s", "kontora setup --agent")), styleFaint.Render("Print instructions for a coding agent"))
-		fmt.Fprintf(w, "  %s  %s\n", styleCyan.Render(fmt.Sprintf("%-21s", "kontora config edit")), styleFaint.Render("Edit it yourself"))
+		fmt.Fprintf(w, "  %s  %s\n", styleCyan.Render(fmt.Sprintf("%-21s", "kaban setup --agent")), styleFaint.Render("Print instructions for a coding agent"))
+		fmt.Fprintf(w, "  %s  %s\n", styleCyan.Render(fmt.Sprintf("%-21s", "kaban config edit")), styleFaint.Render("Edit it yourself"))
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("checking config: %w", err)
 	}
 
 	if _, err := exec.LookPath("tmux"); err != nil {
-		fmt.Fprintf(w, "  %s %s\n", styleWarn.Render("!"), "tmux not found on PATH — kontora requires tmux to run agents")
+		fmt.Fprintf(w, "  %s %s\n", styleWarn.Render("!"), "tmux not found on PATH — kaban requires tmux to run agents")
 	}
 
 	m := initialSetupModel()
@@ -1051,15 +1051,15 @@ func printSetupNextSteps(w io.Writer, configPath string) {
 	configFlag := " --config '" + strings.ReplaceAll(configPath, "'", "'\\''") + "'"
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, styleBold.Render("Next steps:"))
-	fmt.Fprintf(w, "  %s\n", styleCyan.Render("kontora doctor"+configFlag))
-	fmt.Fprintf(w, "  %s\n", styleCyan.Render("kontora start"+configFlag))
+	fmt.Fprintf(w, "  %s\n", styleCyan.Render("kaban doctor"+configFlag))
+	fmt.Fprintf(w, "  %s\n", styleCyan.Render("kaban start"+configFlag))
 	fmt.Fprintln(w, "Keep that terminal open. In another terminal, create a draft:")
 	fmt.Fprintln(w, "Replace ~/projects/myrepo with your repository's main checkout.")
-	fmt.Fprintf(w, "  %s\n", styleCyan.Render("kontora new"+configFlag+" --status open --path ~/projects/myrepo \"My first ticket\""))
+	fmt.Fprintf(w, "  %s\n", styleCyan.Render("kaban new"+configFlag+" --status open --path ~/projects/myrepo \"My first ticket\""))
 	fmt.Fprintln(w, "Replace TICKET_ID with the printed ID. Add requirements before running:")
-	fmt.Fprintf(w, "  %s\n", styleCyan.Render("kontora edit"+configFlag+" TICKET_ID"))
-	fmt.Fprintf(w, "  %s\n", styleCyan.Render("kontora run"+configFlag+" TICKET_ID"))
-	fmt.Fprintf(w, "  %s  %s\n", styleCyan.Render("kontora setup"+configFlag+" --agent"), styleFaint.Render("Refine the config with a coding agent"))
+	fmt.Fprintf(w, "  %s\n", styleCyan.Render("kaban edit"+configFlag+" TICKET_ID"))
+	fmt.Fprintf(w, "  %s\n", styleCyan.Render("kaban run"+configFlag+" TICKET_ID"))
+	fmt.Fprintf(w, "  %s  %s\n", styleCyan.Render("kaban setup"+configFlag+" --agent"), styleFaint.Render("Refine the config with a coding agent"))
 }
 
 // runSetupFn is the function used to run the setup wizard.

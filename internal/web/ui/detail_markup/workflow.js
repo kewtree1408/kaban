@@ -76,7 +76,7 @@ const PLUGIN_RELEASE_RECIPE = (when = 'true') => `
               </template>
             </ul>
             <p>Use a shell-quoted reason. Choose a unique request ID for each new release. If the result is uncertain, retry the same command unchanged.</p>
-            <p>For a remote board, set <code>--url</code> or <code>KONTORA_URL</code> to that daemon's base URL. Authenticate with <code>KONTORA_TOKEN</code> or <code>--token</code> if required.</p>
+            <p>For a remote board, set <code>--url</code> or <code>KABAN_URL</code> to that daemon's base URL. Authenticate with <code>KABAN_TOKEN</code> or <code>--token</code> if required.</p>
           </div>
         </template>
       </div>

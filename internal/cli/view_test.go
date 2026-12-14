@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 // scheduledLocal is the schedule case's instant as the reader's zone renders
@@ -114,7 +114,7 @@ func TestViewRendersFrontmatterFields(t *testing.T) {
 			dir := t.TempDir()
 			writeTicket(t, dir, "tst-001.md", fmt.Sprintf(`---
 id: tst-001
-kontora: true
+kaban: true
 status: todo
 path: /repo
 %s---
@@ -165,7 +165,7 @@ func TestViewBody(t *testing.T) {
 	const tail = "## Notes\n\n**2026-08-08**\n\none\n\n**2026-08-09**\n\ntwo\n\n**2026-08-10**\n\nthree\n\n## Code review\n\nfinding\n"
 	body := "# A title\n\nSome text.\n\n" + tail
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "tst-001.md"),
-		[]byte("---\nid: tst-001\nstatus: todo\nkontora: true\n---\n"+body), 0o644))
+		[]byte("---\nid: tst-001\nstatus: todo\nkaban: true\n---\n"+body), 0o644))
 
 	for _, tt := range []struct {
 		name     string
@@ -216,7 +216,7 @@ func TestViewNotes(t *testing.T) {
 			dir := t.TempDir()
 			cfg := &config.Config{TicketsDir: dir}
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "tst-001.md"),
-				[]byte("---\nid: tst-001\nstatus: todo\nkontora: true\n---\n"+tc.body), 0o644))
+				[]byte("---\nid: tst-001\nstatus: todo\nkaban: true\n---\n"+tc.body), 0o644))
 
 			var buf bytes.Buffer
 			require.NoError(t, ViewNotes(cfg, "tst", 0, &buf))

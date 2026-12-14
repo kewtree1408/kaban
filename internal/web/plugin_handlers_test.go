@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
 )
 
 type pluginMockService struct{ mockService }

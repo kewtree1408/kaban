@@ -32,7 +32,7 @@ func TestSupervisorTool(t *testing.T) {
 		{name: "set-base", args: []string{"set-base", "kon-c1", "release", "--request-id", "b1"},
 			want: map[string]any{"name": "set-base", "request_id": "b1", "arguments": map[string]any{"child": "kon-c1", "base": "release"}}},
 		{name: "write without request ID", args: []string{"start", "kon-c1"}, wantErr: "--request-id is required"},
-		{name: "missing child", args: []string{"start", "--request-id", "s1"}, wantErr: "usage: kontora supervisor start CHILD"},
+		{name: "missing child", args: []string{"start", "--request-id", "s1"}, wantErr: "usage: kaban supervisor start CHILD"},
 		{name: "unknown command", args: []string{"merge", "--request-id", "m1"}, wantErr: `unknown supervisor command "merge"`},
 		{name: "outside a turn", args: []string{"inspect"}, noEnv: true, wantErr: "not a supervisor turn"},
 		{name: "refusal", args: []string{"start", "kon-x", "--request-id", "s2"}, status: http.StatusForbidden, wantErr: "refused: not a child"},

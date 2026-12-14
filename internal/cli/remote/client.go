@@ -1,4 +1,4 @@
-// Package remote provides an HTTP client for driving a kontora daemon over its
+// Package remote provides an HTTP client for driving a kaban daemon over its
 // web API. It is the single client used by both the local TUI (talking to a
 // daemon on localhost) and the CLI's remote mode (talking to a daemon over a
 // tailnet). A non-empty token is sent as an Authorization: Bearer header on
@@ -23,13 +23,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
-// Client talks to a kontora daemon's HTTP/SSE API.
+// Client talks to a kaban daemon's HTTP/SSE API.
 type Client struct {
 	base              string
 	token             string
@@ -331,7 +331,7 @@ func (c *Client) ReloadPlugin(name string) error {
 }
 
 func unknownPluginReloadOutcome(err error) error {
-	return fmt.Errorf("plugin reload outcome unknown; check the daemon with kontora plugin list before retrying: %w", err)
+	return fmt.Errorf("plugin reload outcome unknown; check the daemon with kaban plugin list before retrying: %w", err)
 }
 
 type listResponse struct {
@@ -600,7 +600,7 @@ func (c *Client) ReplaceTicketBody(id string, req web.TicketBodyReplacementReque
 }
 
 // DeleteTicket removes a ticket file on the daemon host. The request carries the
-// X-Kontora-Confirm header the daemon requires; postAction can't set headers, so
+// X-Kaban-Confirm header the daemon requires; postAction can't set headers, so
 // the request is issued directly here.
 func (c *Client) DeleteTicket(id string) error {
 	segment, err := escapeTicketID(id)
@@ -613,7 +613,7 @@ func (c *Client) DeleteTicket(id string) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("X-Kontora-Confirm", "delete-ticket-file")
+	req.Header.Set("X-Kaban-Confirm", "delete-ticket-file")
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return &transportError{base: c.base, err: err}

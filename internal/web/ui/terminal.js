@@ -3,7 +3,7 @@
 // proxied, and every internal property hop in xterm's parser, buffer, and
 // renderer pays a trap; loadAddon hands the same proxy to the addons. Reach
 // these through termState only: one hop through the component brings the proxy
-// back. Module scope is safe because only one kontora() component exists.
+// back. Module scope is safe because only one kaban() component exists.
 export const termState = {
   ws: null,
   term: null,
@@ -113,7 +113,7 @@ function drainTerminalFrames(term, queue) {
 }
 
 // The xterm session: its lifecycle, the websocket, and the terminal theme.
-export function kontoraTerminal() {
+export function kabanTerminal() {
   return {
     // xterm's stylesheet used to sit in <head>, where it blocked the first
     // paint of every board for a terminal most visits never open. It loads
@@ -645,7 +645,7 @@ export function kontoraTerminal() {
       if (!this.executionActive(this.outputSubject())) return;
       // Whoever asked for a stream gets exactly one. Without this, a read-write
       // toggle landing before _connectTerminal's requestAnimationFrame orphans
-      // the socket it opened, and its kontora-view session outlives the page.
+      // the socket it opened, and its kaban-view session outlives the page.
       if (termState.ws) {
         var previous = termState.ws;
         termState.ws = null;

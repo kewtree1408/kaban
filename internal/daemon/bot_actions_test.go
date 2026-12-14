@@ -12,12 +12,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/assistant"
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/assistant"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestBotTicketCreateDefaultIsInApprovedArguments(t *testing.T) {
@@ -58,8 +58,8 @@ func TestBotChatApprovalAndActionReceipts(t *testing.T) {
 	t.Cleanup(func() { d.assistant.release(info.ID) })
 	env, err := d.botChatEnv(ctx, cfg, thread, "current-nonce")
 	require.NoError(t, err)
-	require.Empty(t, env["KONTORA_TOKEN"])
-	capability := env["KONTORA_BOT_TOKEN"]
+	require.Empty(t, env["KABAN_TOKEN"])
+	capability := env["KABAN_BOT_TOKEN"]
 	created, err := d.CreateTicket(web.CreateTicketRequest{Title: "Review this ticket", Path: h.repoDir, Pipeline: "one-stage", Status: "open"})
 	require.NoError(t, err)
 
@@ -154,7 +154,7 @@ func TestBotChatApprovalAndActionReceipts(t *testing.T) {
 	thread.Autonomy = config.AutonomyRead
 	env, err = d.botChatEnv(ctx, cfg, thread, "current-nonce")
 	require.NoError(t, err)
-	capability = env["KONTORA_BOT_TOKEN"]
+	capability = env["KABAN_BOT_TOKEN"]
 	_, err = tool("ticket.get", "read-ticket", args)
 	require.NoError(t, err)
 	_, err = tool("ticket.delete", "read-delete", args)
@@ -163,7 +163,7 @@ func TestBotChatApprovalAndActionReceipts(t *testing.T) {
 	thread.Autonomy = config.AutonomyAuto
 	env, err = d.botChatEnv(ctx, cfg, thread, "current-nonce")
 	require.NoError(t, err)
-	capability = env["KONTORA_BOT_TOKEN"]
+	capability = env["KABAN_BOT_TOKEN"]
 	_, err = tool("ticket.summary", "auto-summary", fmt.Sprintf(`{"id":%q,"text":"Ready for review"}`, created.ID))
 	require.NoError(t, err)
 	require.NoError(t, d.AddNote(created.ID, web.AddNoteRequest{Text: "Review note"}))
@@ -240,7 +240,7 @@ func TestUnattendedWriteRechecksAuthorizationAfterWaitingForMutation(t *testing.
 			defer cancel()
 			env, err := d.botRunEnv(ctx, run)
 			require.NoError(t, err)
-			capability, err := d.botCapability(env["KONTORA_BOT_TOKEN"])
+			capability, err := d.botCapability(env["KABAN_BOT_TOKEN"])
 			require.NoError(t, err)
 			require.NoError(t, d.checkBotCapability(capability, true))
 			created, err := d.CreateTicket(web.CreateTicketRequest{Title: "Protected ticket", Path: h.repoDir, Status: "open"})
@@ -250,7 +250,7 @@ func TestUnattendedWriteRechecksAuthorizationAfterWaitingForMutation(t *testing.
 				args = fmt.Sprintf(`{"id":%q,"text":"must not be saved"}`, created.ID)
 			} else {
 				// An authorized save must not deadlock when its own reload takes automationMu.
-				_, err := d.UseBotTool(ctx, env["KONTORA_BOT_TOKEN"], web.BotToolRequest{Name: tc.action, RequestID: "allowed", Arguments: `{"theme":"light"}`})
+				_, err := d.UseBotTool(ctx, env["KABAN_BOT_TOKEN"], web.BotToolRequest{Name: tc.action, RequestID: "allowed", Arguments: `{"theme":"light"}`})
 				require.NoError(t, err)
 				require.Equal(t, "light", d.config().Web.ThemePreference())
 			}
@@ -326,7 +326,7 @@ func TestBotAutomationGrantAndRetainedQuestion(t *testing.T) {
 			require.NoError(t, err)
 			d.runner = func(ctx context.Context, p RunnerParams) (process.Result, error) {
 				tool := func(name, requestID, args string) (any, error) {
-					return d.UseBotTool(ctx, p.Env["KONTORA_BOT_TOKEN"], web.BotToolRequest{Name: name, RequestID: requestID, Arguments: args})
+					return d.UseBotTool(ctx, p.Env["KABAN_BOT_TOKEN"], web.BotToolRequest{Name: name, RequestID: requestID, Arguments: args})
 				}
 				if policy == "revoked" {
 					spec.Unattended = false
@@ -353,7 +353,7 @@ func TestBotAutomationGrantAndRetainedQuestion(t *testing.T) {
 				detail, err := d.BotDetail("scout")
 				require.NoError(t, err)
 				require.Empty(t, detail.Questions)
-				return process.Result{Termination: process.TerminationProcessGroupGone}, os.WriteFile(p.Env["KONTORA_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"First report result"}`), 0o600)
+				return process.Result{Termination: process.TerminationProcessGroupGone}, os.WriteFile(p.Env["KABAN_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"First report result"}`), 0o600)
 			}
 			require.True(t, automationTakeJob(t, d).run(t.Context()))
 			require.NoError(t, d.automationStore.Reconcile(nil, time.Now()))
@@ -363,13 +363,13 @@ func TestBotAutomationGrantAndRetainedQuestion(t *testing.T) {
 			prompts := make(chan string, 1)
 			queueResult := make(chan error, 1)
 			stub := &stubTurns{turns: make(chan spawnedTurn, 1), before: func(ctx context.Context, p TurnParams) {
-				data, err := os.ReadFile(p.Env["KONTORA_BOT_CONTEXT_FILE"])
+				data, err := os.ReadFile(p.Env["KABAN_BOT_CONTEXT_FILE"])
 				if err != nil {
 					prompts <- err.Error()
 					return
 				}
 				prompts <- string(data)
-				_, err = d.UseBotTool(ctx, p.Env["KONTORA_BOT_TOKEN"], web.BotToolRequest{Name: "ticket.queue", RequestID: "followup-queue", Arguments: queueArgs})
+				_, err = d.UseBotTool(ctx, p.Env["KABAN_BOT_TOKEN"], web.BotToolRequest{Name: "ticket.queue", RequestID: "followup-queue", Arguments: queueArgs})
 				queueResult <- err
 			}, fail: func(TurnParams) error { return fmt.Errorf("agent failed after queueing ticket") }}
 			d.turnSpawner = stub.spawn

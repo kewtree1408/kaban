@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestCustomActivityLifecycleGuards(t *testing.T) {
@@ -18,7 +18,7 @@ func TestCustomActivityLifecycleGuards(t *testing.T) {
 				if active {
 					marker = "running_status: awaiting_data\n"
 				}
-				repo.add("tst-001", "---\nid: tst-001\nkontora: true\nstatus: awaiting_data\n"+marker+"pipeline: default\nstage: code\nattempt: 2\n---\n# Work\n")
+				repo.add("tst-001", "---\nid: tst-001\nkaban: true\nstatus: awaiting_data\n"+marker+"pipeline: default\nstage: code\nattempt: 2\n---\n# Work\n")
 				before, err := repo.tickets["tst-001"].Ticket.Marshal()
 				require.NoError(t, err)
 				rt := &spyRuntime{}

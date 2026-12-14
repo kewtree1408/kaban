@@ -13,11 +13,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/testutil"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/testutil"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestNewRefusesExistingClaimDestination(t *testing.T) {
@@ -116,7 +116,7 @@ func TestGenerateID_Prefix(t *testing.T) {
 		{"underscore separator", "~/projects/deployment_tools", "dt"},
 		{"digit segment", "~/projects/hackathon-17-haimdall-sigil-sdk", "h1hss"},
 		// One initial is fewer than two, so the whole name is used instead.
-		{"single segment falls back", "~/projects/kontora", "kon"},
+		{"single segment falls back", "~/projects/kaban", "kab"},
 		{"single short segment", "~/projects/i", "i"},
 		{"upload sentinel", "upload", "upl"},
 		// Divergences from the bash the scheme comes from: the prefix opens a
@@ -164,7 +164,7 @@ func TestGenerateID_Uniqueness(t *testing.T) {
 
 	seen := make(map[string]bool)
 	for range 20 {
-		id, err := GenerateID(cfg, "~/projects/kontora")
+		id, err := GenerateID(cfg, "~/projects/kaban")
 		require.NoError(t, err)
 		assert.False(t, seen[id], "duplicate id: %s", id)
 		seen[id] = true
@@ -179,7 +179,7 @@ func TestGenerateID_CollisionRetry(t *testing.T) {
 	// just verify the function works when files exist.
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "kon-aaaa.md"), []byte("test"), 0o644))
 
-	id, err := GenerateID(cfg, "~/projects/kontora")
+	id, err := GenerateID(cfg, "~/projects/kaban")
 	require.NoError(t, err)
 	if id == "kon-aaaa" {
 		// Extremely unlikely but technically possible to still collide on retry
@@ -229,7 +229,7 @@ func TestStatus_ShowsTasks(t *testing.T) {
 
 	writeTicket(t, dir, "tst-001.md", `---
 id: tst-001
-kontora: true
+kaban: true
 status: todo
 pipeline: default
 path: /tmp/testrepo
@@ -239,7 +239,7 @@ stage: code
 `)
 	writeTicket(t, dir, "tst-002.md", `---
 id: tst-002
-kontora: true
+kaban: true
 status: done
 pipeline: default
 path: /tmp/testrepo
@@ -248,7 +248,7 @@ path: /tmp/testrepo
 `)
 	writeTicket(t, dir, "tst-003.md", `---
 id: tst-003
-kontora: true
+kaban: true
 status: paused
 pipeline: default
 path: /tmp/testrepo
@@ -283,7 +283,7 @@ title: Just some notes
 `)
 	writeTicket(t, dir, "tst-001.md", `---
 id: tst-001
-kontora: true
+kaban: true
 status: todo
 pipeline: default
 path: /tmp/testrepo
@@ -331,7 +331,7 @@ func TestStatus_AgentColumn(t *testing.T) {
 			cfg := testConfig(dir)
 			cfg.DefaultAgent = "fallback"
 			cfg.ReworkIsBuiltin = true
-			writeTicket(t, dir, "tst-001.md", "---\nid: tst-001\nkontora: true\nstatus: todo\n"+tc.fields+"---\n# Ticket\n")
+			writeTicket(t, dir, "tst-001.md", "---\nid: tst-001\nkaban: true\nstatus: todo\n"+tc.fields+"---\n# Ticket\n")
 
 			var buf bytes.Buffer
 			require.NoError(t, List(cfg, &buf, ListOpts{}))
@@ -373,7 +373,7 @@ func TestStatus_ClosedFiltering(t *testing.T) {
 			tickets: map[string]string{
 				"tst-001.md": `---
 id: tst-001
-kontora: true
+kaban: true
 status: in_progress
 pipeline: default
 path: /tmp/testrepo
@@ -383,7 +383,7 @@ stage: code
 `,
 				"tst-002.md": `---
 id: tst-002
-kontora: true
+kaban: true
 status: done
 pipeline: default
 path: /tmp/testrepo
@@ -392,7 +392,7 @@ path: /tmp/testrepo
 `,
 				"tst-003.md": `---
 id: tst-003
-kontora: true
+kaban: true
 status: cancelled
 pipeline: default
 path: /tmp/testrepo
@@ -401,7 +401,7 @@ path: /tmp/testrepo
 `,
 				"tst-004.md": `---
 id: tst-004
-kontora: true
+kaban: true
 status: paused
 pipeline: default
 path: /tmp/testrepo
@@ -419,7 +419,7 @@ stage: code
 			tickets: map[string]string{
 				"tst-001.md": `---
 id: tst-001
-kontora: true
+kaban: true
 status: todo
 pipeline: default
 path: /tmp/testrepo
@@ -429,7 +429,7 @@ stage: code
 `,
 				"tst-002.md": `---
 id: tst-002
-kontora: true
+kaban: true
 status: done
 pipeline: default
 path: /tmp/testrepo
@@ -438,7 +438,7 @@ path: /tmp/testrepo
 `,
 				"tst-003.md": `---
 id: tst-003
-kontora: true
+kaban: true
 status: cancelled
 pipeline: default
 path: /tmp/testrepo
@@ -454,7 +454,7 @@ path: /tmp/testrepo
 			tickets: map[string]string{
 				"tst-001.md": `---
 id: tst-001
-kontora: true
+kaban: true
 status: todo
 pipeline: default
 path: /tmp/testrepo
@@ -464,7 +464,7 @@ stage: code
 `,
 				"tst-002.md": `---
 id: tst-002
-kontora: true
+kaban: true
 status: done
 pipeline: default
 path: /tmp/testrepo
@@ -473,7 +473,7 @@ path: /tmp/testrepo
 `,
 				"tst-arch.md": `---
 id: tst-arch
-kontora: true
+kaban: true
 status: archived
 pipeline: default
 path: /tmp/testrepo
@@ -490,7 +490,7 @@ path: /tmp/testrepo
 			tickets: map[string]string{
 				"tst-001.md": `---
 id: tst-001
-kontora: true
+kaban: true
 status: done
 pipeline: default
 path: /tmp/testrepo
@@ -499,7 +499,7 @@ path: /tmp/testrepo
 `,
 				"tst-002.md": `---
 id: tst-002
-kontora: true
+kaban: true
 status: cancelled
 pipeline: default
 path: /tmp/testrepo
@@ -538,24 +538,24 @@ path: /tmp/testrepo
 	}
 }
 
-func TestStatus_ShowsNonKontoraWithMarker(t *testing.T) {
+func TestStatus_ShowsNonKabanWithMarker(t *testing.T) {
 	dir := t.TempDir()
 	cfg := testConfig(dir)
 
 	writeTicket(t, dir, "tst-001.md", `---
 id: tst-001
-kontora: true
+kaban: true
 status: todo
 pipeline: default
 path: /tmp/testrepo
 ---
-# Kontora ticket
+# Kaban ticket
 `)
 	writeTicket(t, dir, "other-001.md", `---
 id: other-001
 status: todo
 ---
-# Non-kontora ticket
+# Non-kaban ticket
 `)
 
 	var buf bytes.Buffer
@@ -563,7 +563,7 @@ status: todo
 	out := buf.String()
 	assert.Contains(t, out, "tst-001")
 	assert.Contains(t, out, "other-001")
-	assert.Contains(t, out, "not a kontora ticket")
+	assert.Contains(t, out, "not a kaban ticket")
 }
 
 func TestNew_CreatesValidTask(t *testing.T) {
@@ -1248,7 +1248,7 @@ path: /tmp/testrepo
 
 func TestPickSessionNamesSearchedBoard(t *testing.T) {
 	cfg := loadAttachTestConfig(t, t.TempDir())
-	cfg.TmuxSession = "kontora-other"
+	cfg.TmuxSession = "kaban-other"
 	_, _, err := pickSession(cfg, false)
 	require.EqualError(t, err, fmt.Sprintf("no attachable ticket terminals for board %q", cfg.TicketsDir))
 }
@@ -1257,18 +1257,18 @@ func TestInit(t *testing.T) {
 	repoDir := initTestRepo(t)
 
 	cases := []struct {
-		name        string
-		ticket      string
-		pickReturn  string
-		wantOutput  string
-		wantKontora bool
-		wantStatus  string
+		name       string
+		ticket     string
+		pickReturn string
+		wantOutput string
+		wantKaban  bool
+		wantStatus string
 	}{
 		{
 			name: "already initialized",
 			ticket: fmt.Sprintf(`---
 id: tst-001
-kontora: true
+kaban: true
 status: todo
 pipeline: default
 path: %s
@@ -1285,12 +1285,12 @@ status: open
 pipeline: default
 path: %s
 ---
-# Has fields but no kontora
+# Has fields but no kaban
 `, repoDir),
-			pickReturn:  "todo",
-			wantOutput:  "initialized",
-			wantKontora: true,
-			wantStatus:  "status: todo",
+			pickReturn: "todo",
+			wantOutput: "initialized",
+			wantKaban:  true,
+			wantStatus: "status: todo",
 		},
 		{
 			name: "status not set prompts and sets open",
@@ -1301,10 +1301,10 @@ path: %s
 ---
 # No status field
 `, repoDir),
-			pickReturn:  "open",
-			wantOutput:  "initialized",
-			wantKontora: true,
-			wantStatus:  "status: open",
+			pickReturn: "open",
+			wantOutput: "initialized",
+			wantKaban:  true,
+			wantStatus: "status: open",
 		},
 	}
 
@@ -1325,11 +1325,11 @@ path: %s
 			require.NoError(t, Enable(cfg, "tst-001", EnableOpts{}, &buf))
 			assert.Contains(t, buf.String(), tc.wantOutput)
 
-			if tc.wantKontora {
+			if tc.wantKaban {
 				data, err := os.ReadFile(filepath.Join(dir, "tst-001.md"))
 				require.NoError(t, err)
 				content := string(data)
-				assert.Contains(t, content, "kontora: true")
+				assert.Contains(t, content, "kaban: true")
 				if tc.wantStatus != "" {
 					assert.Contains(t, content, tc.wantStatus)
 				}
@@ -1359,13 +1359,13 @@ status: open
 			name:        "flags fill every required field without a picker",
 			ticket:      bare,
 			opts:        EnableOpts{Path: repoDir, Pipeline: "default", Agent: "claude-sonnet"},
-			wantContent: []string{"kontora: true", "pipeline: default", "agent: claude-sonnet", "path: " + repoDir},
+			wantContent: []string{"kaban: true", "pipeline: default", "agent: claude-sonnet", "path: " + repoDir},
 		},
 		{
 			name:        "pipeline none initializes a standalone ticket",
 			ticket:      bare,
 			opts:        EnableOpts{Path: repoDir, Pipeline: "none"},
-			wantContent: []string{"kontora: true", "pipeline: \"\""},
+			wantContent: []string{"kaban: true", "pipeline: \"\""},
 		},
 		{
 			name:    "unknown pipeline is rejected",
@@ -2149,7 +2149,7 @@ func TestInit_EpicStartRequiresDaemon(t *testing.T) {
 	}
 }
 
-// TestNew_Epic pins what `kontora new -kind epic` writes: a kind, no pipeline
+// TestNew_Epic pins what `kaban new -kind epic` writes: a kind, no pipeline
 // and no agent whatever the project defaults say, and status open, because the
 // derivation takes the status from there.
 func TestNew_Epic(t *testing.T) {

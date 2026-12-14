@@ -2,7 +2,7 @@
 
 The visual suite compares Chromium screenshots with reviewed PNGs. It serves
 embedded web assets on loopback and uses synthetic tickets, settings, Assistant
-threads, statistics, and terminal output. It does not start a Kontora daemon or
+threads, statistics, and terminal output. It does not start a Kaban daemon or
 call a model. The existing Chromium and WebKit behavior tests run separately.
 
 ## Run comparisons
@@ -73,16 +73,16 @@ Run `make test-browser-install` if you do not have the browser dependencies.
 From the repository root, capture twice and keep both output directories:
 
 ```sh
-capture_dir=$(mktemp -d /tmp/kontora-readme-captures.XXXXXX)
-KONTORA_MOBILE_CAPTURE_DIR="$capture_dir" KONTORA_BROWSER_TEST_FILTER='^README screenshots$' make test-browser BROWSER_ENGINE=chromium
-verify_dir=$(mktemp -d /tmp/kontora-readme-captures.XXXXXX)
-KONTORA_MOBILE_CAPTURE_DIR="$verify_dir" KONTORA_BROWSER_TEST_FILTER='^README screenshots$' make test-browser BROWSER_ENGINE=chromium
+capture_dir=$(mktemp -d /tmp/kaban-readme-captures.XXXXXX)
+KABAN_MOBILE_CAPTURE_DIR="$capture_dir" KABAN_BROWSER_TEST_FILTER='^README screenshots$' make test-browser BROWSER_ENGINE=chromium
+verify_dir=$(mktemp -d /tmp/kaban-readme-captures.XXXXXX)
+KABAN_MOBILE_CAPTURE_DIR="$verify_dir" KABAN_BROWSER_TEST_FILTER='^README screenshots$' make test-browser BROWSER_ENGINE=chromium
 ```
 
 Confirm that `README screenshots` passes in both runs. Compare the filenames,
 dimensions, and visible ticket states in `$capture_dir` and `$verify_dir`.
 Host Chromium output can vary by platform. The capture uses synthetic data
-and does not start Kontora, an agent, or tmux. It does not update the docs
+and does not start Kaban, an agent, or tmux. It does not update the docs
 or visual regression baselines.
 
 Review the four candidates at GitHub README width before copying them:
@@ -97,7 +97,7 @@ Review the four candidates at GitHub README width before copying them:
 Preview the shared images in a temporary copy of the landing page:
 
 ```sh
-preview_dir=$(mktemp -d /tmp/kontora-landing-preview.XXXXXX)
+preview_dir=$(mktemp -d /tmp/kaban-landing-preview.XXXXXX)
 cp docs/index.html "$preview_dir/index.html"
 cp "$capture_dir/chromium/1280-dark/readme-board.png" "$preview_dir/dark.png"
 cp "$capture_dir/chromium/1280-dark/readme-session.png" "$preview_dir/dark-tmux.png"
@@ -123,7 +123,7 @@ The ten-repeat check passed all 160 comparisons in 8 minutes 41 seconds on
 an Arm Mac using Docker's amd64 emulation.
 
 On November 20, 2026, Alexander Akhmetov approved updates for the [ticket UI
-changes in #106](https://github.com/worksonmyai/kontora/pull/106):
+changes in #106](https://github.com/kewtree1408/kaban/pull/106):
 
 - Desktop board, mobile board, and empty mobile board
 - Desktop ticket panel and recorded Assistant thread
@@ -144,7 +144,7 @@ On November 30, 2026, Alexander Akhmetov approved the machine tag changes to
 
 On December 2, 2026, Alexander Akhmetov approved the mobile dark and desktop
 light Activity baselines for the [tool result changes in
-#131](https://github.com/worksonmyai/kontora/pull/131).
+#131](https://github.com/kewtree1408/kaban/pull/131).
 
 On December 4, 2026, Alexander Akhmetov approved the `board-desktop-dark`
 baseline showing merge state in the Done column, including the revised contrast
@@ -159,7 +159,7 @@ On December 7, 2026, Alexander Akhmetov approved the Activity timeline baselines
 
 On December 9, 2026, Alexander Akhmetov approved `ticket-panel-desktop-light`,
 `activity-desktop-light`, and `assistant-recorded-desktop-light` for the desktop
-ticket layout in [#192](https://github.com/worksonmyai/kontora/pull/192).
+ticket layout in [#192](https://github.com/kewtree1408/kaban/pull/192).
 
 On December 9, 2026, Alexander Akhmetov approved the updated
 `settings-general-mobile-light` baseline and three new desktop scenes:
@@ -176,8 +176,8 @@ navigation and the sign-in wording in Server & access:
   `settings-access-desktop-light`
 
 On December 9, 2026, Alexander Akhmetov approved 21 baseline updates for the
-[Today navigation](https://github.com/worksonmyai/kontora/pull/200) and
-[Duo controls](https://github.com/worksonmyai/kontora/pull/203). He also approved
+[Today navigation](https://github.com/kewtree1408/kaban/pull/200) and
+[Duo controls](https://github.com/kewtree1408/kaban/pull/203). He also approved
 `today-desktop-dark` and `today-mobile-light` as new baselines.
 
 On December 9, 2026, Alexander Akhmetov approved the two floating chat scenes
@@ -228,11 +228,11 @@ On December 11, 2026, Alexander Akhmetov approved the epic sidebar updates:
 
 Update the Playwright pin in `internal/web/testdata/package.json` and regenerate
 its lockfile. In `hack/visual.Dockerfile`, update the Playwright image tag,
-digest, and `KONTORA_VISUAL_PLAYWRIGHT_VERSION` together. Match the Go image tag,
-digest, and `KONTORA_VISUAL_GO_VERSION` to `go.mod`. Capture and review candidates
+digest, and `KABAN_VISUAL_PLAYWRIGHT_VERSION` together. Match the Go image tag,
+digest, and `KABAN_VISUAL_GO_VERSION` to `go.mod`. Capture and review candidates
 with the upgraded renderer. Do not reuse images from a different renderer.
 
 On December 8, 2026, Alexander Akhmetov asked to add the `board-bb-desktop-dark`
 and `board-bb-desktop-light` baselines for the [bb layout in
-#186](https://github.com/worksonmyai/kontora/pull/186) to fix CI on `main`. He
+#186](https://github.com/kewtree1408/kaban/pull/186) to fix CI on `main`. He
 did not review the images first. They match the layout that #186 describes.

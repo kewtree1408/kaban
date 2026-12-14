@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/process"
 )
 
 func TestExecCommand(t *testing.T) {
@@ -32,7 +32,7 @@ func TestExecCommand(t *testing.T) {
 	esac`)
 	dir := t.TempDir()
 	p := loadHostProbe(t, Options{Env: []string{
-		"PATH=.:" + filepath.Dir(script), "PWD=/old-working-directory", "DEMO=base", "KONTORA_TOKEN=hidden", "KONTORA_WEB_TOKEN=hidden",
+		"PATH=.:" + filepath.Dir(script), "PWD=/old-working-directory", "DEMO=base", "KABAN_TOKEN=hidden", "KABAN_WEB_TOKEN=hidden",
 	}}, `
 		local r = k.exec(input.settings)
 		return {summary = tostring(r.code), output = r.stdout .. "\n" .. r.stderr}
@@ -63,12 +63,12 @@ func TestExecCommand(t *testing.T) {
 		{
 			name: "tokens removed from base and overrides",
 			settings: map[string]any{
-				"cmd": []string{script, "env"}, "env": map[string]string{"KONTORA_OPERATOR_TOKEN": "hidden"},
+				"cmd": []string{script, "env"}, "env": map[string]string{"KABAN_OPERATOR_TOKEN": "hidden"},
 			},
 			check: func(t *testing.T, got ProbeResult) {
 				assert.Equal(t, "0", got.Summary)
 				assert.Contains(t, got.Output, "DEMO=base\n")
-				for _, key := range []string{"KONTORA_TOKEN", "KONTORA_WEB_TOKEN", "KONTORA_OPERATOR_TOKEN"} {
+				for _, key := range []string{"KABAN_TOKEN", "KABAN_WEB_TOKEN", "KABAN_OPERATOR_TOKEN"} {
 					assert.NotContains(t, got.Output, key+"=")
 				}
 			},

@@ -93,23 +93,23 @@ func completionScopes() []Command {
 func fishCompletion() string {
 	var b strings.Builder
 
-	b.WriteString(`# kontora fish completions
-# Install: kontora completion fish | source
-# Persist: kontora completion fish > ~/.config/fish/completions/kontora.fish
+	b.WriteString(`# kaban fish completions
+# Install: kaban completion fish | source
+# Persist: kaban completion fish > ~/.config/fish/completions/kaban.fish
 
 # Disable file completions by default
-complete -c kontora -f
+complete -c kaban -f
 
 # Top-level commands
 `)
 	for _, cmd := range completionCommands() {
-		fmt.Fprintf(&b, "complete -c kontora -n __fish_use_subcommand -a %s -d '%s'\n", cmd.Name, fishQuote(cmd.Desc))
+		fmt.Fprintf(&b, "complete -c kaban -n __fish_use_subcommand -a %s -d '%s'\n", cmd.Name, fishQuote(cmd.Desc))
 	}
 
 	b.WriteString("\n# Subcommands\n")
 	for _, cmd := range Commands {
 		for _, sub := range cmd.Subcommands {
-			fmt.Fprintf(&b, "complete -c kontora -n '__kontora_command %s; and test (count (commandline -opc)) -eq 2' -a %s -d '%s'\n", cmd.Name, sub.Name, fishQuote(sub.Desc))
+			fmt.Fprintf(&b, "complete -c kaban -n '__kaban_command %s; and test (count (commandline -opc)) -eq 2' -a %s -d '%s'\n", cmd.Name, sub.Name, fishQuote(sub.Desc))
 		}
 	}
 
@@ -122,7 +122,7 @@ complete -c kontora -f
 
 	b.WriteString(`
 # Match the command path, not a child name that also names a ticket command.
-function __kontora_command
+function __kaban_command
     set -l tokens (commandline -opc)
     test "$tokens[2]" = "$argv[1]"; or return 1
     if test (count $argv) -gt 1
@@ -130,14 +130,14 @@ function __kontora_command
     end
 end
 
-function __kontora_ticket_ids
+function __kaban_ticket_ids
     set -l tokens (commandline -op)
-    printf '%s\0' fish $tokens[2..-1] | kontora __complete-ticket-ids 2>/dev/null
+    printf '%s\0' fish $tokens[2..-1] | kaban __complete-ticket-ids 2>/dev/null
 end
 `)
-	fmt.Fprintf(&b, "set -l __kontora_id_cmds %s\n", strings.Join(ticketIDCommands(), " "))
-	b.WriteString(`for cmd in $__kontora_id_cmds
-    complete -c kontora -n "__kontora_command $cmd" -a '(__kontora_ticket_ids)'
+	fmt.Fprintf(&b, "set -l __kaban_id_cmds %s\n", strings.Join(ticketIDCommands(), " "))
+	b.WriteString(`for cmd in $__kaban_id_cmds
+    complete -c kaban -n "__kaban_command $cmd" -a '(__kaban_ticket_ids)'
 end
 `)
 
@@ -148,7 +148,7 @@ end
 // -s, matching how fish distinguishes --flag from -f.
 func fishFlag(cmd string, f Flag) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "complete -c kontora -n '__kontora_command %s'", cmd)
+	fmt.Fprintf(&b, "complete -c kaban -n '__kaban_command %s'", cmd)
 	if len(f.Name) == 1 {
 		fmt.Fprintf(&b, " -s %s", f.Name)
 	} else {
@@ -176,26 +176,26 @@ func fishQuote(s string) string {
 }
 
 // zshCompletion renders the zsh script from the Commands table. The output is
-// an autoloadable _kontora file that also works when sourced directly.
+// an autoloadable _kaban file that also works when sourced directly.
 func zshCompletion() string {
 	var b strings.Builder
 
-	b.WriteString(`#compdef kontora
-# kontora zsh completions
-# Install: kontora completion zsh > "${fpath[1]}/_kontora"
-# Session: source <(kontora completion zsh)
+	b.WriteString(`#compdef kaban
+# kaban zsh completions
+# Install: kaban completion zsh > "${fpath[1]}/_kaban"
+# Session: source <(kaban completion zsh)
 
-__kontora_ticket_ids() {
+__kaban_ticket_ids() {
     local -a ids
-    ids=( ${(f)"$(printf '%s\0' zsh "${kontora_words[@]}" | kontora __complete-ticket-ids 2>/dev/null)"} )
+    ids=( ${(f)"$(printf '%s\0' zsh "${kaban_words[@]}" | kaban __complete-ticket-ids 2>/dev/null)"} )
     _describe -t tickets ticket ids
 }
 
-_kontora() {
+_kaban() {
     local context state state_descr line curcontext=$curcontext
     typeset -A opt_args
-    local -a commands kontora_words
-    kontora_words=("${words[@]:1}")
+    local -a commands kaban_words
+    kaban_words=("${words[@]:1}")
     commands=(
 `)
 	for _, cmd := range completionCommands() {
@@ -222,7 +222,7 @@ _kontora() {
 
     case $state in
         command)
-            _describe -t commands 'kontora command' commands && return
+            _describe -t commands 'kaban command' commands && return
             ;;
         args)
             case $command in
@@ -247,10 +247,10 @@ _kontora() {
     esac
 }
 
-if [[ $funcstack[1] == _kontora ]]; then
-    _kontora "$@"
+if [[ $funcstack[1] == _kaban ]]; then
+    _kaban "$@"
 else
-    compdef _kontora kontora
+    compdef _kaban kaban
 fi
 `)
 	return b.String()
@@ -267,16 +267,16 @@ func zshSpecs(cmd Command) []string {
 	}
 	switch {
 	case cmd.TicketID:
-		specs = append(specs, "'1:ticket:__kontora_ticket_ids'")
+		specs = append(specs, "'1:ticket:__kaban_ticket_ids'")
 	case len(cmd.Subcommands) > 0:
 		specs = append(specs, fmt.Sprintf("'1:subcommand:(%s)'", strings.Join(subcommandNames(cmd), " ")))
 	}
 	// Without a rest spec zsh has nothing left to offer past the first
 	// positional and completes the common prefix of the flags instead, which
-	// rewrites the line to "kontora move kon-aaa --".
+	// rewrites the line to "kaban move kon-aaa --".
 	switch {
 	case cmd.RestTakesTicketIDs():
-		specs = append(specs, "'*:ticket:__kontora_ticket_ids'")
+		specs = append(specs, "'*:ticket:__kaban_ticket_ids'")
 	case cmd.Args == "REF":
 		specs = append(specs, "'1:automation reference:'")
 	case cmd.Args != "":
@@ -343,36 +343,36 @@ func zshQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// bashCompletion renders the bash script from the Commands table. kontora takes
+// bashCompletion renders the bash script from the Commands table. kaban takes
 // no flags before the verb, so the verb is always COMP_WORDS[1].
 func bashCompletion() string {
 	var b strings.Builder
 
-	b.WriteString(`# kontora bash completions
-# Install: kontora completion bash > ~/.local/share/bash-completion/completions/kontora
-# Session: source <(kontora completion bash)
+	b.WriteString(`# kaban bash completions
+# Install: kaban completion bash > ~/.local/share/bash-completion/completions/kaban
+# Session: source <(kaban completion bash)
 
-__kontora_ticket_ids() {
+__kaban_ticket_ids() {
     local id
     while IFS= read -r id; do
         if [[ "$id" == "$cur"* ]]; then
             COMPREPLY+=("$id")
         fi
-    done < <(printf '%s\0' bash "$COMP_LINE" "$line_prefix" | kontora __complete-ticket-ids 2>/dev/null)
+    done < <(printf '%s\0' bash "$COMP_LINE" "$line_prefix" | kaban __complete-ticket-ids 2>/dev/null)
 }
 
-# __kontora_files completes a path. IFS keeps a name containing spaces in one
+# __kaban_files completes a path. IFS keeps a name containing spaces in one
 # candidate; compopt, which bash 3.2 does not have, adds the trailing slash.
-__kontora_files() {
+__kaban_files() {
     local IFS=$'\n'
     COMPREPLY=( $(compgen -f -- "$cur") )
     [[ $(type -t compopt) == builtin ]] && compopt -o filenames 2>/dev/null
     return 0
 }
 
-# __kontora_positional prints the 1-based index of the word under the cursor
+# __kaban_positional prints the 1-based index of the word under the cursor
 # among the verb's positionals, skipping flags and the values they take.
-__kontora_positional() {
+__kaban_positional() {
     local value_flags=" $1 " i n=0 w
     for (( i = start; i < COMP_CWORD; i++ )); do
         w="${COMP_WORDS[i]}"
@@ -393,7 +393,7 @@ __kontora_positional() {
     printf '%s' "$((n+1))"
 }
 
-_kontora() {
+_kaban() {
     local cur prev cmd flags value_flags start=2 line_prefix
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
@@ -469,21 +469,21 @@ _kontora() {
     case "$cmd" in
 `)
 	if ids := ticketIDCommands(); len(ids) > 0 {
-		fmt.Fprintf(&b, "        %s)\n            __kontora_ticket_ids\n            ;;\n",
+		fmt.Fprintf(&b, "        %s)\n            __kaban_ticket_ids\n            ;;\n",
 			strings.Join(ids, "|"))
 	}
 	for _, cmd := range Commands {
 		if len(cmd.Subcommands) == 0 {
 			continue
 		}
-		fmt.Fprintf(&b, "        %s)\n            if [[ $(__kontora_positional \"$value_flags\") == 1 ]]; then\n                COMPREPLY=( $(compgen -W %q -- \"$cur\") )\n            fi\n            ;;\n",
+		fmt.Fprintf(&b, "        %s)\n            if [[ $(__kaban_positional \"$value_flags\") == 1 ]]; then\n                COMPREPLY=( $(compgen -W %q -- \"$cur\") )\n            fi\n            ;;\n",
 			cmd.Name, strings.Join(subcommandNames(cmd), " "))
 	}
 	b.WriteString(`    esac
     return 0
 }
 
-complete -F _kontora kontora
+complete -F _kaban kaban
 `)
 	return b.String()
 }
@@ -523,7 +523,7 @@ func bashValueCase(flags []Flag) []string {
 			strings.Join(choices[key], "|"), key))
 	}
 	if len(paths) > 0 {
-		lines = append(lines, fmt.Sprintf(`    %s) __kontora_files; return ;;`, strings.Join(paths, "|")))
+		lines = append(lines, fmt.Sprintf(`    %s) __kaban_files; return ;;`, strings.Join(paths, "|")))
 	}
 	if len(opaque) > 0 {
 		// The flag wants a value we cannot guess; returning stops bash from

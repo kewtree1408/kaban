@@ -9,19 +9,19 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func tuiGraphTicket() web.TicketInfo {
-	return web.TicketInfo{ID: "graph", Title: "Graph work", Kontora: true, Status: "paused", Stage: "work", Body: "ticket body",
+	return web.TicketInfo{ID: "graph", Title: "Graph work", Kaban: true, Status: "paused", Stage: "work", Body: "ticket body",
 		GraphDefinition: &app.GraphDefinitionView{Version: 2, Entry: "work", Nodes: []app.GraphNodeView{{ID: "unused", Type: "agent", Template: "code"}, {ID: "work", Type: "agent", Template: "code"}}},
 		GraphExecution:  &app.GraphExecutionView{ExecutionID: "exec", CurrentNode: "work", CurrentTemplate: "code", Visit: 2, VisitID: "exec.2", Loops: []app.GraphLoopView{{NodeID: "again", Used: 1, Max: 2}}, Transitions: []ticket.GraphTransition{{From: "again", Port: "repeat", To: "work", Revision: 4}}},
 		History:         []web.HistoryInfo{{Stage: "work", Run: 0, NodeVisitID: "exec.1", VisitAttempt: 1}, {Stage: "work", Run: 1, NodeVisitID: "exec.1", VisitAttempt: 2}, {Stage: "work", Run: 2, NodeVisitID: "exec.2", VisitAttempt: 1}}}
@@ -90,11 +90,11 @@ func TestGraphTUISkipShortcutDirectsOperatorsToCLI(t *testing.T) {
 				if view == viewDetail {
 					err = updated.detail.err
 				}
-				assert.ErrorContains(t, err, "kontora skip or kontora set-stage in the CLI")
+				assert.ErrorContains(t, err, "kaban skip or kaban set-stage in the CLI")
 				if tc.needsPause {
 					assert.ErrorContains(t, err, "pause first. Wait for execution to stop")
 				} else {
-					assert.ErrorContains(t, err, "wait for execution to stop. Use kontora view")
+					assert.ErrorContains(t, err, "wait for execution to stop. Use kaban view")
 				}
 			}
 			assert.Empty(t, src.actions)
@@ -279,7 +279,7 @@ func TestGraphFileLogsNeverSubstituteSharedStageLog(t *testing.T) {
 	ticketsDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(ticketsDir, "graph.md"), []byte(`---
 id: graph
-kontora: true
+kaban: true
 status: paused
 stage: work
 graph_state:

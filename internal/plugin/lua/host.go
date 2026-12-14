@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 	glua "github.com/yuin/gopher-lua"
 )
 

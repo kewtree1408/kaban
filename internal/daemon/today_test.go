@@ -10,11 +10,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestTodayLocalDay(t *testing.T) {
@@ -73,7 +73,7 @@ func TestTodayTicketData(t *testing.T) {
 	add := func(tk ticket.Ticket) {
 		d.tickets[tk.ID] = &ticketState{ticket: &tk}
 	}
-	add(ticket.Ticket{ID: "done", Kontora: true, Path: alpha, Status: ticket.StatusDone,
+	add(ticket.Ticket{ID: "done", Kaban: true, Path: alpha, Status: ticket.StatusDone,
 		CompletedAt: at(950), Branch: "topic", Pipeline: "pipe", ImportedHistoryCount: 1,
 		History: []ticket.HistoryEntry{
 			{Stage: "code", StartedAt: at(60), CompletedAt: at(120), ExitCode: 1}, // imported: reserves tape 0
@@ -106,7 +106,7 @@ func TestTodayTicketData(t *testing.T) {
 	add(ticket.Ticket{ID: "blocked", Path: alpha, Status: ticket.StatusPaused, Pipeline: "pipe", History: []ticket.HistoryEntry{
 		{Stage: "code", StartedAt: at(240), CompletedAt: at(270), RunOutcome: ticket.RunOutcomeBlocked},
 	}})
-	add(ticket.Ticket{ID: "question", Kontora: true, Path: alpha, Status: ticket.StatusInProgress})
+	add(ticket.Ticket{ID: "question", Kaban: true, Path: alpha, Status: ticket.StatusInProgress})
 	d.waiting["question"] = waitingState{Tool: "ask_user", Since: *at(950)}
 	d.running["question"] = nil
 	d.liveRuns["question"] = liveRun{startedAt: *at(920)}
@@ -116,10 +116,10 @@ func TestTodayTicketData(t *testing.T) {
 	d.liveRuns["working"] = liveRun{startedAt: *at(900)}
 	add(ticket.Ticket{ID: "queued", Path: beta, Status: ticket.StatusTodo})
 	d.queue = priorityQueue{{ticketID: "queued"}}
-	add(ticket.Ticket{ID: "scheduled", Kontora: true, Path: alpha, Status: ticket.StatusOpen, ScheduledAt: at(1170).Format(time.RFC3339)})
-	add(ticket.Ticket{ID: "overdue", Kontora: true, Path: alpha, Status: ticket.StatusOpen, ScheduledAt: at(900).Format(time.RFC3339)})
-	add(ticket.Ticket{ID: "tomorrow", Kontora: true, Path: alpha, Status: ticket.StatusOpen, ScheduledAt: at(1440).Format(time.RFC3339)})
-	add(ticket.Ticket{ID: "bad-schedule", Kontora: true, Path: alpha, Status: ticket.StatusOpen, ScheduledAt: "not a date"})
+	add(ticket.Ticket{ID: "scheduled", Kaban: true, Path: alpha, Status: ticket.StatusOpen, ScheduledAt: at(1170).Format(time.RFC3339)})
+	add(ticket.Ticket{ID: "overdue", Kaban: true, Path: alpha, Status: ticket.StatusOpen, ScheduledAt: at(900).Format(time.RFC3339)})
+	add(ticket.Ticket{ID: "tomorrow", Kaban: true, Path: alpha, Status: ticket.StatusOpen, ScheduledAt: at(1440).Format(time.RFC3339)})
+	add(ticket.Ticket{ID: "bad-schedule", Kaban: true, Path: alpha, Status: ticket.StatusOpen, ScheduledAt: "not a date"})
 
 	now := *at(960)
 	info, err := d.todayData("", now)

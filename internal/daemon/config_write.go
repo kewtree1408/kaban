@@ -13,9 +13,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func (d *Daemon) PutRawConfigIf(content, expected string) error {
@@ -141,7 +141,7 @@ func parseConfigYAML(b []byte) (*yaml.Node, error) {
 }
 
 func durableConfigWrite(path string, data []byte, mode os.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".kontora-config-*.tmp")
+	f, err := os.CreateTemp(filepath.Dir(path), ".kaban-config-*.tmp")
 	if err != nil {
 		return err
 	}
@@ -456,7 +456,7 @@ func (d *Daemon) automationControlDir() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		root = filepath.Join(home, ".kontora", "automations")
+		root = filepath.Join(home, ".kaban", "automations")
 	}
 	hash := sha256.Sum256([]byte(path))
 	dir := filepath.Join(root, fmt.Sprintf("%x", hash), "controls")

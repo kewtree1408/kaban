@@ -16,6 +16,6 @@ pipelines:
       on_failure: pause
 
 projects:
-  kontora:
-    path: ~/projects/kontora
+  kaban:
+    path: ~/projects/kaban
     agent: missing-agent

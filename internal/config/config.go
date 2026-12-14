@@ -20,8 +20,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/notify"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/notify"
 
 	"gopkg.in/yaml.v3"
 )
@@ -66,7 +66,7 @@ func (m *PerAgent) UnmarshalYAML(value *yaml.Node) error {
 	return fmt.Errorf("invalid value on line %d: want one value or a map of agent name or agent kind to a value", value.Line)
 }
 
-// MarshalYAML keeps `kontora config` output loadable: the printed config is
+// MarshalYAML keeps `kaban config` output loadable: the printed config is
 // decoded with KnownFields(true), so a shape this type cannot read back would
 // make the output a broken paste target.
 func (m PerAgent) MarshalYAML() (any, error) {
@@ -352,7 +352,7 @@ type Web struct {
 	// Theme is live-reloadable. An unset preference follows the browser's device.
 	Theme string `yaml:"theme,omitempty"`
 	// Token configures bearer authentication for /api/ and /ws/. An unset
-	// source leaves the listener open unless KONTORA_WEB_TOKEN is set.
+	// source leaves the listener open unless KABAN_WEB_TOKEN is set.
 	Token WebTokenSource `yaml:"token"`
 	// AllowedHosts extends the set of Host header values the server answers.
 	// Loopback, the configured bind address and the machine hostname are always
@@ -397,7 +397,7 @@ type Agent struct {
 	Effort string `yaml:"effort"`
 	// Resume, when false, makes every stage this agent runs start a new
 	// conversation even after a daemon restart interrupted one. Unset means
-	// resume is on for Claude and pi, the two CLIs whose resume flags Kontora
+	// resume is on for Claude and pi, the two CLIs whose resume flags Kaban
 	// knows. Any other agent ignores this field and always starts fresh.
 	Resume *bool `yaml:"resume"`
 	// CheckpointCompactionTokens enables phase-boundary compaction for pi and
@@ -432,13 +432,13 @@ func (a Agent) IsPi() bool {
 	return filepath.Base(a.effectiveBinary()) == "pi"
 }
 
-// The agent CLIs Kontora knows the flags of. Any other agent has no kind.
+// The agent CLIs Kaban knows the flags of. Any other agent has no kind.
 const (
 	AgentKindClaude = "claude"
 	AgentKindPi     = "pi"
 )
 
-// Kind reports which CLI an agent runs, or "" when it is one Kontora does not
+// Kind reports which CLI an agent runs, or "" when it is one Kaban does not
 // know how to pass flags to.
 func (a Agent) Kind() string {
 	switch {
@@ -451,7 +451,7 @@ func (a Agent) Kind() string {
 }
 
 // effortFlag returns the flag this agent's CLI takes a reasoning effort on, or
-// "" for an agent Kontora does not know the flags of.
+// "" for an agent Kaban does not know the flags of.
 func (a Agent) effortFlag() string {
 	switch a.Kind() {
 	case AgentKindClaude:
@@ -527,7 +527,7 @@ func (a Agent) effortFor(effort string) string {
 // overrides actually runs with. An empty override falls back to the agent's own
 // key, then to what its arguments already select; an agent whose CLI takes no
 // effort flag runs with none. Both are empty only when nothing selects one,
-// which is the agent CLI's own default rather than a value Kontora passes.
+// which is the agent CLI's own default rather than a value Kaban passes.
 //
 // The argument fallbacks live here rather than in ArgsWith, which returns the
 // arguments untouched when it has nothing to select. Resolving them there would
@@ -588,7 +588,7 @@ func (a Agent) ArgsWith(model, effort string) []string {
 // effort falls back to the agent's own and an empty model to the one the
 // agent's arguments select.
 //
-// The one pair Kontora rejects is a pi effort against a model pattern that
+// The one pair Kaban rejects is a pi effort against a model pattern that
 // already carries a `:<level>` suffix. Both set pi's thinking level, and one
 // config saying it twice is more likely a mistake than an order the user wants
 // pi to resolve on its own.
@@ -867,17 +867,17 @@ func validateWebSettingsYAML(document *yaml.Node) error {
 }
 
 // ServerTokenEnvVar overrides web.token at daemon startup. The daemon never
-// uses the client credential KONTORA_TOKEN for its listener.
-const ServerTokenEnvVar = "KONTORA_WEB_TOKEN"
+// uses the client credential KABAN_TOKEN for its listener.
+const ServerTokenEnvVar = "KABAN_WEB_TOKEN"
 
-// TicketsDirEnvVar overrides tickets_dir for every kontora process, not just the
-// daemon: a shell that exports it must get the same store from `kontora ls` and
-// from the `kontora note` an agent runs inside a worktree.
-const TicketsDirEnvVar = "KONTORA_TICKETS_DIR"
+// TicketsDirEnvVar overrides tickets_dir for every kaban process, not just the
+// daemon: a shell that exports it must get the same store from `kaban ls` and
+// from the `kaban note` an agent runs inside a worktree.
+const TicketsDirEnvVar = "KABAN_TICKETS_DIR"
 
 // LegacyTicketsDirEnvVar is the unprefixed name the standalone `ticket` CLI
 // used. Honoured second, so a shell that still exports it keeps working during a
-// migration and KONTORA_TICKETS_DIR wins when both are set.
+// migration and KABAN_TICKETS_DIR wins when both are set.
 const LegacyTicketsDirEnvVar = "TICKETS_DIR"
 
 // ApplyEnvOverrides folds the process-wide environment over a loaded config and
@@ -955,16 +955,16 @@ func (c *Config) applyDefaults() {
 func (c *Config) applyCoreDefaults() {
 	c.applyDaemonConnectionDefaults()
 	if c.WorktreesDir == "" {
-		c.WorktreesDir = "~/.kontora/worktrees"
+		c.WorktreesDir = "~/.kaban/worktrees"
 	}
 	if c.LogsDir == "" {
-		c.LogsDir = "~/.kontora/logs"
+		c.LogsDir = "~/.kaban/logs"
 	}
 	if c.PluginsDir == "" {
 		c.PluginsDir = DefaultPluginsDir
 	}
 	if c.BranchPrefix == "" {
-		c.BranchPrefix = "kontora"
+		c.BranchPrefix = "kaban"
 	}
 	if c.BranchNaming.Mode == "" {
 		c.BranchNaming.Mode = BranchNamingModeDefault
@@ -1005,7 +1005,7 @@ func (c *Config) applyCoreDefaults() {
 	}
 	if c.Author == "" {
 		// The author signs notes written by a person: the web composer and a
-		// bare `kontora note`. An agent's own note is signed by KONTORA_AGENT
+		// bare `kaban note`. An agent's own note is signed by KABAN_AGENT
 		// instead, so this only has to name the human at the keyboard.
 		if name, err := osUsername(); err == nil {
 			c.Author = name
@@ -1026,7 +1026,7 @@ func (c *Config) applyServiceDefaults() {
 		c.Plannotator.Timeout.Duration = 30 * time.Minute
 	}
 	if c.Plannotator.ReviewsDir == "" {
-		c.Plannotator.ReviewsDir = "~/.kontora/plannotator-reviews"
+		c.Plannotator.ReviewsDir = "~/.kaban/plannotator-reviews"
 	}
 
 	if c.Assistant.Workdir == "" {
@@ -1081,7 +1081,7 @@ var validStatusNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // defaultTmuxSession duplicates tmux.DefaultSessionName because config imports
 // no internal packages. Change both together.
-const defaultTmuxSession = "kontora"
+const defaultTmuxSession = "kaban"
 
 // validTmuxSessionRe rejects the characters tmux itself cannot address (`.`,
 // `:`) and the ones that would break out of the wait-for channel name, which
@@ -1157,7 +1157,7 @@ var editableStatuses = map[string]bool{
 }
 
 // StatusAllowsEdit reports whether a ticket in status s may have its body and
-// frontmatter edited: by `kontora update`, by the web API, or by an annotation
+// frontmatter edited: by `kaban update`, by the web API, or by an annotation
 // pass, which ends in a ticket-body edit. One set, so the CLI, the daemon and
 // the dashboard cannot disagree about when a ticket is editable.
 func (c *Config) StatusAllowsEdit(s string) bool {
@@ -1782,7 +1782,7 @@ func (c *Config) ResolveFilterPath(path, project string) (string, error) {
 }
 
 // ProjectFor returns the project configured for repoPath. Both sides are
-// compared after tilde expansion and filepath.Clean, so "~/projects/kontora",
+// compared after tilde expansion and filepath.Clean, so "~/projects/kaban",
 // the same directory written in absolute form, and a trailing slash all reach
 // the same entry.
 //

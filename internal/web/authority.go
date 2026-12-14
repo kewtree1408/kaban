@@ -13,7 +13,7 @@ import (
 
 // OperatorTokenHeader is separate from the shared web token. Only a credential
 // issued to a person may establish the identity used for approval or acceptance.
-const OperatorTokenHeader = "X-Kontora-Operator-Token"
+const OperatorTokenHeader = "X-Kaban-Operator-Token"
 
 type OperatorCredential struct {
 	ID    string

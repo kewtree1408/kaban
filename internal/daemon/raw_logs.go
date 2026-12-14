@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/worksonmyai/kontora/internal/session"
+	"github.com/kewtree1408/kaban/internal/session"
 )
 
 // prepareRawCapture gives the runner a new file and publishes that file under

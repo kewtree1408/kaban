@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/event"
-	"github.com/worksonmyai/kontora/internal/plugin/lua"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/plugin/lua"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 )
 
 // ProbeBudget is the default timeout for a probe.
@@ -226,7 +226,7 @@ func call[T any](ctx context.Context, r *Registry, name, method string, route *N
 	}
 	var attempted bool
 	ctx = lua.WithCallbackAttempt(ctx, func() { attempted = true })
-	result, err = invoke(ctx, e, pluginwire.PluginContext{Name: name, Instance: r.instance, KontoraVersion: r.version, APIVersion: e.Descriptor.APIVersion, Settings: settings})
+	result, err = invoke(ctx, e, pluginwire.PluginContext{Name: name, Instance: r.instance, KabanVersion: r.version, APIVersion: e.Descriptor.APIVersion, Settings: settings})
 	if attempted && err != nil {
 		e.counts.callbackFailures.Add(1)
 	}

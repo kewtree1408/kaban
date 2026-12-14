@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 
-const frameURL = process.env.KONTORA_FRAME_URL;
+const frameURL = process.env.KABAN_FRAME_URL;
 
 async function openFrame(browser, origin, src = frameURL) {
   const page = await browser.newPage({ ignoreHTTPSErrors: true });
@@ -18,10 +18,10 @@ async function openFrame(browser, origin, src = frameURL) {
   return page;
 }
 
-test('only the configured parent origin can use the Kontora dashboard', { timeout: 20_000 }, async () => {
+test('only the configured parent origin can use the Kaban dashboard', { timeout: 20_000 }, async () => {
   const browser = await chromium.launch();
   try {
-    const allowed = await openFrame(browser, process.env.KONTORA_ALLOWED_PARENT);
+    const allowed = await openFrame(browser, process.env.KABAN_ALLOWED_PARENT);
     const frame = allowed.frames().find((frame) => frame.url().startsWith(frameURL));
     assert.ok(frame, 'configured origin can load the frame');
     await frame.waitForFunction(() => !!window.Alpine);
@@ -39,7 +39,7 @@ test('only the configured parent origin can use the Kontora dashboard', { timeou
     }), true, 'dashboard forms can handle submissions in JavaScript');
     await allowed.close();
 
-    const other = await openFrame(browser, process.env.KONTORA_OTHER_PARENT);
+    const other = await openFrame(browser, process.env.KABAN_OTHER_PARENT);
     assert.equal(other.frames().some((frame) => frame.url().startsWith(frameURL)), false);
     await other.close();
   } finally {
@@ -48,10 +48,10 @@ test('only the configured parent origin can use the Kontora dashboard', { timeou
 });
 
 test('a cross-site frame signs in with the token and keeps the session', { timeout: 30_000 }, async () => {
-  const tokenFrameURL = process.env.KONTORA_TOKEN_FRAME_URL;
+  const tokenFrameURL = process.env.KABAN_TOKEN_FRAME_URL;
   const browser = await chromium.launch();
   try {
-    const page = await openFrame(browser, process.env.KONTORA_TOKEN_PARENT, tokenFrameURL);
+    const page = await openFrame(browser, process.env.KABAN_TOKEN_PARENT, tokenFrameURL);
     const frame = () => page.frames().find((f) => f.url().startsWith(new URL(tokenFrameURL).origin));
     await frame().waitForFunction(() => !!window.Alpine);
     assert.equal(await frame().evaluate(async () => (await fetch('/api/tickets')).status), 401);

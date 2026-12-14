@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
 )
 
 func (s *Server) handleListPlugins(w http.ResponseWriter, _ *http.Request) {

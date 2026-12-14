@@ -7,9 +7,9 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/orchestrator"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/orchestrator"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestObjectiveClient(t *testing.T) {

@@ -26,46 +26,46 @@ func TestCompletion(t *testing.T) {
 			shell: "fish",
 			want: []string{
 				"-a setup -d 'Create the config, or brief a coding agent with --agent'",
-				"'__kontora_command setup' -l agent",
-				"'__kontora_command setup' -l config",
+				"'__kaban_command setup' -l agent",
+				"'__kaban_command setup' -l config",
 			},
 		},
 		{
 			name:  "fish flags that take a value are marked -r",
 			shell: "fish",
 			want: []string{
-				"'__kontora_command logs' -l stage -d ",
-				"'__kontora_command logs' -l run -d ",
-				"'__kontora_command archive' -l status -d 'Only archive tickets with this status' -x -a 'done cancelled closed'",
-				"'__kontora_command delete' -s f",
-				"'__kontora_command schedule' -l at -d 'Pickup time as an RFC 3339 instant' -r",
-				"'__kontora_command schedule' -l clear",
+				"'__kaban_command logs' -l stage -d ",
+				"'__kaban_command logs' -l run -d ",
+				"'__kaban_command archive' -l status -d 'Only archive tickets with this status' -x -a 'done cancelled closed'",
+				"'__kaban_command delete' -s f",
+				"'__kaban_command schedule' -l at -d 'Pickup time as an RFC 3339 instant' -r",
+				"'__kaban_command schedule' -l clear",
 			},
 		},
 		{
 			name:  "fish remote flags reach every remote-capable command",
 			shell: "fish",
 			want: []string{
-				"'__kontora_command move' -l url",
-				"'__kontora_command move' -l token",
+				"'__kaban_command move' -l url",
+				"'__kaban_command move' -l token",
 			},
 		},
 		{
 			name:  "--tickets-dir reaches store commands and no others",
 			shell: "fish",
 			want: []string{
-				"'__kontora_command move' -l tickets-dir",
-				"'__kontora_command ls' -l tickets-dir",
+				"'__kaban_command move' -l tickets-dir",
+				"'__kaban_command ls' -l tickets-dir",
 			},
 			notWant: []string{
-				"'__kontora_command stats' -l tickets-dir",
-				"'__kontora_command changes' -l tickets-dir",
+				"'__kaban_command stats' -l tickets-dir",
+				"'__kaban_command changes' -l tickets-dir",
 			},
 		},
 		{
 			name:  "fish forwards command words without splitting store paths",
 			shell: "fish",
-			want:  []string{`printf '%s\0' fish $tokens[2..-1] | kontora __complete-ticket-ids`},
+			want:  []string{`printf '%s\0' fish $tokens[2..-1] | kaban __complete-ticket-ids`},
 		},
 		{
 			name:  "fish offers every shell the completion subcommand generates",
@@ -80,11 +80,11 @@ func TestCompletion(t *testing.T) {
 			name:  "zsh is an autoloadable compdef file that also works when sourced",
 			shell: "zsh",
 			want: []string{
-				"#compdef kontora",
-				`printf '%s\0' zsh "${kontora_words[@]}" | kontora __complete-ticket-ids`,
-				"__kontora_ticket_ids()",
+				"#compdef kaban",
+				`printf '%s\0' zsh "${kaban_words[@]}" | kaban __complete-ticket-ids`,
+				"__kaban_ticket_ids()",
 				"_arguments -C '1: :->command' '*:: :->args'",
-				"compdef _kontora kontora",
+				"compdef _kaban kaban",
 			},
 		},
 		{
@@ -102,7 +102,7 @@ func TestCompletion(t *testing.T) {
 			name:  "zsh positionals complete ticket IDs and literal subcommands",
 			shell: "zsh",
 			want: []string{
-				"'1:ticket:__kontora_ticket_ids'",
+				"'1:ticket:__kaban_ticket_ids'",
 				"'1:subcommand:(bash fish zsh)'",
 				"'1:subcommand:(edit get)'",
 			},
@@ -111,10 +111,10 @@ func TestCompletion(t *testing.T) {
 			name:  "zsh completes the positionals after the first one",
 			shell: "zsh",
 			// Without a rest spec zsh falls back to the flags and inserts their
-			// common prefix, rewriting the line to "kontora move kon-aaa --".
+			// common prefix, rewriting the line to "kaban move kon-aaa --".
 			want: []string{
-				"'1:ticket:__kontora_ticket_ids' \\\n                        '*:ticket:__kontora_ticket_ids'",
-				"'1:ticket:__kontora_ticket_ids' \\\n                        '*:arg:_default'",
+				"'1:ticket:__kaban_ticket_ids' \\\n                        '*:ticket:__kaban_ticket_ids'",
+				"'1:ticket:__kaban_ticket_ids' \\\n                        '*:arg:_default'",
 			},
 		},
 		{
@@ -137,10 +137,10 @@ func TestCompletion(t *testing.T) {
 			name:  "bash registers a completion function over COMP_WORDS",
 			shell: "bash",
 			want: []string{
-				"complete -F _kontora kontora",
+				"complete -F _kaban kaban",
 				`cur="${COMP_WORDS[COMP_CWORD]}"`,
 				`prev="${COMP_WORDS[COMP_CWORD-1]}"`,
-				"__kontora_ticket_ids()",
+				"__kaban_ticket_ids()",
 				`COMPREPLY+=("$id")`,
 			},
 		},
@@ -155,7 +155,7 @@ func TestCompletion(t *testing.T) {
 			want: []string{
 				`--days|--project) return ;;`,
 				`--status) COMPREPLY=( $(compgen -W "done cancelled closed" -- "$cur") ); return ;;`,
-				`--path|--config|--tickets-dir) __kontora_files; return ;;`,
+				`--path|--config|--tickets-dir) __kaban_files; return ;;`,
 				`COMPREPLY=( $(compgen -W "bash fish zsh" -- "$cur") )`,
 			},
 		},
@@ -164,23 +164,23 @@ func TestCompletion(t *testing.T) {
 			shell: "bash",
 			want: []string{
 				`line_prefix="${COMP_LINE:0:COMP_POINT}"`,
-				`printf '%s\0' bash "$COMP_LINE" "$line_prefix" | kontora __complete-ticket-ids`,
+				`printf '%s\0' bash "$COMP_LINE" "$line_prefix" | kaban __complete-ticket-ids`,
 			},
 		},
 		{
 			name:  "bash sends ticket commands to the lookup and completes subcommands locally",
 			shell: "bash",
 			want: []string{
-				"__kontora_positional()",
-				`if [[ $(__kontora_positional "$value_flags") == 1 ]]; then`,
-				"        completion)\n            if [[ $(__kontora_positional",
-				"            __kontora_ticket_ids\n            ;;",
+				"__kaban_positional()",
+				`if [[ $(__kaban_positional "$value_flags") == 1 ]]; then`,
+				"        completion)\n            if [[ $(__kaban_positional",
+				"            __kaban_ticket_ids\n            ;;",
 			},
 		},
 		{
 			name:  "bash keeps a filename with a space in one candidate",
 			shell: "bash",
-			want:  []string{"__kontora_files()", `local IFS=$'\n'`},
+			want:  []string{"__kaban_files()", `local IFS=$'\n'`},
 		},
 		{
 			name:    "unsupported shell names the ones that work",
@@ -224,7 +224,7 @@ func TestEveryCommandIsGrouped(t *testing.T) {
 func TestCompletionCoversEveryCommand(t *testing.T) {
 	shells := []struct {
 		shell string
-		// offered lists the verbs the script completes after "kontora ", so a
+		// offered lists the verbs the script completes after "kaban ", so a
 		// verb named anywhere else in the script cannot stand in for one.
 		offered func(script string) []string
 		// ticketIDs lists the verbs that get dynamic ticket ID completion.
@@ -236,7 +236,7 @@ func TestCompletionCoversEveryCommand(t *testing.T) {
 		{
 			shell:     "fish",
 			offered:   fishOfferedCommands,
-			ticketIDs: func(script string) []string { return words(lineWithPrefix(script, "set -l __kontora_id_cmds ")) },
+			ticketIDs: func(script string) []string { return words(lineWithPrefix(script, "set -l __kaban_id_cmds ")) },
 			scope:     fishScope,
 			flag:      func(f Flag) string { return fmt.Sprintf(" -%s %s ", flagKind(f.Name), f.Name) },
 		},
@@ -304,7 +304,7 @@ func fishOfferedCommands(script string) []string {
 // fishScope keeps only the lines bound to one verb. Without the binding a flag
 // that any other verb happens to share would satisfy the assertion.
 func fishScope(script, cmd string) string {
-	marker := fmt.Sprintf("'__kontora_command %s'", strings.ReplaceAll(cmd, "/", " "))
+	marker := fmt.Sprintf("'__kaban_command %s'", strings.ReplaceAll(cmd, "/", " "))
 	var b strings.Builder
 	for line := range strings.SplitSeq(script, "\n") {
 		if strings.Contains(line, marker) {
@@ -331,7 +331,7 @@ func zshOfferedCommands(script string) []string {
 func zshTicketIDCommands(script string) []string {
 	var names []string
 	for _, cmd := range Commands {
-		if strings.Contains(caseBranch(script, "                "+cmd.Name+")\n", "\n                    ;;\n"), "__kontora_ticket_ids") {
+		if strings.Contains(caseBranch(script, "                "+cmd.Name+")\n", "\n                    ;;\n"), "__kaban_ticket_ids") {
 			names = append(names, cmd.Name)
 		}
 	}
@@ -348,7 +348,7 @@ func zshFlagMatch(f Flag) string {
 }
 
 // bashOfferedCommands reads the compgen word list of the COMP_CWORD == 1 branch,
-// which is the only place a bare "kontora <TAB>" gets its candidates from.
+// which is the only place a bare "kaban <TAB>" gets its candidates from.
 func bashOfferedCommands(script string) []string {
 	line := lineWithPrefix(script, `        COMPREPLY=( $(compgen -W "`)
 	_, rest, _ := strings.Cut(line, `-W "`)
@@ -366,7 +366,7 @@ func bashTicketIDCommands(script string) []string {
 		if strings.HasSuffix(trimmed, ")") && !strings.Contains(trimmed, "(") {
 			pattern = strings.TrimSuffix(trimmed, ")")
 		}
-		if trimmed == "__kontora_ticket_ids" {
+		if trimmed == "__kaban_ticket_ids" {
 			names = append(names, strings.Split(pattern, "|")...)
 		}
 	}
@@ -402,7 +402,7 @@ func TestAutomationCommandMetadata(t *testing.T) {
 			parent = cmd
 		}
 		if cmd.Name == "attach" {
-			assert.Contains(t, cmd.AllFlags(), Flag{Name: "operator-token", Desc: "Operator credential (defaults to KONTORA_OPERATOR_TOKEN)", Value: "text"})
+			assert.Contains(t, cmd.AllFlags(), Flag{Name: "operator-token", Desc: "Operator credential (defaults to KABAN_OPERATOR_TOKEN)", Value: "text"})
 		}
 	}
 	expected := map[string][]string{
@@ -477,7 +477,7 @@ func TestCompletionChildScopes(t *testing.T) {
 				}
 				if strings.HasPrefix(scope.Name, "automation/") {
 					assert.NotContains(t, body, "tickets-dir", scope.Name)
-					assert.NotContains(t, body, "__kontora_ticket_ids", scope.Name)
+					assert.NotContains(t, body, "__kaban_ticket_ids", scope.Name)
 				}
 			}
 		})
@@ -522,17 +522,17 @@ _arguments() {
     fi
     printf '%s\n' "$@"
 }
-kontora() { print NETWORK_LOOKUP; }
-words=(kontora automation "$2" --)
+kaban() { print NETWORK_LOOKUP; }
+words=(kaban automation "$2" --)
 CURRENT=${#words}
-_kontora`
+_kaban`
 			out, err := exec.Command(bin, "-c", program, "completion-test", script, child.Name).CombinedOutput()
 			require.NoError(t, err, string(out))
 			for _, flag := range child.AllFlags() {
 				assert.Contains(t, string(out), zshFlagSpec(flag, dashed(flag.Name)))
 			}
 			assert.NotContains(t, string(out), "tickets-dir")
-			assert.NotContains(t, string(out), "__kontora_ticket_ids")
+			assert.NotContains(t, string(out), "__kaban_ticket_ids")
 			assert.NotContains(t, string(out), "NETWORK_LOOKUP")
 			if child.Name == "new" || child.Name == "update" {
 				assert.Contains(t, string(out), "--prompt-file=[Prompt template file ('-' for stdin)]:path:_files")
@@ -573,15 +573,15 @@ func TestAutomationCompletionRuntime(t *testing.T) {
 			}
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
-					quoted := []string{zshQuote("kontora")}
+					quoted := []string{zshQuote("kaban")}
 					for _, word := range tc.words {
 						quoted = append(quoted, zshQuote(word))
 					}
 					var program string
 					if shell == "bash" {
-						program = `source "$1"; kontora() { echo NETWORK_LOOKUP >&2; echo ' kon-1234'; }; COMP_WORDS=(` + strings.Join(quoted, " ") + `); COMP_CWORD=$((${#COMP_WORDS[@]}-1)); _kontora; printf '%s\n' "${COMPREPLY[@]}"`
+						program = `source "$1"; kaban() { echo NETWORK_LOOKUP >&2; echo ' kon-1234'; }; COMP_WORDS=(` + strings.Join(quoted, " ") + `); COMP_CWORD=$((${#COMP_WORDS[@]}-1)); _kaban; printf '%s\n' "${COMPREPLY[@]}"`
 					} else {
-						line := "kontora"
+						line := "kaban"
 						for _, word := range tc.words {
 							if word == "" {
 								line += " "
@@ -589,7 +589,7 @@ func TestAutomationCompletionRuntime(t *testing.T) {
 								line += " " + zshQuote(word)
 							}
 						}
-						program = `source $argv[1]; function kontora; echo NETWORK_LOOKUP >&2; echo ' kon-1234'; end; complete -C ` + zshQuote(line)
+						program = `source $argv[1]; function kaban; echo NETWORK_LOOKUP >&2; echo ' kon-1234'; end; complete -C ` + zshQuote(line)
 					}
 					args := []string{"-c", program, "completion-test", script}
 					if shell == "fish" {

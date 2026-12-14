@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/configload"
-	"github.com/worksonmyai/kontora/internal/plugin/bundled"
-	"github.com/worksonmyai/kontora/internal/plugin/catalog"
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/configload"
+	"github.com/kewtree1408/kaban/internal/plugin/bundled"
+	"github.com/kewtree1408/kaban/internal/plugin/catalog"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 )
 
 func WritePluginList(ctx context.Context, w io.Writer, plugins []registry.Status) error {
@@ -156,7 +156,7 @@ func callLivePlugin(ctx context.Context, w, stderr io.Writer, configPath, target
 	}
 	stateDir := config.ExpandTilde(opts.StateDir)
 	if stateDir == "" {
-		stateDir, err = os.MkdirTemp("", "kontora-plugin-")
+		stateDir, err = os.MkdirTemp("", "kaban-plugin-")
 		if err != nil {
 			return false, err
 		}
@@ -376,7 +376,7 @@ func NewPlugin(path, kind string) error {
 	if parent == "" {
 		parent = "."
 	}
-	dir, err := os.MkdirTemp(parent, ".kontora-plugin-*")
+	dir, err := os.MkdirTemp(parent, ".kaban-plugin-*")
 	if err != nil {
 		return err
 	}

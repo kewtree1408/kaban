@@ -7,7 +7,7 @@ globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.document = { documentElement: { dataset: {} }, getElementById: () => null };
 
 function setup(t, key, { hidden = false, reduceMotion = false } = {}) {
-  const app = globalThis.kontora();
+  const app = globalThis.kaban();
   const actions = [];
   const heading = { focus: options => actions.push(['focus', options.preventScroll]) };
   const column = {
@@ -93,9 +93,9 @@ test('column reveal respects reduced motion and abandons a stale navigation', as
 });
 
 test('secondary cards escape the machine name and keep the folder in the tooltip', () => {
-  const app = globalThis.kontora();
+  const app = globalThis.kaban();
   app.ticketSources = [{ id: 'team', path: '/mnt/teams/<infra>', name: 'Studio "A" <remote>' }];
-  const primary = { id: 'same-id', status: 'open', kontora: true, title: 'Same title' };
+  const primary = { id: 'same-id', status: 'open', kaban: true, title: 'Same title' };
   const col = { key: 'open' };
   const html = app._cardHTML({ ...primary, source: 'team', can_edit: true }, col);
   assert.match(html, /class="machine-tag"[^>]*data-machine="Studio &quot;A&quot; &lt;remote&gt;" title="From \/mnt\/teams\/&lt;infra&gt;\.[^"]*"[^>]*>.*<span class="truncate">Studio &quot;A&quot; &lt;remote&gt;<\/span>/);
@@ -106,7 +106,7 @@ test('secondary cards escape the machine name and keep the folder in the tooltip
 });
 
 test('only active runs with a known foreign owner get a remote card marker', () => {
-  const app = globalThis.kontora();
+  const app = globalThis.kaban();
   app.ticketSources = [{ id: 'team', path: '/mnt/team', name: 'studio' }];
   const cases = [
     { name: 'foreign owner', owner: 'studio', remote: 'studio' },
@@ -138,11 +138,11 @@ test('only active runs with a known foreign owner get a remote card marker', () 
 });
 
 test('remote chips escape the owner and only source buttons filter', () => {
-  const app = globalThis.kontora();
+  const app = globalThis.kaban();
   app.configCache = { instance_name: 'laptop' };
   const owner = 'Studio "A" <remote>';
   const escaped = 'Studio &quot;A&quot; &lt;remote&gt;';
-  const ticket = { id: 'test-run', title: 'Run', status: 'in_progress', claimed_by: owner, kontora: true };
+  const ticket = { id: 'test-run', title: 'Run', status: 'in_progress', claimed_by: owner, kaban: true };
   const col = { key: 'in_progress' };
   for (const source of [undefined, 'shared', 'owner']) {
     app.ticketSources = [
@@ -165,7 +165,7 @@ test('remote chips escape the owner and only source buttons filter', () => {
 });
 
 test('machine colors match by full name and honor folder overrides without stale cards', () => {
-  const app = globalThis.kontora();
+  const app = globalThis.kaban();
   const name = 'mac-studio.local';
   const source = { id: 'studio', name, path: '/studio', available: true };
   const ticket = { id: 'kon-test', title: 'Review', status: 'open', source: source.id };
@@ -185,7 +185,7 @@ test('machine colors match by full name and honor folder overrides without stale
 });
 
 test('the review-age tooltip and render signature distinguish equal timestamps from different fields', () => {
-  const app = globalThis.kontora();
+  const app = globalThis.kaban();
   const date = '2026-05-19T09:00:00Z';
   const col = { key: 'human_review' };
   const tickets = ['finished_at', 'updated_at', 'created_at'].map(field => ({ id: 'same-id', status: col.key, [field]: date }));

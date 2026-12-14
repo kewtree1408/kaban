@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { expect } from 'playwright/test';
 
-const engine = process.env.KONTORA_BROWSER_ENGINE || 'chromium';
+const engine = process.env.KABAN_BROWSER_ENGINE || 'chromium';
 assert.ok(['chromium', 'webkit'].includes(engine));
 const tipsPath = fileURLToPath(new URL('../static/tips.js', import.meta.url));
 const modules = ['dialogs', 'board', 'relations'].map(name =>
@@ -35,7 +35,7 @@ async function fixture(t, markup, setup = () => {}) {
 async function ticketFixture(t, guarded) {
   const page = await fixture(t, '<section id="references"></section>', () => {
     window.opened = 0;
-    const relations = Object.assign(kontoraRelations(), {
+    const relations = Object.assign(kabanRelations(), {
       ticketTip: () => ({ title: 'A ticket', tag: '', tagColor: 'none', body: 'Recorded ticket', hint: 'Open ticket' }),
       relationChipClass: () => 'ticket-reference',
       relationKnown: () => true,
@@ -73,7 +73,7 @@ for (const key of ['Enter', 'Space']) {
         Ticket <span id="timestamp" data-tip-t="Started: November 16, 2026">2m</span>
       </article></div>`, () => {
       window.selected = 0;
-      const board = Object.assign(kontoraBoard(), {
+      const board = Object.assign(kabanBoard(), {
         allBoardTickets: () => [{ id: 'kon-card' }],
         ticketKey: ticket => ticket.id,
         selectTicket: () => { window.selected++; },

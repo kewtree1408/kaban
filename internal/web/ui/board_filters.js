@@ -1,7 +1,7 @@
 import { boardFlags, filterSplitTerms, filterToken, ticketEpicID } from './filter.js';
 import { boardCustomRange, boardDateInput, boardTimeLabel, boardTimePresets, parseBoardDate } from './board_filter_time.js';
 
-const SAVED_VIEWS_KEY = 'kontora-board-views';
+const SAVED_VIEWS_KEY = 'kaban-board-views';
 const FACETS = [
   { key: 'project', label: 'Project' },
   { key: 'machine', label: 'Machine' },
@@ -17,7 +17,7 @@ function monthStart(date) {
   return date.getTime();
 }
 
-export function kontoraBoardFilters() {
+export function kabanBoardFilters() {
   let menuTrigger = null;
   let effectiveSource;
   let effectiveTokens;

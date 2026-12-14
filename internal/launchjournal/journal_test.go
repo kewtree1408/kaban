@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/tmux"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/tmux"
 )
 
 func TestJournalScopeAndProtection(t *testing.T) {

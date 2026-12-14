@@ -13,11 +13,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 const resultTicketID = "tst-result"
@@ -36,9 +36,9 @@ func newResultFixture(t *testing.T) *resultFixture {
 	t.Helper()
 	h := newHarness(t)
 	h.cfg.Projects = map[string]config.Project{"repo": {Path: h.repoDir, EpicChildPipeline: "one-stage"}}
-	h.writeTicket("epc-result.md", fmt.Sprintf("---\nid: epc-result\nkontora: true\nkind: epic\nepic_execution: agent\nstatus: paused\npath: %s\n---\n# Supervisor\n", h.repoDir))
+	h.writeTicket("epc-result.md", fmt.Sprintf("---\nid: epc-result\nkaban: true\nkind: epic\nepic_execution: agent\nstatus: paused\npath: %s\n---\n# Supervisor\n", h.repoDir))
 	md := strings.Replace(h.taskMD(resultTicketID, "in_progress", "two-stage"), "status: in_progress\n",
-		"status: in_progress\nparent: epc-result\nstage: step2\nattempt: 2\nbranch: kontora/result\nclaimed_by: test-instance\ninvocation_id: inv-result\nstarted_at: 2026-01-01T01:00:00Z\n", 1)
+		"status: in_progress\nparent: epc-result\nstage: step2\nattempt: 2\nbranch: kaban/result\nclaimed_by: test-instance\ninvocation_id: inv-result\nstarted_at: 2026-01-01T01:00:00Z\n", 1)
 	path := h.writeTicket(resultTicketID+".md", md)
 	d := h.newDaemon(h.cfg)
 	d.windows = windowOps{
@@ -155,7 +155,7 @@ func TestResultRecovery(t *testing.T) {
 			assert.Equal(t, tc.want, got.Status)
 			assert.Equal(t, "step2", got.Stage)
 			assert.Equal(t, 2, got.Attempt)
-			assert.Equal(t, "kontora/result", got.Branch)
+			assert.Equal(t, "kaban/result", got.Branch)
 			assert.Nil(t, got.CompletedAt)
 			assert.Contains(t, got.LastError, tc.reason)
 			if tc.outcome != "" {
@@ -590,7 +590,7 @@ func TestResultSupervisedPipelineOutcomes(t *testing.T) {
 			if metricOutcome == "failed" {
 				metricOutcome = "failure"
 			}
-			assert.Equal(t, map[string]int64{metricOutcome: 1}, sumByAttr(t, collect()["kontora.stage.runs"], "outcome"))
+			assert.Equal(t, map[string]int64{metricOutcome: 1}, sumByAttr(t, collect()["kaban.stage.runs"], "outcome"))
 			assert.Equal(t, 1, calls)
 			got := h.readTask(resultTicketID + ".md")
 			assert.Equal(t, tc.want, got.Status)
@@ -689,7 +689,7 @@ func TestResultExitGuardsBeforeAndAfterHooks(t *testing.T) {
 				} else {
 					replacement := filepath.Join(t.TempDir(), "replacement.md")
 					require.NoError(t, os.WriteFile(replacement, changed, 0o644))
-					hookCmd += fmt.Sprintf("; cp %q \"$KONTORA_TICKET_FILE\"", replacement)
+					hookCmd += fmt.Sprintf("; cp %q \"$KABAN_TICKET_FILE\"", replacement)
 				}
 				f.h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Name: "change-owner", Run: hookCmd}}}
 				f.d.handleAgentExit(context.Background(), context.Background(), handleExitParams{

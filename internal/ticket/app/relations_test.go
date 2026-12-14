@@ -16,7 +16,7 @@ func relationRepo(t *testing.T, specs ...string) *memRepo {
 	repo := newMemRepo()
 	for _, spec := range specs {
 		id, rest, _ := strings.Cut(spec, " ")
-		repo.add(id, "---\nid: "+id+"\nstatus: todo\nkontora: true\n"+rest+"\n---\n# "+id+"\n")
+		repo.add(id, "---\nid: "+id+"\nstatus: todo\nkaban: true\n"+rest+"\n---\n# "+id+"\n")
 	}
 	return repo
 }

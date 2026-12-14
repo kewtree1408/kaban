@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 const (
@@ -42,7 +42,7 @@ func newSessionsFixture(t *testing.T, history string) *sessionsFixture {
 
 	writeTicket(t, dir, "tst-s01.md", `---
 id: tst-s01
-kontora: true
+kaban: true
 status: done
 pipeline: default
 path: /tmp/testrepo
@@ -276,7 +276,7 @@ func TestSessionsNoMatch(t *testing.T) {
 		f.run(SessionsOptions{Stage: "nope"}))
 }
 
-// TestSessionsAgentWithNoSession covers an agent whose CLI Kontora does not
+// TestSessionsAgentWithNoSession covers an agent whose CLI Kaban does not
 // know the flags of: it writes no session anyone can point at, and the row says
 // so instead of leaving the reader to guess the file went missing.
 func TestSessionsAgentWithNoSession(t *testing.T) {

@@ -9,13 +9,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 func mergeStateFixture(t *testing.T, status, branch string) *testHarness {
 	t.Helper()
 	h := newHarness(t)
-	mustGit(t, h.repoDir, "switch", "-c", "kontora/work")
+	mustGit(t, h.repoDir, "switch", "-c", "kaban/work")
 	require.NoError(t, os.WriteFile(filepath.Join(h.repoDir, "work.txt"), []byte("ticket work\n"), 0o600))
 	mustGit(t, h.repoDir, "add", "work.txt")
 	mustGit(t, h.repoDir, "commit", "-m", "ticket work")
@@ -35,14 +35,14 @@ func TestRefreshMergeStates(t *testing.T) {
 		after                         string
 		event                         bool
 	}{
-		{name: "ahead", status: "done", branch: "kontora/work", initial: "unmerged"},
-		{name: "merge", status: "done", branch: "kontora/work", initial: "unmerged", change: "merge", after: "merged", event: true},
-		{name: "human review", status: "human_review", branch: "kontora/work"},
+		{name: "ahead", status: "done", branch: "kaban/work", initial: "unmerged"},
+		{name: "merge", status: "done", branch: "kaban/work", initial: "unmerged", change: "merge", after: "merged", event: true},
+		{name: "human review", status: "human_review", branch: "kaban/work"},
 		{name: "branchless", status: "done"},
-		{name: "base edit", status: "done", branch: "kontora/work", initial: "unmerged", change: "base", event: true},
-		{name: "leaves done", status: "done", branch: "kontora/work", initial: "unmerged", change: "status"},
-		{name: "ref disappears", status: "done", branch: "kontora/work", initial: "unmerged", change: "delete", event: true},
-		{name: "ticket branch checked out", status: "done", branch: "kontora/work", initial: "unmerged", change: "checkout", event: true},
+		{name: "base edit", status: "done", branch: "kaban/work", initial: "unmerged", change: "base", event: true},
+		{name: "leaves done", status: "done", branch: "kaban/work", initial: "unmerged", change: "status"},
+		{name: "ref disappears", status: "done", branch: "kaban/work", initial: "unmerged", change: "delete", event: true},
+		{name: "ticket branch checked out", status: "done", branch: "kaban/work", initial: "unmerged", change: "checkout", event: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := mergeStateFixture(t, tc.status, tc.branch)
@@ -69,11 +69,11 @@ func TestRefreshMergeStates(t *testing.T) {
 			defer unsubscribe()
 			switch tc.change {
 			case "merge":
-				mustGit(t, h.repoDir, "merge", "--ff-only", "kontora/work")
+				mustGit(t, h.repoDir, "merge", "--ff-only", "kaban/work")
 			case "delete":
-				mustGit(t, h.repoDir, "branch", "-D", "kontora/work")
+				mustGit(t, h.repoDir, "branch", "-D", "kaban/work")
 			case "checkout":
-				mustGit(t, h.repoDir, "switch", "kontora/work")
+				mustGit(t, h.repoDir, "switch", "kaban/work")
 			case "base":
 				d.mu.Lock()
 				d.tickets[id].ticket.BaseBranch = "missing"
@@ -118,20 +118,20 @@ func TestRefreshMergeStatesViaEpic(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const id, parent = "tst-merge", "tst-epic"
-			h := mergeStateFixture(t, "done", "kontora/work")
+			h := mergeStateFixture(t, "done", "kaban/work")
 			child := h.epicChildMD(id, "done", parent, "2026-01-01T00:00:00Z")
-			h.writeTicket(id+".md", strings.Replace(child, "---\n# ", "branch: kontora/work\nbase_branch: main\n---\n# ", 1))
+			h.writeTicket(id+".md", strings.Replace(child, "---\n# ", "branch: kaban/work\nbase_branch: main\n---\n# ", 1))
 			epic := h.agentEpicMD(parent, "human_review", id)
-			h.writeTicket(parent+".md", strings.Replace(epic, "---\n# ", "branch: kontora/epic\nbase_branch: "+tc.target+"\n---\n# ", 1))
+			h.writeTicket(parent+".md", strings.Replace(epic, "---\n# ", "branch: kaban/epic\nbase_branch: "+tc.target+"\n---\n# ", 1))
 			if tc.target != "main" {
 				mustGit(t, h.repoDir, "branch", tc.target)
 			}
-			mustGit(t, h.repoDir, "switch", "-c", "kontora/epic")
+			mustGit(t, h.repoDir, "switch", "-c", "kaban/epic")
 			require.NoError(t, os.WriteFile(filepath.Join(h.repoDir, "epic.txt"), []byte("epic work\n"), 0o600))
 			mustGit(t, h.repoDir, "add", "epic.txt")
 			mustGit(t, h.repoDir, "commit", "-m", "epic work")
 			if tc.includesChild {
-				mustGit(t, h.repoDir, "merge", "--no-ff", "-m", "Integrate child", "kontora/work")
+				mustGit(t, h.repoDir, "merge", "--no-ff", "-m", "Integrate child", "kaban/work")
 			}
 			mustGit(t, h.repoDir, "switch", tc.target)
 			d := h.newDaemon(h.cfg)
@@ -149,7 +149,7 @@ func TestRefreshMergeStatesViaEpic(t *testing.T) {
 			events, unsubscribe := d.Subscribe()
 			defer unsubscribe()
 
-			mustGit(t, h.repoDir, "merge", "--squash", "kontora/epic")
+			mustGit(t, h.repoDir, "merge", "--squash", "kaban/epic")
 			title := "Deliver epic work"
 			if tc.editSquash {
 				require.NoError(t, os.WriteFile(filepath.Join(h.repoDir, "epic.txt"), []byte("edited at merge\n"), 0o600))
@@ -172,7 +172,7 @@ func TestRefreshMergeStatesViaEpic(t *testing.T) {
 				assertState("unmerged", "main", false)
 			}
 			if tc.rewind {
-				mustGit(t, h.repoDir, "branch", "-f", "kontora/epic", "HEAD^")
+				mustGit(t, h.repoDir, "branch", "-f", "kaban/epic", "HEAD^")
 				d.refreshMergeStates(t.Context())
 				assertState("unmerged", "main", false)
 			}
@@ -181,12 +181,12 @@ func TestRefreshMergeStatesViaEpic(t *testing.T) {
 }
 
 func TestRefreshMergeStatesAfterDeepening(t *testing.T) {
-	h := mergeStateFixture(t, "done", "kontora/work")
-	mustGit(t, h.repoDir, "merge", "--ff-only", "kontora/work")
+	h := mergeStateFixture(t, "done", "kaban/work")
+	mustGit(t, h.repoDir, "merge", "--ff-only", "kaban/work")
 	mustGit(t, h.repoDir, "commit", "--allow-empty", "-m", "next main commit")
 	repo := filepath.Join(t.TempDir(), "shallow")
 	mustGit(t, h.repoDir, "clone", "--depth=1", "--no-single-branch", "file://"+h.repoDir, repo)
-	mustGit(t, repo, "branch", "kontora/work", "origin/kontora/work")
+	mustGit(t, repo, "branch", "kaban/work", "origin/kaban/work")
 	d := h.newDaemon(h.cfg)
 	require.NoError(t, d.initialScan(h.tasksDir))
 	const id = "tst-merge"

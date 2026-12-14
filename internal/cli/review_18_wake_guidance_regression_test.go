@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/prompt"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/prompt"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestReview18DocumentedWakeScopeRendersFields(t *testing.T) {

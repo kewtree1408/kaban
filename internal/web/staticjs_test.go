@@ -20,7 +20,7 @@ import (
 
 func TestStaticIndexJS(t *testing.T) {
 	cmd := nodeTest(t, "index_html.test.mjs")
-	cmd.Env = append(os.Environ(), "KONTORA_BUNDLE="+writeBundle(t))
+	cmd.Env = append(os.Environ(), "KABAN_BUNDLE="+writeBundle(t))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("node static JS tests failed:\n%s", out)
 	}
@@ -28,7 +28,7 @@ func TestStaticIndexJS(t *testing.T) {
 
 func TestDialogsJS(t *testing.T) {
 	cmd := nodeTest(t, "dialogs.test.mjs")
-	cmd.Env = append(os.Environ(), "KONTORA_BUNDLE="+writeBundle(t))
+	cmd.Env = append(os.Environ(), "KABAN_BUNDLE="+writeBundle(t))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("node dialog tests failed:\n%s", out)
 	}
@@ -39,7 +39,7 @@ func TestSettingsJS(t *testing.T) {
 	for _, name := range []string{"settings.test.mjs", "settings_agents.test.mjs", "settings_picker.test.mjs", "settings_routes.test.mjs", "automations.test.mjs", "graph.test.mjs", "workflow_layout.test.mjs", "wait_projection.test.mjs", "review_15_deployment_checkout_regression.test.mjs", "detail_view.test.mjs", "lifecycle.test.mjs", "run_confirm.test.mjs", "board_review.test.mjs", "intention.test.mjs", "pond.test.mjs", "dependency_refresh.test.mjs", "terminal.test.mjs", "evidence_data.test.mjs", "epic_management.test.mjs", "creation_navigation.test.mjs", "assistant_presentation.test.mjs", "prose_preferences.test.mjs", "assistant_ownership.test.mjs", "schedule_validation.test.mjs", "mobile_scoped_board.test.mjs"} {
 		t.Run(name, func(t *testing.T) {
 			cmd := nodeTest(t, name)
-			cmd.Env = append(os.Environ(), "KONTORA_BUNDLE="+bundle)
+			cmd.Env = append(os.Environ(), "KABAN_BUNDLE="+bundle)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("node settings tests failed:\n%s", out)
 			}
@@ -71,8 +71,8 @@ func TestUIMixinKeys(t *testing.T) {
 // need neither npm nor a downloaded browser. See make test-browser-install and
 // make test-browser. Once opted in, missing dependencies are failures, not skips.
 func TestMobileBrowserJS(t *testing.T) {
-	if os.Getenv("KONTORA_TEST_BROWSER") != "1" {
-		t.Skip("set KONTORA_TEST_BROWSER=1 to run the Playwright browser suite")
+	if os.Getenv("KABAN_TEST_BROWSER") != "1" {
+		t.Skip("set KABAN_TEST_BROWSER=1 to run the Playwright browser suite")
 	}
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Fatal("Browser tests require Node.js 20 or later on PATH. Install Node.js, then run make test-browser-install.")
@@ -108,14 +108,14 @@ type browserAssets struct {
 }
 
 func (a browserAssets) env(engine string) []string {
-	return []string{"KONTORA_BROWSER_URL=" + a.url, "KONTORA_BROWSER_ASSETS=" + a.manifest, "KONTORA_BROWSER_ENGINE=" + engine}
+	return []string{"KABAN_BROWSER_URL=" + a.url, "KABAN_BROWSER_ASSETS=" + a.manifest, "KABAN_BROWSER_ENGINE=" + engine}
 }
 
 func serveBrowserAssets(t *testing.T) browserAssets {
 	t.Helper()
 	// Never use the developer overlay, a daemon, or a ticket store. This loopback
 	// server serves embedded assets and one fixed authentication redirect.
-	t.Setenv("KONTORA_WEB_DIR", "")
+	t.Setenv("KABAN_WEB_DIR", "")
 	assets, err := buildAssets()
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ type browserRequestLog struct {
 	requests []string
 }
 
-const browserFixtureHeader = "X-Kontora-Browser-Fixture"
+const browserFixtureHeader = "X-Kaban-Browser-Fixture"
 
 func (l *browserRequestLog) add(r *http.Request) {
 	entry := r.Method + " " + r.URL.RequestURI()
@@ -167,7 +167,7 @@ const browserEscapedRequestsPath = "/__visual/escaped-requests"
 
 func browserAssetHandler(s *Server, escaped *browserRequestLog) http.Handler {
 	secured := securityMiddleware(nil, bbFrame{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.URL.Path == browserEscapedRequestsPath && r.Header.Get("X-Kontora-Visual-Diagnostics") == "1" {
+		if r.Method == http.MethodGet && r.URL.Path == browserEscapedRequestsPath && r.Header.Get("X-Kaban-Visual-Diagnostics") == "1" {
 			writeJSON(w, http.StatusOK, escaped.snapshot())
 			return
 		}
@@ -189,7 +189,7 @@ func browserAssetHandler(s *Server, escaped *browserRequestLog) http.Handler {
 		query.Del("v")
 		if r.Method == http.MethodGet && r.Header.Get("Upgrade") == "" && ((s.assets[name] != nil && len(query) == 0) ||
 			(r.URL.Path == "/" && r.URL.RawQuery == "token=fixture-token") ||
-			(r.URL.Path == browserEscapedRequestsPath && r.Header.Get("X-Kontora-Visual-Diagnostics") == "1")) {
+			(r.URL.Path == browserEscapedRequestsPath && r.Header.Get("X-Kaban-Visual-Diagnostics") == "1")) {
 			secured.ServeHTTP(w, r)
 			return
 		}
@@ -224,7 +224,7 @@ func TestBrowserAssetInterception(t *testing.T) {
 			}
 
 			req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+browserEscapedRequestsPath, nil)
-			req.Header.Set("X-Kontora-Visual-Diagnostics", "1")
+			req.Header.Set("X-Kaban-Visual-Diagnostics", "1")
 			response = httptest.NewRecorder()
 			handler.ServeHTTP(response, req)
 			var got []string

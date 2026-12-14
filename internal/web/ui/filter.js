@@ -43,7 +43,7 @@ export function filterUnquote(s) {
     part.slice(1).replace(/\\(["\\])|"$/g, (_, escaped) => escaped || ''));
 }
 
-export function kontoraFilter() {
+export function kabanFilter() {
   let parsedSrc;
   let cachedQuery;
   return {

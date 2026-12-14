@@ -12,10 +12,10 @@ import (
 const (
 	// ArtifactSession is the agent's own session JSONL.
 	ArtifactSession = "session"
-	// ArtifactLog is Kontora's plaintext capture of the agent's output. It is
+	// ArtifactLog is Kaban's plaintext capture of the agent's output. It is
 	// per stage, not per run: every run of a stage overwrites it.
 	ArtifactLog = "log"
-	// ArtifactEvents is Kontora's parsed activity sidecar, written per run.
+	// ArtifactEvents is Kaban's parsed activity sidecar, written per run.
 	ArtifactEvents = "events"
 )
 
@@ -42,7 +42,7 @@ type Run struct {
 	// Index is the run's zero-based position among the runs of its stage.
 	Index int
 	// Agent is the agent's configured name, which is all a row written by an
-	// agent Kontora cannot locate a session for has to say for itself.
+	// agent Kaban cannot locate a session for has to say for itself.
 	Agent string
 	// Kind is that agent's runtime as the config reads today, or "" when the
 	// config no longer knows the agent. It is only consulted for a row written

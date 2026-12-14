@@ -1,4 +1,4 @@
-// The Assistant chat drives Kontora through the same verbs the CLI uses.
+// The Assistant chat drives Kaban through the same verbs the CLI uses.
 //
 // Every key is prefixed. activity.js already owns toolKey, toolExpanded,
 // toolFailed, toggleTool and eventTime for the ticket transcript, and merge()
@@ -100,7 +100,7 @@ function botToolJSON(value) {
   try { return JSON.parse(value); } catch { return null; }
 }
 
-export function kontoraAssistant(botID = '', floating = false) {
+export function kabanAssistant(botID = '', floating = false) {
   const assistantStream = botID ? newAssistantStream() : ordinaryAssistantStream;
   const threadPath = '/api/assistant/threads';
   const botChatPath = botID && '/api/bots/' + encodeURIComponent(botID) + '/chat';
@@ -109,7 +109,7 @@ export function kontoraAssistant(botID = '', floating = false) {
   let presentationBound = false, chatWasVisible = false;
   let configSeq = 0, threadsSeq = 0;
   const readRequests = new Set();
-  let autonomySeed = assistantStored('kontora-assistant-autonomy-seed', null);
+  let autonomySeed = assistantStored('kaban-assistant-autonomy-seed', null);
   // Avoid reconnecting and replaying settled text after an empty partial with
   // no pending tool; polling can discover any later block.
   let partialSettled = false;
@@ -121,13 +121,13 @@ export function kontoraAssistant(botID = '', floating = false) {
   return {
     ...(botID ? { assistantBotWorkspaceMarkup } : {}),
     // bb is itself an agent chat: its layout starts with the pane closed and keeps the standalone choice.
-    assistantOpen: globalThis.document?.documentElement?.dataset?.ui !== 'bb' && assistantStored('kontora-assistant-open', '0') === '1',
+    assistantOpen: globalThis.document?.documentElement?.dataset?.ui !== 'bb' && assistantStored('kaban-assistant-open', '0') === '1',
     assistantNewDivider: null,
     // 'thread' is the live chat; 'history' is the list of past ones.
     assistantView: 'thread',
     assistantViewIntent: '',
-    assistantAutonomy: assistantStored('kontora-assistant-autonomy', 'ask'),
-    assistantFutureAutonomy: assistantStored('kontora-assistant-autonomy', 'ask'),
+    assistantAutonomy: assistantStored('kaban-assistant-autonomy', 'ask'),
+    assistantFutureAutonomy: assistantStored('kaban-assistant-autonomy', 'ask'),
     _assistantBotNextAutonomy: null,
     // The GET /api/assistant payload. enabled false is what drives the
     // configure hint in place of the composer.
@@ -500,7 +500,7 @@ export function kontoraAssistant(botID = '', floating = false) {
       const context = this._assistantContextToken();
       await this._assistantRefreshConfig();
       if (!this._assistantContextCurrent(context) || this.assistantViewIntent || this.assistantDraft) return;
-      const last = assistantStored('kontora-assistant-thread', '');
+      const last = assistantStored('kaban-assistant-thread', '');
       if (last && (this.assistantEnabled() || last.startsWith('k'))) {
         await this.assistantSelectThread(last, { quiet: true });
       }
@@ -541,8 +541,8 @@ export function kontoraAssistant(botID = '', floating = false) {
       if (autonomySeed === mode) return;
       autonomySeed = mode;
       this.assistantFutureAutonomy = mode;
-      assistantStore('kontora-assistant-autonomy-seed', mode);
-      assistantStore('kontora-assistant-autonomy', mode);
+      assistantStore('kaban-assistant-autonomy-seed', mode);
+      assistantStore('kaban-assistant-autonomy', mode);
       // An open chat owns the switch: the daemon holds a mode for that chat,
       // and moving the switch under it would send the next message at an
       // autonomy nobody chose. The seed still moves, so the next new chat
@@ -570,7 +570,7 @@ export function kontoraAssistant(botID = '', floating = false) {
       this.assistantCompositionReset();
       this._assistantStick = true;
       this.assistantOpen = true;
-      if (!this.uiBB) assistantStore('kontora-assistant-open', '1');
+      if (!this.uiBB) assistantStore('kaban-assistant-open', '1');
       this.assistantRecomputeContext();
       this.assistantLoadThreads();
       if (!this.assistantActiveBot && (this.assistantEnabled() || this.companionThread())) this._assistantResume();
@@ -627,7 +627,7 @@ export function kontoraAssistant(botID = '', floating = false) {
       this.assistantMenu = null;
       this.assistantAutonomyOpen = false;
       this.assistantCompositionReset();
-      if (persist) assistantStore('kontora-assistant-open', '0');
+      if (persist) assistantStore('kaban-assistant-open', '0');
       // The pane's flight is retired above; only a new read-only badge poll
       // survives dismissal. Destruction disables even that background owner.
       this._armAssistantPoll();
@@ -680,7 +680,7 @@ export function kontoraAssistant(botID = '', floating = false) {
       } else if (this.currentView === 'assistant') {
         // A phone-only route must not strand a wide viewport without a board.
         void this.navigateDestination({ view: 'assistant', assistantTicket: this.mobileAssistantContext, replace: true });
-      } else if (!this.uiBB && !this.assistantOpen && assistantStored('kontora-assistant-open', '0') === '1') {
+      } else if (!this.uiBB && !this.assistantOpen && assistantStored('kaban-assistant-open', '0') === '1') {
         this.assistantOpen = true;
         this.assistantRecomputeContext();
         this.assistantLoadThreads();
@@ -865,7 +865,7 @@ export function kontoraAssistant(botID = '', floating = false) {
       this._assistantResetReadRecovery();
       lane.resolved.clear();
       history = { events: null, messages: null, rows: [], visible: null, start: -1 };
-      if (!botID) assistantStore('kontora-assistant-thread', '');
+      if (!botID) assistantStore('kaban-assistant-thread', '');
     },
 
     _assistantAdopt(thread, messages) {
@@ -898,7 +898,7 @@ export function kontoraAssistant(botID = '', floating = false) {
       this.assistantMessages = messages || [];
       this._assistantSetStreaming(!!(thread && thread.running));
       if (thread && thread.autonomy && thread.purpose !== 'companion') this.assistantAutonomy = thread.autonomy;
-      if (!botID && thread?.id) assistantStore('kontora-assistant-thread', thread.id);
+      if (!botID && thread?.id) assistantStore('kaban-assistant-thread', thread.id);
     },
 
     // --- page context ----------------------------------------------------
@@ -1153,7 +1153,7 @@ export function kontoraAssistant(botID = '', floating = false) {
       else this.assistantAutonomy = mode;
       this.assistantFutureAutonomy = mode;
       this.assistantAutonomyOpen = false;
-      if (!botID) assistantStore('kontora-assistant-autonomy', mode);
+      if (!botID) assistantStore('kaban-assistant-autonomy', mode);
     },
 
     assistantEffectiveAutonomy() {
@@ -1178,7 +1178,7 @@ export function kontoraAssistant(botID = '', floating = false) {
     mobileAssistantProposal() {
       const { tool, arg } = this.assistantGate || {};
       const move = tool === 'move_ticket' ? arg?.match(/^([\w.-]+)\s*→\s*([a-z_]+)$/) :
-        tool?.toLowerCase() === 'bash' ? arg?.match(/^kontora move ([\w][\w.-]*) ([a-z_]+)$/) : null;
+        tool?.toLowerCase() === 'bash' ? arg?.match(/^kaban move ([\w][\w.-]*) ([a-z_]+)$/) : null;
       if (move && (move[2] === 'todo' || this.columns.some(col => col.statuses.includes(move[2])))) {
         const status = this.mobileTicketStatus({ status: move[2] });
         return { ticket: move[1], status };
@@ -1765,7 +1765,7 @@ export function kontoraAssistant(botID = '', floating = false) {
     assistantBotToolResult(row) {
       const event = row.event;
       if (event.is_error || event.result_state === 'error' || !toolResultRecorded(event)) return null;
-      const wrapped = event.tool === 'kontora_action' || event.tool === 'mcp__kontora__kontora_action';
+      const wrapped = event.tool === 'kaban_action' || event.tool === 'mcp__kaban__kaban_action';
       const call = botToolJSON(event.input) || botToolJSON(event.arg);
       const action = wrapped ? call?.name : event.tool;
       let result = botToolJSON(event.result);

@@ -6,17 +6,17 @@
 // subprocesses. It authenticates gate questions; human approvals use web auth.
 
 export default function (pi) {
-  const BASE = "__KONTORA_URL__";
-  const TOKEN = "__KONTORA_TOKEN__";
-  const THREAD = "__KONTORA_THREAD__";
-  const NONCE = "__KONTORA_NONCE__";
+  const BASE = "__KABAN_URL__";
+  const TOKEN = "__KABAN_TOKEN__";
+  const THREAD = "__KABAN_THREAD__";
+  const NONCE = "__KABAN_NONCE__";
 
   pi.on("tool_call", async function (event) {
     if (!BASE || !THREAD || !NONCE) {
       return {
         block: true,
         reason:
-          "The Kontora assistant gate is not reachable, so no tool call can be approved. Tell the user and stop.",
+          "The Kaban assistant gate is not reachable, so no tool call can be approved. Tell the user and stop.",
       };
     }
 
@@ -42,7 +42,7 @@ export default function (pi) {
       return {
         block: true,
         reason:
-          "The Kontora assistant gate could not be reached: " +
+          "The Kaban assistant gate could not be reached: " +
           ((err && err.message) || String(err)),
       };
     }
@@ -60,16 +60,16 @@ import { readFileSync } from "node:fs";
 
 // Bot actions are authorized at the scoped endpoint, not by the Assistant hook.
 function registerBotAdapter(pi) {
-  const base = process.env.KONTORA_BOT_URL;
-  const token = process.env.KONTORA_BOT_TOKEN;
-  const contextPath = process.env.KONTORA_BOT_CONTEXT_FILE;
+  const base = process.env.KABAN_BOT_URL;
+  const token = process.env.KABAN_BOT_TOKEN;
+  const contextPath = process.env.KABAN_BOT_CONTEXT_FILE;
   const context = contextPath ? readFileSync(contextPath, "utf8") : "";
-  const name = "kontora_action";
+  const name = "kaban_action";
 
   pi.registerTool({
     name,
-    label: "Kontora action",
-    description: "Perform a scoped Kontora operation. The daemon enforces chat approval.",
+    label: "Kaban action",
+    description: "Perform a scoped Kaban operation. The daemon enforces chat approval.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -83,7 +83,7 @@ function registerBotAdapter(pi) {
     defaultActive: false,
     executionMode: "sequential",
     async execute(_id, args, signal) {
-      if (!base || !token) throw new Error("The Kontora bot action endpoint is not configured.");
+      if (!base || !token) throw new Error("The Kaban bot action endpoint is not configured.");
       let res;
       try {
         res = await fetch(base + "/api/bot-tool", {
@@ -94,7 +94,7 @@ function registerBotAdapter(pi) {
           signal,
         });
       } catch {
-        throw new Error("The Kontora bot action endpoint did not return a result.");
+        throw new Error("The Kaban bot action endpoint did not return a result.");
       }
       const text = await res.text();
       return {
@@ -112,6 +112,6 @@ function registerBotAdapter(pi) {
   pi.on("context_with_system", ({ messages }) => {
     if (!context || messages[0]?.role !== "system") return;
     const [head, ...rest] = messages;
-    return { messages: [{ ...head, sections: { ...head.sections, kontora_bot_context: context } }, ...rest] };
+    return { messages: [{ ...head, sections: { ...head.sections, kaban_bot_context: context } }, ...rest] };
   });
 }

@@ -14,13 +14,13 @@ import (
 	"time"
 
 	"github.com/creack/pty/v2"
+	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/process"
 )
 
 // testSession groups windows on the isolated test server set up by TestMain.
-var testSession = fmt.Sprintf("kontora-tmuxtest-%d", os.Getpid())
+var testSession = fmt.Sprintf("kaban-tmuxtest-%d", os.Getpid())
 
 func TestMain(m *testing.M) {
 	// The test executable also runs the sink that pipe-pane starts.
@@ -220,11 +220,11 @@ func TestUnreleasedWrapperExitsWithoutStartingPayload(t *testing.T) {
 }
 
 func TestChannelName(t *testing.T) {
-	assert.Equal(t, "kontora-tst-001", ChannelName(DefaultSessionName, "tst-001"))
+	assert.Equal(t, "kaban-tst-001", ChannelName(DefaultSessionName, "tst-001"))
 }
 
 func TestWindowTarget(t *testing.T) {
-	assert.Equal(t, "=kontora:=tst-001", WindowTarget(DefaultSessionName, "tst-001"))
+	assert.Equal(t, "=kaban:=tst-001", WindowTarget(DefaultSessionName, "tst-001"))
 }
 
 func TestSendKeys(t *testing.T) {
@@ -256,8 +256,8 @@ func TestSendKeys(t *testing.T) {
 }
 
 func TestCompactChannelName(t *testing.T) {
-	assert.Equal(t, "kontora-tst-001-compact", CompactChannelName(DefaultSessionName, "tst-001", ""))
-	assert.Equal(t, "kontora-tst-001-compact-code-2", CompactChannelName(DefaultSessionName, "tst-001", "code-2"))
+	assert.Equal(t, "kaban-tst-001-compact", CompactChannelName(DefaultSessionName, "tst-001", ""))
+	assert.Equal(t, "kaban-tst-001-compact-code-2", CompactChannelName(DefaultSessionName, "tst-001", "code-2"))
 }
 
 // TestSendKeysUnderReadOnlyClient covers the failure that paused live tickets:
@@ -274,7 +274,7 @@ func TestSendKeysUnderReadOnlyClient(t *testing.T) {
 	t.Setenv("TMUX", "")
 	t.Setenv("TMUX_TMPDIR", tmpdir)
 
-	session := "kontora-rotest-" + randomSuffix()
+	session := "kaban-rotest-" + randomSuffix()
 	t.Cleanup(func() {
 		_ = exec.Command("tmux", "kill-session", "-t", "="+session).Run()
 		_ = os.RemoveAll(tmpdir)
@@ -332,8 +332,8 @@ func TestSendKeysUnderReadOnlyClientKeepsParentServer(t *testing.T) {
 	testBinary, err := os.Executable()
 	require.NoError(t, err)
 
-	socket := "kontora-parenttest-" + randomSuffix()
-	session := "kontora-parenttest-" + randomSuffix()
+	socket := "kaban-parenttest-" + randomSuffix()
+	session := "kaban-parenttest-" + randomSuffix()
 	t.Cleanup(func() { _ = exec.Command("tmux", "-L", socket, "kill-server").Run() })
 
 	exitFile := filepath.Join(t.TempDir(), "exit")
@@ -448,7 +448,7 @@ func TestPipePaneTo(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "nested dir", "output '雪 $(printf bad) #{pid}.log")
 	gate := filepath.Join(dir, "gate")
-	script, err := writeInteractiveWrapper(dir, []string{"sh", "-c", "echo KONTORA_TEST_OUTPUT; sleep 1"}, "", gate, nil, nil)
+	script, err := writeInteractiveWrapper(dir, []string{"sh", "-c", "echo KABAN_TEST_OUTPUT; sleep 1"}, "", gate, nil, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.Remove(script) })
 	startTestWindow(t, ticketID, dir, script)
@@ -456,7 +456,7 @@ func TestPipePaneTo(t *testing.T) {
 
 	require.NoError(t, PipePaneTo(testSession, ticketID, logPath))
 	require.NoError(t, os.WriteFile(gate, []byte("go"), 0o644))
-	requireFileContains(t, logPath, "KONTORA_TEST_OUTPUT", 5*time.Second)
+	requireFileContains(t, logPath, "KABAN_TEST_OUTPUT", 5*time.Second)
 	waitForWindow(t, ticketID, false, 5*time.Second)
 }
 

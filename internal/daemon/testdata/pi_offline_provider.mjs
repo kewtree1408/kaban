@@ -1,4 +1,4 @@
-// Load only in an isolated test process. No provider or Kontora server is used.
+// Load only in an isolated test process. No provider or Kaban server is used.
 import assert from "node:assert/strict";
 import { createAssistantMessageEventStream, getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
 
@@ -8,14 +8,14 @@ const usage = {
 };
 
 export default function (pi) {
-  const scenario = process.env.KONTORA_PI_TEST_CASE;
+  const scenario = process.env.KABAN_PI_TEST_CASE;
   globalThis.fetch = async (url, options) => {
     const request = JSON.parse(options.body);
-    if (scenario === "assistant" && url === "https://kontora.invalid/api/assistant/gate/ask") {
+    if (scenario === "assistant" && url === "https://kaban.invalid/api/assistant/gate/ask") {
       assert.deepEqual(request, { thread: "offline-thread", nonce: "offline-nonce", tool: "read", input: { path: "fixture.txt" } });
       return Response.json({ allow: true });
     }
-    if (scenario === "bot" && url === "https://kontora.invalid/api/bot-tool") {
+    if (scenario === "bot" && url === "https://kaban.invalid/api/bot-tool") {
       assert.equal(options.headers.authorization, "Bearer offline-token");
       assert.deepEqual(request, { name: "ticket.read", request_id: "offline-1", arguments: "{}" });
       return new Response("Offline bot result.");
@@ -25,12 +25,12 @@ export default function (pi) {
 
   // Use the entry shape Pi writes for cache warming without scheduling a refresh.
   if (scenario === "assistant" && typeof pi.appendUsage === "function") {
-    pi.on("agent_settled", () => pi.appendUsage({ kind: "cache_warm", provider: "kontora-fixture", model: "offline",
+    pi.on("agent_settled", () => pi.appendUsage({ kind: "cache_warm", provider: "kaban-fixture", model: "offline",
       usage: { ...usage, input: 0, output: 0, cacheRead: 17, cacheWrite: 0, totalTokens: 17 } }));
   }
 
-  pi.registerProvider("kontora-fixture", {
-    baseUrl: "https://provider.invalid", apiKey: "offline", api: "kontora-fixture",
+  pi.registerProvider("kaban-fixture", {
+    baseUrl: "https://provider.invalid", apiKey: "offline", api: "kaban-fixture",
     models: [{ id: "offline", name: "Offline", reasoning: false, input: ["text"],
       contextWindow: 200000, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
     streamSimple(model, context) {
@@ -48,10 +48,10 @@ export default function (pi) {
         assert.ok(context.messages.some((m) => m.role === "assistant" && m.content.some((part) => part.text === text)));
         text = "Resumed offline reply.";
       } else if (scenario === "bot") {
-        assert.deepEqual(getCurrentTools(context.messages).map((tool) => tool.name), ["kontora_action"]);
+        assert.deepEqual(getCurrentTools(context.messages).map((tool) => tool.name), ["kaban_action"]);
         assert.match(getCurrentSystemPrompt(context.messages), /offline private bot context/);
         if (previous?.role !== "toolResult") {
-          call = { type: "toolCall", id: "offline-bot", name: "kontora_action",
+          call = { type: "toolCall", id: "offline-bot", name: "kaban_action",
             arguments: { name: "ticket.read", request_id: "offline-1", arguments: "{}" } };
         } else {
           assert.equal(previous.isError, false);

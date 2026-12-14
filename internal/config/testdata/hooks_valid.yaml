@@ -7,15 +7,15 @@ agents:
 hooks:
   worktree_created:
     - name: copy claude settings
-      run: cp "$KONTORA_REPO_PATH/.claude/settings.local.json" .claude/
+      run: cp "$KABAN_REPO_PATH/.claude/settings.local.json" .claude/
 
 projects:
-  kontora:
-    path: ~/projects/kontora
+  kaban:
+    path: ~/projects/kaban
     hooks:
       worktree_created:
         - name: copy env file
-          run: cp "$KONTORA_REPO_PATH/.env" .env
+          run: cp "$KABAN_REPO_PATH/.env" .env
           timeout: 30s
       stage_end:
         - run: make lint

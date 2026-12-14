@@ -9,9 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/orchestrator"
-	controlstore "github.com/worksonmyai/kontora/internal/orchestrator/store"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/orchestrator"
+	controlstore "github.com/kewtree1408/kaban/internal/orchestrator/store"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 func newControlStore(t *testing.T) *controlstore.Store {
@@ -130,7 +130,7 @@ func TestControllerProposals(t *testing.T) {
 
 func TestAuthorityPrecedesOrdinaryRecovery(t *testing.T) {
 	h := newHarness(t)
-	path := h.writeTicket("kon-owned.md", "---\nid: kon-owned\nstatus: in_progress\nkontora: true\n---\n# owned\n")
+	path := h.writeTicket("kon-owned.md", "---\nid: kon-owned\nstatus: in_progress\nkaban: true\n---\n# owned\n")
 	store, err := controlstore.OpenBoard(h.tasksDir, controlstore.Authority{BoardID: "board", OwnerID: "owner", StateDir: filepath.Join(t.TempDir(), "state")})
 	require.NoError(t, err)
 	require.NoError(t, store.Close())

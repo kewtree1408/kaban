@@ -50,7 +50,7 @@ fi
 # Override all defaults injected from Docker client proxy configuration without
 # changing the selected context, connection settings, or registry auth.
 run=(--rm --init --interactive --platform linux/amd64 --network none --shm-size=1g
-    --user "$(id -u):$(id -g)" --env KONTORA_TEST_VISUAL=1 --env "KONTORA_VISUAL_MODE=$mode")
+    --user "$(id -u):$(id -g)" --env KABAN_TEST_VISUAL=1 --env "KABAN_VISUAL_MODE=$mode")
 build_args=(--platform linux/amd64)
 for proxy in HTTP_PROXY http_proxy HTTPS_PROXY https_proxy FTP_PROXY ftp_proxy NO_PROXY no_proxy ALL_PROXY all_proxy; do
     run+=(--env "$proxy=")
@@ -101,7 +101,7 @@ archive_paths() {
     while IFS= read -r -d '' file; do
         # Do not send conventional host dependencies, configuration or credentials.
         case /$file in
-            */node_modules/*|*/.git/*|*/.docker/*|*/.ssh/*|*/.aws/*|*/.gnupg/*|*/.config/*|*/.kontora/*|*/.npmrc|*/.netrc|*/.env|*/.env.*) continue ;;
+            */node_modules/*|*/.git/*|*/.docker/*|*/.ssh/*|*/.aws/*|*/.gnupg/*|*/.config/*|*/.kaban/*|*/.npmrc|*/.netrc|*/.env|*/.env.*) continue ;;
         esac
         if regular_checkout_file "$file"; then printf '%s\0' "$file"; fi
     done
@@ -114,7 +114,7 @@ git ls-files -z --cached --others --exclude-standard -- go.mod go.sum internal/ 
         HOME=$(mktemp -d)
         export HOME
         tar -xf -
-        deps=/opt/kontora-visual
+        deps=/opt/kaban-visual
         for manifest in package.json package-lock.json; do
             if ! cmp -s "$deps/$manifest" "internal/web/testdata/$manifest"; then
                 echo "Visual renderer: $manifest changed during provisioning; rerun the wrapper." >&2
@@ -124,8 +124,8 @@ git ls-files -z --cached --others --exclude-standard -- go.mod go.sum internal/ 
         ln -s "$deps/node_modules" internal/web/testdata/node_modules
 
         go_version=$(go version)
-        if [[ $go_version != "go version $KONTORA_VISUAL_GO_VERSION linux/amd64" ]]; then
-            echo "Visual renderer: expected $KONTORA_VISUAL_GO_VERSION linux/amd64, got $go_version." >&2
+        if [[ $go_version != "go version $KABAN_VISUAL_GO_VERSION linux/amd64" ]]; then
+            echo "Visual renderer: expected $KABAN_VISUAL_GO_VERSION linux/amd64, got $go_version." >&2
             exit 1
         fi
         (
@@ -138,8 +138,8 @@ const { chromium } = require("playwright");
 
 async function verify() {
     const go = fs.readFileSync("/work/go.mod", "utf8").match(/^go (\S+)$/m)?.[1];
-    assert.equal(`go${go}`, process.env.KONTORA_VISUAL_GO_VERSION, "go.mod Go version");
-    const version = process.env.KONTORA_VISUAL_PLAYWRIGHT_VERSION;
+    assert.equal(`go${go}`, process.env.KABAN_VISUAL_GO_VERSION, "go.mod Go version");
+    const version = process.env.KABAN_VISUAL_PLAYWRIGHT_VERSION;
     assert.equal(require("playwright/package.json").version, version, "Playwright package version");
     assert.equal(require("playwright-core/package.json").version, version, "Playwright Core version");
     assert.equal(process.env.PLAYWRIGHT_BROWSERS_PATH, "/ms-playwright", "browser install path");
@@ -154,7 +154,7 @@ async function verify() {
     } finally {
         await browser.close();
     }
-    console.log(`Verified ${process.env.KONTORA_VISUAL_GO_VERSION}, Playwright ${version}, Chromium ${browserVersion} (linux/amd64)`);
+    console.log(`Verified ${process.env.KABAN_VISUAL_GO_VERSION}, Playwright ${version}, Chromium ${browserVersion} (linux/amd64)`);
 }
 verify().catch(error => {
     console.error("Visual renderer verification failed:", error);
@@ -162,10 +162,10 @@ verify().catch(error => {
 });
 NODE
         )
-        export KONTORA_VISUAL_RENDERER=1
+        export KABAN_VISUAL_RENDERER=1
         status=0
         timeout=15m
-        if [[ $KONTORA_VISUAL_MODE == repeat ]]; then timeout=25m; fi
+        if [[ $KABAN_VISUAL_MODE == repeat ]]; then timeout=25m; fi
         go test -count=1 -v -timeout "$timeout" ./internal/web -run "^TestVisualBrowserJS$" || status=$?
 
         # Playwright removes and recreates its output directories, so they

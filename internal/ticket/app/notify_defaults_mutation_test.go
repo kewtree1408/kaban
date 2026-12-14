@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestNotifyDefaultsMutation(t *testing.T) {
@@ -22,7 +22,7 @@ func TestNotifyDefaultsMutation(t *testing.T) {
 		for _, mode := range []string{"fresh Off wins", "save failure"} {
 			t.Run(boundary.name+"/"+mode, func(t *testing.T) {
 				repo := newMemRepo()
-				repo.add("tst-001", "---\nid: tst-001\nkontora: true\nstatus: "+boundary.status+"\npipeline: default\nstage: code\n---\n# Test\n")
+				repo.add("tst-001", "---\nid: tst-001\nkaban: true\nstatus: "+boundary.status+"\npipeline: default\nstage: code\n---\n# Test\n")
 				cfg := testCfg()
 				cfg.Notifications.DefaultStatuses = []string{"paused"}
 				rt := &spyRuntime{}

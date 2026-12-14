@@ -13,11 +13,11 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/cli/remote"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/cli/remote"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // LocalClient returns a client for the daemon this config describes. Commands
@@ -33,7 +33,7 @@ func LocalClient(cfg *config.Config) (*remote.Client, error) {
 
 // localTokenEnv supplies the client token when web.token is unset or refers to
 // a daemon-host file. Remote mode reads the same variable through --token.
-const localTokenEnv = "KONTORA_TOKEN"
+const localTokenEnv = "KABAN_TOKEN"
 
 func LocalDaemonToken(cfg *config.Config) string {
 	if cfg.Web.Token.Literal != "" {
@@ -68,7 +68,7 @@ func LocalClientWithConfig(cfg *config.Config) (*remote.Client, web.ConfigInfo, 
 		if probe, ok := errors.AsType[*remote.BoardProbeError](err); ok {
 			hint := ""
 			if errors.Is(probe, syscall.ECONNREFUSED) {
-				hint = ". Is the daemon running? Start it with `kontora start`"
+				hint = ". Is the daemon running? Start it with `kaban start`"
 			}
 			return nil, web.ConfigInfo{}, fmt.Errorf("cannot verify daemon board: GET %s/api/config: %w%s", client.Base(), probe.Cause(), hint)
 		}

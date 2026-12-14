@@ -22,10 +22,10 @@ func WithBoardMutationContext(ctx context.Context, dir string, fn func() error) 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Join(dir, ".kontora"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".kaban"), 0o755); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, ".kontora", "mutation.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, ".kaban", "mutation.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
@@ -58,7 +58,7 @@ func lockBoardMutation(ctx context.Context, fd int) error {
 }
 
 func CheckBoardControl(dir string) error {
-	entries, err := os.ReadDir(filepath.Join(dir, ".kontora"))
+	entries, err := os.ReadDir(filepath.Join(dir, ".kaban"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -146,10 +146,10 @@ func LockTransferSource(dir string) (release func(), err error) {
 }
 
 func lockRouting(dir string, mode int) (release func(), err error) {
-	if err := os.MkdirAll(filepath.Join(dir, ".kontora"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".kaban"), 0o755); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, ".kontora", "board.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, ".kaban", "board.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}

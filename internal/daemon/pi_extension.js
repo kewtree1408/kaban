@@ -6,91 +6,91 @@
 export default function (pi) {
   const THRESHOLD = __CHECKPOINT_THRESHOLD__;
   const ENABLED = __CHECKPOINT_ENABLED__;
-  const TICKET_ID = process.env.KONTORA_TICKET_ID;
+  const TICKET_ID = process.env.KABAN_TICKET_ID;
   // Capture the daemon's invocation, never identities supplied by the model.
   const RESULT_CONTEXT = {
-    KONTORA_RESULT_VERSION: process.env.KONTORA_RESULT_VERSION,
-    KONTORA_INVOCATION_ID: process.env.KONTORA_INVOCATION_ID,
-    KONTORA_RESULT_TICKET: process.env.KONTORA_RESULT_TICKET,
-    KONTORA_RESULT_STAGE: process.env.KONTORA_RESULT_STAGE,
-    KONTORA_RESULT_FILE: process.env.KONTORA_RESULT_FILE,
-    KONTORA_RESULT_AUTOMATION: process.env.KONTORA_RESULT_AUTOMATION,
-    KONTORA_RESULT_RUN_NUMBER: process.env.KONTORA_RESULT_RUN_NUMBER,
-    KONTORA_RESULT_VERDICTS: process.env.KONTORA_RESULT_VERDICTS,
-    KONTORA_EXIT_CODE_COMPLETION: process.env.KONTORA_EXIT_CODE_COMPLETION,
-    KONTORA_WORKFLOW_EXECUTION_ID: process.env.KONTORA_WORKFLOW_EXECUTION_ID,
-    KONTORA_NODE_VISIT_ID: process.env.KONTORA_NODE_VISIT_ID,
-    KONTORA_DEFINITION_FINGERPRINT: process.env.KONTORA_DEFINITION_FINGERPRINT,
-    KONTORA_WAKE_MAX: process.env.KONTORA_WAKE_MAX,
-    KONTORA_CHECK_TIMEOUT: process.env.KONTORA_CHECK_TIMEOUT,
+    KABAN_RESULT_VERSION: process.env.KABAN_RESULT_VERSION,
+    KABAN_INVOCATION_ID: process.env.KABAN_INVOCATION_ID,
+    KABAN_RESULT_TICKET: process.env.KABAN_RESULT_TICKET,
+    KABAN_RESULT_STAGE: process.env.KABAN_RESULT_STAGE,
+    KABAN_RESULT_FILE: process.env.KABAN_RESULT_FILE,
+    KABAN_RESULT_AUTOMATION: process.env.KABAN_RESULT_AUTOMATION,
+    KABAN_RESULT_RUN_NUMBER: process.env.KABAN_RESULT_RUN_NUMBER,
+    KABAN_RESULT_VERDICTS: process.env.KABAN_RESULT_VERDICTS,
+    KABAN_EXIT_CODE_COMPLETION: process.env.KABAN_EXIT_CODE_COMPLETION,
+    KABAN_WORKFLOW_EXECUTION_ID: process.env.KABAN_WORKFLOW_EXECUTION_ID,
+    KABAN_NODE_VISIT_ID: process.env.KABAN_NODE_VISIT_ID,
+    KABAN_DEFINITION_FINGERPRINT: process.env.KABAN_DEFINITION_FINGERPRINT,
+    KABAN_WAKE_MAX: process.env.KABAN_WAKE_MAX,
+    KABAN_CHECK_TIMEOUT: process.env.KABAN_CHECK_TIMEOUT,
   };
   const RESULT_ENABLED = Object.values(RESULT_CONTEXT).some((v) => v !== undefined && v !== "");
-  const WAIT_RESULT = RESULT_CONTEXT.KONTORA_RESULT_VERSION === "3";
-  const GRAPH_RESULT = RESULT_CONTEXT.KONTORA_RESULT_VERSION === "2" || WAIT_RESULT;
-  const SUPERVISOR_RESULT = RESULT_CONTEXT.KONTORA_RESULT_VERSION === "4";
-  const EXIT_CODE_COMPLETION = RESULT_CONTEXT.KONTORA_EXIT_CODE_COMPLETION === "1";
+  const WAIT_RESULT = RESULT_CONTEXT.KABAN_RESULT_VERSION === "3";
+  const GRAPH_RESULT = RESULT_CONTEXT.KABAN_RESULT_VERSION === "2" || WAIT_RESULT;
+  const SUPERVISOR_RESULT = RESULT_CONTEXT.KABAN_RESULT_VERSION === "4";
+  const EXIT_CODE_COMPLETION = RESULT_CONTEXT.KABAN_EXIT_CODE_COMPLETION === "1";
   let declaredVerdicts = [];
   if (RESULT_ENABLED) {
-    var automationContext = !!(RESULT_CONTEXT.KONTORA_RESULT_AUTOMATION || RESULT_CONTEXT.KONTORA_RESULT_RUN_NUMBER);
-    var required = ["KONTORA_RESULT_VERSION", "KONTORA_INVOCATION_ID", "KONTORA_RESULT_FILE"];
+    var automationContext = !!(RESULT_CONTEXT.KABAN_RESULT_AUTOMATION || RESULT_CONTEXT.KABAN_RESULT_RUN_NUMBER);
+    var required = ["KABAN_RESULT_VERSION", "KABAN_INVOCATION_ID", "KABAN_RESULT_FILE"];
     if (automationContext) {
-      if (RESULT_CONTEXT.KONTORA_RESULT_TICKET || RESULT_CONTEXT.KONTORA_RESULT_STAGE) {
+      if (RESULT_CONTEXT.KABAN_RESULT_TICKET || RESULT_CONTEXT.KABAN_RESULT_STAGE) {
         throw new Error("Result execution context cannot mix ticket and automation subjects.");
       }
-      required.push("KONTORA_RESULT_AUTOMATION", "KONTORA_RESULT_RUN_NUMBER");
+      required.push("KABAN_RESULT_AUTOMATION", "KABAN_RESULT_RUN_NUMBER");
     } else {
-      required.push("KONTORA_RESULT_TICKET", "KONTORA_RESULT_STAGE");
+      required.push("KABAN_RESULT_TICKET", "KABAN_RESULT_STAGE");
     }
     for (var key of required) {
       if (!RESULT_CONTEXT[key] || !RESULT_CONTEXT[key].trim()) {
         throw new Error("Missing result execution context: " + key);
       }
     }
-    if (RESULT_CONTEXT.KONTORA_RESULT_VERSION !== "1" && !GRAPH_RESULT && !SUPERVISOR_RESULT) {
-      throw new Error("Unsupported KONTORA_RESULT_VERSION.");
+    if (RESULT_CONTEXT.KABAN_RESULT_VERSION !== "1" && !GRAPH_RESULT && !SUPERVISOR_RESULT) {
+      throw new Error("Unsupported KABAN_RESULT_VERSION.");
     }
     if (SUPERVISOR_RESULT && automationContext) {
       throw new Error("Supervisor results require an epic ticket invocation.");
     }
     if (WAIT_RESULT) {
       if (automationContext) throw new Error("Wait results require a graph ticket invocation.");
-      required = ["KONTORA_WORKFLOW_EXECUTION_ID", "KONTORA_NODE_VISIT_ID", "KONTORA_DEFINITION_FINGERPRINT", "KONTORA_WAKE_MAX", "KONTORA_CHECK_TIMEOUT"];
+      required = ["KABAN_WORKFLOW_EXECUTION_ID", "KABAN_NODE_VISIT_ID", "KABAN_DEFINITION_FINGERPRINT", "KABAN_WAKE_MAX", "KABAN_CHECK_TIMEOUT"];
       for (var key of required) {
         if (!RESULT_CONTEXT[key] || !RESULT_CONTEXT[key].trim()) throw new Error("Missing wait execution context: " + key);
       }
-      if (!/^[1-9][0-9]*$/.test(RESULT_CONTEXT.KONTORA_WAKE_MAX)) throw new Error("Invalid KONTORA_WAKE_MAX.");
-    } else if (RESULT_CONTEXT.KONTORA_WAKE_MAX || RESULT_CONTEXT.KONTORA_CHECK_TIMEOUT) {
+      if (!/^[1-9][0-9]*$/.test(RESULT_CONTEXT.KABAN_WAKE_MAX)) throw new Error("Invalid KABAN_WAKE_MAX.");
+    } else if (RESULT_CONTEXT.KABAN_WAKE_MAX || RESULT_CONTEXT.KABAN_CHECK_TIMEOUT) {
       throw new Error("Wait capabilities require result version 3.");
     }
     if (GRAPH_RESULT) {
       try {
-        declaredVerdicts = JSON.parse(RESULT_CONTEXT.KONTORA_RESULT_VERDICTS);
+        declaredVerdicts = JSON.parse(RESULT_CONTEXT.KABAN_RESULT_VERDICTS);
       } catch (_error) {
-        throw new Error("KONTORA_RESULT_VERDICTS must be a JSON array of verdict strings.");
+        throw new Error("KABAN_RESULT_VERDICTS must be a JSON array of verdict strings.");
       }
       if (!Array.isArray(declaredVerdicts) || declaredVerdicts.some((verdict) =>
           typeof verdict !== "string" || !verdict.trim() || verdict.includes("\0") || !verdict.isWellFormed()) ||
           new Set(declaredVerdicts).size !== declaredVerdicts.length) {
-        throw new Error("KONTORA_RESULT_VERDICTS must contain distinct nonblank verdict strings without NUL.");
+        throw new Error("KABAN_RESULT_VERDICTS must contain distinct nonblank verdict strings without NUL.");
       }
     }
-    if (RESULT_CONTEXT.KONTORA_EXIT_CODE_COMPLETION &&
+    if (RESULT_CONTEXT.KABAN_EXIT_CODE_COMPLETION &&
         (!EXIT_CODE_COMPLETION || !GRAPH_RESULT || WAIT_RESULT || automationContext || declaredVerdicts.length)) {
-      throw new Error("KONTORA_EXIT_CODE_COMPLETION requires a version 2 graph ticket invocation without verdicts.");
+      throw new Error("KABAN_EXIT_CODE_COMPLETION requires a version 2 graph ticket invocation without verdicts.");
     }
     if (automationContext) {
-      var runNumber = RESULT_CONTEXT.KONTORA_RESULT_RUN_NUMBER;
+      var runNumber = RESULT_CONTEXT.KABAN_RESULT_RUN_NUMBER;
       if (!/^[1-9][0-9]*$/.test(runNumber) || BigInt(runNumber) > 18446744073709551615n) {
         throw new Error("Invalid automation result run number.");
       }
-      var automationID = RESULT_CONTEXT.KONTORA_RESULT_AUTOMATION;
+      var automationID = RESULT_CONTEXT.KABAN_RESULT_AUTOMATION;
       if (automationID === "." || automationID === ".." || /[\s\x00-\x1f\x7f/\\*?\[\]]/u.test(automationID)) {
         throw new Error("Invalid automation result subject.");
       }
     }
   }
-  const RESULT_SUBJECT = RESULT_CONTEXT.KONTORA_RESULT_AUTOMATION || RESULT_CONTEXT.KONTORA_RESULT_TICKET;
-  const RESULT_KIND = RESULT_CONTEXT.KONTORA_RESULT_AUTOMATION ? "automation run" : "stage";
+  const RESULT_SUBJECT = RESULT_CONTEXT.KABAN_RESULT_AUTOMATION || RESULT_CONTEXT.KABAN_RESULT_TICKET;
+  const RESULT_KIND = RESULT_CONTEXT.KABAN_RESULT_AUTOMATION ? "automation run" : "stage";
   // Where to publish the "blocked on a question" marker the daemon polls.
   // Empty for a run the daemon does not watch.
   const WAIT_MARKER = __WAIT_MARKER_PATH__;
@@ -117,7 +117,7 @@ export default function (pi) {
   function terminalResultPresent() {
     if (!terminalReported && RESULT_ENABLED) {
       var fs = nodeModule("node:fs");
-      terminalReported = !!(fs && fs.existsSync(RESULT_CONTEXT.KONTORA_RESULT_FILE));
+      terminalReported = !!(fs && fs.existsSync(RESULT_CONTEXT.KABAN_RESULT_FILE));
     }
     if (terminalReported) {
       checkpointPending = false;
@@ -133,13 +133,13 @@ export default function (pi) {
   pi.on("context", function (event, _ctx) {
     if (!terminalResultPresent()) return;
     return {
-      messages: event.messages.filter((m) => m.customType !== "kontora-continuation"),
+      messages: event.messages.filter((m) => m.customType !== "kaban-continuation"),
     };
   });
 
   pi.on("tool_call", function (_event, _ctx) {
     if (terminalResultPresent()) {
-      return { block: true, reason: "A terminal Kontora result was published; further tools are blocked.", terminate: true };
+      return { block: true, reason: "A terminal Kaban result was published; further tools are blocked.", terminate: true };
     }
   });
 
@@ -173,7 +173,7 @@ export default function (pi) {
     deferredContinuation = null;
     continuationPending = true;
     pi.sendMessage(
-      { customType: "kontora-continuation", content: text, display: false },
+      { customType: "kaban-continuation", content: text, display: false },
       { triggerTurn: true, deliverAs: "followUp" }
     );
   }
@@ -313,7 +313,7 @@ export default function (pi) {
       var entry = branch[i];
       if (
         entry.type === "custom" &&
-        entry.customType === "kontora-phase-checkpoint"
+        entry.customType === "kaban-phase-checkpoint"
       ) {
         var d = entry.data;
         if (d && d.completed_phase) {
@@ -333,11 +333,11 @@ export default function (pi) {
 
   function registerHandoff(verb, acknowledgement) {
     pi.registerTool({
-      name: "kontora_" + verb,
+      name: "kaban_" + verb,
       label: verb === "note" ? "Ticket Note" : "Ticket Summary",
       description:
         (verb === "note" ? "Append a note to" : "Set the summary of") +
-        " the current Kontora ticket. Text is submitted literally without a shell. " +
+        " the current Kaban ticket. Text is submitted literally without a shell. " +
         "Text must be nonblank, contain no NUL, and fit 32,768 UTF-8 bytes. " +
         "Text appears in process arguments; use file-to-stdin submission for sensitive or larger text. " +
         "If submission fails, read the ticket before resubmitting.",
@@ -365,21 +365,21 @@ export default function (pi) {
         var uncertain = "The write outcome may be unknown. Read the ticket before resubmitting. Do not retry automatically.";
         var result;
         try {
-          result = await pi.exec("kontora", [verb, "--", TICKET_ID, text], {
+          result = await pi.exec("kaban", [verb, "--", TICKET_ID, text], {
             cwd: ctx.cwd,
             signal: signal,
             timeout: 30_000,
           });
         } catch (_error) {
-          throw new Error("Kontora execution failed. " + uncertain);
+          throw new Error("Kaban execution failed. " + uncertain);
         }
         if (result.code !== 0 || result.killed) {
-          throw new Error("Kontora execution did not succeed. " + uncertain);
+          throw new Error("Kaban execution did not succeed. " + uncertain);
         }
         // A signal-killed process can report code 0, so require confirm's line too.
         var lines = result.stdout.replace(/\x1b\[[0-9;:]*m/g, "").split(/\r?\n/);
         if (!lines.includes(TICKET_ID + " " + acknowledgement)) {
-          throw new Error("Kontora acknowledgement is missing. " + uncertain);
+          throw new Error("Kaban acknowledgement is missing. " + uncertain);
         }
         return {
           content: [{ type: "text", text: TICKET_ID + " " + acknowledgement + "." }],
@@ -389,7 +389,7 @@ export default function (pi) {
     });
   }
 
-  if (TICKET_ID && !RESULT_CONTEXT.KONTORA_RESULT_AUTOMATION) {
+  if (TICKET_ID && !RESULT_CONTEXT.KABAN_RESULT_AUTOMATION) {
     registerHandoff("note", "note added");
     registerHandoff("summary", "summary set");
   }
@@ -438,15 +438,15 @@ export default function (pi) {
     if (GRAPH_RESULT) {
       pi.on("before_agent_start", function (event) {
         var contract = EXIT_CODE_COMPLETION
-          ? "If you publish no result, a normal runner exit with status 0 can complete this node. End normally only when the assigned work is done. Use kontora_result for an explicit result. "
-          : "Report this graph node with kontora_result before ending. ";
+          ? "If you publish no result, a normal runner exit with status 0 can complete this node. End normally only when the assigned work is done. Use kaban_result for an explicit result. "
+          : "Report this graph node with kaban_result before ending. ";
         contract += "Graph reporting grants no additional Git permissions. " +
-          "Node: " + JSON.stringify(RESULT_CONTEXT.KONTORA_RESULT_STAGE) + ". ";
-        if (RESULT_CONTEXT.KONTORA_WORKFLOW_EXECUTION_ID) {
-          contract += "Workflow execution: " + JSON.stringify(RESULT_CONTEXT.KONTORA_WORKFLOW_EXECUTION_ID) + ". ";
+          "Node: " + JSON.stringify(RESULT_CONTEXT.KABAN_RESULT_STAGE) + ". ";
+        if (RESULT_CONTEXT.KABAN_WORKFLOW_EXECUTION_ID) {
+          contract += "Workflow execution: " + JSON.stringify(RESULT_CONTEXT.KABAN_WORKFLOW_EXECUTION_ID) + ". ";
         }
-        if (RESULT_CONTEXT.KONTORA_NODE_VISIT_ID) {
-          contract += "Node visit: " + JSON.stringify(RESULT_CONTEXT.KONTORA_NODE_VISIT_ID) + ". ";
+        if (RESULT_CONTEXT.KABAN_NODE_VISIT_ID) {
+          contract += "Node visit: " + JSON.stringify(RESULT_CONTEXT.KABAN_NODE_VISIT_ID) + ". ";
         }
         if (declaredVerdicts.length) {
           contract += "For a complete result, supply exactly one declared verdict: " + JSON.stringify(declaredVerdicts) + ". ";
@@ -454,20 +454,20 @@ export default function (pi) {
           contract += "This node declares no verdicts; omit verdict. ";
         }
         contract += blockedInstructions;
-        if (WAIT_RESULT) contract += " Use kontora_wait to request a timer or condition wait with continuation instructions. Publication does not confirm daemon suspension.";
+        if (WAIT_RESULT) contract += " Use kaban_wait to request a timer or condition wait with continuation instructions. Publication does not confirm daemon suspension.";
         return { systemPrompt: event.systemPrompt + "\n\n" + contract };
       });
     }
     pi.registerTool({
-      name: "kontora_result",
-      label: RESULT_CONTEXT.KONTORA_RESULT_AUTOMATION ? "Automation Result" : "Stage Result",
+      name: "kaban_result",
+      label: RESULT_CONTEXT.KABAN_RESULT_AUTOMATION ? "Automation Result" : "Stage Result",
       description: SUPERVISOR_RESULT
         ? "End this epic supervisor turn. yield parks the epic until the operator answers your question or a watched child changes; " +
           "it requires next_step and a question {text, recommendation}, children (watched child IDs), or both. " +
           "complete requires evidence {head, verification, children: [{id, commit} or {id, disposition}]}; head is the full commit ID of the epic branch. " +
           "blocked requires next_step and is a last resort. Summary must be nonblank. Submits literal JSON without a shell. " +
           "Reporting does not kill the agent. Do not retry automatically on uncertain submission."
-        : "Report the current Kontora " + RESULT_KIND + " as complete or blocked. Use blocked only as a last resort. " +
+        : "Report the current Kaban " + RESULT_KIND + " as complete or blocked. Use blocked only as a last resort. " +
         "Try permitted fixes. " + blockedInstructions + " " +
         "Summary must be nonblank. A blocked result requires a nonblank next_step. " +
         "Submits literal JSON without a shell. " +
@@ -538,49 +538,49 @@ export default function (pi) {
           throw new Error("Submission cancelled; result was not submitted.");
         }
         if (terminalResultPresent() || terminalPublishing) {
-          throw new Error("A terminal Kontora result was published or is being submitted; further submissions are blocked.");
+          throw new Error("A terminal Kaban result was published or is being submitted; further submissions are blocked.");
         }
         var fs = nodeModule("node:fs");
         var os = nodeModule("node:os");
         var path = nodeModule("node:path");
         if (!fs || !os || !path) throw new Error("Result submission requires Node filesystem support.");
-        var dir = waitArgs ? null : fs.mkdtempSync(path.join(os.tmpdir(), "kontora-result-"));
+        var dir = waitArgs ? null : fs.mkdtempSync(path.join(os.tmpdir(), "kaban-result-"));
         var inputFile = dir && path.join(dir, "payload.json");
         var uncertain = "The result outcome may be unknown. Inspect " +
-          JSON.stringify(RESULT_CONTEXT.KONTORA_RESULT_FILE) + " before resubmitting. Do not retry automatically.";
+          JSON.stringify(RESULT_CONTEXT.KABAN_RESULT_FILE) + " before resubmitting. Do not retry automatically.";
         terminalPublishing = true;
         try {
           if (!waitArgs) fs.writeFileSync(inputFile, json, { mode: 0o600, flag: "wx" });
           var result;
           try {
-            result = await pi.exec("kontora", waitArgs || [
+            result = await pi.exec("kaban", waitArgs || [
               "result", "--input-file", inputFile, RESULT_SUBJECT,
             ], { cwd: ctx.cwd, signal: signal, timeout: 30_000, maxBuffer: 32768 });
           } catch (error) {
-            throw new Error("Kontora execution failed: " +
+            throw new Error("Kaban execution failed: " +
               (error && error.message ? error.message : String(error)) + ". " + uncertain);
           }
           var execution = "Exit status=" + result.code + ", killed=" + !!result.killed +
             ", truncated=" + !!result.truncated + ". stderr: " + (result.stderr || "(empty)");
           if (result.code !== 0 || result.killed || result.truncated) {
-            throw new Error("Kontora execution did not succeed. " + execution + "\n" + uncertain);
+            throw new Error("Kaban execution did not succeed. " + execution + "\n" + uncertain);
           }
           var ack;
           try {
             ack = JSON.parse(result.stdout);
           } catch (_error) {
-            throw new Error("Invalid Kontora result acknowledgement. " + execution + "\n" + uncertain);
+            throw new Error("Invalid Kaban result acknowledgement. " + execution + "\n" + uncertain);
           }
           if (!ack || ack.accepted !== true ||
-              ack.invocation_id !== RESULT_CONTEXT.KONTORA_INVOCATION_ID ||
+              ack.invocation_id !== RESULT_CONTEXT.KABAN_INVOCATION_ID ||
               ack.outcome !== outcome ||
               (GRAPH_RESULT && ack.verdict !== payload.verdict)) {
-            throw new Error("Kontora result acknowledgement does not match. " + execution + "\n" + uncertain);
+            throw new Error("Kaban result acknowledgement does not match. " + execution + "\n" + uncertain);
           }
           terminalReported = true;
           terminalResultPresent();
           return {
-            content: [{ type: "text", text: "Kontora " + RESULT_KIND + " result accepted: " + outcome + "." }],
+            content: [{ type: "text", text: "Kaban " + RESULT_KIND + " result accepted: " + outcome + "." }],
             details: ack,
           };
         } finally {
@@ -591,7 +591,7 @@ export default function (pi) {
 
     if (WAIT_RESULT) {
       pi.registerTool({
-        name: "kontora_wait",
+        name: "kaban_wait",
         label: "Workflow Wait",
         description: "Request durable suspension of this graph invocation. Supply exactly one of check or until, and next continuation instructions. " +
           "Checks require a positive Go poll duration and an absolute RFC 3339 deadline; timers require an absolute RFC 3339 until. " +
@@ -642,7 +642,7 @@ export default function (pi) {
 
   if (ENABLED && THRESHOLD > 0) {
     pi.registerTool({
-      name: "kontora_phase_complete",
+      name: "kaban_phase_complete",
       label: "Phase Complete",
       description:
         "Signal that a top-level ticket phase is complete and the next phase " +
@@ -749,7 +749,7 @@ export default function (pi) {
           outcome = "requested";
         }
 
-        pi.appendEntry("kontora-phase-checkpoint", {
+        pi.appendEntry("kaban-phase-checkpoint", {
           completed_phase: completed,
           next_phase: next,
           context_tokens: tokens,
@@ -844,7 +844,7 @@ export default function (pi) {
             return;
           }
 
-          pi.appendEntry("kontora-phase-checkpoint", {
+          pi.appendEntry("kaban-phase-checkpoint", {
             completed_phase: cp.completed_phase,
             next_phase: cp.next_phase,
             context_tokens: cp.context_tokens,
@@ -873,7 +873,7 @@ export default function (pi) {
             ? "compacted"
             : "failed";
 
-          pi.appendEntry("kontora-phase-checkpoint", {
+          pi.appendEntry("kaban-phase-checkpoint", {
             completed_phase: cp.completed_phase,
             next_phase: cp.next_phase,
             context_tokens: cp.context_tokens,

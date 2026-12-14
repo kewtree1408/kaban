@@ -13,18 +13,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/worktree"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/tmux"
-	"github.com/worksonmyai/kontora/internal/worktree"
 )
 
 func TestK1StartupClosesLegacyWindowButDoesNotReplayUnknownExit(t *testing.T) {
 	setupExecutionTmux(t)
 	h := newHarness(t)
-	const id, stage, branch, oldName = "tst-kone", "step1", "kontora/tst-kone", "old-host"
+	const id, stage, branch, oldName = "tst-kone", "step1", "kaban/tst-kone", "old-host"
 	h.cfg.InstanceName = "new-host"
 	argsPath := filepath.Join(t.TempDir(), "args")
 	binary := filepath.Join(t.TempDir(), "pi")
@@ -142,7 +142,7 @@ func TestK1RenameRequiresBoundUnlaunchedClaimForReplay(t *testing.T) {
 			h.cfg.InstanceName = "new-host"
 			d := h.newDaemon(h.cfg)
 			d.journalRunner = true
-			const id, branch = "tst-kone", "kontora/tst-kone"
+			const id, branch = "tst-kone", "kaban/tst-kone"
 			const started = "2026-03-16T12:00:00Z"
 			md := strings.Replace(h.taskMD(id, "in_progress", "two-stage"), "status: in_progress\n",
 				"status: in_progress\nstage: step1\nbranch: "+branch+"\nstarted_at: "+started+"\nclaimed_by: old-host\n", 1)

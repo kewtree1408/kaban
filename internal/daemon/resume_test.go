@@ -17,14 +17,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/tmux"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 const (
@@ -237,7 +237,7 @@ func TestResumableRecordGuards(t *testing.T) {
 		{name: "a live tmux window owns the ticket", binary: "claude", windows: []string{resumeTicketID}},
 		{name: "another ticket's window does not block resume", binary: "claude", windows: []string{"kon-999"}, wantResume: true},
 		{name: "resume disabled for the agent", binary: "claude", resume: new(false)},
-		{name: "agent kontora cannot resume", binary: "aider"},
+		{name: "agent kaban cannot resume", binary: "aider"},
 	}
 
 	for _, tc := range cases {
@@ -419,7 +419,7 @@ func newResumeDaemon(t *testing.T, agentBinary string, run func(ctx context.Cont
 		RepoPath: h.repoDir,
 		RepoName: h.repoName,
 		TaskID:   resumeTicketID,
-		Branch:   "kontora/" + resumeTicketID,
+		Branch:   "kaban/" + resumeTicketID,
 	})
 	require.NoError(t, err)
 	rd.wtPath = wtPath
@@ -559,7 +559,7 @@ func TestStartupResumesPiAfterStoppingRecordedWindow(t *testing.T) {
 	h.cfg.BranchNaming.Mode = config.BranchNamingModeOff
 	d := New(h.cfg, WithLockPath(h.lockPath), WithLogger(testLogger(t)))
 
-	const id, stage, branch = "tst-resume", "step1", "kontora/tst-resume"
+	const id, stage, branch = "tst-resume", "step1", "kaban/tst-resume"
 	started := time.Now().Add(-time.Minute).UTC()
 	md := strings.Replace(h.taskMD(id, "in_progress", "one-stage"), "status: in_progress\n", fmt.Sprintf(
 		"status: in_progress\nstage: %s\nbranch: %s\nstarted_at: %s\nclaimed_by: %s\n",
@@ -622,7 +622,7 @@ func TestResumeClaudeKeepsCheckpointing(t *testing.T) {
 	prompt := renderedPrompt(spawns[0])
 	assert.Contains(t, prompt, "was interrupted when the daemon restarted")
 	assert.Contains(t, prompt, "## Phase checkpoints")
-	assert.Contains(t, prompt, "kontora phase-complete "+resumeTicketID)
+	assert.Contains(t, prompt, "kaban phase-complete "+resumeTicketID)
 	assert.NotNil(t, spawns[0].OnIdle)
 	assert.NotEmpty(t, spawns[0].Env[cli.CheckpointFileEnvVar])
 	assert.Contains(t, settings, "PostCompact")
@@ -1014,7 +1014,7 @@ func TestResumeFallbackFailurePausesWithoutRetrying(t *testing.T) {
 }
 
 // TestRunSessionRef covers what a finished run records in history. The Claude
-// case deliberately plants no session file: the reference is the ID Kontora
+// case deliberately plants no session file: the reference is the ID Kaban
 // minted, and finding the file is the reader's job.
 func TestRunSessionRef(t *testing.T) {
 	since := time.Now()

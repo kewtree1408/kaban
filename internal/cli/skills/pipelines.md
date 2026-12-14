@@ -5,12 +5,12 @@ graph. A ticket selects it by name in its `pipeline` frontmatter field.
 Legacy steps name stages, agents, and success/failure policies. Graphs use
 explicit nodes and edges; YAML list order does not determine execution order.
 
-Both kinds are supported, and `kontora setup` writes legacy pipelines. This
+Both kinds are supported, and `kaban setup` writes legacy pipelines. This
 reference calls the second kind a graph. "Workflow" also means a graph:
 `workflow-simulate`, `workflow-restart` and `graph_state`
 apply only to graphs.
 
-See [Pipelines](https://worksonmyai.github.io/kontora/configuration/#pipelines) for configuration examples.
+See [Pipelines](https://kewtree1408.github.io/kaban/configuration/#pipelines) for configuration examples.
 
 ## Legacy pipelines and graphs
 
@@ -29,18 +29,18 @@ only succeeds or fails, so a legacy review stage cannot send work back on a
 | Timeout | The step's `on_failure`. | The ticket pauses. |
 | Exit 0 without a result | Success, except for activated epic children. | The visit pauses by default. `completion: exit_code` can take `complete` after a confirmed normal stop and successful safety checks. |
 | Automatic retry | `on_failure: retry` with `max_retries`. | A `loop` node on the `failed` edge. |
-| Manual retry after a pause | `kontora retry` runs the step again. | `kontora retry` runs the same node again, but is refused at an `end` node. Use `set-stage` to keep the current execution, or `workflow-restart` for a fresh execution at `entry` or at a node selected with `--from NODE`. |
+| Manual retry after a pause | `kaban retry` runs the step again. | `kaban retry` runs the same node again, but is refused at an `end` node. Use `set-stage` to keep the current execution, or `workflow-restart` for a fresh execution at `entry` or at a node selected with `--from NODE`. |
 | Route on a review verdict | No. | `verdicts` on the agent node and a `when` condition. |
 | Shell checks and conditions | No. | `check` and `condition` nodes. |
 | Waits and plugin actions | No. | `wait` and `action` nodes. |
 | Ticket `stage` field | The stage name. | The node ID. |
-| `skip` and `set-stage` | Yes. | Yes, through the owning daemon. See the [skip routing rules](https://worksonmyai.github.io/kontora/cli/#kontora-skip-ticket_id) and [`set-stage` selection rules](https://worksonmyai.github.io/kontora/cli/#kontora-set-stage-ticket_id-stage_or_node). |
+| `skip` and `set-stage` | Yes. | Yes, through the owning daemon. See the [skip routing rules](https://kewtree1408.github.io/kaban/cli/#kaban-skip-ticket_id) and [`set-stage` selection rules](https://kewtree1408.github.io/kaban/cli/#kaban-set-stage-ticket_id-stage_or_node). |
 | Annotations and Plannotator rework | Yes. | Refused. |
 | `running_status` | Yes. | No. |
-| Simulation | No. | `kontora workflow-simulate`. |
+| Simulation | No. | `kaban workflow-simulate`. |
 
 To try a graph without changing existing assignments, run
-`kontora skills show pipelines 'Migrate a pipeline safely'`.
+`kaban skills show pipelines 'Migrate a pipeline safely'`.
 
 ## Default selection
 
@@ -60,10 +60,10 @@ For ordinary tickets, creation and initialization resolve pipelines in this orde
    or errors if no pipelines are configured. Pass `--pipeline none` to request standalone execution.
 
 Missing or ordinary-ticket parents do not qualify for the child default.
-Kontora writes the result into frontmatter. Config changes, reparenting and
+Kaban writes the result into frontmatter. Config changes, reparenting and
 detail-path edits do not replace stored pipelines. Epic activation, Run, and Retry
 assign `epic_child_pipeline` to `open` or `todo` children with no recorded run
-activity or pending annotation. Kontora resets initialized children to the entry
+activity or pending annotation. Kaban resets initialized children to the entry
 stage and clears the stage on uninitialized children. Other children keep their
 pipelines. Local Move and Plannotator rework do not retarget children. `none` is not
 durable provenance: later initialization can fill the blank unless the caller opts
@@ -72,7 +72,7 @@ Agent resolution stays independent.
 Raw uploads and daemon startup do not apply defaults.
 
 `epic_child_pipeline` must name a configured pipeline; `none` remains a ticket-level opt-out.
-See `kontora skills show pipelines Compatibility` before adding `epic_child_pipeline`.
+See `kaban skills show pipelines Compatibility` before adding `epic_child_pipeline`.
 
 ## Stages
 
@@ -120,17 +120,17 @@ Prompt templates are Go `text/template` with these expressions:
 | `{{ plannotatorReview }}` | Feedback from the last Plannotator code review. |
 | `{{ plannotatorAnnotations }}` | Pending Plannotator annotations on the ticket. |
 
-For a child of an epic, Kontora appends the epic id, title and a command to read
+For a child of an epic, Kaban appends the epic id, title and a command to read
 its brief. This does not require a template variable and also applies to
 standalone and resumed runs. The brief and notes are not inlined; the agent
-must read them with `kontora view --body EPIC_ID`. Missing parents and parents
+must read them with `kaban view --body EPIC_ID`. Missing parents and parents
 that are not epics add no context. An empty rendered prompt stays empty.
 
 `file` is how stages communicate. Every stage of a ticket shares one git
 worktree, so a plan stage writes `PLAN.md` and a code stage reads it with
 `{{ file "PLAN.md" }}`. There is no other channel between stages except the
-ticket body, which `kontora note` appends to — signed with the agent name the
-daemon exports as `$KONTORA_AGENT`, so the next stage can see who wrote what.
+ticket body, which `kaban note` appends to — signed with the agent name the
+daemon exports as `$KABAN_AGENT`, so the next stage can see who wrote what.
 
 ## Pipeline steps
 
@@ -170,7 +170,7 @@ For a legacy stage that polls while its agent stays running, declare `statuses: 
 `running_status: awaiting_data` on that step. Keep the polling instructions in its
 stage prompt. The daemon claims from `todo`, writes that actual status and its
 internal snapshot, then launches the normal agent. The agent keeps its slot and
-branch reservation until termination. `timeout: 0s` disables Kontora's stage
+branch reservation until termination. `timeout: 0s` disables Kaban's stage
 timeout, not agent or tool limits. Polling consumes the agent's normal resources.
 
 Success with `on_success: next` queues the following step as `todo`. A custom
@@ -183,7 +183,7 @@ leaves a display-only column, not an allowed move destination. Subsequent claims
 use current configuration. Restart follows existing recovery and conversation
 resume; an interrupted shell sleep does not continue.
 
-See `kontora skills show pipelines Compatibility` before enabling `running_status`.
+See `kaban skills show pipelines Compatibility` before enabling `running_status`.
 
 ## Workflow graphs
 
@@ -237,7 +237,7 @@ Condition ports are `"true"`/`"false"`. Loop ports are `repeat`/`exhausted`.
 End nodes have no ports and select `done`, `human_review`, `paused`, or a declared
 custom parked status. Checks require a nonempty command and positive timeout.
 An action takes one of its plugin's declared ports. See
-`kontora skills show pipelines 'Plugin actions'`.
+`kaban skills show pipelines 'Plugin actions'`.
 
 Every node has `id` and `type`. Each type accepts only these other fields:
 
@@ -259,8 +259,8 @@ A review with findings completes with a verdict and does not count as a runner
 failure. Checks use observed exit codes.
 
 An agent node can opt into `completion: exit_code` only without `verdicts` or
-`wake`. Kontora refuses to launch it for a child of an activated epic. If the
-first result inspection finds no file, Kontora uses the live runner's exit code
+`wake`. Kaban refuses to launch it for a child of an activated epic. If the
+first result inspection finds no file, Kaban uses the live runner's exit code
 only after a confirmed normal stop, successful safety checks, and no observed
 pending question. Exit zero takes `complete`; a confirmed normal nonzero exit
 uses the `failed` behavior. In tmux, window closure alone does not confirm a
@@ -272,7 +272,7 @@ A submitted report takes precedence. After runner checks pass, a valid
 `blocked` result follows the `blocked` edge regardless of exit code. If there is
 no edge, the visit pauses. Invalid or unreadable results, timeouts,
 interruptions, infrastructure errors, and uncertain termination never use the
-exit-code fallback. Recovery cannot infer an exit result. Kontora checks for
+exit-code fallback. Recovery cannot infer an exit result. Kaban checks for
 provider errors after a zero exit and pauses if it finds one.
 
 `handoff: previous` adds the result of the executable node that ran before
@@ -282,14 +282,14 @@ agent result, it is the validated summary and any verdict. A routed `blocked`
 result supplies the summary and `next_step`. A plugin action supplies its summary.
 Use it on a node that
 fixes test failures or applies review findings. It is the only accepted value.
-For waits, see `kontora skills show pipelines 'Durable waits'` and
-`kontora skills show pipelines 'Plugin waits'`.
+For waits, see `kaban skills show pipelines 'Durable waits'` and
+`kaban skills show pipelines 'Plugin waits'`.
 
 Only an `agent` node can set `final_outcome: true`. At least one successful
 `complete` outcome must be able to reach a non-paused `end`. The path can be direct or
 pass through only `when` conditions and `loop` nodes. Only a successful
 `complete` run that ends the workflow writes `final_summary`. A `blocked` run
-never writes it, even if its edge reaches `done`. Kontora uses `kontora summary`
+never writes it, even if its edge reaches `done`. Kaban uses `kaban summary`
 text first, the agent's final message next, and any `complete` result summary
 last.
 
@@ -323,7 +323,7 @@ Graph state, history and errors use these terms. An execution normally starts
 at `entry`; `workflow-restart` starts a new one at `entry` or at a node selected
 with `--from NODE`. Agent, check and action nodes are executable nodes. A visit is one arrival at an
 executable node within an execution, so a loop that returns to a node starts a
-new visit. An invocation is one launch within a visit: `kontora retry` and a
+new visit. An invocation is one launch within a visit: `kaban retry` and a
 wake start a new invocation of the same visit. The fingerprint covers the graph
 and the stage, agent and execution settings it uses.
 
@@ -335,40 +335,40 @@ a loop count or the last result no longer fits the graph, or if the workflow
 waits. `summary_prompt` and `final_outcome` do not affect the fingerprint. Do not edit or clear graph
 state to bypass recovery.
 
-- `kontora retry ID` repeats the same executable visit with a fresh invocation.
+- `kaban retry ID` repeats the same executable visit with a fresh invocation.
   Execution identity, visit identity and loop counts stay unchanged. Retry is
   refused at an `end` node.
-- `kontora workflow-restart ID` requires the daemon. It creates a new execution
+- `kaban workflow-restart ID` requires the daemon. It creates a new execution
   at entry with fresh visit and loop counters. History, sidecar numbering and
   the worktree stay intact. It does not change the pipeline name or undo earlier
   effects.
-- `kontora workflow-restart --from NODE ID` starts a new execution at `NODE`
+- `kaban workflow-restart --from NODE ID` starts a new execution at `NODE`
   under the current graph. Earlier nodes are not marked complete. The selected
   node is recorded in `graph_state.start_node`, and the old execution is retained.
   If the first node to run is an agent with `handoff: previous`, the preview
   warns that there is no earlier output to pass. The daemon requires a saved
   execution and refuses any current wait (even if disarmed), continuation,
   running probe or pending recovery record.
-  See `kontora skills show cli 'kontora workflow-restart'` for target restrictions.
-- `kontora set-stage ID NODE` selects an executable node without queueing work.
+  See `kaban skills show cli 'kaban workflow-restart'` for target restrictions.
+- `kaban set-stage ID NODE` selects an executable node without queueing work.
   Only selecting the current executable visit is a no-op. Any other selection
   creates a new visit in the same execution, even if the graph visited that node
   before. Loop counts stay unchanged.
-- `kontora skip ID` follows `complete` for agents and `pass` for checks. All ports
+- `kaban skip ID` follows `complete` for agents and `pass` for checks. All ports
   of an action or condition must lead to the same node. The destination must be
   executable or an `end`. Otherwise, use `set-stage`.
 - Both overrides require the owning daemon and stopped work. Pause an armed
   wait to disarm it. An override that changes the node retires the wait and
-  keeps its evidence. Inspect nodes and the saved cursor with `kontora view ID`
-  or `kontora view --json ID`.
+  keeps its evidence. Inspect nodes and the saved cursor with `kaban view ID`
+  or `kaban view --json ID`.
 
-On daemon restart, Kontora reapplies saved transitions. If a node was
-interrupted, Kontora can requeue the same visit after it confirms the prior
+On daemon restart, Kaban reapplies saved transitions. If a node was
+interrupted, Kaban can requeue the same visit after it confirms the prior
 launch stopped or never started. Claude and Pi can resume the saved conversation.
 
-If shutdown interrupts an agent and cannot confirm the stop, Kontora checks the
+If shutdown interrupts an agent and cannot confirm the stop, Kaban checks the
 tmux window recorded for that invocation after restart. The visit stays in
-progress until Kontora confirms the window is gone. Kontora can then requeue the
+progress until Kaban confirms the window is gone. Kaban can then requeue the
 visit. A saved `blocked` result or an unreadable or invalid result file still
 pauses the ticket. An unconfirmed stop without a recorded window also pauses
 the ticket.
@@ -393,12 +393,12 @@ Graphs refuse annotations and Plannotator rework, and epic supervisors cannot
 use graphs. Recovery does not promise exactly-once shell or
 hook effects, host-power-loss durability, or arbitrary detached-process containment.
 Graph participation grants no commit or publication authority.
-See `kontora skills show pipelines Compatibility` before enabling graphs or
+See `kaban skills show pipelines Compatibility` before enabling graphs or
 adding `not_equals` or `in` to a graph.
 
 ## Starter graph and offline simulation
 
-Preview the opt-in starter graph with `kontora setup --recipe implement-test-review`.
+Preview the opt-in starter graph with `kaban setup --recipe implement-test-review`.
 
 Implementation leads to tests. A passing check leads to a fresh review. A
 repairable failure takes the loop, which can enter `repair` twice per execution.
@@ -429,8 +429,8 @@ Before merging, simulate or preflight with `--recipe`. Save this scenario as
 ```
 
 ```sh
-kontora workflow-simulate --recipe implement-test-review --scenario scenario.json
-kontora workflow-simulate --recipe implement-test-review --preflight
+kaban workflow-simulate --recipe implement-test-review --scenario scenario.json
+kaban workflow-simulate --recipe implement-test-review --preflight
 ```
 
 The scenario should end at `handoff` without starting anything. Preflight checks
@@ -456,11 +456,11 @@ Use `0` for pass, `1` only for repairable test failures, and another nonzero exi
 for other failures. After merging, preflight with `--config FILE --pipeline NAME`:
 
 ```sh
-kontora workflow-simulate --config /path/to/config.yaml --pipeline implement-test-review --preflight
+kaban workflow-simulate --config /path/to/config.yaml --pipeline implement-test-review --preflight
 ```
 
 Verify the real test command separately; neither mode runs it. Create a draft
-with `kontora new --status open --pipeline implement-test-review "TITLE"`.
+with `kaban new --status open --pipeline implement-test-review "TITLE"`.
 
 ## Convert a legacy pipeline to a graph
 
@@ -477,17 +477,17 @@ Use an `end` node for `done`, `human_review`, or a custom parked status.
 
 Graph timeouts pause the current visit without taking `failed`. Graphs refuse
 annotations and Plannotator rework and do not support custom running columns
-(`running_status`). See `kontora skills show pipelines 'Workflow graphs'` for
+(`running_status`). See `kaban skills show pipelines 'Workflow graphs'` for
 report requirements and the opt-in `completion: exit_code` mode.
 
 ## Migrate a pipeline safely
 
-See the [migration guide](https://worksonmyai.github.io/kontora/workflow-migration/)
+See the [migration guide](https://kewtree1408.github.io/kaban/workflow-migration/)
 for a before-and-after example that keeps the stage order.
 
 1. Add the graph under a new name. Keep the legacy definition and its stages
    and agents. Leave the defaults unchanged for the trial.
-2. Run `kontora workflow-simulate --config FILE --pipeline NAME --preflight` on
+2. Run `kaban workflow-simulate --config FILE --pipeline NAME --preflight` on
    the candidate config. An ordinary failure with no failure edge is an accepted
    pause. Preflight does not read tickets, run commands, validate prompts, or
    prove results, runtime behavior, or release authority. Inconclusive means
@@ -504,13 +504,13 @@ for a before-and-after example that keeps the stage order.
      paths under that directory. Leave `secondary_tickets_dirs` unset. Use an
      unused `tmux_session` and keep the web server enabled on an unused
      loopback port. In both terminals, run
-     `unset KONTORA_TICKETS_DIR TICKETS_DIR KONTORA_URL`. Do not pass
+     `unset KABAN_TICKETS_DIR TICKETS_DIR KABAN_URL`. Do not pass
      `--tickets-dir` or `--url`. Use the same explicit `--config FILE` for
-     every command, from preflight and `kontora start` to draft creation,
-     inspection, and `kontora run`.
+     every command, from preflight and `kaban start` to draft creation,
+     inspection, and `kaban run`.
 
    For local commands, clear the overrides listed above. Create one draft
-   with `kontora new --config FILE --status open --pipeline NAME "Trial"`.
+   with `kaban new --config FILE --status open --pipeline NAME "Trial"`.
    Inspect the draft, run it explicitly, and check the transitions, pause
    reasons, and worktree. Stop the scratch daemon when you finish.
 4. After the live-board pilot, point `default_pipeline` or the project's `pipeline` to the graph for new
@@ -530,7 +530,7 @@ mismatched open scheduled ticket keeps its schedule and cursor and does not
 queue. An empty or matching stage without `graph_state` cannot identify the
 previous format and can start at the graph entry.
 
-A pipeline-only edit cannot move incompatible saved state. Use `kontora init --pipeline`
+A pipeline-only edit cannot move incompatible saved state. Use `kaban init --pipeline`
 for an uninitialized draft without saved execution or schedule state, or create a
 new draft. Do not edit the cursor or `graph_state` by hand. `workflow-restart`
 starts a fresh execution under the current graph name. It does not migrate names
@@ -538,11 +538,11 @@ or undo prior effects.
 
 When a reply could unblock required work, ask one concrete question through an
 enabled live tool and wait within the stage deadline. Only live Pi questions
-from enabled tools can appear on the board. Kontora does not install a question
+from enabled tools can appear on the board. Kaban does not install a question
 tool or infer a reply from the marker. It does not promise Claude or headless
 question detection. A live question occupies a worker slot and is not a durable
 workflow wait. A timeout with an observed open question pauses the visit and
-names the question or tool. Shutdown can clear the marker before Kontora reads
+names the question or tool. Shutdown can clear the marker before Kaban reads
 it. If there is no reply channel or the obstacle remains, report `blocked` with
 `next_step` in either completion mode.
 
@@ -612,7 +612,7 @@ termination. Keep the journal. Use the dashboard or a daemon-backed CLI retry
 for a paused condition. The daemon checks the journal before retrying and refuses
 replacement if it cannot confirm termination.
 
-See `kontora skills show cli 'Command condition environment'` for variables.
+See `kaban skills show cli 'Command condition environment'` for variables.
 Simulation takes a condition event with only `node` and `exit_code`. Preflight
 explores `0` and `1`. Neither mode runs the command.
 
@@ -623,7 +623,7 @@ An agent node can set `wake: {max: 12, check_timeout: 60s}`.
 `max` is required and positive, per executable visit; it counts wakes, not polls.
 Omitted or zero `check_timeout` uses `60s`; negative values are invalid.
 The invocation publishes result v3 `waiting`, with summary, continuation instructions and a typed wait.
-Use `kontora wait` or Pi's `kontora_wait`; see `kontora skills show cli 'kontora wait'`.
+Use `kaban wait` or Pi's `kaban_wait`; see `kaban skills show cli 'kaban wait'`.
 The daemon commits suspension after successful execution, confirmed termination and required hooks.
 The same node and visit remain current; suspension follows no completion edge.
 
@@ -644,7 +644,7 @@ edges:
 
 For human and deployment waits, add one `released` edge. Add one `timeout` edge
 if the wait has a positive timeout. For plugin waits, see
-`kontora skills show pipelines 'Plugin waits'`.
+`kaban skills show pipelines 'Plugin waits'`.
 Omitted or zero timeout has no deadline or timeout edge. Negative values are invalid.
 Human waits cannot set `environment`; deployment waits require it.
 Use Go durations (`168h`, not `7d`). Declared waits create no executable visit or agent history row.
@@ -668,9 +668,9 @@ a truncation flag and a log reference. Commands must be trusted and idempotent;
 daemon permissions apply, and a worktree is not a sandbox.
 
 A wake starts a fresh invocation of the same executable visit without failure retry or loop consumption.
-See `kontora skills show config 'Durable waits'` for wake template data.
+See `kaban skills show config 'Durable waits'` for wake template data.
 
-See `kontora skills show tickets 'Durable workflow waits'` for ticket status and controls.
+See `kaban skills show tickets 'Durable workflow waits'` for ticket status and controls.
 Subscribe to `paused` for parking notifications. A `paused` notification includes wait details when the ticket has a wait.
 Same-status changes do not send notifications, and a wake has no dedicated notification.
 `waiting` is for live Pi questions.
@@ -682,29 +682,29 @@ probe stopped. A cancelled wait stays cancelled. An elapsed deadline does not
 bypass the termination check.
 
 Branch reservations survive parking and queued continuation. Changed/missing worktrees block progress;
-Kontora does not silently recreate them. Queued continuations survive restarts and dependency blocking,
+Kaban does not silently recreate them. Queued continuations survive restarts and dependency blocking,
 even with `auto_pick_up: false`. Dependencies and ownership still apply.
 A config mismatch blocks wait progress without resetting the saved wake time, deadline, or next poll time.
-Restore the matching config and retry if Kontora paused the wait or continuation.
+Restore the matching config and retry if Kaban paused the wait or continuation.
 To use the new config, inspect the saved state and explicitly restart the workflow.
 
 Human release requires inspected execution/wait identity, revision, request ID and reason.
 Deployment release requires repository, exact environment, full deployed commit and event ID.
 Both are daemon-only. Plugin waits use an explicit port. See
-`kontora skills show cli 'kontora release'` for flags and matching rules.
+`kaban skills show cli 'kaban release'` for flags and matching rules.
 
 Keep ticket state, invocation/finalization journals and `<logs_dir>/<ticket>/workflow-probe.json` for recovery.
 `<logs_dir>/<ticket>/workflow-control.json` freezes a released or timed-out control wait before the ticket update.
 Probe logs are `<logs_dir>/<ticket>/waits/<wait-id>/<poll-id>.log`.
-Receipts and application journals live under `<tickets_dir>/.workflow-events/`, outside logs and reserved `.kontora`.
+Receipts and application journals live under `<tickets_dir>/.workflow-events/`, outside logs and reserved `.kaban`.
 Receipts have no automatic expiry. Do not discard recovery journals as disposable output.
 
 Waiting history uses `run_outcome: waiting`, retaining `next_step`, wait/wake evidence and continuation provenance.
 It contributes run totals, time and tokens, but not success, failure, unverified or first-pass judgments.
 Intentional continuation is not a failure retry. Declared waits and probes add no agent run rows.
 
-Recovery covers daemon-process restarts. See `kontora skills show pipelines 'Workflow graphs'` for recovery limits.
-See `kontora skills show pipelines Compatibility` before enabling waits.
+Recovery covers daemon-process restarts. See `kaban skills show pipelines 'Workflow graphs'` for recovery limits.
+See `kaban skills show pipelines Compatibility` before enabling waits.
 
 ## Plugin waits
 
@@ -725,18 +725,18 @@ wait for expected checks to appear or verify branch protection.
 
 Plugin probes run in the daemon and use no worker slot. A temporary error is
 recorded as `probe_error` and retried. A permanent error pauses the ticket.
-At the deadline, Kontora takes `timeout` only if the last recorded probe finished
-before the deadline and returned without error. Otherwise Kontora pauses the
+At the deadline, Kaban takes `timeout` only if the last recorded probe finished
+before the deadline and returned without error. Otherwise Kaban pauses the
 ticket. After the deadline, retry can only take `timeout` and cannot run another
 probe. Let any saved transition or accepted release finish before deciding. If
 no probe result was recorded or the last probe returned an error, retry cannot
 rearm the wait. `workflow-restart` starts at entry and can repeat earlier actions.
-To release a pending, armed plugin wait, use `kontora release --port PORT` with
-the inspected identity. See `kontora skills show cli 'kontora release'`.
+To release a pending, armed plugin wait, use `kaban release --port PORT` with
+the inspected identity. See `kaban skills show cli 'kaban release'`.
 
 Script edits and plugin-level settings changes do not change the graph
 fingerprint. Changing the wait node's `mode`, `timeout`, `poll`, or `with` does.
-To write a wait mode, see `kontora skills show plugins 'Develop a plugin'`.
+To write a wait mode, see `kaban skills show plugins 'Develop a plugin'`.
 
 ## What a run is
 
@@ -748,43 +748,43 @@ not failures.
 
 The daemon runs at most `max_concurrent_agents` workers at once. Epic supervisors
 use a separate `max_concurrent_epic_supervisors` pool, default `4`. This allows
-four additional agent processes. The queue takes `todo` kontora tickets whose
+four additional agent processes. The queue takes `todo` kaban tickets whose
 deps are closed, oldest `created` first among tickets whose pool has capacity.
 Unconfirmed termination retains the reservation in the pool that started it.
 
-Activate an epic explicitly with `kontora run EPIC_ID` or init with `--status todo`.
+Activate an epic explicitly with `kaban run EPIC_ID` or init with `--status todo`.
 The epic and children must share one Git repository. The epic's project must set
 `epic_child_pipeline`. Children run in their own branches and worktrees. Pausing
 the epic stops only its supervisor.
 A complete supervisor result with clean execution, confirmed termination, and
 successful final validation goes to `human_review`; Plannotator feedback starts
 supervisor rework. The epic records supervisor history, logs, activity and sessions.
-See `kontora skills show tickets "Epic supervision"` for Git and approval limits,
-and `kontora skills show tickets Compatibility` before activation.
+See `kaban skills show tickets "Epic supervision"` for Git and approval limits,
+and `kaban skills show tickets Compatibility` before activation.
 
 An assistant chat turn is not a run: it is a headless process, takes no
 concurrency slot, and belongs to no ticket.
 
 ## Moving a ticket by hand
 
-See `kontora skills show tickets "Epic supervision"` for supervisor workflow rules.
+See `kaban skills show tickets "Epic supervision"` for supervisor workflow rules.
 
 For legacy pipelines, the following commands remain available to ordinary operators.
 Graph controls and refusals are described above:
 
-- `kontora skip ID` — intermediate skip sets the next stage to `todo`.
+- `kaban skip ID` — intermediate skip sets the next stage to `todo`.
   Final skip marks the ticket done without recording a successful run.
-- `kontora set-stage ID STAGE` — select a named pipeline stage without retrying.
+- `kaban set-stage ID STAGE` — select a named pipeline stage without retrying.
   Status and attempt stay unchanged; a `todo` ticket remains eligible for pickup.
-- `kontora retry ID` — reset an initialized ticket to `todo` with the attempt
+- `kaban retry ID` — reset an initialized ticket to `todo` with the attempt
   counter cleared. Refused for active execution, `todo`, `archived`, and passive epics.
   Use it to prepare a `paused` ticket to run again.
-- `kontora pause ID` — stop the running agent and park the ticket in `paused`.
-- `kontora run ID` — enqueue an `open` or `todo` ticket.
+- `kaban pause ID` — stop the running agent and park the ticket in `paused`.
+- `kaban run ID` — enqueue an `open` or `todo` ticket.
 
 Daemon/API retry and skip queue dependency-ready work even with `auto_pick_up: false`.
 Offline CLI retry and local legacy skip only update the ticket file. If automatic
-pickup is off, use `kontora run TICKET_ID` after an eligible offline retry or an
+pickup is off, use `kaban run TICKET_ID` after an eligible offline retry or an
 intermediate local legacy skip. Offline retry cannot clear interrupted executions.
 Use the dashboard or a daemon-backed CLI retry.
 
@@ -801,15 +801,15 @@ Defaults; the config can move all three.
 
 | What | Path |
 |------|------|
-| Tickets | `~/.kontora/tickets/<id>.md` |
-| Worktrees | `~/.kontora/worktrees/<repo>/<id>/` |
-| Stage log | `~/.kontora/logs/<id>/<stage>.log` |
-| Activity sidecar | `~/.kontora/logs/<id>/<stage>.<run>.events.json` |
-| Hook output | `~/.kontora/logs/<id>/hooks/hooks.log` |
-| Assistant chats | `~/.kontora/logs/assistant/<chat-id>/` |
+| Tickets | `~/.kaban/tickets/<id>.md` |
+| Worktrees | `~/.kaban/worktrees/<repo>/<id>/` |
+| Stage log | `~/.kaban/logs/<id>/<stage>.log` |
+| Activity sidecar | `~/.kaban/logs/<id>/<stage>.<run>.events.json` |
+| Hook output | `~/.kaban/logs/<id>/hooks/hooks.log` |
+| Assistant chats | `~/.kaban/logs/assistant/<chat-id>/` |
 
-`kontora logs ID` prints the stage log and `kontora activity ID` the structured
-transcript. `kontora sessions ID` prints the paths themselves, including the
+`kaban logs ID` prints the stage log and `kaban activity ID` the structured
+transcript. `kaban sessions ID` prints the paths themselves, including the
 agent's own session JSONL, which for claude lives under `~/.claude/projects/`
 and not under `logs_dir`.
 
@@ -819,7 +819,7 @@ The activity sidecar is per run.
 
 Live raw stage logs captured through tmux keep at most 16 MiB per file.
 Existing bytes count toward the limit; capture truncates an oversized raw log to 16 MiB when it opens the file.
-Kontora drains further terminal output without writing it, including after a capture file error.
+Kaban drains further terminal output without writing it, including after a capture file error.
 Raw-only agents scan configured failure patterns across the full current attempt independently of retained display bytes, including retries.
 A successful exit waits for that result; missing or incomplete scans fail the run. Structured-session error detection is unchanged.
 The limit does not cap structured session JSONL, activity sidecars, or logs materialized from session records after the agent exits.
@@ -830,16 +830,16 @@ A stage fails when the agent exits non-zero or exceeds the stage timeout.
 `last_error` on the ticket holds the reason. What happens next is the step's
 `on_failure`.
 
-After a clean exit, Kontora also checks for agent errors that leave exit code
+After a clean exit, Kaban also checks for agent errors that leave exit code
 0. A synthetic Claude API error, a final Pi assistant message with an `error`
 or `aborted` stop reason, or output that matches one of the agent's
 `failure_patterns` pauses the ticket before pipeline evaluation. This ignores
 `on_failure`, does not consume a retry, and does not advance the stage.
-Kontora adds the reason as a system note. Session-backed runs match
+Kaban adds the reason as a system note. Session-backed runs match
 `failure_patterns` against assistant text only. If the run writes no session
-file, Kontora does not match patterns against its raw output.
+file, Kaban does not match patterns against its raw output.
 
-After a daemon restart, unsupervised work returns to `todo` only after Kontora
+After a daemon restart, unsupervised work returns to `todo` only after Kaban
 confirms the previous launch stopped or never started. For `claude` and `pi`,
 the run can resume the interrupted conversation. A resumed run gets
 `resume_prompt` instead of the stage prompt, so the agent can continue its work.
@@ -853,10 +853,10 @@ membership, not display order or whether the supervisor is running, and is
 snapshotted for recovery. Non-graph unrelated tickets and passive-epic children,
 annotations, and assistant-only runs retain their existing result requirements.
 Graph agents require version 2 results by default, or version 3 with `wake`.
-See `kontora skills show pipelines 'Workflow graphs'` for the limited
+See `kaban skills show pipelines 'Workflow graphs'` for the limited
 `completion: exit_code` fallback. Instructions for local authority, results,
 questions, and hard failures apply to fresh, resumed, and rework runs even with
-a custom `system_prompt`. Kontora does not change stored pipelines or review stages. See `kontora skills show cli 'kontora result'` for the
+a custom `system_prompt`. Kaban does not change stored pipelines or review stages. See `kaban skills show cli 'kaban result'` for the
 schema, environment, CLI and native tool.
 
 Complete means the current stage's work, not whole-ticket acceptance. If a
@@ -899,7 +899,7 @@ Supervised Pi ticket agents require TUI mode inside tmux. Their launches reject
 `--print`/`-p` and `--mode json`/`rpc`: Pi's non-TUI abort does not clear queues.
 Unrelated tickets and dashboard assistant modes are unchanged.
 
-`KONTORA_EXIT_CODE` remains runner exit status. `KONTORA_RUN_OUTCOME` gives hooks
+`KABAN_EXIT_CODE` remains runner exit status. `KABAN_RUN_OUTCOME` gives hooks
 the pre-hook semantic outcome; later hooks and child checks can reject completion.
 History's optional `run_outcome`, `outcome_reason`, and `invocation_id` describe
 the final outcome separately. Legacy rows without semantic outcomes remain
@@ -916,7 +916,7 @@ files, and interrupted Git operations. Do not weaken requirements or replace
 required real-device evidence with emulation.
 
 Authority limits are agent instructions. They do not enforce publication limits at the OS level
-or prove reported completion. See `kontora skills show pipelines Compatibility` before enabling supervision.
+or prove reported completion. See `kaban skills show pipelines Compatibility` before enabling supervision.
 
 ## Compatibility
 
@@ -930,5 +930,5 @@ or prove reported completion. See `kontora skills show pipelines Compatibility` 
 - Durable waits: Upgrade all sharing clients and daemons before wait configuration, result v3 or graph-state v2.
   Fingerprints stay unchanged for workflows without waits.
   Version 1 graph state, version 1 and 2 results, and existing recovery contracts remain compatible.
-- Epic defaults and custom `running_status`: See `kontora skills show config Compatibility`.
-- Supervised results and local delivery: See `kontora skills show cli Compatibility`.
+- Epic defaults and custom `running_status`: See `kaban skills show config Compatibility`.
+- Supervised results and local delivery: See `kaban skills show cli Compatibility`.

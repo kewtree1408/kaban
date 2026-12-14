@@ -27,7 +27,7 @@ func fixtures(t *testing.T) string {
 	// the custom "priority" key is line 8.
 	write("tst-001.md", `---
 id: tst-001
-kontora: true
+kaban: true
 status: todo
 pipeline: default
 path: /repo/one
@@ -42,7 +42,7 @@ worktree again
 
 	write("tst-002.md", `---
 id: tst-002
-kontora: true
+kaban: true
 status: done
 pipeline: review
 path: /repo/two
@@ -57,7 +57,7 @@ worktree here
 
 	write("tst-003.md", `---
 id: tst-003
-kontora: true
+kaban: true
 status: archived
 path: /repo/three
 ---
@@ -70,7 +70,7 @@ worktree cleanup finished
 	// through its project name.
 	write("tst-004.md", `---
 id: tst-004
-kontora: true
+kaban: true
 status: open
 path: /repo/four
 ---
@@ -81,7 +81,7 @@ Nothing here.
 
 	conflict := `---
 id: tst-005
-kontora: true
+kaban: true
 status: todo
 path: /repo/five
 ---
@@ -97,7 +97,7 @@ worktree note
 	// ticket can carry a project hit and file hits at once.
 	write("tst-008.md", strings.ReplaceAll(`---
 id: tst-008
-kontora: true
+kaban: true
 status: todo
 path: /repo/four
 ---
@@ -108,7 +108,7 @@ worktree on a crlf line
 
 	write("tst-007.md", `---
 id: tst-007
-kontora: true
+kaban: true
 status: open
 path: /repo/seven
 ---
@@ -121,7 +121,7 @@ xNEEDLE marker
 	// Subdirectories are not descended into.
 	write(filepath.Join("sub", "tst-006.md"), `---
 id: tst-006
-kontora: true
+kaban: true
 status: todo
 path: /repo/six
 ---

@@ -13,9 +13,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/orchestrator"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/orchestrator"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 func TestSharedDispatch(t *testing.T) {
@@ -364,7 +364,7 @@ func TestDispatchPoolSelection(t *testing.T) {
 				d.epicSem.used++
 			}
 			for i, id := range []string{"worker-new", "epic-new", "worker-old", "epic-old"} {
-				task := &ticket.Ticket{ID: id, Kontora: true, Status: ticket.StatusTodo}
+				task := &ticket.Ticket{ID: id, Kaban: true, Status: ticket.StatusTodo}
 				if i%2 == 1 {
 					task.Kind, task.EpicExecution = ticket.KindEpic, "agent"
 				}
@@ -390,7 +390,7 @@ func TestDispatchRechecksQueueEligibilityAndMode(t *testing.T) {
 	d.sem = &slotPool{limit: 1, used: 1}
 	d.epicSem = &slotPool{limit: 1}
 	for _, id := range []string{"missing", "passive", "blocked", "paused", "changed"} {
-		task := &ticket.Ticket{ID: id, Kontora: true, Status: ticket.StatusTodo}
+		task := &ticket.Ticket{ID: id, Kaban: true, Status: ticket.StatusTodo}
 		switch id {
 		case "missing":
 			// A deleted ticket can remain in the heap until the next dispatch.

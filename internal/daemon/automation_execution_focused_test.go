@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/tmux"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/tmux"
 )
 
 func TestAutomationExecutionRejectsStaleResultAndLateCallbacks(t *testing.T) {
@@ -32,7 +32,7 @@ func TestAutomationExecutionRejectsStaleResultAndLateCallbacks(t *testing.T) {
 				if p.OnReady != nil {
 					p.OnReady()
 				}
-				return process.Result{Termination: process.TerminationProcessGroupGone}, os.WriteFile(p.Env["KONTORA_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"current"}`), 0600)
+				return process.Result{Termination: process.TerminationProcessGroupGone}, os.WriteFile(p.Env["KABAN_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"current"}`), 0600)
 			}
 			require.True(t, executeFrozenAutomation(d, run))
 			saved, err := d.automationStore.GetRun(run.AutomationID, run.N)
@@ -89,16 +89,16 @@ func TestAutomationLargeAttachedPromptUsesPrivateInput(t *testing.T) {
 			cfg.Automations[def.Key] = spec
 			require.NoError(t, d.automationStore.Reconcile(cfg.Automations, time.Now()))
 
-			readInput := `cmp - "${KONTORA_RESULT_FILE%/*}/prompt.txt"`
+			readInput := `cmp - "${KABAN_RESULT_FILE%/*}/prompt.txt"`
 			if binary == "pi" {
 				readInput = `for arg do last=$arg; done
-case "$last" in @*) cmp "${last#@}" "${KONTORA_RESULT_FILE%/*}/prompt.txt" ;; *) exit 9 ;; esac`
+case "$last" in @*) cmp "${last#@}" "${KABAN_RESULT_FILE%/*}/prompt.txt" ;; *) exit 9 ;; esac`
 			}
 			executable := writeScript(t, `set -e
 [ "$1" = expected-configured-argument ]
-[ -n "$KONTORA_BOT_TOKEN" ]
+[ -n "$KABAN_BOT_TOKEN" ]
 `+readInput+`
-printf '%s' '{"outcome":"complete","summary":"received full prompt"}' > "$KONTORA_RESULT_FILE"
+printf '%s' '{"outcome":"complete","summary":"received full prompt"}' > "$KABAN_RESULT_FILE"
 `)
 			d.agentLookup = func(string) (string, error) { return executable, nil }
 			run, err := d.RunAutomation(def.ID, "large-prompt", nil)
@@ -116,7 +116,7 @@ printf '%s' '{"outcome":"complete","summary":"received full prompt"}' > "$KONTOR
 					require.Less(t, len(arg), 4096)
 					require.NotContains(t, arg, "private brief")
 					require.NotContains(t, arg, "task body")
-					require.NotContains(t, arg, p.Env["KONTORA_BOT_TOKEN"])
+					require.NotContains(t, arg, p.Env["KABAN_BOT_TOKEN"])
 				}
 				return DirectRunner(ctx, p)
 			}
@@ -151,7 +151,7 @@ func TestAutomationExecutionUsesFrozenFailurePatternsOnRawCapture(t *testing.T) 
 				if err := os.WriteFile(p.LogFile, []byte(content), 0o600); err != nil {
 					return process.Result{Termination: process.TerminationNotStarted}, err
 				}
-				return result, os.WriteFile(p.Env["KONTORA_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"not authoritative"}`), 0o600)
+				return result, os.WriteFile(p.Env["KABAN_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"not authoritative"}`), 0o600)
 			}
 			require.True(t, executeFrozenAutomation(d, run))
 			saved, err := d.automationStore.GetRun(run.AutomationID, run.N)
@@ -169,7 +169,7 @@ func TestAutomationExecutionLateStopOverridesSuccessfulResult(t *testing.T) {
 	d.runner = func(_ context.Context, p RunnerParams) (process.Result, error) {
 		_, stopErr = d.StopAutomation(run.AutomationID, run.N)
 		p.OnReady()
-		err := os.WriteFile(p.Env["KONTORA_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"too late"}`), 0600)
+		err := os.WriteFile(p.Env["KABAN_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"too late"}`), 0600)
 		return process.Result{ExitCode: 0, Termination: process.TerminationProcessGroupGone}, err
 	}
 	require.True(t, executeFrozenAutomation(d, run))
@@ -224,7 +224,7 @@ func TestAutomationExecutionRevokesBotCredentialsBeforeEndHook(t *testing.T) {
 	require.Equal(t, "queued", run.Phase, run.Result)
 	tokens := make(chan string, 1)
 	d.runner = func(_ context.Context, p RunnerParams) (process.Result, error) {
-		tokens <- p.Env["KONTORA_BOT_TOKEN"]
+		tokens <- p.Env["KABAN_BOT_TOKEN"]
 		return process.Result{Termination: process.TerminationProcessGroupGone}, os.WriteFile(run.ResultPath, []byte(`{"outcome":"complete","summary":"finished"}`), 0600)
 	}
 	job := automationTakeJob(t, d)

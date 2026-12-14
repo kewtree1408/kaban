@@ -13,12 +13,12 @@ import (
 )
 
 func TestVisualBrowserJS(t *testing.T) {
-	if os.Getenv("KONTORA_TEST_VISUAL") != "1" {
+	if os.Getenv("KABAN_TEST_VISUAL") != "1" {
 		t.Skip("run make test-visual to opt in to screenshot comparisons")
 	}
-	mode := os.Getenv("KONTORA_VISUAL_MODE")
+	mode := os.Getenv("KABAN_VISUAL_MODE")
 	ci := os.Getenv("CI") != "" || os.Getenv("GITHUB_ACTIONS") != ""
-	pinnedRenderer := runtime.GOOS == "linux" && runtime.GOARCH == "amd64" && os.Getenv("KONTORA_VISUAL_RENDERER") == "1"
+	pinnedRenderer := runtime.GOOS == "linux" && runtime.GOARCH == "amd64" && os.Getenv("KABAN_VISUAL_RENDERER") == "1"
 	args, err := visualArgs(mode, ci, pinnedRenderer)
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestVisualRunnerProcess(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestVisualBrowserJS$", "-test.v")
-			cmd.Env = append(cmd.Environ(), "KONTORA_TEST_VISUAL="+tc.optIn, "KONTORA_VISUAL_MODE=check", "KONTORA_VISUAL_RENDERER=")
+			cmd.Env = append(cmd.Environ(), "KABAN_TEST_VISUAL="+tc.optIn, "KABAN_VISUAL_MODE=check", "KABAN_VISUAL_RENDERER=")
 			out, err := runVisualCommand(cmd)
 			if (err != nil) != tc.fails || !strings.Contains(string(out), tc.want) {
 				t.Fatalf("want failure=%t and %q, got %v:\n%s", tc.fails, tc.want, err, out)

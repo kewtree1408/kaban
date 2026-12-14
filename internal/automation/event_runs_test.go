@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/event"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/event"
 )
 
 func TestEventOnlyDefinition(t *testing.T) {

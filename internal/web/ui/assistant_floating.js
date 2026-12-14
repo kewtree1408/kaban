@@ -1,5 +1,5 @@
-const POSITION_KEY = 'kontora-chat-position';
-const BOT_KEY = 'kontora-chat-bot';
+const POSITION_KEY = 'kaban-chat-position';
+const BOT_KEY = 'kaban-chat-bot';
 const DEFAULT_POSITION = { right: 20, bottom: 20 };
 
 function stored(key) {
@@ -26,7 +26,7 @@ function clampedPosition({ right, bottom }, width, height) {
   };
 }
 
-export function kontoraAssistantFloating() {
+export function kabanAssistantFloating() {
   let drag = null;
   return {
     assistantActiveBot: stored(BOT_KEY) || '',

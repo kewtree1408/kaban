@@ -9,12 +9,12 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/pipeline"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/pipeline"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func (d *Daemon) isGraphTicket(t *ticket.Ticket) bool {
@@ -34,7 +34,7 @@ func (d *Daemon) workflowActionTicket(repo app.MutationRepository, id string) (*
 
 func (d *Daemon) checkWorkflowActionLocked(t *ticket.Ticket, reconcile bool) error {
 	id := t.ID
-	if !t.Kontora || !d.config().Pipelines[t.Pipeline].IsGraph() || t.IsRunning() || t.Status == ticket.StatusArchived {
+	if !t.Kaban || !d.config().Pipelines[t.Pipeline].IsGraph() || t.IsRunning() || t.Status == ticket.StatusArchived {
 		return fmt.Errorf("%w: workflow controls require an initialized, stopped graph ticket", web.ErrInvalidState)
 	}
 	if d.launchBlocksRecovery(id) {

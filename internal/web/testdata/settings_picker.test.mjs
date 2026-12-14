@@ -5,8 +5,8 @@ import vm from 'node:vm';
 import * as yaml from '../static/vendor/yaml@2.9.1/yaml.mjs';
 
 // Like index_html.test.mjs, exercise the compiled IIFE, not a parallel picker.
-const bundlePath = process.env.KONTORA_BUNDLE;
-if (!bundlePath) throw new Error('KONTORA_BUNDLE is unset; supply the compiled UI bundle');
+const bundlePath = process.env.KABAN_BUNDLE;
+if (!bundlePath) throw new Error('KABAN_BUNDLE is unset; supply the compiled UI bundle');
 const bundle = fs.readFileSync(bundlePath, 'utf8');
 const plain = value => JSON.parse(JSON.stringify(value));
 
@@ -22,7 +22,7 @@ function harness() {
   };
   vm.createContext(context);
   vm.runInContext(bundle, context);
-  const state = context.kontora();
+  const state = context.kaban();
   state.$nextTick = cb => cb ? Promise.resolve().then(cb) : Promise.resolve();
   state.$watch = (key, cb) => { watchers.set(key, cb); return () => watchers.delete(key); };
   state.currentView = 'settings';

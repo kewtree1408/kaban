@@ -37,7 +37,7 @@ func fakeAdapter(stream string) Adapter {
 }
 
 func TestPlannerInvocation(t *testing.T) {
-	t.Setenv("KONTORA_OPERATOR_TOKEN", "must-not-inherit")
+	t.Setenv("KABAN_OPERATOR_TOKEN", "must-not-inherit")
 	t.Setenv("NODE_OPTIONS", "must-not-inherit")
 	for _, kind := range []string{"claude", "pi"} {
 		t.Run(kind, func(t *testing.T) {
@@ -118,7 +118,7 @@ func TestPlannerInvocation(t *testing.T) {
 func assertPlannerIsolation(t *testing.T, in Invocation, kind, previous string) {
 	t.Helper()
 	for _, entry := range in.Env {
-		if strings.Contains(entry, "must-not-inherit") || strings.HasPrefix(entry, "NODE_OPTIONS=") || strings.HasPrefix(entry, "KONTORA_") {
+		if strings.Contains(entry, "must-not-inherit") || strings.HasPrefix(entry, "NODE_OPTIONS=") || strings.HasPrefix(entry, "KABAN_") {
 			t.Fatal("inherited process environment")
 		}
 	}
@@ -355,7 +355,7 @@ func TestPlannerModelAndEnvironment(t *testing.T) {
 		{"missing model", func(p *Profile) { p.Model = "" }},
 		{"invalid effort", func(p *Profile) { p.Effort = "unlimited" }},
 		{"conflicting Pi thinking suffix", func(p *Profile) { p.Model = "test:high"; p.Effort = "low" }},
-		{"operator token", func(p *Profile) { p.Environment["KONTORA_TOKEN"] = "operator" }},
+		{"operator token", func(p *Profile) { p.Environment["KABAN_TOKEN"] = "operator" }},
 		{"loader", func(p *Profile) { p.Environment["NODE_OPTIONS"] = "--import=unsafe" }},
 		{"Pi directory", func(p *Profile) { p.Environment["PI_CODING_AGENT_DIR"] = "/existing" }},
 		{"session", func(p *Profile) { p.Environment["PI_SESSION_ID"] = "existing" }},
@@ -492,13 +492,13 @@ func TestPlannerLimitsAndFailures(t *testing.T) {
 }
 
 func TestDirectRunner(t *testing.T) {
-	t.Setenv("KONTORA_OPERATOR_TOKEN", "secret")
+	t.Setenv("KABAN_OPERATOR_TOKEN", "secret")
 	for _, tc := range []struct {
 		name, script string
 		timeout      time.Duration
 		fail         bool
 	}{
-		{"replacement environment", `printf '%s|%s' "${KONTORA_OPERATOR_TOKEN-unset}" "$EXPLICIT"`, time.Second, false},
+		{"replacement environment", `printf '%s|%s' "${KABAN_OPERATOR_TOKEN-unset}" "$EXPLICIT"`, time.Second, false},
 		{"nonzero", "exit 9", time.Second, true},
 		{"cancel process group", `sleep 30 & wait`, 30 * time.Millisecond, true},
 		{"inherited output descriptors", `sleep 30 & exit 0`, time.Second, true},

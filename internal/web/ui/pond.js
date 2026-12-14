@@ -1,7 +1,7 @@
 // Sidebar pond gauge and the "from mynotes" recent-files list. Keys are
 // pond* / mynotes*; ui/notes.js already owns the note* prefix.
 
-export function kontoraPond() {
+export function kabanPond() {
   return {
     mynotesList: [],
     _mynotesLoaded: false,

@@ -62,7 +62,7 @@ func withBranchOwnershipMode(repo string, syncParent func(string) error, mode in
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(common, "kontora")
+	dir := filepath.Join(common, "kaban")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}

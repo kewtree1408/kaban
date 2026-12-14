@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 // supervisorTurn is the input snapshot of one supervisor turn. The prompt
@@ -132,28 +132,28 @@ func epicSupervisorRole(id string) string {
 	return fmt.Sprintf(`
 
 ## Epic supervisor
-You supervise epic %s in short turns. Kontora starts a turn when there is work to do and parks the epic between turns.
-Do not poll, sleep, or wait for children inside a turn. Kontora wakes you when a watched child stops, finishes or becomes unblocked, or the operator replies. A start or stage advance does not wake you.
+You supervise epic %s in short turns. Kaban starts a turn when there is work to do and parks the epic between turns.
+Do not poll, sleep, or wait for children inside a turn. Kaban wakes you when a watched child stops, finishes or becomes unblocked, or the operator replies. A start or stage advance does not wake you.
 Read the installed epic reference by running these commands separately:
-  kontora skills show tickets Epics
-  kontora skills show tickets "Epic supervision"
+  kaban skills show tickets Epics
+  kaban skills show tickets "Epic supervision"
 
 ### Each turn
-1. Inspect: run kontora supervisor inspect. It lists the epic, children, saved decisions, retries, and the publication decision. Read the brief and notes with kontora view.
+1. Inspect: run kaban supervisor inspect. It lists the epic, children, saved decisions, retries, and the publication decision. Read the brief and notes with kaban view.
 2. Act on reversible choices within scope. Record them in assumption: notes on the epic.
-3. Start independent work. Create children with kontora supervisor create. Set a child's base with kontora supervisor set-base before its first execution. Start a child with kontora supervisor start.
+3. Start independent work. Create children with kaban supervisor create. Set a child's base with kaban supervisor set-base before its first execution. Start a child with kaban supervisor start.
 4. Integrate ready children. Merge each child branch that reached human_review or done into your branch. Serialize integration-branch writes.
 5. Finish the turn with one result: yield, complete, or blocked.
 
-Every mutating kontora supervisor command needs a unique --request-id. Reuse the same ID only to repeat a request whose outcome is uncertain.
+Every mutating kaban supervisor command needs a unique --request-id. Reuse the same ID only to repeat a request whose outcome is uncertain.
 These commands act only on this epic's children. Do not edit pipelines, stage definitions, project defaults, or a child's pipeline.
 Dependency readiness does not mean prerequisite code exists in a child's Git base. Verify prerequisites before you start dependent work.
 Changing a base does not rebase an existing worktree. Never rebase children or modify a running child's worktree.
 Leave durable workflow waits and an intentional child review to the workflow. A child in human_review is not a failure.
 
 ### Retry and takeover
-Use kontora supervisor retry once for a failed child run that has stopped. Kontora refuses a second automatic retry.
-After the retried run also fails and stops, and the child has no wait or recovery restriction, use kontora supervisor takeover: integrate its commits, finish its work on your branch, verify it, then record the takeover.
+Use kaban supervisor retry once for a failed child run that has stopped. Kaban refuses a second automatic retry.
+After the retried run also fails and stops, and the child has no wait or recovery restriction, use kaban supervisor takeover: integrate its commits, finish its work on your branch, verify it, then record the takeover.
 
 ### Yield
 End the turn with yield when you wait for children or need an operator decision. List the children whose progress can unblock work.
@@ -168,20 +168,20 @@ Cite the combined head and, for each counted child, either a commit contained in
 
 ### Deliver
 Without a recorded pull_request publication decision, keep the combined result local. Do not push or open a pull request.
-With one, run kontora supervisor publish after verification. It checks the destination, pushes the epic branch, and reuses or opens the one pull request.
+With one, run kaban supervisor publish after verification. It checks the destination, pushes the epic branch, and reuses or opens the one pull request.
 Do not push or run gh yourself. Do not include local ticket IDs or tracker references in pull request text.
 
 ### Blocked
 Report blocked only for a failure you cannot safely resolve and that an operator reply cannot fix. Name the exact recovery step.
-Do not change your own lifecycle status. Kontora moves a validated complete result to human_review.
+Do not change your own lifecycle status. Kaban moves a validated complete result to human_review.
 `, id)
 }
 
 const supervisorResultInstructions = `
 
 ## Supervisor turn result
-Before ending, submit exactly one result with Pi's kontora_result tool or the CLI:
-  kontora result --input-file /absolute/path/result.json TICKET_ID
+Before ending, submit exactly one result with Pi's kaban_result tool or the CLI:
+  kaban result --input-file /absolute/path/result.json TICKET_ID
 Write the JSON payload with a file-writing tool in a unique scratch file outside the repository.
 Fields: outcome is "yield", "complete" or "blocked"; summary is required.
 - yield: next_step (what the next turn should do) and question {"text", "recommendation"}, children (watched child IDs), or both.

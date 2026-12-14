@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestExecutionClaimRespectsDiskCancellation(t *testing.T) {
@@ -71,7 +71,7 @@ func TestExecutionExceptionalFailuresPreserveMutations(t *testing.T) {
 				path := h.writeTicket("tst-failure.md", h.taskMD("tst-failure", "todo", pipelineName))
 				cancelFile := filepath.Join(t.TempDir(), "cancelled.md")
 				if failure == "cancel-during-hook" {
-					h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Run: "cp " + cancelFile + " \"$KONTORA_TICKET_FILE\""}}}
+					h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Run: "cp " + cancelFile + " \"$KABAN_TICKET_FILE\""}}}
 				}
 				agent := h.cfg.Agents["agent1"]
 				agent.FailurePatterns = []string{"provider rejected"}

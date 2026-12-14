@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/prompt"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/prompt"
 )
 
 func TestBuildConfigYAML(t *testing.T) {
@@ -29,15 +29,15 @@ func TestBuildConfigYAML(t *testing.T) {
 			name: "single agent no args",
 			ans: &SetupAnswers{
 				Agents:              map[string]agentArgs{"claude": {Binary: "claude"}},
-				TicketsDir:          "~/.kontora/tickets",
-				LogsDir:             "~/.kontora/logs",
-				WorktreesDir:        "~/.kontora/worktrees",
+				TicketsDir:          "~/.kaban/tickets",
+				LogsDir:             "~/.kaban/logs",
+				WorktreesDir:        "~/.kaban/worktrees",
 				MaxConcurrentAgents: 3,
 				WebEnabled:          true,
 				WebPort:             8080,
 			},
 			wantKeys: []string{
-				"tickets_dir: ~/.kontora/tickets",
+				"tickets_dir: ~/.kaban/tickets",
 				"binary: claude",
 				"on_success: human_review",
 				"on_failure: pause",
@@ -57,9 +57,9 @@ func TestBuildConfigYAML(t *testing.T) {
 				Agents: map[string]agentArgs{
 					"claude": {Binary: "claude", Args: "--dangerously-skip-permissions"},
 				},
-				TicketsDir:          "~/.kontora/tickets",
-				LogsDir:             "~/.kontora/logs",
-				WorktreesDir:        "~/.kontora/worktrees",
+				TicketsDir:          "~/.kaban/tickets",
+				LogsDir:             "~/.kaban/logs",
+				WorktreesDir:        "~/.kaban/worktrees",
 				MaxConcurrentAgents: 5,
 				WebEnabled:          false,
 				WebPort:             9090,
@@ -198,7 +198,7 @@ func TestSetupRecipePrompts(t *testing.T) {
 	}{
 		{"implement-review", "starter-implement", []string{"Example requirements", "Do not commit, push, or open a pull request."}},
 		{"implement-review", "starter-review", []string{
-			"kontora view test-1234", "git branch --show-current", "git rev-parse HEAD",
+			"kaban view test-1234", "git branch --show-current", "git rev-parse HEAD",
 			"--ignore-submodules=none --cached HEAD --`", "--ignore-submodules=dirty --`", "ls-files --others --exclude-standard",
 			"git config --get-regexp", "do not run the worktree diff", "including nested ones",
 			"or no layer could be inspected", "state that no review was performed", "Label uninspected layers as unverified.",
@@ -389,13 +389,13 @@ func TestSetupNextSteps(t *testing.T) {
 			printSetupNextSteps(&buf, tc.path)
 			out := buf.String()
 			for _, command := range []string{"doctor", "start", "new", "edit", "run", "setup"} {
-				assert.Contains(t, out, "kontora "+command+tc.configFlag)
+				assert.Contains(t, out, "kaban "+command+tc.configFlag)
 			}
 			assert.Contains(t, out, " --status open --path ~/projects/myrepo")
 			assert.Contains(t, out, "Keep that terminal open. In another terminal")
 			assert.Contains(t, out, "Replace TICKET_ID with the printed ID")
-			assert.Less(t, strings.Index(out, "kontora new"), strings.Index(out, "kontora edit"))
-			assert.Less(t, strings.Index(out, "kontora edit"), strings.Index(out, "kontora run"))
+			assert.Less(t, strings.Index(out, "kaban new"), strings.Index(out, "kaban edit"))
+			assert.Less(t, strings.Index(out, "kaban edit"), strings.Index(out, "kaban run"))
 		})
 	}
 }
@@ -412,8 +412,8 @@ func TestRunSetup_Idempotent(t *testing.T) {
 	out := buf.String()
 	assert.Contains(t, out, "already exists")
 	assert.Contains(t, out, configPath)
-	assert.Contains(t, out, "kontora setup --agent")
-	assert.Contains(t, out, "kontora config edit")
+	assert.Contains(t, out, "kaban setup --agent")
+	assert.Contains(t, out, "kaban config edit")
 
 	data, err := os.ReadFile(configPath)
 	require.NoError(t, err)
@@ -853,7 +853,7 @@ func TestSetupModel_Answers(t *testing.T) {
 	m := setupModel{
 		selectedAgents: []string{"claude"},
 		argsInputs:     map[string]textinput.Model{"claude": newSetupInput("--dangerously-skip-permissions")},
-		dirFields:      newSetupInputs("~/.kontora/tickets", "~/.kontora/logs", "~/.kontora/worktrees"),
+		dirFields:      newSetupInputs("~/.kaban/tickets", "~/.kaban/logs", "~/.kaban/worktrees"),
 		maxConcurrent:  newSetupInput("5"),
 		webEnabled:     true,
 		webPort:        newSetupInput("9090"),

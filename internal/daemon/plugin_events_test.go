@@ -17,12 +17,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/event"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
-	"github.com/worksonmyai/kontora/internal/watcher"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/watcher"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 func TestPluginEventAttributionOverlap(t *testing.T) {
@@ -39,7 +39,7 @@ func TestPluginEventAttributionOverlap(t *testing.T) {
 	}
 	out := capturePluginEvents(t, d)
 
-	const branch = "kontora/tst-other"
+	const branch = "kaban/tst-other"
 	wtPath := filepath.Join(h.wtDir, "other")
 	cmd := exec.Command("git", "worktree", "add", "-b", branch, wtPath, "main")
 	cmd.Dir = h.repoDir
@@ -313,7 +313,7 @@ func TestPluginEventsReloadRemovesSubscription(t *testing.T) {
 	require.Equal(t, []string{"status_changed"}, before[0].Events)
 
 	d.events.Publish(event.Event{Kind: event.StatusChanged, TicketID: "pending-at-reload"})
-	require.NoError(t, atomicWriteFile(blocked.path, []byte(`return require('kontora').plugin {name = 'subscriber'}`), 0o600))
+	require.NoError(t, atomicWriteFile(blocked.path, []byte(`return require('kaban').plugin {name = 'subscriber'}`), 0o600))
 	require.NoError(t, d.ReloadPlugin(t.Context(), "subscriber"))
 	waitForPluginEventSignal(t, blocked.canceled, "reload to cancel the event callback")
 	after := d.ListPlugins()
@@ -333,7 +333,7 @@ func TestPluginEventsQueueDelayAfterDequeue(t *testing.T) {
 			d.events.Publish(event.Event{Kind: event.StatusChanged, TicketID: "queued-error"})
 			if stale {
 				// Keep the subscription so the worker dequeues the event for the retired runtime.
-				require.NoError(t, atomicWriteFile(blocked.path, []byte(`return require('kontora').plugin {
+				require.NoError(t, atomicWriteFile(blocked.path, []byte(`return require('kaban').plugin {
   name = 'subscriber', on = {status_changed = function() error('replacement should not run') end},
 }`), 0o600))
 				require.NoError(t, d.ReloadPlugin(t.Context(), "subscriber"))
@@ -386,7 +386,7 @@ func startBlockedPluginEvent(t *testing.T, h *reloadHarness) blockedPluginEvent 
 	}))
 	t.Cleanup(srv.Close)
 	path := writePluginEventScript(t, fmt.Sprintf(`
-local k = require('kontora')
+local k = require('kaban')
 return k.plugin {name = 'subscriber', on = {status_changed = function(e)
   if e.ticket_id == 'hold' then k.http.request {url = %q} end
   if e.ticket_id == 'queued-error' then error('queued handler error') end
@@ -415,7 +415,7 @@ func TestPluginEventsHostWritesSkipOnlyWriter(t *testing.T) {
 	const source = "tst-source"
 	h.writeTicket(source+".md", h.taskMD(source, "open", "one-stage"))
 	const subscriber = `
-local k = require('kontora')
+local k = require('kaban')
 local rows = {}
 local function record(e)
   assert(e.id ~= '' and e.at ~= '' and type(e.via_plugin) == 'boolean')
@@ -444,7 +444,7 @@ return k.plugin {name = 'subscriber', %s on = {
     end`))
 	observer := writePluginEventScript(t, fmt.Sprintf(subscriber, `assert(e.plugin == nil)`, "", ""))
 	hookLog := filepath.Join(t.TempDir(), "events.log")
-	hook := fmt.Sprintf(`printf '%%s|%%s|%%s|%%s\n' "$KONTORA_EVENT" "$KONTORA_TICKET_ID" "$KONTORA_FROM_STATUS" "$KONTORA_TO_STATUS" >> %s`, shellQuote(hookLog))
+	hook := fmt.Sprintf(`printf '%%s|%%s|%%s|%%s\n' "$KABAN_EVENT" "$KABAN_TICKET_ID" "$KABAN_FROM_STATUS" "$KABAN_TO_STATUS" >> %s`, shellQuote(hookLog))
 	cfg := h.yaml(configOpts{extra: fmt.Sprintf(`auto_pick_up: false
 plugins:
   writer: {path: %q, with: {enabled: false}}

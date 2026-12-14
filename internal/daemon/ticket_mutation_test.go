@@ -16,10 +16,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/watcher"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/watcher"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestTicketMutationPublicNotes(t *testing.T) {
@@ -48,7 +48,7 @@ func TestTicketMutationPublicNotes(t *testing.T) {
 						errs <- d.AddNote("tst-notes", web.AddNoteRequest{Text: "second note"})
 					}
 				}()
-				lockPath, err := filepath.EvalSymlinks(filepath.Join(h.tasksDir, ".kontora", "mutation.lock"))
+				lockPath, err := filepath.EvalSymlinks(filepath.Join(h.tasksDir, ".kaban", "mutation.lock"))
 				if err != nil {
 					return err
 				}
@@ -214,7 +214,7 @@ func TestTicketMutationScope(t *testing.T) {
 		require.NoError(t, st.Ticket.SetField("summary", "committed"))
 		require.NoError(t, repo.Save(st))
 		saved = st
-		lock, err := os.OpenFile(h.tasksDir+"/.kontora/mutation.lock", os.O_RDWR, 0)
+		lock, err := os.OpenFile(h.tasksDir+"/.kaban/mutation.lock", os.O_RDWR, 0)
 		require.NoError(t, err)
 		defer lock.Close()
 		assert.ErrorIs(t, syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB), syscall.EWOULDBLOCK)
