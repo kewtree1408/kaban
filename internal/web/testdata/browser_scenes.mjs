@@ -1,4 +1,4 @@
-// Scene data and real-control helpers shared by the behavioral and visual suites.
+// Scene data and real-control helpers shared by the behavioral browser suites.
 import assert from 'node:assert/strict';
 import { liveAgent, longID, ready, source, stamp, ticket } from './browser_fixture.mjs';
 

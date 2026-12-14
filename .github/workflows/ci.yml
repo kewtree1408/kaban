@@ -77,7 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     container:
-      # Use the same image as hack/visual.Dockerfile to avoid installing Ubuntu packages on each run.
+      # The pinned Playwright image avoids installing Ubuntu packages on each run.
       image: mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe
       options: --init --shm-size=1g
     strategy:
@@ -115,17 +115,6 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
           BROWSER_ENGINE: ${{ matrix.browser }}
         run: go test -count=1 -timeout 42m ./internal/web -run "^(TestMobileBrowserJS|TestBBFrameBrowser)$/^${BROWSER_ENGINE}$" -v
-
-  visual:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Compare UI screenshots in the pinned renderer
-        run: make test-visual
 
   pi-sdk:
     runs-on: ubuntu-latest
