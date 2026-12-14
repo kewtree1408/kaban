@@ -18,15 +18,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/cli/remote"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/event"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/stats"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/watcher"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/cli/remote"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/stats"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/watcher"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestDaemon_NewTicketPublicationRefusesCollisions(t *testing.T) {
@@ -90,7 +90,7 @@ func TestDaemon_CreateTicket_HoldsBoardLockThroughObservation(t *testing.T) {
 	h := newHarness(t)
 	d := h.newDaemon(h.cfg)
 	require.NoError(t, ticket.WithBoardMutation(h.tasksDir, func() error { return nil }))
-	contender, err := os.OpenFile(filepath.Join(h.tasksDir, ".kontora", "mutation.lock"), os.O_RDWR, 0)
+	contender, err := os.OpenFile(filepath.Join(h.tasksDir, ".kaban", "mutation.lock"), os.O_RDWR, 0)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, contender.Close()) })
 
@@ -213,7 +213,7 @@ func TestDaemon_ListTickets(t *testing.T) {
 }
 
 func TestDaemon_MergeStatePayload(t *testing.T) {
-	h := mergeStateFixture(t, "done", "kontora/work")
+	h := mergeStateFixture(t, "done", "kaban/work")
 	d := h.newDaemon(h.cfg)
 	ctx, cancel := context.WithCancel(t.Context())
 	errCh := make(chan error, 1)
@@ -246,7 +246,7 @@ func TestDaemon_FinishedAt(t *testing.T) {
 
 	reviewMD := fmt.Sprintf(`---
 id: tst-fin
-kontora: true
+kaban: true
 status: human_review
 pipeline: two-stage
 path: %s
@@ -265,7 +265,7 @@ history:
 	// A ticket parked by hand: no run, so no finish time in either projection.
 	h.writeTicket("tst-nofin.md", fmt.Sprintf(`---
 id: tst-nofin
-kontora: true
+kaban: true
 status: human_review
 pipeline: two-stage
 path: %s
@@ -523,7 +523,7 @@ func TestDaemon_SetStage(t *testing.T) {
 				// Start the ticket at step2 so a move to step1 is visible.
 				h.writeTicket("tst-ss1.md", fmt.Sprintf(`---
 id: tst-ss1
-kontora: true
+kaban: true
 status: %s
 pipeline: two-stage
 stage: step2
@@ -619,7 +619,7 @@ func TestDaemon_MoveTicket(t *testing.T) {
 		})
 	}
 
-	t.Run("open to done sets kontora", func(t *testing.T) {
+	t.Run("open to done sets kaban", func(t *testing.T) {
 		h := newHarness(t)
 		d := h.newDaemon(h.cfg)
 
@@ -640,7 +640,7 @@ created: 2026-01-01T00:00:00Z
 
 		result := h.readTask("tst-mnk.md")
 		assert.Equal(t, ticket.StatusDone, result.Status)
-		assert.True(t, result.Kontora, "kontora should be set after move")
+		assert.True(t, result.Kaban, "kaban should be set after move")
 
 		cancel()
 		require.NoError(t, <-errCh)
@@ -754,7 +754,7 @@ func TestDaemon_Subscribe_ReceivesUpdates(t *testing.T) {
 
 	h.writeTicket("tst-sub.md", fmt.Sprintf(`---
 id: tst-sub
-kontora: true
+kaban: true
 status: todo
 pipeline: one-stage
 path: %s
@@ -1604,7 +1604,7 @@ func TestDaemon_UpdateTicket_DoneRejects(t *testing.T) {
 	h.writeTicket("tst-uno.md", `---
 id: tst-uno
 status: done
-kontora: true
+kaban: true
 pipeline: one-stage
 stage: step1
 path: `+h.repoDir+`
@@ -1656,7 +1656,7 @@ func TestDaemon_InitTicket(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	// Write a non-kontora ticket.
+	// Write a non-kaban ticket.
 	h.writeTicket("tst-init.md", `---
 id: tst-init
 status: open
@@ -1667,11 +1667,11 @@ created: 2026-01-01T00:00:00Z
 
 	errCh := runDaemonReady(ctx, t, d)
 
-	// Should be visible but not kontora.
+	// Should be visible but not kaban.
 	info, err := d.GetTicket("tst-init")
 	require.NoError(t, err)
 	assert.Equal(t, "open", info.Status)
-	assert.False(t, info.Kontora)
+	assert.False(t, info.Kaban)
 
 	// Init it.
 	err = d.InitTicket("tst-init", web.InitTicketRequest{
@@ -1682,7 +1682,7 @@ created: 2026-01-01T00:00:00Z
 
 	// Should now process through to done.
 	result := h.waitForStatus("tst-init.md", ticket.StatusDone, 10*time.Second)
-	assert.True(t, result.Kontora)
+	assert.True(t, result.Kaban)
 	assert.Equal(t, "one-stage", result.Pipeline)
 	assert.Equal(t, h.repoDir, result.Path)
 
@@ -1692,7 +1692,7 @@ created: 2026-01-01T00:00:00Z
 
 // A managed ticket may be initialized again while it waits in open, which is
 // how the dashboard queues one. Any later status belongs to a run.
-func TestDaemon_InitTicket_AlreadyKontora(t *testing.T) {
+func TestDaemon_InitTicket_AlreadyKaban(t *testing.T) {
 	h := newHarness(t)
 	d := h.newDaemon(h.cfg)
 
@@ -1717,7 +1717,7 @@ func TestDaemon_RemoteInit_MovesForeignTicketToTodo(t *testing.T) {
 	h := newHarness(t)
 	d := h.newDaemon(h.cfg)
 
-	// Register a foreign (non-kontora) ticket without running the scheduler, so
+	// Register a foreign (non-kaban) ticket without running the scheduler, so
 	// the assertion observes the post-init state directly rather than the daemon
 	// picking it up and racing forward.
 	path := h.writeTicket("tst-rinit.md", `---
@@ -1742,9 +1742,9 @@ created: 2026-01-01T00:00:00Z
 		Path:     h.repoDir,
 	}))
 
-	// The foreign ticket is now kontora-managed, todo, at the first stage.
+	// The foreign ticket is now kaban-managed, todo, at the first stage.
 	result := h.readTask("tst-rinit.md")
-	assert.True(t, result.Kontora)
+	assert.True(t, result.Kaban)
 	assert.Equal(t, ticket.StatusTodo, result.Status)
 	assert.Equal(t, "one-stage", result.Pipeline)
 	assert.Equal(t, "step1", result.Stage)
@@ -2015,7 +2015,7 @@ func TestDaemon_UpdateTicket_Agent(t *testing.T) {
 			h.writeTicket(ticketID+".md", fmt.Sprintf(`---
 id: %s
 status: %s
-kontora: true
+kaban: true
 pipeline: one-stage
 stage: step1
 path: %s
@@ -2172,7 +2172,7 @@ func TestDaemon_GetConfig_ReturnsProjectsSortedByName(t *testing.T) {
 	h := newHarness(t)
 	h.cfg.Projects = map[string]config.Project{
 		"widget-api": {Path: "~/projects/widget-api", Pipeline: "one-stage"},
-		"kontora":    {Path: h.repoDir, Pipeline: "two-stage", EpicChildPipeline: "one-stage", Agent: "agent2"},
+		"kaban":      {Path: h.repoDir, Pipeline: "two-stage", EpicChildPipeline: "one-stage", Agent: "agent2"},
 	}
 	h.cfg.DefaultPipeline = "two-stage"
 	d := h.newDaemon(h.cfg)
@@ -2181,7 +2181,7 @@ func TestDaemon_GetConfig_ReturnsProjectsSortedByName(t *testing.T) {
 	got := d.GetConfig().Projects
 	require.Len(t, got, 2)
 	assert.Equal(t, web.ProjectInfo{
-		Name:              "kontora",
+		Name:              "kaban",
 		Path:              h.repoDir,
 		ResolvedPath:      h.repoDir,
 		Pipeline:          "two-stage",
@@ -2898,7 +2898,7 @@ func TestDaemon_GetActivity(t *testing.T) {
 
 	path := h.writeTicket("tst-act.md", `---
 id: tst-act
-kontora: true
+kaban: true
 status: paused
 pipeline: retry-stage
 stage: step1
@@ -3039,7 +3039,7 @@ func TestDaemon_GetActivity_Live(t *testing.T) {
 		t.Helper()
 		d := h.newDaemon(h.cfg)
 		path := h.writeTicket(id+".md", "---\nid: "+id+`
-kontora: true
+kaban: true
 status: in_progress
 pipeline: retry-stage
 stage: step1
@@ -3407,7 +3407,7 @@ func statsTicketMD(id, status, pipeline, path, agent string, completedDaysAgo in
 	completed := now.AddDate(0, 0, -completedDaysAgo).Format(time.RFC3339)
 	return fmt.Sprintf(`---
 id: %s
-kontora: true
+kaban: true
 status: %s
 pipeline: %s
 path: %s
@@ -3455,7 +3455,7 @@ func TestDaemon_GetStats(t *testing.T) {
 	h := newHarness(t)
 	otherRepo := filepath.Join(t.TempDir(), "acme-web")
 	require.NoError(t, os.MkdirAll(otherRepo, 0o755))
-	h.cfg.Projects = map[string]config.Project{"kontora": {Path: h.repoDir}}
+	h.cfg.Projects = map[string]config.Project{"kaban": {Path: h.repoDir}}
 	d := h.newDaemon(h.cfg)
 
 	// Two runs of the same stage, so the second is a retry.
@@ -3473,7 +3473,7 @@ func TestDaemon_GetStats(t *testing.T) {
 	// recovering it into the queue.
 	h.writeTicket("kon-s7.md", `---
 id: kon-s7
-kontora: true
+kaban: true
 status: in_progress
 pipeline: one-stage
 path: `+h.repoDir+`
@@ -3504,7 +3504,7 @@ created: 2026-01-01T00:00:00Z
 	d.mu.Unlock()
 
 	t.Run("filters, archived tickets and live capacity", func(t *testing.T) {
-		res, err := d.GetStats(web.StatsQuery{Days: 98, Project: "kontora", Pipeline: "one-stage"})
+		res, err := d.GetStats(web.StatsQuery{Days: 98, Project: "kaban", Pipeline: "one-stage"})
 		require.NoError(t, err)
 
 		assert.Equal(t, 2, res.Totals.Shipped, "done plus archived, and not the other project's ticket")
@@ -3553,7 +3553,7 @@ created: 2026-01-01T00:00:00Z
 		for _, p := range res.Projects {
 			names[p.Name] = p.Done
 		}
-		assert.Equal(t, 2, names["kontora"])
+		assert.Equal(t, 2, names["kaban"])
 		assert.Equal(t, 1, names["acme-web"])
 	})
 
@@ -3575,7 +3575,7 @@ created: 2026-01-01T00:00:00Z
 		require.NoError(t, err)
 		assert.Equal(t, 1, same.Live.Running, "the whole payload is cached, live capacity included")
 
-		fresh, err := d.GetStats(web.StatsQuery{Days: 35, Project: "kontora"})
+		fresh, err := d.GetStats(web.StatsQuery{Days: 35, Project: "kaban"})
 		require.NoError(t, err)
 		assert.Equal(t, 2, fresh.Live.Running, "a query the cache has not seen is computed now")
 	})
@@ -3724,7 +3724,7 @@ func TestDaemon_GetStatsNoPipeline(t *testing.T) {
 	now := time.Now()
 	h.writeTicket("kon-p1.md", fmt.Sprintf(`---
 id: kon-p1
-kontora: true
+kaban: true
 status: done
 path: %s
 created: %s
@@ -3847,7 +3847,7 @@ func TestChildInfo_WallBounds(t *testing.T) {
 
 func TestDaemon_ArchiveListAndRoundTrip(t *testing.T) {
 	h := newHarness(t)
-	h.cfg.Projects = map[string]config.Project{"kontora": {Path: h.repoDir}}
+	h.cfg.Projects = map[string]config.Project{"kaban": {Path: h.repoDir}}
 	d := h.newDaemon(h.cfg)
 
 	// Three runs of one stage: the wall column must span the first start to
@@ -3868,7 +3868,7 @@ func TestDaemon_ArchiveListAndRoundTrip(t *testing.T) {
 	row := rows[0]
 	assert.Equal(t, "kon-a1", row.ID)
 	assert.Equal(t, "Test ticket kon-a1", row.Title)
-	assert.Equal(t, "kontora", row.Project)
+	assert.Equal(t, "kaban", row.Project)
 	assert.Equal(t, "one-stage", row.Pipeline)
 	assert.Equal(t, "agent1", row.Agent)
 	assert.Equal(t, "done", row.Status, "the row's status is the ticket's archived_from")
@@ -3910,12 +3910,12 @@ func TestDaemon_ArchiveListScalarAgent(t *testing.T) {
 	cases := []struct {
 		id, fields, agent string
 	}{
-		{"arc-default", "kontora: true\n", "agent1"},
+		{"arc-default", "kaban: true\n", "agent1"},
 		{"arc-stage", "pipeline: archive-test\nstage: work\n", "agent2"},
 		{"arc-override", "pipeline: archive-test\nstage: work\nagent: agent1\n", "agent1"},
-		{"arc-missing", "kontora: true\npipeline: archive-test\nstage: missing\n", ""},
-		{"arc-passive", "kontora: true\nkind: epic\n", ""},
-		{"arc-supervisor", "kontora: true\nkind: epic\nepic_execution: agent\n", "agent1"},
+		{"arc-missing", "kaban: true\npipeline: archive-test\nstage: missing\n", ""},
+		{"arc-passive", "kaban: true\nkind: epic\n", ""},
+		{"arc-supervisor", "kaban: true\nkind: epic\nepic_execution: agent\n", "agent1"},
 	}
 	for _, tc := range cases {
 		h.writeTicket(tc.id+".md", "---\nid: "+tc.id+"\nstatus: archived\n"+tc.fields+"---\n# Archive scalar\n")
@@ -3945,7 +3945,7 @@ func TestDaemon_GetConfig_NotifyChannelNamesOnly(t *testing.T) {
 	h.cfg.Notifications.Default = []string{"tg"}
 	h.cfg.Notifications.DefaultStatuses = []string{"paused", "human_review", "waiting"}
 	h.cfg.Projects = map[string]config.Project{
-		"kontora": {Path: h.repoDir, Notify: []string{}, NotifyChannels: []string{"ops"}},
+		"kaban": {Path: h.repoDir, Notify: []string{}, NotifyChannels: []string{"ops"}},
 	}
 	d := h.newDaemon(h.cfg)
 

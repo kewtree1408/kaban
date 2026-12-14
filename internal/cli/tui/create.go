@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 type formField int

@@ -11,9 +11,9 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 const cardHeight = 4 // ID+dur, title, stage·agent, blank
@@ -404,7 +404,7 @@ func (m listModel) View() string {
 	var b strings.Builder
 
 	// Header
-	header := " " + styleBrand.Render("kontora")
+	header := " " + styleBrand.Render("kaban")
 	if m.running > 0 {
 		header += styleFaint.Render(" · ") + styleRunning.Render(fmt.Sprintf("%d running", m.running))
 	}
@@ -437,9 +437,9 @@ func (m listModel) View() string {
 			} else {
 				// Creating a ticket needs the daemon, so pointing at n here
 				// would only produce an error line.
-				b.WriteString("  " + styleFaint.Render("run") + " " + styleCyan.Render("kontora start") + " " + styleFaint.Render("to start the daemon") + "\n")
+				b.WriteString("  " + styleFaint.Render("run") + " " + styleCyan.Render("kaban start") + " " + styleFaint.Render("to start the daemon") + "\n")
 			}
-			b.WriteString("  " + styleFaint.Render("run") + " " + styleCyan.Render("kontora setup --agent") + " " + styleFaint.Render("to print setup instructions for a coding agent") + "\n")
+			b.WriteString("  " + styleFaint.Render("run") + " " + styleCyan.Render("kaban setup --agent") + " " + styleFaint.Render("to print setup instructions for a coding agent") + "\n")
 			lines += 3
 		}
 		for range m.height - 5 - lines {
@@ -551,13 +551,13 @@ func renderCardLine(t web.TicketInfo, colW int, selected bool, line int) string 
 			agent = "—"
 		}
 		content = "  " + stage + " · " + agent
-	case 3: // Non-kontora marker, scheduled pickup, or blank
+	case 3: // Non-kaban marker, scheduled pickup, or blank
 		// The marker comes first: a ticket that is both would otherwise lose the
 		// one of the two that says it will not run at all. A schedule only means
 		// anything in open, which is the status the promotion takes it out of.
 		switch {
-		case !t.Kontora:
-			content = "  not a kontora ticket"
+		case !t.Kaban:
+			content = "  not a kaban ticket"
 		case t.ScheduledAt != "" && ticket.Status(t.Status) == ticket.StatusOpen:
 			content = "  starts " + cli.FormatSchedule(t.ScheduledAt)
 		}

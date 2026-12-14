@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func secondaryRefreshFixture(t *testing.T, documents map[string]string) (*Daemon, string, string) {
@@ -36,7 +36,7 @@ func secondaryRefreshFixture(t *testing.T, documents map[string]string) (*Daemon
 
 func obstructSecondaryMutationLock(t *testing.T, dir string) func() {
 	t.Helper()
-	path := filepath.Join(dir, ".kontora", "mutation.lock")
+	path := filepath.Join(dir, ".kaban", "mutation.lock")
 	saved := filepath.Join(t.TempDir(), "mutation.lock")
 	require.NoError(t, os.Rename(path, saved))
 	// A directory forces a lock-open error regardless of the test process's permissions.
@@ -71,7 +71,7 @@ func TestSecondaryReadsRetryAfterMutationLockRepair(t *testing.T) {
 				repair := obstructSecondaryMutationLock(t, dir)
 				for range 2 {
 					infos, err := readSecondaryForRecovery(d, source, failedRead)
-					require.ErrorContains(t, err, filepath.Join(".kontora", "mutation.lock"))
+					require.ErrorContains(t, err, filepath.Join(".kaban", "mutation.lock"))
 					assert.Empty(t, infos)
 					assert.False(t, d.ListTicketSources()[0].Available)
 				}
@@ -120,7 +120,7 @@ func TestSecondaryReadRecoveryPreservesSourceAdmission(t *testing.T) {
 				_, err = readSecondaryForRecovery(d, source, method)
 				require.Error(t, err)
 				repair()
-				controlPath := filepath.Join(dir, ".kontora", "board.yaml")
+				controlPath := filepath.Join(dir, ".kaban", "board.yaml")
 				data := "controlled"
 				if control == "ownership" {
 					controlPath = filepath.Join(dir, "foreign.md")
@@ -549,8 +549,8 @@ func TestSecondaryObservationRevalidatesCapabilitiesAndAdmission(t *testing.T) {
 			case "destination":
 				require.NoError(t, os.WriteFile(filepath.Join(d.config().TicketsDir, "subject.notes.json"), []byte(`{"version":1}`), 0o644))
 			case "control":
-				require.NoError(t, os.MkdirAll(filepath.Join(dir, ".kontora"), 0o755))
-				require.NoError(t, os.WriteFile(filepath.Join(dir, ".kontora", "board.yaml"), []byte("changed"), 0o644))
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, ".kaban"), 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, ".kaban", "board.yaml"), []byte("changed"), 0o644))
 			case "ownership":
 				require.NoError(t, os.WriteFile(filepath.Join(dir, "foreign.md"), []byte(secondaryDocument("foreign", "Foreign", "managed: {}\n")), 0o644))
 			}

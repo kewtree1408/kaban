@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 func TestDashboardTicketCommandAuthority(t *testing.T) {
@@ -25,7 +25,7 @@ func TestDashboardTicketCommandAuthority(t *testing.T) {
 		{"ticket detail --source team same --url http://127.0.0.1:1234", DecisionConnectionOverride, VerdictDeny},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			effect := Classify("Bash", map[string]any{"command": "kontora " + tc.command})
+			effect := Classify("Bash", map[string]any{"command": "kaban " + tc.command})
 			require.Equal(t, tc.want, effect)
 			require.Equal(t, tc.auto, Resolve(config.AutonomyAuto, effect))
 			if tc.want == DecisionUnknown {

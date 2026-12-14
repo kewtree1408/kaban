@@ -9,7 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 //go:embed starter-prompts/implement.md
@@ -147,7 +147,7 @@ func WriteSetupRecipe(name string, w io.Writer) error {
 			return err
 		}
 		b.WriteString("# Add handoff: previous to repair to pass the failed check's exit code.\n" +
-			"# Kontora also passes the invocation log reference and an output excerpt when available.\n")
+			"# Kaban also passes the invocation log reference and an output excerpt when available.\n")
 		_, err = io.WriteString(w, b.String())
 		return err
 	}

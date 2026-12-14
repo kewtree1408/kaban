@@ -142,6 +142,6 @@ const activityTape = `
   </template>
 </div>`;
 
-export function kontoraActivityMarkup() {
+export function kabanActivityMarkup() {
   return { activityTapeMarkup: activityTape };
 }

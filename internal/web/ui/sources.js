@@ -16,7 +16,7 @@ function moveRunReviewKey(ticket, savedAgent = savedMoveSettings(ticket).agent) 
   return JSON.stringify([runReviewKey({ ...ticket, stage: '', agent_override: false }), savedAgent, notify, notify_channels]);
 }
 
-export function kontoraSources() {
+export function kabanSources() {
   let indexed = null;
   let indexedLength = -1;
   const slots = new Map();
@@ -492,7 +492,7 @@ export function kontoraSources() {
         if (this.sameTicket(this.selectedTicket, ticket) && fresh.revision !== this.selectedTicket.revision) {
           throw new Error('The source ticket changed. Refresh it before moving it here.');
         }
-        if (!this.configCache && fresh.kontora && fresh.kind !== 'epic') {
+        if (!this.configCache && fresh.kaban && fresh.kind !== 'epic') {
           await this.loadConfigCache({ current });
           if (!current()) return;
         }
@@ -573,7 +573,7 @@ export function kontoraSources() {
       const preview = reviewed?.run_preview;
       const epic = reviewed?.kind === 'epic';
       const draft = this.moveRunDraft;
-      const settings = !!reviewed?.kontora && !epic;
+      const settings = !!reviewed?.kaban && !epic;
       const changes = this.moveRunChanges();
       const pipelines = this.configCache?.pipelines || [];
       const stored = reviewed ? savedMoveSettings(reviewed).pipeline : '';
@@ -688,7 +688,7 @@ export function kontoraSources() {
           if (this.isMobile) await this.openMobileTicket(full);
           else await this.selectTicket(full);
         }
-        if (run && full.kontora && !setup) {
+        if (run && full.kaban && !setup) {
           // The claim previews edited settings on the destination. Keep the
           // reviewed inputs and blockers until the fresh pre-queue check.
           const expected = settings ? { ...ticket, ...settings, run_preview: full.run_preview } : ticket;
@@ -708,7 +708,7 @@ export function kontoraSources() {
           this.showToast(ticket.id + ': Moved here');
           if (run && ((fromBoard && sameNavigation) || this.sameTicket(this.selectedTicket, full)) && this.needsInitModal(full)) {
             // A scoped board lists the claimed ticket only after its next read.
-            await this.openInitModal(full, this.lifecycleCommand(full, 'initialize', full), { chooseWorkflow: setup && full.kontora });
+            await this.openInitModal(full, this.lifecycleCommand(full, 'initialize', full), { chooseWorkflow: setup && full.kaban });
           }
         }
         return true;

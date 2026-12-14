@@ -84,11 +84,11 @@
       {
         "area": "plugins", "pipe": "green",
         "title": "Plugins",
-        "body": "Extend Kontora with Lua plugins. Slack and GitHub checks plugins come bundled."
+        "body": "Extend Kaban with Lua plugins. Slack and GitHub checks plugins come bundled."
       },
       {
         "area": "mobile", "pipe": "cyan",
-        "title": "Kontora on your phone",
+        "title": "Kaban on your phone",
         "body": "Install the board as an app. Tickets, the live terminal, and replies to agents are built for touch."
       },
       {

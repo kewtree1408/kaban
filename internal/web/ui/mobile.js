@@ -9,7 +9,7 @@ function intersectsList(el, bounds) {
     rect.right > bounds.left && rect.left < bounds.right;
 }
 
-export function kontoraMobile() {
+export function kabanMobile() {
   // Keep DOM nodes and listener handles out of Alpine's reactive state.
   let lifecycle = null;
   let sheetFocus = null;
@@ -769,7 +769,7 @@ export function kontoraMobile() {
 
     mobileReviewCommands(subject) {
       const ticket = this.lifecycleResolve(subject);
-      if (ticket?.status !== 'human_review' || ticket.kontora !== true || this.executionActive(ticket) ||
+      if (ticket?.status !== 'human_review' || ticket.kaban !== true || this.executionActive(ticket) ||
           !this.ticketCanControl(ticket) || (ticket.kind === 'epic' && !this.epicIsAgent(ticket))) return [];
       const commands = this.lifecycleActions(ticket).filter(command => command.id === 'retry');
       const done = this.lifecycleDestinations(ticket).find(command => command.id === 'move:done');
@@ -779,7 +779,7 @@ export function kontoraMobile() {
 
     mobileSelectionAllowed(ticket) {
       if (this.mobileColumnKey === 'open') return this._lifecycleCanQueueSaved(ticket);
-      return this.mobileColumnKey === 'human_review' && ticket.status === 'human_review' && ticket.kontora === true &&
+      return this.mobileColumnKey === 'human_review' && ticket.status === 'human_review' && ticket.kaban === true &&
         !this.executionActive(ticket) && this._lifecycleAllowed(ticket, { kind: 'move', status: 'done' });
     },
 
@@ -789,7 +789,7 @@ export function kontoraMobile() {
       if (!this.ticketCanControl(ticket)) return 'Ticket actions unavailable';
       if (this.lifecycleNeedsReconciliation(ticket)) return 'Refresh ticket first';
       if (ticket.scheduled_at) return 'Already scheduled';
-      if (!ticket.kontora) return 'Not initialized';
+      if (!ticket.kaban) return 'Not initialized';
       if (this.executionActive(ticket)) return 'Agent running';
       return 'Unavailable for selection';
     },

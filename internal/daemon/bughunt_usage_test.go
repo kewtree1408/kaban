@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/pricing"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/pricing"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestBugHuntClaudeSubagentsAffectCostLogsAndLiveVersion(t *testing.T) {
@@ -113,7 +113,7 @@ func TestBugHuntGracefulResumeCountsTokensOnce(t *testing.T) {
 	cancel()
 	require.NoError(t, <-errCh)
 	require.FileExists(t, resumeRecordPath(cfg, id, "step1"))
-	assert.NotContains(t, collectFirst(), "kontora.agent.tokens", "the interrupted spend is deferred to recovery")
+	assert.NotContains(t, collectFirst(), "kaban.agent.tokens", "the interrupted spend is deferred to recovery")
 
 	resumed := make(chan string, 2)
 	secondRunner := func(_ context.Context, p RunnerParams) (process.Result, error) {
@@ -131,7 +131,7 @@ func TestBugHuntGracefulResumeCountsTokensOnce(t *testing.T) {
 	require.NoError(t, <-errCh)
 	require.Len(t, resumed, 1)
 	require.Equal(t, idBefore, <-resumed)
-	tokens, ok := collectSecond()["kontora.agent.tokens"]
+	tokens, ok := collectSecond()["kaban.agent.tokens"]
 	require.True(t, ok)
 	assert.Equal(t, map[string]int64{"input": 140, "output": 27, "cache_create": 0, "cache_read": 0}, sumByAttr(t, tokens, "kind"))
 	finished, err := ticket.ParseFile(filepath.Join(h.tasksDir, id+".md"))

@@ -13,7 +13,7 @@ import (
 func TestCallPluginActionByConfiguredName(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "report.lua")
-	const script = `local k = require('kontora')
+	const script = `local k = require('kaban')
 return k.plugin {name='script', actions={{name='report', ports={'done'},
   settings={{name='label', type='string', default='report'}},
   run=function(i)
@@ -22,7 +22,7 @@ return k.plugin {name='script', actions={{name='report', ports={'done'},
   end,
 }}}`
 	require.NoError(t, os.WriteFile(path, []byte(script), 0o600))
-	cfgPath := filepath.Join(dir, "kontora.yaml")
+	cfgPath := filepath.Join(dir, "kaban.yaml")
 	cfg := fmt.Appendf(nil, "agents: {claude: {binary: 'true'}}\nplugins_dir: %q\nplugins: {ci: {path: report.lua, with: {prefix: 'test '}}}\n", dir)
 	require.NoError(t, os.WriteFile(cfgPath, cfg, 0o600))
 

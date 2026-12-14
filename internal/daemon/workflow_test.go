@@ -13,13 +13,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"gopkg.in/yaml.v3"
 )
@@ -47,7 +47,7 @@ func workflowTestGraph() *config.WorkflowGraph {
 func loadWorkflowTestConfig(t *testing.T, cfg *config.Config) *config.Config {
 	t.Helper()
 	fixture := *cfg
-	fixture.TmuxSession = "kontora-test-" + newSessionID()
+	fixture.TmuxSession = "kaban-test-" + newSessionID()
 	fixture.Web.Enabled = new(false)
 	data, err := yaml.Marshal(&fixture)
 	require.NoError(t, err)
@@ -190,7 +190,7 @@ func TestWorkflowExecution(t *testing.T) {
 				graph.SummaryPrompt = "List the changes after review."
 			}
 			if tc.hookPauses {
-				cfg.Hooks = config.Hooks{config.HookStageEnd: {{Run: `test "$KONTORA_STAGE" != review`, OnFailure: "pause"}}}
+				cfg.Hooks = config.Hooks{config.HookStageEnd: {{Run: `test "$KABAN_STAGE" != review`, OnFailure: "pause"}}}
 			}
 			cfg.Pipelines["graph"] = config.PipelineDefinition{Graph: graph}
 			cfg.Agents["agent1"] = config.Agent{Binary: "claude"}
@@ -471,7 +471,7 @@ func TestWorkflowCheck(t *testing.T) {
 			}
 			requireWorkflowRunMetrics(t, measured, map[string]int64{outcome: 1},
 				map[string]int64{"test": 1}, map[string]int64{"": 1})
-			require.Zero(t, histogramPoint(t, measured["kontora.stage.duration"]).Sum)
+			require.Zero(t, histogramPoint(t, measured["kaban.stage.duration"]).Sum)
 		})
 	}
 }
@@ -668,13 +668,13 @@ func TestWorkflowHandoffOutputBoundedUTF8(t *testing.T) {
 
 func requireWorkflowRunMetrics(t *testing.T, measured map[string]metricdata.Metrics, outcomes, stages, agents map[string]int64) {
 	t.Helper()
-	runs, ok := measured["kontora.stage.runs"]
+	runs, ok := measured["kaban.stage.runs"]
 	require.True(t, ok, "committed workflow invocations must record stage runs")
 	require.Equal(t, outcomes, sumByAttr(t, runs, "outcome"))
 	require.Equal(t, stages, sumByAttr(t, runs, "stage"))
 	require.Equal(t, agents, sumByAttr(t, runs, "agent"))
 	require.Equal(t, map[string]int64{"graph": total(outcomes)}, sumByAttr(t, runs, "pipeline"))
-	duration, ok := measured["kontora.stage.duration"]
+	duration, ok := measured["kaban.stage.duration"]
 	require.True(t, ok, "committed workflow invocations must record stage duration")
 	hist, ok := duration.Data.(metricdata.Histogram[float64])
 	require.True(t, ok)
@@ -782,7 +782,7 @@ func TestWorkflowFinalizationMetrics(t *testing.T) {
 					Edges: []config.WorkflowEdge{{From: config.WorkflowPort{Node: node.ID, Port: port}, To: "end"}},
 				}}
 				if mode != "stale exit" {
-					command := `chmod 444 "$KONTORA_TICKET_FILE"`
+					command := `chmod 444 "$KABAN_TICKET_FILE"`
 					if mode == "hook failure replay" {
 						command += "; exit 1"
 					}
@@ -814,8 +814,8 @@ func TestWorkflowFinalizationMetrics(t *testing.T) {
 				d.runTicket(ctx, "tst-metrics")
 				d.background.Wait()
 				before := collect()
-				require.NotContains(t, before, "kontora.stage.runs", "an uncommitted transition must not record a run")
-				require.NotContains(t, before, "kontora.stage.duration")
+				require.NotContains(t, before, "kaban.stage.runs", "an uncommitted transition must not record a run")
+				require.NotContains(t, before, "kaban.stage.duration")
 				if mode == "stale exit" {
 					require.Equal(t, ticket.StatusOpen, h.readTask("tst-metrics.md").Status)
 					require.Equal(t, 1, calls)
@@ -830,7 +830,7 @@ func TestWorkflowFinalizationMetrics(t *testing.T) {
 				}
 				d.handleFileChanged(path)
 				d.background.Wait()
-				require.NotContains(t, collect(), "kontora.stage.runs", "a failed replay must not record a run")
+				require.NotContains(t, collect(), "kaban.stage.runs", "a failed replay must not record a run")
 				require.NoError(t, os.Chmod(path, 0o644))
 				for range 3 {
 					d.handleFileChanged(path)
@@ -850,7 +850,7 @@ func TestWorkflowFinalizationMetrics(t *testing.T) {
 				measured := collect()
 				requireWorkflowRunMetrics(t, measured, map[string]int64{outcome: 1},
 					map[string]int64{node.ID: 1}, map[string]int64{agent: 1})
-				require.Equal(t, float64(2), histogramPoint(t, measured["kontora.stage.duration"]).Sum)
+				require.Equal(t, float64(2), histogramPoint(t, measured["kaban.stage.duration"]).Sum)
 			})
 		}
 	}

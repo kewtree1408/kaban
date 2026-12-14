@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
 )
 
 func TestAutomationWorkspacePrepareFailureCleanup(t *testing.T) {
@@ -91,7 +91,7 @@ func TestAutomationWorkspaceStageEndStopKeepsLogicalStop(t *testing.T) {
 	cfg.Hooks = config.Hooks{config.HookStageEnd: {{Run: "touch " + marker + "; sleep 5", OnFailure: config.HookOnFailureWarn}}}
 	run := freezeTestAutomation(t, d, definition, cfg, "stop")
 	d.runner = func(_ context.Context, p RunnerParams) (process.Result, error) {
-		return process.Result{Termination: process.TerminationProcessGroupGone}, os.WriteFile(p.Env["KONTORA_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"agent done"}`), 0600)
+		return process.Result{Termination: process.TerminationProcessGroupGone}, os.WriteFile(p.Env["KABAN_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"agent done"}`), 0600)
 	}
 	done := make(chan bool, 1)
 	go func() { done <- executeFrozenAutomation(d, run) }()

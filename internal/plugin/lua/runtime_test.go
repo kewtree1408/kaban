@@ -10,9 +10,9 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
 	glua "github.com/yuin/gopher-lua"
 )
 
@@ -55,7 +55,7 @@ func TestDescriptorAPIVersion(t *testing.T) {
 		{"api_version = false,", -1},
 	} {
 		t.Run(tc.field, func(t *testing.T) {
-			source := fmt.Sprintf(`return require('kontora').plugin {name = 'ci', %s}`, tc.field)
+			source := fmt.Sprintf(`return require('kaban').plugin {name = 'ci', %s}`, tc.field)
 			p, desc, err := Load(t.Context(), scriptFS("api.lua", source), "api.lua", Options{})
 			if tc.want < 0 {
 				require.ErrorIs(t, err, ErrInvalidDescriptor)
@@ -114,7 +114,7 @@ func TestLoadRestricted(t *testing.T) {
 		{"io", `io.open("ignored")`, "attempt to index a non-table"},
 		{"dofile", `dofile("ignored")`, "attempt to call a non-function"},
 		{"loadfile", `loadfile("ignored")`, "attempt to call a non-function"},
-		{"require", `require("ignored")`, `require supports only "kontora"; got "ignored"`},
+		{"require", `require("ignored")`, `require supports only "kaban"; got "ignored"`},
 		{"http", `k.http.request {}`, "k.http.request is only available during a call, not during plugin load"},
 		{"exec", `k.exec {}`, "k.exec is only available during a call"},
 		{"state get", `k.state.get("ignored")`, "k.state.get is only available during a call"},
@@ -130,7 +130,7 @@ func TestLoadRestricted(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			source := "local k = require('kontora')\n" + tc.code
+			source := "local k = require('kaban')\n" + tc.code
 			start := time.Now()
 			_, _, err := Load(t.Context(), scriptFS("restricted.lua", source), "restricted.lua", Options{})
 			require.ErrorContains(t, err, tc.want)
@@ -151,7 +151,7 @@ func TestLoadDeadlineIncludesRead(t *testing.T) {
 	path := "slow.lua"
 	inRead, resume := make(chan struct{}), make(chan struct{})
 	defer close(resume)
-	fsys := slowReadFS{FS: scriptFS(path, `return require('kontora').plugin {name = 'ci'}`), inRead: inRead, resume: resume}
+	fsys := slowReadFS{FS: scriptFS(path, `return require('kaban').plugin {name = 'ci'}`), inRead: inRead, resume: resume}
 	done := make(chan error, 1)
 	go func() {
 		p, _, err := Load(t.Context(), fsys, path, Options{})
@@ -188,7 +188,7 @@ func (s slowReadFS) ReadFile(name string) ([]byte, error) {
 
 func TestLoadLibraries(t *testing.T) {
 	source := `
-		local k = require('kontora')
+		local k = require('kaban')
 		assert(package == nil and debug == nil and io == nil)
 		assert(load == nil and loadstring == nil)
 		assert(type(string.find) == 'function' and type(table.sort) == 'function')
@@ -208,16 +208,16 @@ func TestLoadLibraries(t *testing.T) {
 
 func TestBugHuntL2PluginGetenvPolicy(t *testing.T) {
 	t.Setenv("GH_HOST", "github.example")
-	t.Setenv("KONTORA_LUA_EMPTY", "")
-	for _, key := range []string{"KONTORA_TOKEN", "KONTORA_WEB_TOKEN", "KONTORA_OPERATOR_TOKEN"} {
+	t.Setenv("KABAN_LUA_EMPTY", "")
+	for _, key := range []string{"KABAN_TOKEN", "KABAN_WEB_TOKEN", "KABAN_OPERATOR_TOKEN"} {
 		t.Setenv(key, "test-placeholder")
 	}
 	p := loadHostProbe(t, Options{}, `
 		assert(os.getenv("GH_HOST") == "github.example")
-		assert(os.getenv("KONTORA_LUA_EMPTY") == nil)
-		assert(os.getenv("KONTORA_TOKEN") == nil)
-		assert(os.getenv("KONTORA_WEB_TOKEN") == nil)
-		assert(os.getenv("KONTORA_OPERATOR_TOKEN") == nil)
+		assert(os.getenv("KABAN_LUA_EMPTY") == nil)
+		assert(os.getenv("KABAN_TOKEN") == nil)
+		assert(os.getenv("KABAN_WEB_TOKEN") == nil)
+		assert(os.getenv("KABAN_OPERATOR_TOKEN") == nil)
 	`)
 	_, err := hostProbe(t.Context(), t, p, map[string]string{})
 	require.NoError(t, err)

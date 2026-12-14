@@ -40,7 +40,7 @@ export function notifyModeFor(statuses) {
   return mode ? mode.key : 'custom';
 }
 
-export function kontoraNotify() {
+export function kabanNotify() {
   return {
     _notifySaves: Object.create(null),
     _notifyEditorEpoch: 0,

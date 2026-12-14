@@ -49,7 +49,7 @@ func TestCLISkillCoversCommandTable(t *testing.T) {
 		if cmd.Name == "automation" {
 			continue
 		}
-		section := "kontora " + cmd.Name
+		section := "kaban " + cmd.Name
 		t.Run(cmd.Name, func(t *testing.T) {
 			var out bytes.Buffer
 			require.NoError(t, Skills(&out, []string{"show", "cli", section}))
@@ -72,7 +72,7 @@ func TestAutomationSkillReference(t *testing.T) {
 	var headings bytes.Buffer
 	require.NoError(t, Skills(&headings, []string{"list", "cli"}))
 	for _, cmd := range append([]Command{{Name: ""}}, parent.Subcommands...) {
-		section := strings.TrimSpace("kontora automation " + cmd.Name)
+		section := strings.TrimSpace("kaban automation " + cmd.Name)
 		t.Run(section, func(t *testing.T) {
 			assert.Contains(t, headings.String(), section+"\n")
 			var out bytes.Buffer
@@ -87,19 +87,19 @@ func TestAutomationSkillReference(t *testing.T) {
 		})
 	}
 	checks := map[string][]string{
-		"kontora automation":           {"https://worksonmyai.github.io/kontora/automations/", "daemon API", "no offline fallback", "exact configuration keys only", "Display names and abbreviated IDs", "original full ID", "--operator-token", "KONTORA_OPERATOR_TOKEN", "independently", "--json", "pagination envelopes", "`[]`", "`null`", "exits nonzero", "`ls --json` prints the availability envelope when HTTP 200 reports unavailable storage", "HTTP errors produce diagnostics and a nonzero exit without JSON stdout"},
-		"kontora automation new":       {"disabled", "`-` reads stdin", "request ID to stderr", "do not retry automatically"},
-		"kontora automation update":    {"preserves omitted", "--enabled=false", "--model ''", "positive expected revision", "without an automatic retry"},
-		"kontora automation duplicate": {"disabled", "unchanged source inputs", "conflict"},
-		"kontora automation delete":    {"--yes", "-f", "Historical runs and logs remain", "`id`", "`deleted`"},
-		"kontora automation pause":     {"without\ncancelling accepted runs", "Manual runs remain available"},
-		"kontora automation run":       {"original identity pair", "original full automation ID, never a key", "not proof of completion"},
-		"kontora automation stop":      {"exact\npositive run number", "never switches", "does not prove termination"},
-		"kontora automation runs":      {"`0`", "`20`", "`1` through `200`", "does not promise a snapshot"},
-		"kontora automation logs":      {"--raw", "--json", "mutually exclusive", "not original terminal capture", "after deletion"},
-		"kontora automation preview":   {"four future occurrences", "daemon's\nclock", "no offline mode"},
-		"kontora automation terminal":  {"server-resolved", "does not attach", "local tmux target"},
-		"kontora automation attach":    {"read-only", "exact positive run number", "live definition", "no `--json`", "never run attachment from an agent"},
+		"kaban automation":           {"https://kewtree1408.github.io/kaban/automations/", "daemon API", "no offline fallback", "exact configuration keys only", "Display names and abbreviated IDs", "original full ID", "--operator-token", "KABAN_OPERATOR_TOKEN", "independently", "--json", "pagination envelopes", "`[]`", "`null`", "exits nonzero", "`ls --json` prints the availability envelope when HTTP 200 reports unavailable storage", "HTTP errors produce diagnostics and a nonzero exit without JSON stdout"},
+		"kaban automation new":       {"disabled", "`-` reads stdin", "request ID to stderr", "do not retry automatically"},
+		"kaban automation update":    {"preserves omitted", "--enabled=false", "--model ''", "positive expected revision", "without an automatic retry"},
+		"kaban automation duplicate": {"disabled", "unchanged source inputs", "conflict"},
+		"kaban automation delete":    {"--yes", "-f", "Historical runs and logs remain", "`id`", "`deleted`"},
+		"kaban automation pause":     {"without\ncancelling accepted runs", "Manual runs remain available"},
+		"kaban automation run":       {"original identity pair", "original full automation ID, never a key", "not proof of completion"},
+		"kaban automation stop":      {"exact\npositive run number", "never switches", "does not prove termination"},
+		"kaban automation runs":      {"`0`", "`20`", "`1` through `200`", "does not promise a snapshot"},
+		"kaban automation logs":      {"--raw", "--json", "mutually exclusive", "not original terminal capture", "after deletion"},
+		"kaban automation preview":   {"four future occurrences", "daemon's\nclock", "no offline mode"},
+		"kaban automation terminal":  {"server-resolved", "does not attach", "local tmux target"},
+		"kaban automation attach":    {"read-only", "exact positive run number", "live definition", "no `--json`", "never run attachment from an agent"},
 	}
 	for section, want := range checks {
 		t.Run(section+" semantics", func(t *testing.T) {
@@ -122,7 +122,7 @@ func TestSkills(t *testing.T) {
 	}{
 		{
 			name: "no arguments lists the topics",
-			want: []string{"cli", "tickets", "pipelines", "config", "plugins", "kontora setup --agent"},
+			want: []string{"cli", "tickets", "pipelines", "config", "plugins", "kaban setup --agent"},
 		},
 		{
 			name:    "list omits the disabled orchestrator topic",
@@ -133,19 +133,19 @@ func TestSkills(t *testing.T) {
 		{
 			name:    "list of one topic prints its headings only",
 			args:    []string{"list", "cli"},
-			want:    []string{"kontora new", "kontora skills", "Polling for ticket attention"},
-			notWant: []string{"--description-file", "https://worksonmyai.github.io/kontora/cli/"},
+			want:    []string{"kaban new", "kaban skills", "Polling for ticket attention"},
+			notWant: []string{"--description-file", "https://kewtree1408.github.io/kaban/cli/"},
 		},
 		{
 			name:    "plugin headings are discoverable",
 			args:    []string{"list", "plugins"},
 			want:    []string{"Choose a plugin", "Develop a plugin", "Validate and enable", "References and examples"},
-			notWant: []string{"kontora plugin new"},
+			notWant: []string{"kaban plugin new"},
 		},
 		{
 			name:    "plugin development section has local examples",
 			args:    []string{"show", "plugins", "Develop a plugin"},
-			want:    []string{"kontora plugin new --wait", "kontora plugin new --channel", "kontora plugin call ./example.lua probe", "--plugin-with", "--input"},
+			want:    []string{"kaban plugin new --wait", "kaban plugin new --channel", "kaban plugin call ./example.lua probe", "--plugin-with", "--input"},
 			notWant: []string{"## Validate and enable"},
 		},
 		{
@@ -165,13 +165,13 @@ func TestSkills(t *testing.T) {
 		},
 		{
 			name: "running settings reference",
-			args: []string{"show", "cli", "kontora config"},
-			want: []string{"kontora config get KEY", "one JSON scalar", "`max_concurrent_agents`", "`auto_pick_up`", "`assistant.autonomy`", "`assistant.stream`"},
+			args: []string{"show", "cli", "kaban config"},
+			want: []string{"kaban config get KEY", "one JSON scalar", "`max_concurrent_agents`", "`auto_pick_up`", "`assistant.autonomy`", "`assistant.stream`"},
 		},
 		{
 			name: "show prints the whole topic",
 			args: []string{"show", "tickets"},
-			want: []string{"# Tickets", "## Status lifecycle", "## Relations", "## Epics", "https://worksonmyai.github.io/kontora/tickets/"},
+			want: []string{"# Tickets", "## Status lifecycle", "## Relations", "## Epics", "https://kewtree1408.github.io/kaban/tickets/"},
 			notWant: []string{
 				"No command writes it", "`parent` names an epic and is read-only",
 				"Run, retry, pause, skip, init", "ls --json` omits", "must not publish or make off-machine writes",
@@ -180,16 +180,16 @@ func TestSkills(t *testing.T) {
 		{
 			name: "epic reference is available as a section",
 			args: []string{"show", "tickets", "Epics"},
-			want: []string{"## Epics", "kind: epic", "--kind epic", "--parent", "human_review", "children", "display order", "every status", "kontora view --body EPIC_ID", "not inlined",
-				"epic_execution: agent", "kontora run EPIC_ID", "--status todo", "same Git repository",
+			want: []string{"## Epics", "kind: epic", "--kind epic", "--parent", "human_review", "children", "display order", "every status", "kaban view --body EPIC_ID", "not inlined",
+				"epic_execution: agent", "kaban run EPIC_ID", "--status todo", "same Git repository",
 				"stops only its", "supervisor", "Children already running continue", "rework", "history", "session",
 				"base_branch", "max_concurrent_epic_supervisors", "four additional agent processes", "Cancelled and archived",
 				"Set `epic_child_pipeline` on the epic's project before activation", "retarget `open` or `todo` children",
 				"pending annotation", "clears the stage on uninitialized children", "Local Move and Plannotator",
 				"standalone, without a pipeline", "ephemeral preview snapshot", "in short turns", "Delivery stays local unless the operator records",
-				`kontora skills show pipelines "Default selection"`, "may name another repository for a passive epic",
-				"Remote and API creation still require a daemon-host path", "kontora skills show tickets Compatibility",
-				`kontora skills show tickets "Epic supervision"`},
+				`kaban skills show pipelines "Default selection"`, "may name another repository for a passive epic",
+				"Remote and API creation still require a daemon-host path", "kaban skills show tickets Compatibility",
+				`kaban skills show tickets "Epic supervision"`},
 			notWant: []string{
 				"## Body", "## Epic supervision", "per-operation approval", "may merge child branches", "Publication requires explicit user approval",
 				"Existing assignments are not migrated", "integration worktree",
@@ -198,39 +198,39 @@ func TestSkills(t *testing.T) {
 		{
 			name: "epic supervision reference names the authority and its limits",
 			args: []string{"show", "tickets", "Epic supervision"},
-			want: []string{"## Epic supervision", "The run prompt is the authority", "kontora skills show tickets Epics",
+			want: []string{"## Epic supervision", "The run prompt is the authority", "kaban skills show tickets Epics",
 				"base_branch", "does not rebase", "without\nper-operation approval", "`main`, `master`", "default branch",
 				"detached HEAD", "If any check fails or ownership is unclear, do not write.",
-				"published or shared history", "kontora supervisor inspect", "Never ask about delivery",
-				"Kontora refuses a second retry of that child", "Ask at\n  most one question", "`assumption:` notes", "Submit `blocked` only",
-				"`kontora supervisor publish`", "pushes the epic branch",
+				"published or shared history", "kaban supervisor inspect", "Never ask about delivery",
+				"Kaban refuses a second retry of that child", "Ask at\n  most one question", "`assumption:` notes", "Submit `blocked` only",
+				"`kaban supervisor publish`", "pushes the epic branch",
 				"Children do not publish epic work by any route", "specific approval for",
 				"Do not push or run `gh` yourself.",
 				"Use approved CI", "intermediate stages", "exact commit or tree", "verification handoff, not acceptance",
 				"Do not change a child's pipeline", "pipeline definitions, stage definitions or project defaults",
 				"without `--pipeline`", "prompt instructions, not runtime enforcement",
 				"may merge child branches", "A child may merge the epic's branch", "Retry requires explicit",
-				"`kontora supervisor retry`", "kontora supervisor takeover CHILD --commit SHA",
-				"Leave durable waits to the workflow", "Kontora marks the child `done`",
+				"`kaban supervisor retry`", "kaban supervisor takeover CHILD --commit SHA",
+				"Leave durable waits to the workflow", "Kaban marks the child `done`",
 				"the epic's stored repository path, not your integration worktree",
 			},
-			notWant: []string{"## Body", "## Epics", "Resolve detached HEAD", "request an operator decision", "must not publish or make off-machine writes", "kickoff", "kontora retry --url"},
+			notWant: []string{"## Body", "## Epics", "Resolve detached HEAD", "request an operator decision", "must not publish or make off-machine writes", "kickoff", "kaban retry --url"},
 		},
 		{
 			name: "show of a section prints that section only",
-			args: []string{"show", "cli", "kontora new"},
+			args: []string{"show", "cli", "kaban new"},
 			want: []string{
-				"## kontora new", "--description-file", "--kind epic", "--parent", "--status open",
+				"## kaban new", "--description-file", "--kind epic", "--parent", "--status open",
 				"`--pipeline` wins", "epic_child_pipeline", "project `pipeline`, global `default_pipeline`",
 				"Passive and agent epics both qualify", "ordinary-ticket parent does not qualify",
 				"independent agent resolution", "lexical matching",
-				"kontora skills show config Compatibility` before rolling out notification defaults or persistent Off",
+				"kaban skills show config Compatibility` before rolling out notification defaults or persistent Off",
 			},
-			notWant: []string{"## kontora view"},
+			notWant: []string{"## kaban view"},
 		},
 		{
 			name: "init reference preserves stored assignments and request scoped optouts",
-			args: []string{"show", "cli", "kontora init"},
+			args: []string{"show", "cli", "kaban init"},
 			want: []string{
 				"explicit request, stored nonempty", "epic_child_pipeline", "global `default_pipeline`",
 				"local `init` opens the pipeline picker", "errors if no pipelines are configured",
@@ -244,7 +244,7 @@ func TestSkills(t *testing.T) {
 			name: "stage reference uses shared handoffs without changing lifecycle restrictions",
 			args: []string{"show", "cli", "If you are a stage agent"},
 			want: []string{
-				"KONTORA_TICKET_ID", "Handoff submission", "exit 0", "non-zero",
+				"KABAN_TICKET_ID", "Handoff submission", "exit 0", "non-zero",
 				"`done`, `cancel`, `move`, `pause`, `retry`", "`skip`, `set-stage`, `schedule`",
 				"`workflow-restart`, and `release` are refused", "`archive` and deployment `release`",
 			},
@@ -254,12 +254,12 @@ func TestSkills(t *testing.T) {
 			name: "handoff reference prefers native tools with safe stdin fallback",
 			args: []string{"show", "cli", "Handoff submission"},
 			want: []string{
-				"kontora_note({text: string})", "kontora_summary({text: string})",
+				"kaban_note({text: string})", "kaban_summary({text: string})",
 				"current ticket", "checkpoint", "32,768 UTF-8 bytes", "blank text", "NUL",
 				"process arguments", "large or sensitive text", "stdin",
 				"file-writing tool", "unique scratch files outside the repository",
-				"kontora note TICKET_ID < /absolute/path/note.md",
-				"kontora summary TICKET_ID < /absolute/path/summary.txt",
+				"kaban note TICKET_ID < /absolute/path/note.md",
+				"kaban summary TICKET_ID < /absolute/path/summary.txt",
 				"payload-bearing shell commands", "echo", "printf",
 				"read the ticket before resubmitting", "Do not retry automatically",
 			},
@@ -267,60 +267,60 @@ func TestSkills(t *testing.T) {
 		},
 		{
 			name: "note reference preserves input and flag rules",
-			args: []string{"show", "cli", "kontora note"},
+			args: []string{"show", "cli", "kaban note"},
 			want: []string{
 				"[TEXT]", "Positional text remains supported", "trailing LF", "surrounding whitespace",
-				"before the ticket ID", "--author NAME", "--reply-to NOTE_ID", "$KONTORA_AGENT",
-				"kontora note --reply-to NOTE_ID TICKET_ID < /absolute/path/note.md",
+				"before the ticket ID", "--author NAME", "--reply-to NOTE_ID", "$KABAN_AGENT",
+				"kaban note --reply-to NOTE_ID TICKET_ID < /absolute/path/note.md",
 				"Handoff submission",
 			},
-			notWant: []string{"before the free-form text", "echo TEXT", "## kontora summary"},
+			notWant: []string{"before the free-form text", "echo TEXT", "## kaban summary"},
 		},
 		{
 			name: "summary reference preserves normalization and stage capture",
-			args: []string{"show", "cli", "kontora summary"},
+			args: []string{"show", "cli", "kaban summary"},
 			want: []string{
 				"[TEXT]", "Positional text remains supported", "trailing LF",
 				"spaces and internal newlines", "4,000 bytes", "[truncated]", "history",
-				"kontora summary TICKET_ID < /absolute/path/summary.txt", "Handoff submission",
+				"kaban summary TICKET_ID < /absolute/path/summary.txt", "Handoff submission",
 			},
-			notWant: []string{"echo TEXT", "## kontora dep"},
+			notWant: []string{"echo TEXT", "## kaban dep"},
 		},
 		{
 			name: "cli reference puts handoff flags before the ticket ID",
 			args: []string{"show", "cli"},
 			want: []string{
 				"For `note` and `summary`, put all flags before the ticket ID",
-				"https://worksonmyai.github.io/kontora/getting-started/", "https://worksonmyai.github.io/kontora/cli/",
+				"https://kewtree1408.github.io/kaban/getting-started/", "https://kewtree1408.github.io/kaban/cli/",
 			},
 			notWant: []string{
-				"before the free-form text", "echo TEXT |", "kontora note <id> \"message\"",
+				"before the free-form text", "echo TEXT |", "kaban note <id> \"message\"",
 			},
 		},
 		{
 			name:    "remote section links to the Remote access guide",
 			args:    []string{"show", "cli", "Remote mode"},
-			want:    []string{"## Remote mode\n", "https://worksonmyai.github.io/kontora/remote/"},
+			want:    []string{"## Remote mode\n", "https://kewtree1408.github.io/kaban/remote/"},
 			notWant: []string{"## HTTP API"},
 		},
 		{
 			name: "pipeline topic links to configuration examples",
 			args: []string{"show", "pipelines"},
-			want: []string{"# Pipelines and runs", "https://worksonmyai.github.io/kontora/configuration/#pipelines"},
+			want: []string{"# Pipelines and runs", "https://kewtree1408.github.io/kaban/configuration/#pipelines"},
 		},
 		{
 			name: "stage reference explains epic context",
 			args: []string{"show", "pipelines", "Stages"},
-			want: []string{"epic id, title", "not inlined", "kontora view --body EPIC_ID"},
+			want: []string{"epic id, title", "not inlined", "kaban view --body EPIC_ID"},
 		},
 		{
 			name: "update reference explains epic brief editing",
-			args: []string{"show", "cli", "kontora update"},
+			args: []string{"show", "cli", "kaban update"},
 			want: []string{"epic", "every status", "--body-file"},
 		},
 		{
 			name: "list reference exposes epic, Git and waiting fields",
-			args: []string{"show", "cli", "kontora ls"},
+			args: []string{"show", "cli", "kaban ls"},
 			want: []string{
 				"kind", "epic_execution", "child_order", "branch", "base_branch", "not membership", "parent",
 				"--attention", "waiting_for_input", "waiting_since", "waiting_tool", "waiting_question",
@@ -331,21 +331,21 @@ func TestSkills(t *testing.T) {
 			name: "polling recipe is available as a section",
 			args: []string{"show", "cli", "Polling for ticket attention"},
 			want: []string{
-				"## Polling for ticket attention", "kontora ls --json --attention", "read-only", "read mode without approval",
+				"## Polling for ticket attention", "kaban ls --json --attention", "read-only", "read mode without approval",
 				"daemon's primary store", "human_review", "waiting_for_input: true", "`[]`",
 				"Only Pi runs report live questions", "A parked workflow alone does not set the flag",
 				"Plain local `ls --json` reads ticket files and cannot see live questions",
-				"`--url` or `KONTORA_URL`", "`--token` or `KONTORA_TOKEN`",
+				"`--url` or `KABAN_URL`", "`--token` or `KABAN_TOKEN`",
 				"matching local daemon", "exits non-zero without a list",
-				"short-lived changes between reads", "hooks", "kontora skills show cli 'kontora automation'",
+				"short-lived changes between reads", "hooks", "kaban skills show cli 'kaban automation'",
 			},
-			notWant: []string{"## kontora search", "curlie", "jq"},
+			notWant: []string{"## kaban search", "curlie", "jq"},
 		},
 		{
 			name: "HTTP API reference covers authentication and reads",
 			args: []string{"show", "cli", "HTTP API"},
 			want: []string{
-				"first credential present:", "`Authorization: Bearer TOKEN`, the `kontora_token` cookie, then `?token=TOKEN`",
+				"first credential present:", "`Authorization: Bearer TOKEN`, the `kaban_token` cookie, then `?token=TOKEN`",
 				"`/?token=TOKEN` in the browser to set or refresh the cookie", "`GET /health` is public",
 				"GET /api/tickets`", "board columns or with an active execution", "`?all=true` for all primary tickets",
 				"GET /api/tickets/{id}`", "GET /api/tickets/{id}/logs", "GET /api/tickets/{id}/activity",
@@ -355,27 +355,27 @@ func TestSkills(t *testing.T) {
 				"GET /api/stats", "GET /api/events", "without an initial snapshot or replay", "after connecting or reconnecting",
 				"waiting_for_input", "waiting_since", "waiting_tool", "waiting_question", "Use the CLI to make changes",
 			},
-			notWant: []string{"## kontora ls"},
+			notWant: []string{"## kaban ls"},
 		},
 		{
 			name: "run reference explains explicit epic activation",
-			args: []string{"show", "cli", "kontora run"},
+			args: []string{"show", "cli", "kaban run"},
 			want: []string{
 				"epic_execution: agent", "same Git repository", "human_review", "Creation and draft edits never activate",
-				"runs standalone", "Run and Retry paths", `kontora skills show tickets "Epic supervision"`, "workflow rules",
+				"runs standalone", "Run and Retry paths", `kaban skills show tickets "Epic supervision"`, "workflow rules",
 			},
 			notWant: []string{"report the conflict", "changing, clearing or replacing child pipelines"},
 		},
 		{
 			name: "pause reference limits epic cancellation to the supervisor",
-			args: []string{"show", "cli", "kontora pause"},
+			args: []string{"show", "cli", "kaban pause"},
 			want: []string{"only the supervisor", "Running children continue"},
 		},
 		{
 			name: "retry reference explains daemon cleanup and offline limits",
-			args: []string{"show", "cli", "kontora retry"},
+			args: []string{"show", "cli", "kaban retry"},
 			want: []string{
-				"**Retry** or **Run again** in the dashboard", "`--url` or `KONTORA_URL`",
+				"**Retry** or **Run again** in the dashboard", "`--url` or `KABAN_URL`",
 				"daemon handles cleanup", "reports the blocker and refuses replacement",
 				"Offline retry only updates the ticket file. It cannot clear interrupted executions",
 				"Use a daemon-backed retry for interrupted executions and paused command conditions",
@@ -383,7 +383,7 @@ func TestSkills(t *testing.T) {
 		},
 		{
 			name: "restart reference requires confirmed termination",
-			args: []string{"show", "cli", "kontora workflow-restart"},
+			args: []string{"show", "cli", "kaban workflow-restart"},
 			want: []string{
 				"requires the daemon", "retains history and worktree",
 				"Restart uses the same daemon cleanup as Retry",
@@ -396,7 +396,7 @@ func TestSkills(t *testing.T) {
 			want: []string{
 				"max_concurrent_agents", "max_concurrent_epic_supervisors", "`4`", "negative values are rejected",
 				"Reloads live without stopping running workers", "Reloads live without stopping running supervisors",
-				"four agent processes", "oldest eligible", "Unconfirmed", "kontora skills show config Compatibility` before activating epics",
+				"four agent processes", "oldest eligible", "Unconfirmed", "kaban skills show config Compatibility` before activating epics",
 				"auto_pick_up", "explicit runs, pipeline continuations, recovery, or scheduled automations",
 			},
 			notWant: []string{"Requires restart"},
@@ -405,45 +405,45 @@ func TestSkills(t *testing.T) {
 			name: "project reference links to pipeline precedence",
 			args: []string{"show", "config", "projects"},
 			want: []string{
-				"epic_child_pipeline", "passive or agent", `kontora skills show pipelines "Default selection"`,
+				"epic_child_pipeline", "passive or agent", `kaban skills show pipelines "Default selection"`,
 				"Required for epic activation, Run, and Retry", "retarget `open` or `todo` children", "pending annotation",
 				"neither accepts\n`none`", "inheritance omits `pipeline`; standalone sends `none`", "lexical",
 				"ticket-level override for every pipeline step", "Leave it unset to keep each step's configured agent",
-				"kontora skills show config Compatibility` before adding `epic_child_pipeline`",
+				"kaban skills show config Compatibility` before adding `epic_child_pipeline`",
 			},
 			notWant: []string{"1. Explicit request", "2. Stored nonempty pipeline"},
 		},
 		{
 			name:    "ticket fields link to pipeline precedence",
 			args:    []string{"show", "tickets", "User-set fields"},
-			want:    []string{`kontora skills show pipelines "Default selection"`},
+			want:    []string{`kaban skills show pipelines "Default selection"`},
 			notWant: []string{"stored nonempty pipeline"},
 		},
 		{
 			name: "ticket waits describe status and controls",
 			args: []string{"show", "tickets", "Durable workflow waits"},
-			want: []string{"status: paused", "graph_state.wait", "waiting_for_input", "Cannot bypass the wait", "kontora skills show pipelines 'Durable waits'"},
+			want: []string{"status: paused", "graph_state.wait", "waiting_for_input", "Cannot bypass the wait", "kaban skills show pipelines 'Durable waits'"},
 		},
 		{
 			name: "config waits describe fields and template data",
 			args: []string{"show", "config", "Durable waits"},
 			want: []string{
-				"wake.max", "check_timeout", "type: wait", "{{ with .Wake }}", "kontora skills show pipelines 'Durable waits'",
+				"wake.max", "check_timeout", "type: wait", "{{ with .Wake }}", "kaban skills show pipelines 'Durable waits'",
 				"`.Receipt` is optional", "absent on timer and probe wakes",
 			},
 		},
 		{
 			name: "notification configuration points to rollout guidance",
 			args: []string{"show", "config", "notifications"},
-			want: []string{"kontora skills show config Compatibility` before rolling out notification defaults or persistent Off"},
+			want: []string{"kaban skills show config Compatibility` before rolling out notification defaults or persistent Off"},
 		},
 		{
 			name: "config reference explains config selection",
 			args: []string{"show", "config"},
 			want: []string{
 				"`default_pipeline` |",
-				"`--config` selects the file explicitly", "`$KONTORA_CONFIG`",
-				"when `XDG_CONFIG_HOME` is unset", "without merging", "https://worksonmyai.github.io/kontora/configuration/",
+				"`--config` selects the file explicitly", "`$KABAN_CONFIG`",
+				"when `XDG_CONFIG_HOME` is unset", "without merging", "https://kewtree1408.github.io/kaban/configuration/",
 			},
 		},
 		{
@@ -472,7 +472,7 @@ func TestSkills(t *testing.T) {
 				"Raw uploads and daemon startup", "durable provenance", "later initialization can fill the blank",
 				"supervisors run standalone", "Agent resolution stays independent", "or `default_agent` if unset",
 				"local `init` opens the pipeline picker",
-				"kontora skills show pipelines Compatibility", "ticket-level opt-out",
+				"kaban skills show pipelines Compatibility", "ticket-level opt-out",
 			},
 			notWant: []string{"## Stages"},
 		},
@@ -488,12 +488,12 @@ func TestSkills(t *testing.T) {
 			name: "pipeline waits describe recovery and link to status and template data",
 			args: []string{"show", "pipelines", "Durable waits"},
 			want: []string{
-				"kontora skills show tickets 'Durable workflow waits'", "kontora skills show config 'Durable waits'",
+				"kaban skills show tickets 'Durable workflow waits'", "kaban skills show config 'Durable waits'",
 				"workflow-probe.json", "workflow-control.json", "bypass the termination check",
 				"Block replacement until the daemon confirms the probe stopped",
 				"Same-status changes do not send notifications", "a wake has no dedicated notification",
-				"Restore the matching config and retry if Kontora paused the wait or continuation",
-				"kontora skills show pipelines 'Workflow graphs'", "kontora skills show pipelines Compatibility",
+				"Restore the matching config and retry if Kaban paused the wait or continuation",
+				"kaban skills show pipelines 'Workflow graphs'", "kaban skills show pipelines Compatibility",
 			},
 			notWant: []string{"exactly-once", "host-power-loss"},
 		},
@@ -504,13 +504,13 @@ func TestSkills(t *testing.T) {
 				"Upgrade all clients and daemon binaries", "before adding\n  `epic_child_pipeline`",
 				"Older strict-YAML loaders reject the key", "Older clients treat custom-active tickets as parked work",
 				"Older writers can delete the empty-list marker", "Older loaders reject `default_statuses`",
-				"Epic activation: See `kontora skills show tickets Compatibility`",
+				"Epic activation: See `kaban skills show tickets Compatibility`",
 			},
 		},
 		{
 			name: "ticket compatibility prohibits mixed versions for activated epics",
 			args: []string{"show", "tickets", "Compatibility"},
-			want: []string{"Upgrade every daemon", "can overwrite supervisor status", "Do not run mixed versions", "kontora skills show config Compatibility"},
+			want: []string{"Upgrade every daemon", "can overwrite supervisor status", "Do not run mixed versions", "kaban skills show config Compatibility"},
 		},
 		{
 			name: "migration section explains rollout and rollback",
@@ -519,7 +519,7 @@ func TestSkills(t *testing.T) {
 				"## Migrate a pipeline safely", "workflow-migration/", "under a new name",
 				"--preflight", "Preflight does not read tickets", "new --config FILE --status open --pipeline NAME",
 				"Live-board pilot", "Standalone scratch trial", "`tickets_dir`, `logs_dir`, and `worktrees_dir`",
-				"unset KONTORA_TICKETS_DIR TICKETS_DIR KONTORA_URL", "same explicit `--config FILE`",
+				"unset KABAN_TICKETS_DIR TICKETS_DIR KABAN_URL", "same explicit `--config FILE`",
 				"keep their stored", "epic_child_pipeline", "Roll back by restoring the old defaults",
 				"A cold start has no previous config to compare", "does not migrate names",
 				"worker slot",
@@ -536,7 +536,7 @@ func TestSkills(t *testing.T) {
 		},
 		{
 			name: "cli result distinguishes graph reporting from legacy failures",
-			args: []string{"show", "cli", "kontora result"},
+			args: []string{"show", "cli", "kaban result"},
 			want: []string{
 				"require invocation-bound results by default", "`completion: exit_code`",
 				"confirmed normal stop of a live run", "previously observed report prevents fallback",
@@ -551,13 +551,13 @@ func TestSkills(t *testing.T) {
 			want: []string{
 				"Upgrade the CLI and daemon together", "the prompt each supervised Pi or Claude run receives",
 				"local-delivery rules in Epic supervision", "Do not restart live epics or migrate ticket state",
-				"kontora skills show pipelines Compatibility", "Epic activation: See `kontora skills show tickets Compatibility`",
+				"kaban skills show pipelines Compatibility", "Epic activation: See `kaban skills show tickets Compatibility`",
 			},
 		},
 		{
 			name:    "pipeline reference links to supervisor rules without restricting operators",
 			args:    []string{"show", "pipelines", "Moving a ticket by hand"},
-			want:    []string{`kontora skills show tickets "Epic supervision"`, "workflow rules", "ordinary operators"},
+			want:    []string{`kaban skills show tickets "Epic supervision"`, "workflow rules", "ordinary operators"},
 			notWant: []string{"report the conflict", "changing, clearing or replacing child pipelines"},
 		},
 		{
@@ -581,30 +581,30 @@ func TestSkills(t *testing.T) {
 		},
 		{
 			name:    "a section matches on a unique substring",
-			args:    []string{"show", "cli", "ontora new"},
-			want:    []string{"## kontora new"},
-			notWant: []string{"## kontora view"},
+			args:    []string{"show", "cli", "aban new"},
+			want:    []string{"## kaban new"},
+			notWant: []string{"## kaban view"},
 		},
 		{
 			name:    "ticket and automation sections require a specific name",
 			args:    []string{"show", "cli", "new"},
-			wantErr: []string{"matches 2 sections", "kontora new", "kontora automation new"},
+			wantErr: []string{"matches 2 sections", "kaban new", "kaban automation new"},
 		},
 		{
 			name: "a section matches case-insensitively",
-			args: []string{"show", "cli", "KONTORA NEW"},
-			want: []string{"## kontora new"},
+			args: []string{"show", "cli", "KABAN NEW"},
+			want: []string{"## kaban new"},
 		},
 		{
 			name:    "the section arguments are joined",
-			args:    []string{"show", "cli", "kontora", "set-stage"},
-			want:    []string{"## kontora set-stage"},
-			notWant: []string{"## kontora skip"},
+			args:    []string{"show", "cli", "kaban", "set-stage"},
+			want:    []string{"## kaban set-stage"},
+			notWant: []string{"## kaban skip"},
 		},
 		{
 			name:    "an ambiguous section names the candidates",
-			args:    []string{"show", "cli", "kontora s"},
-			wantErr: []string{"matches", "kontora search", "kontora skip"},
+			args:    []string{"show", "cli", "kaban s"},
+			wantErr: []string{"matches", "kaban search", "kaban skip"},
 		},
 		{
 			name:    "a section that matches nothing says so",
@@ -631,7 +631,7 @@ func TestSkills(t *testing.T) {
 			args: []string{"-h"},
 			want: []string{
 				"Topics:\n", "\n  cli ", "\n  tickets ", "\n  pipelines ", "\n  config ", "\n  plugins ",
-				"\nOnline CLI reference: https://worksonmyai.github.io/kontora/cli/\n",
+				"\nOnline CLI reference: https://kewtree1408.github.io/kaban/cli/\n",
 			},
 		},
 		{

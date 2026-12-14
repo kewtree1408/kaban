@@ -1,9 +1,9 @@
-const seenKey = 'kontora.whatsNew.seenVersion';
-const optOutKey = 'kontora.whatsNew.optOut';
+const seenKey = 'kaban.whatsNew.seenVersion';
+const optOutKey = 'kaban.whatsNew.optOut';
 const counts = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const releaseDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-export function kontoraWhatsNew() {
+export function kabanWhatsNew() {
   let checking = false;
   let recheck = false;
 
@@ -80,7 +80,7 @@ export function kontoraWhatsNew() {
           ? `${update.version} is in. I read the changelog and kept the parts you'll notice.`
           : `You missed ${counts[count] || count} releases. I read the changelogs and kept the parts you'll notice.`;
       }
-      if (count === 1) return `Kontora was updated to ${update.version}. These are the changes you'll notice.`;
+      if (count === 1) return `Kaban was updated to ${update.version}. These are the changes you'll notice.`;
       const word = counts[count] || String(count);
       return `${word[0].toUpperCase() + word.slice(1)} releases shipped since you last opened the board. These are the changes you'll notice.`;
     },

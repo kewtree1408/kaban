@@ -20,7 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 func TestHandleTerminalWS_NoSession(t *testing.T) {
@@ -43,7 +43,7 @@ func TestHandleTerminalWS_SessionExists_UpgradesWebSocket(t *testing.T) {
 	isolateTmux(t)
 
 	// A non-default session name also proves the handler attaches to the
-	// session the server was given rather than probing "kontora".
+	// session the server was given rather than probing "kaban".
 	session := uniqueSession(t)
 	taskID := "test-term-ws"
 	startTmuxWindow(t, session, taskID)
@@ -114,7 +114,7 @@ func TestHandleTerminalWS_ViewerWindowIsolationAndCleanup(t *testing.T) {
 	conn, _, err := websocket.Dial(ctx, fmt.Sprintf("ws://%s/ws/terminal/%s?session=ignored&window=sibling", srv.Addr(), ticket), nil)
 	require.NoError(t, err)
 	defer func() { _ = conn.CloseNow() }()
-	clientArgs := []string{"list-clients", "-f", "#{m:kontora-view-*,#{client_session}}", "-F", "#{session_id}"}
+	clientArgs := []string{"list-clients", "-f", "#{m:kaban-view-*,#{client_session}}", "-F", "#{session_id}"}
 	var viewerID string
 	require.Eventually(t, func() bool {
 		viewerID = run(clientArgs...)
@@ -124,7 +124,7 @@ func TestHandleTerminalWS_ViewerWindowIsolationAndCleanup(t *testing.T) {
 	assert.Equal(t, "0", run("display-message", "-p", "-t", viewerID+":", "#{session_grouped}"))
 
 	require.NoError(t, conn.CloseNow())
-	requireTmuxOutput(t, "", "list-sessions", "-f", "#{m:kontora-view-*,#{session_name}}", "-F", "#{session_id}")
+	requireTmuxOutput(t, "", "list-sessions", "-f", "#{m:kaban-view-*,#{session_name}}", "-F", "#{session_id}")
 	assert.Equal(t, original, run("list-windows", "-t", target.SessionID, "-F", "#{window_id}"))
 }
 
@@ -187,7 +187,7 @@ func TestRenderedViewerUnreportedIDSkipsCleanup(t *testing.T) {
 			script := "#!/bin/sh\ncase \"$*\" in *new-session*) " + quotedTmuxPath + " \"$@\" | " + tc.filter + "; exit;; esac\nexec " + quotedTmuxPath + " \"$@\"\n"
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "tmux"), []byte(script), 0o755))
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-			_, err = createRenderedViewer(context.Background(), target.Identity, "kontora-view-", 80, 24)
+			_, err = createRenderedViewer(context.Background(), target.Identity, "kaban-view-", 80, 24)
 			require.Error(t, err)
 			assert.Equal(t, tc.wantCount, viewerTmux(t, target, "display-message", "-p", "#{server_sessions}"))
 		})
@@ -325,7 +325,7 @@ func TestHandleTerminalWS_ViewerSizing(t *testing.T) {
 					}()
 
 					requireTmuxOutput(t, tt.wantReadOnly+" "+stream.controlMode, "list-clients", "-F", "#{client_readonly} #{client_control_mode}",
-						"-f", "#{m:kontora-view-*,#{client_session}}")
+						"-f", "#{m:kaban-view-*,#{client_session}}")
 					if tt.resize {
 						require.NoError(t, conn.Write(ctx, websocket.MessageText, []byte(`{"type":"resize","cols":210,"rows":55}`)))
 					}
@@ -540,7 +540,7 @@ func (m *mockTerminalService) AskAssistantGate(_ AssistantGateAskRequest) (Assis
 // can share, so these tests never attach to or tear down real agent windows.
 func uniqueSession(t *testing.T) string {
 	t.Helper()
-	return fmt.Sprintf("kontora-webtest-%d-%s", os.Getpid(), strings.ToLower(t.Name()))
+	return fmt.Sprintf("kaban-webtest-%d-%s", os.Getpid(), strings.ToLower(t.Name()))
 }
 
 func startTerminalTestServer(t *testing.T, svc *mockTerminalService, tmuxSession string) *Server {

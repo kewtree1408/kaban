@@ -101,7 +101,7 @@ func buildAssets() (map[string]*staticAsset, error) {
 	// app.js is not a file on disk: it is the UI modules compiled to one
 	// script. Compiling it here is what makes a binary whose embedded JS does
 	// not build fail at startup instead of at the first request. serveAsset
-	// resolves the asset itself, so under KONTORA_WEB_DIR the table entry is
+	// resolves the asset itself, so under KABAN_WEB_DIR the table entry is
 	// left out rather than freezing one reading of a working copy.
 	if devWebDir() == "" {
 		ui, err := embeddedUIAssets()
@@ -109,7 +109,7 @@ func buildAssets() (map[string]*staticAsset, error) {
 			return nil, err
 		}
 		maps.Copy(assets, ui)
-		// Only here: under KONTORA_WEB_DIR any asset can change on the next
+		// Only here: under KABAN_WEB_DIR any asset can change on the next
 		// request, so no URL may promise fixed bytes.
 		versionAssetURLs(assets)
 	}
@@ -176,7 +176,7 @@ var embeddedUIAssets = sync.OnceValues(func() (map[string]*staticAsset, error) {
 })
 
 // uiAsset is the /app.js or /app.js.map response: the working copy compiled
-// fresh when KONTORA_WEB_DIR is set, and the bundle packed at startup
+// fresh when KABAN_WEB_DIR is set, and the bundle packed at startup
 // otherwise.
 func uiAsset(name string) (*staticAsset, error) {
 	if devWebDir() == "" {
@@ -196,7 +196,7 @@ func uiAsset(name string) (*staticAsset, error) {
 	return newLazyAsset(name, bundle.js), nil
 }
 
-// devAsset reads one file of the working copy under KONTORA_WEB_DIR, so an
+// devAsset reads one file of the working copy under KABAN_WEB_DIR, so an
 // edit to index.html or a `make css` run reaches a reload the same way a JS
 // edit does. It returns nil for anything it cannot read, which keeps the
 // embedded copy serving.
@@ -222,7 +222,7 @@ func newAsset(name string, body []byte) *staticAsset {
 }
 
 // newLazyAsset packs a body built inside the request path, which is how the
-// KONTORA_WEB_DIR assets are served. gzip costs more than everything else in
+// KABAN_WEB_DIR assets are served. gzip costs more than everything else in
 // that path put together, so it waits until the response is known to need it:
 // a 304 or an identity request never pays. The size check newAsset makes goes
 // with it, so a file gzip would grow is still sent compressed here.
@@ -327,7 +327,7 @@ func (s *Server) serveNamedAsset(w http.ResponseWriter, r *http.Request, name st
 	a := s.assets[name]
 	switch {
 	case name == uiBundleAsset || name == uiSourceMapAsset:
-		// Under KONTORA_WEB_DIR this compiles the working copy, which is what
+		// Under KABAN_WEB_DIR this compiles the working copy, which is what
 		// makes a browser reload pick up an edit. A build that fails must not
 		// fall back to the last good bundle; the message goes to the log
 		// rather than the body, because this response needs no auth.

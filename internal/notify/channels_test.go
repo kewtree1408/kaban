@@ -22,8 +22,8 @@ func testEvent() Event {
 		Fields: Fields{
 			Title:   "Add <notify> channels",
 			Stage:   "implement",
-			Branch:  "kontora/notify",
-			Project: "kontora",
+			Branch:  "kaban/notify",
+			Project: "kaban",
 			Summary: "wired the dispatcher",
 		},
 	}
@@ -48,7 +48,7 @@ func TestRender(t *testing.T) {
 		{
 			name:     "a status change names both statuses",
 			event:    testEvent(),
-			contains: []string{"kon-a: done (was in_progress)", "Add <notify> channels", "project: kontora | stage: implement | branch: kontora/notify", "wired the dispatcher"},
+			contains: []string{"kon-a: done (was in_progress)", "Add <notify> channels", "project: kaban | stage: implement | branch: kaban/notify", "wired the dispatcher"},
 		},
 		{
 			name:     "a first-seen from is left out",
@@ -157,14 +157,14 @@ func TestWebhookRequest(t *testing.T) {
 		ChannelName: "hook",
 		URL:         "https://example.invalid/ingest",
 		Method:      http.MethodPut,
-		Headers:     map[string]string{"X-Team": "kontora"},
+		Headers:     map[string]string{"X-Team": "kaban"},
 		Token:       "shhh",
 	}
 	req, err := w.Request(t.Context(), testEvent())
 	require.NoError(t, err)
 
 	assert.Equal(t, http.MethodPut, req.Method)
-	assert.Equal(t, "kontora", req.Header.Get("X-Team"))
+	assert.Equal(t, "kaban", req.Header.Get("X-Team"))
 	assert.Equal(t, "Bearer shhh", req.Header.Get("Authorization"))
 	assert.Empty(t, w.Headers["Authorization"], "the bearer header must not be written back into the configured map")
 
@@ -211,9 +211,9 @@ func TestWebhookHeaderCaseIsDecidedNotRaced(t *testing.T) {
 		},
 		{
 			name:    "a configured content-type overrides the default",
-			headers: map[string]string{"content-type": "application/vnd.kontora+json"},
+			headers: map[string]string{"content-type": "application/vnd.kaban+json"},
 			header:  "Content-Type",
-			want:    "application/vnd.kontora+json",
+			want:    "application/vnd.kaban+json",
 		},
 	}
 	for _, tt := range tests {

@@ -16,5 +16,5 @@ pipelines:
       on_failure: pause
 
 projects:
-  kontora:
+  kaban:
     pipeline: implement

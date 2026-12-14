@@ -13,15 +13,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/tmux"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func setupExecutionTmux(t *testing.T) {
@@ -44,7 +44,7 @@ func TestExecutionRealTmuxAPIRetryReleasesCapacity(t *testing.T) {
 	h.cfg.MaxConcurrentAgents = 1
 	marker := filepath.Join(t.TempDir(), "first-attempt")
 	agent := filepath.Join(t.TempDir(), "agent")
-	require.NoError(t, os.WriteFile(agent, []byte(fmt.Sprintf("#!/bin/sh\necho KONTORA_AGENT_OUTPUT\nif [ \"$%s\" = tst-retry ] && [ ! -f %q ]; then touch %q; exit 1; fi\nexit 0\n", config.TicketEnvVar, marker, marker)), 0o755))
+	require.NoError(t, os.WriteFile(agent, []byte(fmt.Sprintf("#!/bin/sh\necho KABAN_AGENT_OUTPUT\nif [ \"$%s\" = tst-retry ] && [ ! -f %q ]; then touch %q; exit 1; fi\nexit 0\n", config.TicketEnvVar, marker, marker)), 0o755))
 	agentCfg := h.cfg.Agents["agent1"]
 	agentCfg.Binary = agent
 	h.cfg.Agents["agent1"] = agentCfg
@@ -99,7 +99,7 @@ func TestExecutionRealTmuxAPIRetryReleasesCapacity(t *testing.T) {
 	for _, id := range []string{"tst-retry", "tst-queued"} {
 		require.Eventually(t, func() bool {
 			data, err := os.ReadFile(stageLogPath(h.cfg, id, "step1"))
-			return err == nil && strings.Contains(string(data), "KONTORA_AGENT_OUTPUT")
+			return err == nil && strings.Contains(string(data), "KABAN_AGENT_OUTPUT")
 		}, 5*time.Second, 10*time.Millisecond, "sink must capture output instead of launching tests")
 	}
 	windows, err = tmux.ListWindows(h.tmuxSession)

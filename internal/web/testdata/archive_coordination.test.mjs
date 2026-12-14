@@ -7,7 +7,7 @@ import vm from 'node:vm';
 
 // Run the bundled app without a DOM or a network. The transport deliberately
 // ignores abort, so a response or JSON decode can still finish after abort.
-const bundle = fs.readFileSync(process.env.KONTORA_BUNDLE, 'utf8');
+const bundle = fs.readFileSync(process.env.KABAN_BUNDLE, 'utf8');
 const deferred = () => {
   let resolve, reject;
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -61,7 +61,7 @@ function harness({ reactive = false, events = false } = {}) {
     vm.runInContext(fs.readFileSync(vendor, 'utf8'), ctx);
   }
   vm.runInContext(bundle, ctx);
-  const raw = ctx.kontora();
+  const raw = ctx.kaban();
   const state = reactive ? ctx.window.Alpine.reactive(raw) : raw;
   state.currentView = 'archive';
   const applied = [];

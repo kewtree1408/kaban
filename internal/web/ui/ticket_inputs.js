@@ -64,7 +64,7 @@ function inputStamp(value) {
   return isPR(value) ? JSON.stringify([safeTicketPRURL(value.url), value.head, value.branch, value.base]) : value;
 }
 
-export function kontoraTicketInputs() {
+export function kabanTicketInputs() {
   let sequence = 0;
   let editTrigger = null;
   return {

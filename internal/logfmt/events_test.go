@@ -186,7 +186,7 @@ func TestEventsGolden(t *testing.T) {
 	bash := tape.Events[2]
 	assert.Equal(t, "Bash", bash.Tool)
 	assert.Equal(t, " go test ./...", bash.Arg)
-	assert.Equal(t, "ok  \tgithub.com/worksonmyai/kontora/internal/logfmt\t0.312s", bash.Summary)
+	assert.Equal(t, "ok  \tgithub.com/kewtree1408/kaban/internal/logfmt\t0.312s", bash.Summary)
 	assert.False(t, bash.IsError)
 
 	read := tape.Events[3]
@@ -601,7 +601,7 @@ func TestEventsPiGolden(t *testing.T) {
 	bash := tape.Events[2]
 	assert.Equal(t, "bash", bash.Tool)
 	assert.Equal(t, " go test ./...", bash.Arg)
-	assert.Equal(t, "ok  \tgithub.com/worksonmyai/kontora/internal/logfmt\t0.312s", bash.Summary)
+	assert.Equal(t, "ok  \tgithub.com/kewtree1408/kaban/internal/logfmt\t0.312s", bash.Summary)
 	assert.False(t, bash.IsError)
 	assert.Nil(t, bash.Usage)
 
@@ -609,7 +609,7 @@ func TestEventsPiGolden(t *testing.T) {
 	assert.Equal(t, "read", read.Tool)
 	assert.True(t, read.IsError)
 	assert.Equal(t, "File does not exist.", read.Result)
-	assert.Equal(t, "/repo/kontora.yaml", read.Input)
+	assert.Equal(t, "/repo/kaban.yaml", read.Input)
 	assert.Equal(t, "error", read.ResultState)
 	assert.Equal(t, "Read 1 lines", read.Summary)
 	assert.Equal(t, &Usage{Input: 2, Output: 521, CacheCreate: 3568, CacheRead: 47944}, read.Usage)

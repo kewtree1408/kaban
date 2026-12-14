@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // SecondaryTicketService is optional. Each mutation must hold source routing

@@ -10,10 +10,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 func prInputPatch(sha, base string) map[string]json.RawMessage {
@@ -173,12 +173,12 @@ func TestUpdatePRInputsRefusesStaleWorkflowAfterLookup(t *testing.T) {
 	created, err := d.CreateTicket(web.CreateTicketRequest{Title: "Existing", Path: h.repoDir, Pipeline: "one-stage", Status: "open"})
 	require.NoError(t, err)
 	proceed := filepath.Join(t.TempDir(), "proceed")
-	t.Setenv("KONTORA_TEST_PR_PROCEED", proceed)
+	t.Setenv("KABAN_TEST_PR_PROCEED", proceed)
 	result := make(chan error, 1)
 	go func() {
 		result <- d.UpdateTicketContext(t.Context(), created.ID, web.UpdateTicketRequest{Pipeline: new("review-pr"), Inputs: prInputPatch(prTestSHA, "main")})
 	}()
-	capture := os.Getenv("KONTORA_TEST_PR_ARGV")
+	capture := os.Getenv("KABAN_TEST_PR_ARGV")
 	require.Eventually(t, func() bool { _, err := os.Stat(capture); return err == nil }, 3*time.Second, 10*time.Millisecond)
 	require.NoError(t, d.UpdateTicket(created.ID, web.UpdateTicketRequest{Pipeline: new("two-stage")}))
 	require.NoError(t, os.WriteFile(proceed, nil, 0o600))

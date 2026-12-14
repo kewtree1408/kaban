@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/session"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/session"
 )
 
 // SessionPath locates the JSONL a thread's agent is writing its transcript to.
@@ -18,7 +18,7 @@ import (
 // The two kinds keep their transcripts in different places. Claude writes into
 // its own config directory, under a folder keyed by the working directory, and
 // names the file after the session UUID. pi writes into the session directory
-// Kontora hands it.
+// Kaban hands it.
 func SessionPath(kind, sessionID, claudeConfigDir, piSessionDir string) string {
 	switch kind {
 	case config.AgentKindClaude:
@@ -38,7 +38,7 @@ func SessionPath(kind, sessionID, claudeConfigDir, piSessionDir string) string {
 
 // newestJSONL is the most recently modified session file in dir, or "" when
 // there is none. pi names its files itself, so the directory, not a path
-// Kontora chose, is what identifies the thread's transcript.
+// Kaban chose, is what identifies the thread's transcript.
 func newestJSONL(dir string) string {
 	if dir == "" {
 		return ""

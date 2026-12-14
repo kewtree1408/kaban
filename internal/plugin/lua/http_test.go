@@ -265,7 +265,7 @@ func (b *httpTestBody) Close() error {
 func loadHostProbe(t *testing.T, opts Options, body string) *Plugin {
 	t.Helper()
 	const path = "host.lua"
-	script := `local k = require('kontora')
+	script := `local k = require('kaban')
 	return k.plugin {name = 'host', waits = {{
 		mode = 'test', ports = {'pass'}, default_poll = '1s', min_poll = '1s',
 		probe = function(input)` + body + `

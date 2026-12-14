@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/prompt"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/prompt"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // The decisions `plannotator annotate --json` reports. Unlike `plannotator
@@ -297,8 +297,8 @@ func (d *Daemon) parkForAnnotation(id string) error {
 			return fmt.Errorf("%w: the ticket is already parked for an annotation run", web.ErrInvalidState)
 		}
 		// An uninitialized ticket must be adopted before pickup can see it.
-		if err := t.SetField("kontora", true); err != nil {
-			return fmt.Errorf("set kontora: %w", err)
+		if err := t.SetField("kaban", true); err != nil {
+			return fmt.Errorf("set kaban: %w", err)
 		}
 		if err := t.SetField("annotation_return_status", string(t.Status)); err != nil {
 			return fmt.Errorf("set annotation_return_status: %w", err)

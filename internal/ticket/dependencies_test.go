@@ -8,7 +8,7 @@ import (
 )
 
 func dep(id string, status Status, deps ...string) *Ticket {
-	return &Ticket{ID: id, Status: status, Kontora: true, Deps: deps}
+	return &Ticket{ID: id, Status: status, Kaban: true, Deps: deps}
 }
 
 func TestClassify(t *testing.T) {
@@ -231,11 +231,11 @@ func TestDependents(t *testing.T) {
 // created-order fallback in EpicChildren is deterministic.
 func child(id string, status Status, parent string, createdMin int) *Ticket {
 	at := time.Date(2026, 3, 1, 10, createdMin, 0, 0, time.UTC)
-	return &Ticket{ID: id, Status: status, Kontora: true, Parent: parent, Created: &at}
+	return &Ticket{ID: id, Status: status, Kaban: true, Parent: parent, Created: &at}
 }
 
 func epic(id string, order ...string) *Ticket {
-	return &Ticket{ID: id, Status: StatusOpen, Kontora: true, Kind: KindEpic, Children: order}
+	return &Ticket{ID: id, Status: StatusOpen, Kaban: true, Kind: KindEpic, Children: order}
 }
 
 func TestDeriveEpicStatus(t *testing.T) {

@@ -4,17 +4,17 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/testutil"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/testutil"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestBugHuntAppParentChangesRejectRunningChild(t *testing.T) {
 	repo := newMemRepo()
 	repo.add("epic-a", "---\nid: epic-a\nkind: epic\nstatus: in_progress\n---\n# Epic A\n")
 	repo.add("epic-b", "---\nid: epic-b\nkind: epic\nstatus: open\n---\n# Epic B\n")
-	repo.add("child-a", "---\nid: child-a\nparent: epic-a\nstatus: wait_for_data\nrunning_status: wait_for_data\nkontora: true\n---\n# Child A\n")
+	repo.add("child-a", "---\nid: child-a\nparent: epic-a\nstatus: wait_for_data\nrunning_status: wait_for_data\nkaban: true\n---\n# Child A\n")
 	svc := New(Static(testCfg()), repo, &spyRuntime{})
 	_, err := svc.SetParent("child-a", "epic-a")
 	require.NoError(t, err, "repeating a parent is a no-op")
@@ -50,9 +50,9 @@ func TestBugHuntAppRetargetPlansAllChildrenBeforeSaving(t *testing.T) {
 	cfg := epicTestCfg(path)
 	cfg.Pipelines["commit-no-push"] = config.PipelineDefinition{}
 	repo := newMemRepo()
-	repo.add("epic-a", fmt.Sprintf("---\nid: epic-a\nkind: epic\nepic_execution: agent\nstatus: paused\nkontora: true\npath: %q\n---\n# Epic\n", path))
+	repo.add("epic-a", fmt.Sprintf("---\nid: epic-a\nkind: epic\nepic_execution: agent\nstatus: paused\nkaban: true\npath: %q\n---\n# Epic\n", path))
 	repo.add("child-a", fmt.Sprintf("---\nid: child-a\nparent: epic-a\nstatus: open\npipeline: default\npath: %q\n---\n# Child A\n", path))
-	repo.add("child-b", fmt.Sprintf("---\nid: child-b\nparent: epic-a\nstatus: open\npipeline: default\nkontora: true\npath: %q\n---\n# Child B\n", path))
+	repo.add("child-b", fmt.Sprintf("---\nid: child-b\nparent: epic-a\nstatus: open\npipeline: default\nkaban: true\npath: %q\n---\n# Child B\n", path))
 	runtime := &spyRuntime{}
 	svc := New(Static(cfg), repo, runtime)
 	_, err := svc.Retry("epic-a")

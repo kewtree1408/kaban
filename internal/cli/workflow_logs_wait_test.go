@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestGraphRunLogPrefersInvocationAndFallsBackToLegacy(t *testing.T) {

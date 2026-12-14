@@ -10,11 +10,11 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // pickOneFn is the function used to prompt the user for a single choice.
@@ -24,10 +24,10 @@ var pickOneFn = pickOne
 // pickOneDescsFn is like pickOneFn but supports optional descriptions.
 var pickOneDescsFn = pickOneDescs
 
-// EnableOpts carries the fields `kontora init` can supply up front. A set field
+// EnableOpts carries the fields `kaban init` can supply up front. A set field
 // is written to the ticket before the pickers run, so a caller that names every
 // one of them never needs a terminal. "none" opts a field out of the project
-// default, the same as it does on `kontora new`.
+// default, the same as it does on `kaban new`.
 type EnableOpts struct {
 	Pipeline string
 	Path     string
@@ -37,7 +37,7 @@ type EnableOpts struct {
 }
 
 // Enable validates a ticket file, fills in required fields from opts and
-// interactive pickers, then sets kontora: true to opt it in for daemon
+// interactive pickers, then sets kaban: true to opt it in for daemon
 // processing.
 func Enable(cfg *config.Config, taskID string, opts EnableOpts, w io.Writer) error {
 	tasksDir := config.ExpandTilde(cfg.TicketsDir)
@@ -56,12 +56,12 @@ func Enable(cfg *config.Config, taskID string, opts EnableOpts, w io.Writer) err
 	}
 
 	// Epics bypass pipeline pickers and the already-initialized shortcut:
-	// passive epics are created kontora=true, but still need an explicit start.
+	// passive epics are created kaban=true, but still need an explicit start.
 	if t.Kind == ticket.KindEpic {
 		return enableEpic(cfg, t, opts, w)
 	}
 
-	if t.Kontora {
+	if t.Kaban {
 		fmt.Fprintf(w, "%s %s\n", styleFaint.Render(resolved), "is already initialized")
 		return nil
 	}

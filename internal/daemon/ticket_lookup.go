@@ -7,10 +7,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 var _ web.TicketLookupService = (*Daemon)(nil)
@@ -46,7 +46,7 @@ func lookupTicketRow(source string, info web.TicketInfo) web.TicketLookupRow {
 	}
 	return web.TicketLookupRow{
 		Source: source, ID: info.ID, Title: info.Title, Status: info.Status,
-		Kind: info.Kind, EpicExecution: info.EpicExecution, Kontora: info.Kontora,
+		Kind: info.Kind, EpicExecution: info.EpicExecution, Kaban: info.Kaban,
 		Stage: info.Stage, Pipeline: info.Pipeline, Agent: info.Agent, Path: info.Path,
 		Project: info.Project, Parent: parent, ExecutionActive: info.ExecutionActive,
 	}
@@ -266,7 +266,7 @@ func (d *Daemon) lookupTicketCounts(ctx context.Context) (*web.TicketLookupCount
 		if t.Status == ticket.StatusArchived || (!cfg.IsBoardStatus(status) && !active) {
 			continue
 		}
-		if t.Kontora {
+		if t.Kaban {
 			out.Statuses[status]++
 			if active {
 				if info := d.primaryBoardInfo(cfg, ts); info.Agent != "" {

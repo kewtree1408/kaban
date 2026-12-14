@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 // writeTicketAged writes a ticket file and backdates its mtime by ageDays. A
@@ -27,7 +27,7 @@ func writeTicketAged(t *testing.T, dir, id, status, repoPath, title string, ageD
 	if title == "" {
 		title = id
 	}
-	content := fmt.Sprintf("---\nid: %s\nkontora: true\nstatus: %s\n%s---\n# %s\n", id, status, pathField, title)
+	content := fmt.Sprintf("---\nid: %s\nkaban: true\nstatus: %s\n%s---\n# %s\n", id, status, pathField, title)
 	writeTicket(t, dir, id+".md", content)
 	mt := time.Now().AddDate(0, 0, -ageDays)
 	require.NoError(t, os.Chtimes(filepath.Join(dir, id+".md"), mt, mt))

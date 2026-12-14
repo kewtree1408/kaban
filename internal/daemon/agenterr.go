@@ -18,7 +18,7 @@ var claudeAssistantMarker = []byte(`"assistant"`)
 // model="<synthetic>") when it gives up on a turn: usage/quota limits, API
 // errors (429/500/529), auth failures ("Not logged in", "Invalid API key"),
 // "Prompt is too long", and connection drops. In interactive mode this still
-// fires the Stop hook, so kontora sees a clean exit and would otherwise treat
+// fires the Stop hook, so kaban sees a clean exit and would otherwise treat
 // the failed run as success.
 //
 // The last assistant message of this invocation decides, not a stale error

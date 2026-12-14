@@ -3,9 +3,9 @@ package app
 import (
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestReview17DeclaredReleaseCountsFirstInvocationOfNewVisit(t *testing.T) {

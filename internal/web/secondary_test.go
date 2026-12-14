@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 type secondaryMockService struct {
@@ -284,7 +284,7 @@ func TestSecondaryStrictJSON(t *testing.T) {
 		{"PUT", "/children", `{"children":["local"]}`},
 	}
 	for _, route := range routes {
-		for _, field := range []string{"status", "scheduled_at", "kontora", "stage", "attempt", "history", "managed", "invocation_id", "claimed_by", "kind", "archived_at", "annotation_return_status"} {
+		for _, field := range []string{"status", "scheduled_at", "kaban", "stage", "attempt", "history", "managed", "invocation_id", "claimed_by", "kind", "archived_at", "annotation_return_status"} {
 			if route.suffix == "/move" && field == "status" {
 				continue
 			}

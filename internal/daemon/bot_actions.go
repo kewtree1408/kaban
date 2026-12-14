@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/assistant"
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/bot"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/assistant"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/bot"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 type botOperationContextKey struct{}
@@ -107,9 +107,9 @@ func (d *Daemon) botExecutionEnv(cfg *config.Config, capability botCapability) (
 	d.botCapabilities.Store(key, capability)
 	context.AfterFunc(capability.ctx, func() { d.botCapabilities.Delete(key) })
 	env := map[string]string{
-		"KONTORA_BOT_URL": url, "KONTORA_BOT_TOKEN": token,
-		"KONTORA_URL": "", "KONTORA_TOKEN": "", "KONTORA_OPERATOR_TOKEN": "", "KONTORA_WEB_TOKEN": "",
-		"KONTORA_CONFIG": "", "KONTORA_TICKETS_DIR": "", "TICKETS_DIR": "",
+		"KABAN_BOT_URL": url, "KABAN_BOT_TOKEN": token,
+		"KABAN_URL": "", "KABAN_TOKEN": "", "KABAN_OPERATOR_TOKEN": "", "KABAN_WEB_TOKEN": "",
+		"KABAN_CONFIG": "", "KABAN_TICKETS_DIR": "", "TICKETS_DIR": "",
 	}
 	strip := func(key, value string) {
 		if d.matchesWebToken(cfg, value) {
@@ -130,7 +130,7 @@ func (d *Daemon) botExecutionEnv(cfg *config.Config, capability botCapability) (
 		}
 	}
 	// The connection values are daemon-owned even if an agent defines those keys.
-	env["KONTORA_BOT_URL"], env["KONTORA_BOT_TOKEN"] = url, token
+	env["KABAN_BOT_URL"], env["KABAN_BOT_TOKEN"] = url, token
 	return env, nil
 }
 
@@ -201,7 +201,7 @@ func (d *Daemon) checkBotCapabilityLocked(capability botCapability, boardWrite b
 func (d *Daemon) BotToolHelp() string { return botToolHelp() }
 
 func botToolHelp() string {
-	return "Use kontora_action with an operation name, a unique request_id per operation, and its JSON arguments as a string. Reuse the same request ID only to check a retry.\n" +
+	return "Use kaban_action with an operation name, a unique request_id per operation, and its JSON arguments as a string. Reuse the same request ID only to check a retry.\n" +
 		"memory.read {} reads learned notes. memory.write {expected, text} replaces learned notes and requires a chat.\n" +
 		"question.submit {text} records one question from an automation.\n" + botBoardToolHelp()
 }

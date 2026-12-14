@@ -9,11 +9,11 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/kewtree1408/kaban/internal/plugin/fixture"
+	"github.com/kewtree1408/kaban/internal/plugin/lua"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/plugin/fixture"
-	"github.com/worksonmyai/kontora/internal/plugin/lua"
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
 )
 
 func TestFixtureLoad(t *testing.T) {
@@ -243,7 +243,7 @@ func TestFixtureSurvivesRuntimeReset(t *testing.T) {
 		return result, err
 	}
 	p, desc := loadScript(t, opts, `
-		local k = require('kontora')
+		local k = require('kaban')
 		assert(os.getenv('OPENAI_API_KEY') == 'synthetic')
 		assert(os.getenv('LIVE_FIXTURE_CHECK') == nil and os.getenv('FIXTURE_EMPTY') == nil)
 		local calls = 0
@@ -305,7 +305,7 @@ func loadFixture(t *testing.T, data string) *fixture.Fixture {
 
 func loadPlugin(t *testing.T, opts lua.Options, callback string) *lua.Plugin {
 	t.Helper()
-	p, _ := loadScript(t, opts, "local k = require('kontora'); return k.plugin{name='offline', doctor=function()\n"+callback+"\nend}")
+	p, _ := loadScript(t, opts, "local k = require('kaban'); return k.plugin{name='offline', doctor=function()\n"+callback+"\nend}")
 	return p
 }
 

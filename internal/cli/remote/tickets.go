@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func (c *Client) TicketSources() ([]web.TicketSourceInfo, error) {

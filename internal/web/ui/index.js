@@ -6,47 +6,47 @@
 // into one object, so `this` inside any of them is the whole component and a
 // method may call across module lines freely. No two mixins may define the
 // same key; merge() throws if they do.
-import { kontoraActivity } from './activity.js';
-import { kontoraActivityMarkup } from './activity_markup.js';
-import { kontoraAgentPicker } from './agent_picker.js';
-import { kontoraApp } from './app.js';
-import { kontoraAutomations } from './automations.js';
-import { kontoraArchive, archiveDerive } from './archive.js';
-import { kontoraAssistant, assistantStream } from './assistant.js';
-import { kontoraAssistantFloating } from './assistant_floating.js';
-import { kontoraAssistantMarkup } from './assistant_markup.js';
-import { kontoraBoard } from './board.js';
-import { kontoraBots } from './bots.js';
-import { kontoraBoardFilters } from './board_filters.js';
-import { kontoraBoardQuery } from './board_query.js';
-import { kontoraCreate } from './create.js';
-import { kontoraCompanion } from './companion.js';
-import { kontoraDetail } from './detail.js';
-import { kontoraDetailView } from './detail_view.js';
-import { kontoraDialogs } from './dialogs.js';
-import { kontoraDetailMarkup } from './detail_markup.js';
-import { kontoraLifecycle } from './lifecycle.js';
-import { kontoraEpics } from './epics.js';
-import { kontoraFilter } from './filter.js';
-import { kontoraIntention } from './intention.js';
-import { kontoraMarkdown } from './markdown.js';
-import { kontoraMobile } from './mobile.js';
-import { kontoraNotes } from './notes.js';
-import { kontoraNotify } from './notify.js';
-import { kontoraPalette } from './palette.js';
-import { kontoraPond } from './pond.js';
-import { kontoraRelations } from './relations.js';
-import { kontoraRunConfirm } from './run_confirm.js';
-import { kontoraSettings } from './settings.js';
-import { kontoraSupervisor } from './supervisor.js';
-import { statsDerive, kontoraStats } from './stats.js';
-import { kontoraTerminal, termState } from './terminal.js';
-import { kontoraTickets } from './tickets.js';
-import { kontoraTicketInputs } from './ticket_inputs.js';
-import { kontoraToday } from './today.js';
-import { kontoraTicketLookup } from './ticket_lookup.js';
-import { kontoraSources } from './sources.js';
-import { kontoraWhatsNew } from './whats_new.js';
+import { kabanActivity } from './activity.js';
+import { kabanActivityMarkup } from './activity_markup.js';
+import { kabanAgentPicker } from './agent_picker.js';
+import { kabanApp } from './app.js';
+import { kabanAutomations } from './automations.js';
+import { kabanArchive, archiveDerive } from './archive.js';
+import { kabanAssistant, assistantStream } from './assistant.js';
+import { kabanAssistantFloating } from './assistant_floating.js';
+import { kabanAssistantMarkup } from './assistant_markup.js';
+import { kabanBoard } from './board.js';
+import { kabanBots } from './bots.js';
+import { kabanBoardFilters } from './board_filters.js';
+import { kabanBoardQuery } from './board_query.js';
+import { kabanCreate } from './create.js';
+import { kabanCompanion } from './companion.js';
+import { kabanDetail } from './detail.js';
+import { kabanDetailView } from './detail_view.js';
+import { kabanDialogs } from './dialogs.js';
+import { kabanDetailMarkup } from './detail_markup.js';
+import { kabanLifecycle } from './lifecycle.js';
+import { kabanEpics } from './epics.js';
+import { kabanFilter } from './filter.js';
+import { kabanIntention } from './intention.js';
+import { kabanMarkdown } from './markdown.js';
+import { kabanMobile } from './mobile.js';
+import { kabanNotes } from './notes.js';
+import { kabanNotify } from './notify.js';
+import { kabanPalette } from './palette.js';
+import { kabanPond } from './pond.js';
+import { kabanRelations } from './relations.js';
+import { kabanRunConfirm } from './run_confirm.js';
+import { kabanSettings } from './settings.js';
+import { kabanSupervisor } from './supervisor.js';
+import { statsDerive, kabanStats } from './stats.js';
+import { kabanTerminal, termState } from './terminal.js';
+import { kabanTickets } from './tickets.js';
+import { kabanTicketInputs } from './ticket_inputs.js';
+import { kabanToday } from './today.js';
+import { kabanTicketLookup } from './ticket_lookup.js';
+import { kabanSources } from './sources.js';
+import { kabanWhatsNew } from './whats_new.js';
 
 // Object.assign would read each source's getters as it copied them, and
 // `columns` and `createPreviewYaml` would then run against a half-built
@@ -61,63 +61,63 @@ function merge(...mixins) {
   const component = {};
   for (const mixin of mixins) {
     for (const key of Reflect.ownKeys(mixin)) {
-      if (Object.hasOwn(component, key)) throw new Error(`kontora(): two mixins define ${String(key)}`);
+      if (Object.hasOwn(component, key)) throw new Error(`kaban(): two mixins define ${String(key)}`);
     }
     Object.defineProperties(component, Object.getOwnPropertyDescriptors(mixin));
   }
   return component;
 }
 
-function kontora() {
+function kaban() {
   return merge(
-    kontoraApp(),
-    kontoraAutomations(),
-    kontoraBots(),
-    kontoraTickets(),
-    kontoraTicketLookup(),
-    kontoraSources(),
-    kontoraCreate(),
-    kontoraAgentPicker(),
-    kontoraDetail(),
-    kontoraDetailView(),
-    kontoraDialogs(),
-    kontoraDetailMarkup(),
-    kontoraTicketInputs(),
-    kontoraLifecycle(),
-    kontoraBoard(),
-    kontoraBoardFilters(),
-    kontoraBoardQuery(),
-    kontoraFilter(),
-    kontoraIntention(),
-    kontoraTerminal(),
-    kontoraPalette(),
-    kontoraPond(),
-    kontoraMarkdown(),
-    kontoraNotes(),
-    kontoraNotify(),
-    kontoraRelations(),
-    kontoraRunConfirm(),
-    kontoraActivity(),
-    kontoraActivityMarkup(),
-    kontoraMobile(),
-    kontoraSettings(),
-    kontoraStats(),
-    kontoraToday(),
-    kontoraArchive(),
-    kontoraEpics(),
-    kontoraSupervisor(),
-    kontoraAssistant(),
-    kontoraAssistantFloating(),
-    kontoraAssistantMarkup(),
-    kontoraCompanion(),
-    kontoraWhatsNew(),
+    kabanApp(),
+    kabanAutomations(),
+    kabanBots(),
+    kabanTickets(),
+    kabanTicketLookup(),
+    kabanSources(),
+    kabanCreate(),
+    kabanAgentPicker(),
+    kabanDetail(),
+    kabanDetailView(),
+    kabanDialogs(),
+    kabanDetailMarkup(),
+    kabanTicketInputs(),
+    kabanLifecycle(),
+    kabanBoard(),
+    kabanBoardFilters(),
+    kabanBoardQuery(),
+    kabanFilter(),
+    kabanIntention(),
+    kabanTerminal(),
+    kabanPalette(),
+    kabanPond(),
+    kabanMarkdown(),
+    kabanNotes(),
+    kabanNotify(),
+    kabanRelations(),
+    kabanRunConfirm(),
+    kabanActivity(),
+    kabanActivityMarkup(),
+    kabanMobile(),
+    kabanSettings(),
+    kabanStats(),
+    kabanToday(),
+    kabanArchive(),
+    kabanEpics(),
+    kabanSupervisor(),
+    kabanAssistant(),
+    kabanAssistantFloating(),
+    kabanAssistantMarkup(),
+    kabanCompanion(),
+    kabanWhatsNew(),
   );
 }
 
 // An IIFE encapsulates everything, so the values reached from outside it have
 // to be assigned explicitly:
 //
-//   kontora         index.html's x-data="kontora()"
+//   kaban         index.html's x-data="kaban()"
 //   termState       the xterm handles, which the node suite drives directly
 //   assistantStream the assistant's EventSource handle, driven the same way
 //   statsDerive     the stats bucketing, which the node suite drives directly
@@ -125,7 +125,7 @@ function kontora() {
 //
 // theme.js stays separate so it can run before first paint. The bundle calls
 // its shared theme helpers as globals.
-globalThis.kontora = kontora;
+globalThis.kaban = kaban;
 globalThis.termState = termState;
 globalThis.assistantStream = assistantStream;
 globalThis.statsDerive = statsDerive;

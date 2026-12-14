@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/assistant"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/assistant"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestAssistantDelayedCallbacksCannotAffectLaterTurn(t *testing.T) {
@@ -44,7 +44,7 @@ func TestAssistantDelayedCallbacksCannotAffectLaterTurn(t *testing.T) {
 	first.Stream.Tool("late tool")
 	first.Stream.Seal()
 	_, err = d.AskAssistantGate(web.AssistantGateAskRequest{
-		Thread: thread.ID, Nonce: firstNonce, Tool: "Bash", Input: map[string]any{"command": "kontora run kon-1234"},
+		Thread: thread.ID, Nonce: firstNonce, Tool: "Bash", Input: map[string]any{"command": "kaban run kon-1234"},
 	})
 	assert.ErrorIs(t, err, web.ErrAssistantGateDenied)
 	assert.Equal(t, before, d.assistant.live.Snapshot(thread.ID))
@@ -79,7 +79,7 @@ func TestAssistantOldParkedHookCannotWriteIntoLaterTurn(t *testing.T) {
 	firstNonce := assistantTestNonce(d, thread.ID)
 	answer := make(chan web.AssistantGateAskResponse, 1)
 	go func() {
-		response, _ := d.AskAssistantGate(web.AssistantGateAskRequest{Thread: thread.ID, Nonce: firstNonce, Tool: "Bash", Input: map[string]any{"command": "kontora run kon-1234"}})
+		response, _ := d.AskAssistantGate(web.AssistantGateAskRequest{Thread: thread.ID, Nonce: firstNonce, Tool: "Bash", Input: map[string]any{"command": "kaban run kon-1234"}})
 		answer <- response
 	}()
 	require.Eventually(t, func() bool { _, pending := d.assistant.gate.Pending(thread.ID); return pending }, time.Second, time.Millisecond)

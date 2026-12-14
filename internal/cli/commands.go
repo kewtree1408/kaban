@@ -190,7 +190,7 @@ var Commands = []Command{
 	{Name: "automation", Group: "Running work", Desc: "Manage and inspect agent automations", Subcommands: automationCommands()},
 	{Name: "attach", Group: "Running work", Desc: "Attach to a running ticket or automation", Config: true, Store: true, Remote: true, TicketID: true, Flags: []Flag{
 		{Name: "rw", Desc: "Attach in read-write mode"},
-		{Name: "operator-token", Desc: "Operator credential (defaults to KONTORA_OPERATOR_TOKEN)", Value: "text"},
+		{Name: "operator-token", Desc: "Operator credential (defaults to KABAN_OPERATOR_TOKEN)", Value: "text"},
 	}},
 	{Name: "start", Group: "Getting started", Desc: "Start the daemon", Config: true, Store: true, Flags: []Flag{
 		{Name: "address", Desc: "Web server listen address", Value: "text"},
@@ -345,7 +345,7 @@ func automationCommands() []Command {
 	for i := range children {
 		children[i].Config = true
 		children[i].Remote = true
-		children[i].Flags = append(children[i].Flags, Flag{Name: "operator-token", Desc: "Operator credential (defaults to KONTORA_OPERATOR_TOKEN)", Value: "text"})
+		children[i].Flags = append(children[i].Flags, Flag{Name: "operator-token", Desc: "Operator credential (defaults to KABAN_OPERATOR_TOKEN)", Value: "text"})
 		if children[i].Name != "attach" {
 			children[i].Flags = append(children[i].Flags, Flag{Name: "json", Desc: "Print API objects as JSON"})
 		}
@@ -353,7 +353,7 @@ func automationCommands() []Command {
 	return children
 }
 
-// CommandGroups are the headings `kontora help` prints, in the order it prints
+// CommandGroups are the headings `kaban help` prints, in the order it prints
 // them. Every entry in Commands names one.
 var CommandGroups = []string{"Getting started", "Tickets", "Running work", "Inspecting a run", "Other"}
 

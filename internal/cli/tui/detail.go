@@ -9,10 +9,10 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 type detailTab int
@@ -196,8 +196,8 @@ func (m detailModel) View() string {
 	// Header: ID + status + back hint
 	current := graphNode(m.ticket, m.ticket.Stage)
 	header := fmt.Sprintf(" %s · %s", m.ticket.ID, m.statusLabel(current.Type, current.Command))
-	if !m.ticket.Kontora {
-		header += styleFaint.Render(" · not a kontora ticket")
+	if !m.ticket.Kaban {
+		header += styleFaint.Render(" · not a kaban ticket")
 	}
 	right := "esc back"
 	available := max(0, m.width-lipgloss.Width(right)-1)
@@ -213,8 +213,8 @@ func (m detailModel) View() string {
 	b.WriteByte('\n')
 
 	// Metadata
-	if !m.ticket.Kontora {
-		b.WriteString(styleFaint.Render(" not a kontora ticket"))
+	if !m.ticket.Kaban {
+		b.WriteString(styleFaint.Render(" not a kaban ticket"))
 		b.WriteByte('\n')
 	}
 	writeMeta(&b, "pipeline", m.ticket.Pipeline)
@@ -226,7 +226,7 @@ func (m detailModel) View() string {
 		}
 		writeMeta(&b, "agent", agentLabel)
 	}
-	if m.ticket.Kontora {
+	if m.ticket.Kaban {
 		writeMeta(&b, "branch", m.ticket.Branch)
 		if m.ticket.BaseBranch != "" {
 			writeMeta(&b, "base", m.ticket.BaseBranch)
@@ -326,7 +326,7 @@ func (m detailModel) View() string {
 func (m detailModel) hints() []string {
 	var parts []string
 	st := ticket.Status(m.ticket.Status)
-	if !m.readOnly && m.ticket.Kontora {
+	if !m.readOnly && m.ticket.Kaban {
 		if isGraph(m.ticket) {
 			parts = append(parts, graphStageChangeHint(m.ticket))
 		} else if m.ticket.IsRunning() {
@@ -354,7 +354,7 @@ func (m detailModel) hints() []string {
 }
 
 func canSkipStage(t web.TicketInfo) bool {
-	return !isGraph(t) && t.Kontora && t.Kind != string(ticket.KindEpic) &&
+	return !isGraph(t) && t.Kaban && t.Kind != string(ticket.KindEpic) &&
 		!t.IsRunning() && t.Status != string(ticket.StatusDone) && t.Status != string(ticket.StatusCancelled)
 }
 
@@ -504,11 +504,11 @@ func (m detailModel) ticketContent() string {
 		if x.Wait != nil {
 			writeWait(&b, "Waiting", x.Wait)
 			if x.Wait.Disarmed {
-				b.WriteString("Wait is disarmed; inspect diagnostics before explicit kontora retry.\n")
+				b.WriteString("Wait is disarmed; inspect diagnostics before explicit kaban retry.\n")
 			} else if x.Wait.Kind == "human" {
-				fmt.Fprintf(&b, "release: kontora release %s --execution-id %s --wait-id %s --revision %d --request-id <unique-id> --reason <reason>\n", m.ticket.ID, x.ExecutionID, x.Wait.ID, x.Revision)
+				fmt.Fprintf(&b, "release: kaban release %s --execution-id %s --wait-id %s --revision %d --request-id <unique-id> --reason <reason>\n", m.ticket.ID, x.ExecutionID, x.Wait.ID, x.Revision)
 			} else if x.Wait.Kind == "deployment" {
-				fmt.Fprintf(&b, "release: kontora release --repo %s --environment %s --rev <actual-full-deployed-commit> --event-id <unique-id>\n", cli.QuoteShellArg(x.Wait.Worktree), cli.QuoteShellArg(x.Wait.Environment))
+				fmt.Fprintf(&b, "release: kaban release --repo %s --environment %s --rev <actual-full-deployed-commit> --event-id <unique-id>\n", cli.QuoteShellArg(x.Wait.Worktree), cli.QuoteShellArg(x.Wait.Environment))
 			} else if command, ports := cli.PluginWaitRelease(m.ticket.ID, m.ticket.GraphDefinition, x); len(command) > 0 {
 				fmt.Fprintf(&b, "release template:\n  %s\nports:     %s\n%s\n", strings.Join(command, " \\\n  "), strings.Join(ports, ", "), cli.PluginWaitReleaseInstructions)
 			}

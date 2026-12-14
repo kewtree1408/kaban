@@ -164,11 +164,11 @@ func TestExactDirtyRefusalRetainsCommitBeforeCleanup(t *testing.T) {
 			require.ErrorIs(t, requireClean(result.Path), wantErr)
 			_, err = CreateExact(opts)
 			require.ErrorIs(t, err, wantErr)
-			require.ErrorIs(t, RemoveExact(repo, "child", opts.Owner, oid, "refs/kontora/results/dirty"), wantErr)
+			require.ErrorIs(t, RemoveExact(repo, "child", opts.Owner, oid, "refs/kaban/results/dirty"), wantErr)
 			indexAfter, err := os.ReadFile(indexPath)
 			require.NoError(t, err)
 			require.Equal(t, indexBefore, indexAfter)
-			require.Equal(t, oid, revParse(t, repo, "refs/kontora/results/dirty"))
+			require.Equal(t, oid, revParse(t, repo, "refs/kaban/results/dirty"))
 			contents, err := os.ReadFile(filepath.Join(result.Path, file))
 			require.NoError(t, err)
 			require.Equal(t, wantContents, string(contents))
@@ -187,9 +187,9 @@ func TestExactChildCommitRetentionAndNextChild(t *testing.T) {
 	childTip := exactCommitFile(t, workspace.Path, "child-result", "result")
 	_, err = CreateExact(opts)
 	require.ErrorIs(t, err, ErrRecoveryRequired)
-	require.ErrorIs(t, RemoveExact(repo, "child", opts.Owner, checked, "refs/kontora/results/stale"), ErrRecoveryRequired)
+	require.ErrorIs(t, RemoveExact(repo, "child", opts.Owner, checked, "refs/kaban/results/stale"), ErrRecoveryRequired)
 	require.DirExists(t, workspace.Path)
-	resultRef := "refs/kontora/results/child"
+	resultRef := "refs/kaban/results/child"
 	require.NoError(t, RetainResult(repo, "child", opts.Owner, childTip, resultRef))
 	require.NoError(t, RemoveExact(repo, "child", opts.Owner, childTip, resultRef))
 	require.NoError(t, RemoveExact(repo, "child", opts.Owner, childTip, resultRef))
@@ -231,7 +231,7 @@ func TestExactPendingOperationAndChangedHEADPreserved(t *testing.T) {
 			}
 			_, err = CreateExact(opts)
 			require.ErrorIs(t, err, ErrRecoveryRequired)
-			require.ErrorIs(t, RemoveExact(repo, "child", opts.Owner, oid, "refs/kontora/results/pending"), ErrRecoveryRequired)
+			require.ErrorIs(t, RemoveExact(repo, "child", opts.Owner, oid, "refs/kaban/results/pending"), ErrRecoveryRequired)
 			require.DirExists(t, workspace.Path)
 		})
 	}

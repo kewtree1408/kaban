@@ -15,18 +15,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/event"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 const (
-	supervisorURLEnv   = "KONTORA_SUPERVISOR_URL"
-	supervisorTokenEnv = "KONTORA_SUPERVISOR_TOKEN"
+	supervisorURLEnv   = "KABAN_SUPERVISOR_URL"
+	supervisorTokenEnv = "KABAN_SUPERVISOR_TOKEN"
 	maxReceipts        = 200
 )
 
@@ -54,7 +54,7 @@ func (ghPullRequests) Find(ctx context.Context, dir, repository, head, base stri
 }
 
 func (ghPullRequests) Create(ctx context.Context, dir, repository, head, base, title, body string) (string, error) {
-	f, err := os.CreateTemp("", "kontora-pr-*.md")
+	f, err := os.CreateTemp("", "kaban-pr-*.md")
 	if err != nil {
 		return "", err
 	}

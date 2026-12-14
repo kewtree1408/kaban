@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/worksonmyai/kontora/internal/orchestrator"
+	"github.com/kewtree1408/kaban/internal/orchestrator"
 )
 
 func (c *objectiveController) information(ref orchestrator.ArtifactRef, remaining int) (orchestrator.PlannerInformation, error) {

@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
 	"gopkg.in/yaml.v3"
 )
 
@@ -20,7 +20,7 @@ func graphViewFixture() (*config.Config, *ticket.Ticket) {
 		{ID: "again", Type: "loop", Max: 2},
 	}, Edges: []config.WorkflowEdge{{From: config.WorkflowPort{Node: "again", Port: "repeat"}, To: "work"}, {From: config.WorkflowPort{Node: "again", Port: "exhausted"}, To: "stop"}}}
 	cfg := &config.Config{Pipelines: map[string]config.PipelineDefinition{"graph": {Graph: graph}}}
-	tk := &ticket.Ticket{Kontora: true, Pipeline: "graph", Stage: "work", Attempt: 1,
+	tk := &ticket.Ticket{Kaban: true, Pipeline: "graph", Stage: "work", Attempt: 1,
 		GraphState: &ticket.GraphState{Version: 1, ExecutionID: "exec", Revision: 7, DefinitionFingerprint: "fp", Visit: 3, VisitID: "exec.3", LoopCounts: map[string]int{"again": 2},
 			Transitions: []ticket.GraphTransition{{From: "again", Port: "repeat", To: "work", LoopCount: 1, Revision: 2}, {From: "again", Port: "repeat", To: "work", LoopCount: 2, Revision: 4}}},
 		History: []ticket.HistoryEntry{
@@ -192,7 +192,7 @@ func TestBuildView_GraphExecutionSurvivesConfigReload(t *testing.T) {
 	_, tk := graphViewFixture()
 	tk.History = append(tk.History, ticket.HistoryEntry{Stage: "work", Template: "code", WorkflowExecutionID: "exec", NodeVisitID: "exec.3", DefinitionFingerprint: "fp"})
 	tk.GraphState.Transitions = append(tk.GraphState.Transitions, ticket.GraphTransition{From: "again", Port: "exhausted", To: "stop", LoopCount: 2, Revision: 7})
-	persisted, err := ticket.ParseBytes([]byte("---\nid: saved\nkontora: true\npipeline: graph\nstage: work\nstatus: paused\n---\n# Saved execution\n"))
+	persisted, err := ticket.ParseBytes([]byte("---\nid: saved\nkaban: true\npipeline: graph\nstage: work\nstatus: paused\n---\n# Saved execution\n"))
 	require.NoError(t, err)
 	require.NoError(t, persisted.SetField("graph_state", tk.GraphState))
 	require.NoError(t, persisted.SetField("history", tk.History))
@@ -270,7 +270,7 @@ func TestBuildView_GraphSavedDisplayEvidence(t *testing.T) {
 			tk.GraphState.PreviousExecutions[0].StartNode = "again"
 			tk.GraphState.Transitions = append(tk.GraphState.Transitions, ticket.GraphTransition{From: "again", Port: "exhausted", To: "stop", LoopCount: 2, Revision: 7})
 			tk.History = nil
-			persisted, err := ticket.ParseBytes([]byte("---\nid: saved\nkontora: true\npipeline: graph\nstage: work\nstatus: paused\n---\n# Saved execution\n"))
+			persisted, err := ticket.ParseBytes([]byte("---\nid: saved\nkaban: true\npipeline: graph\nstage: work\nstatus: paused\n---\n# Saved execution\n"))
 			require.NoError(t, err)
 			require.NoError(t, persisted.SetField("graph_state", tk.GraphState))
 			data, err := persisted.Marshal()
@@ -378,7 +378,7 @@ func TestBuildView_GraphProjectionIsDetached(t *testing.T) {
 
 func TestBuildView_LegacyGraphFieldsAbsent(t *testing.T) {
 	cfg := &config.Config{Pipelines: map[string]config.PipelineDefinition{"legacy": {Legacy: config.Pipeline{{Stage: "code", Agent: "coder"}, {Stage: "review", Agent: "reviewer"}}}}}
-	tk := &ticket.Ticket{Kontora: true, Pipeline: "legacy", Stage: "review", Attempt: 2, History: []ticket.HistoryEntry{{Stage: "code", Run: 3}}}
+	tk := &ticket.Ticket{Kaban: true, Pipeline: "legacy", Stage: "review", Attempt: 2, History: []ticket.HistoryEntry{{Stage: "code", Run: 3}}}
 	v := BuildView(cfg, tk, true)
 	assert.Nil(t, v.GraphDefinition)
 	assert.Nil(t, v.GraphExecution)

@@ -28,7 +28,7 @@ type skillTopic struct {
 // skillTopics is the registry. TestSkillTopicsMatchFiles holds it and the
 // embedded directory together, so a new file cannot be orphaned.
 var skillTopics = []skillTopic{
-	{"cli", "Every kontora verb, with common tasks, flags, examples and sample output", "skills/cli.md"},
+	{"cli", "Every kaban verb, with common tasks, flags, examples and sample output", "skills/cli.md"},
 	{"tickets", "The ticket file: frontmatter fields, statuses and relations", "skills/tickets.md"},
 	{"pipelines", "Stages, pipelines, runs, and where logs and worktrees live", "skills/pipelines.md"},
 	{"config", "Config fields, including hooks, automations and notification channels", "skills/config.md"},
@@ -36,7 +36,7 @@ var skillTopics = []skillTopic{
 }
 
 // Skills prints the built-in reference topics. It reads neither the config file
-// nor the ticket store, so it answers in remote mode and before `kontora setup`.
+// nor the ticket store, so it answers in remote mode and before `kaban setup`.
 func Skills(w io.Writer, args []string) error {
 	sub := "list"
 	if len(args) > 0 {
@@ -64,7 +64,7 @@ func Skills(w io.Writer, args []string) error {
 		return skillHeadingList(w, args[0])
 	case "show":
 		if len(args) == 0 {
-			return fmt.Errorf("kontora skills show needs a topic\n\n%s", skillTopicLines())
+			return fmt.Errorf("kaban skills show needs a topic\n\n%s", skillTopicLines())
 		}
 		return skillShow(w, args[0], strings.Join(args[1:], " "))
 	default:
@@ -77,8 +77,8 @@ func skillList(w io.Writer) error {
 	if _, err := fmt.Fprint(w, skillTopicLines()); err != nil {
 		return err
 	}
-	_, err := fmt.Fprint(w, "\nRun `kontora skills show <topic>` for one, or `kontora skills show <topic> SECTION` for one section of it.\n"+
-		"To create or change a config, start with `kontora setup --agent`.\n\n"+
+	_, err := fmt.Fprint(w, "\nRun `kaban skills show <topic>` for one, or `kaban skills show <topic> SECTION` for one section of it.\n"+
+		"To create or change a config, start with `kaban setup --agent`.\n\n"+
 		"Online CLI reference: "+CLIReferenceURL+"\n")
 	return err
 }

@@ -14,7 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/worksonmyai/kontora/internal/event"
+	"github.com/kewtree1408/kaban/internal/event"
 )
 
 var (

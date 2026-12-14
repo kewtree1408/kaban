@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 type transactionTestRepository struct {
@@ -120,8 +120,8 @@ func TestDetachedRepositoryWithMutationRetainsOrdinaryChecks(t *testing.T) {
 func controlledTicketPath(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	require.NoError(t, os.Mkdir(filepath.Join(dir, ".kontora"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, ".kontora", "authority.json"), []byte("{}"), 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".kaban"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".kaban", "authority.json"), []byte("{}"), 0o600))
 	return filepath.Join(dir, "test.md")
 }
 

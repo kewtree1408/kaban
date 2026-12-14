@@ -9,7 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 // RedactedToken is what ShowConfig prints in place of a credential.
@@ -18,7 +18,7 @@ const RedactedToken = "<redacted>"
 // ShowConfig writes the effective configuration as YAML, redacting web and
 // channel credentials and plugin settings marked sensitive. Without a
 // descriptor, ShowConfig masks every with value at that scope.
-// `kontora config edit` shows the original file.
+// `kaban config edit` shows the original file.
 func ShowConfig(cfg *config.Config, w io.Writer) error {
 	redacted := *cfg
 	if redacted.Web.Token.Literal != "" {

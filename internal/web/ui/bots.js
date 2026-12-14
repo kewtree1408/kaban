@@ -1,4 +1,4 @@
-import { kontoraAssistant } from './assistant.js';
+import { kabanAssistant } from './assistant.js';
 import { BOT_QUESTION, BOT_RECEIPTS } from './bots_markup.js';
 
 const segment = value => encodeURIComponent(value);
@@ -63,7 +63,7 @@ export function botMemoryDiff(before, after) {
   return rows;
 }
 
-export function kontoraBots() {
+export function kabanBots() {
   let draftForChat = null;
   let read = null;
   let activity = null;
@@ -263,7 +263,7 @@ export function kontoraBots() {
       }
     },
     botAssistant() {
-      const assistant = kontoraAssistant(this.botsId);
+      const assistant = kabanAssistant(this.botsId);
       assistant.destroy = function () { this.assistantDestroy(); };
       return assistant;
     },
@@ -273,7 +273,7 @@ export function kontoraBots() {
       let load = null, mounted = false, disposed = false;
       let detailSeq = 0;
       return {
-        ...kontoraAssistant(botID, true),
+        ...kabanAssistant(botID, true),
         botsId: botID,
         botsDetail: null,
         botsChatContext: null,

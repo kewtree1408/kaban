@@ -42,22 +42,22 @@ func TestConfigDirs_XDGConfigHome(t *testing.T) {
 }
 
 func TestDefaultConfigPath_UsesXDGConfigHome(t *testing.T) {
-	// The daemon exports KONTORA_CONFIG to every agent it spawns, and
+	// The daemon exports KABAN_CONFIG to every agent it spawns, and
 	// DefaultConfigPath answers with it before it looks at XDG at all. Without
 	// this the test asserts nothing whenever the suite runs under an agent.
 	t.Setenv(PathEnvVar, "")
 	xdgDir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdgDir)
 
-	configDir := filepath.Join(xdgDir, "kontora")
+	configDir := filepath.Join(xdgDir, "kaban")
 	require.NoError(t, os.MkdirAll(configDir, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte("# test"), 0o644))
 
-	// Use a workdir with no local .kontora so DefaultConfigPath falls through to configDirs.
+	// Use a workdir with no local .kaban so DefaultConfigPath falls through to configDirs.
 	t.Chdir(t.TempDir())
 
 	got := DefaultConfigPath()
-	assert.Equal(t, filepath.Join(xdgDir, "kontora", "config.yaml"), got)
+	assert.Equal(t, filepath.Join(xdgDir, "kaban", "config.yaml"), got)
 }
 
 func mustHomeDir(t *testing.T) string {
@@ -68,10 +68,10 @@ func mustHomeDir(t *testing.T) string {
 }
 
 func TestDefaultConfigPath_HonoursEnvVar(t *testing.T) {
-	// The daemon exports this to its agents, so a `kontora note` run inside a
+	// The daemon exports this to its agents, so a `kaban note` run inside a
 	// worktree must prefer it over anything under the working directory.
 	dir := t.TempDir()
-	local := filepath.Join(dir, ".kontora", "config.yaml")
+	local := filepath.Join(dir, ".kaban", "config.yaml")
 	require.NoError(t, os.MkdirAll(filepath.Dir(local), 0o755))
 	require.NoError(t, os.WriteFile(local, []byte("# local"), 0o644))
 

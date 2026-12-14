@@ -6,9 +6,9 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
 )
 
 func TestDurableWaitDetailDiagnosticsAndReleaseInstructions(t *testing.T) {
@@ -24,7 +24,7 @@ func TestDurableWaitDetailDiagnosticsAndReleaseInstructions(t *testing.T) {
 	require.Contains(t, detail.logTargets[1].label, "attempt 1 · continuation")
 	require.Contains(t, detail.View(), "Waiting")
 	content := detail.ticketContent()
-	for _, expected := range []string{"polls 3", "pending sign-off", "deadline: 2026-01-01", "wake count: 2", "Resume review", "kontora release graph --execution-id exec --wait-id wait", "historical wait: past", "receipt: accepted"} {
+	for _, expected := range []string{"polls 3", "pending sign-off", "deadline: 2026-01-01", "wake count: 2", "Resume review", "kaban release graph --execution-id exec --wait-id wait", "historical wait: past", "receipt: accepted"} {
 		require.Contains(t, content, expected)
 	}
 	require.NotContains(t, detail.hints(), "r retry")
@@ -79,7 +79,7 @@ func TestPluginReleaseTemplateFitsNarrowDetail(t *testing.T) {
 	}
 	require.Contains(t, strings.Join(lines, "\n"), strings.Join([]string{
 		"release template:",
-		`  kontora release \`,
+		`  kaban release \`,
 		`  --execution-id '` + executionID + `' \`,
 		`  --wait-id '` + waitID + `' \`,
 		`  --revision 42 \`,

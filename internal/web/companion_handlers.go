@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/companion"
+	"github.com/kewtree1408/kaban/internal/companion"
 )
 
 type CompanionInfo struct {

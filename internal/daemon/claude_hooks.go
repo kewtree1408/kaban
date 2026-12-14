@@ -6,7 +6,7 @@ import (
 	"os"
 	"regexp"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 type claudeHookChannels struct {
@@ -21,7 +21,7 @@ func newClaudeHookChannels(agent config.Agent, checkpoint bool) claudeHookChanne
 	if !agent.IsClaude() {
 		return claudeHookChannels{}
 	}
-	scope := "kontora-" + rand.Text()
+	scope := "kaban-" + rand.Text()
 	ch := claudeHookChannels{idle: scope + "-idle"}
 	if checkpoint {
 		ch.compact = scope + "-compact"
@@ -45,7 +45,7 @@ func writeHooksSettings(idleChannel, compactChannel string) (string, error) {
 		hooks += fmt.Sprintf(`,"PostCompact":[{"matcher":"","hooks":[{"type":"command","command":"tmux wait-for -S %s"}]}]`, compactChannel)
 	}
 	settings := `{"hooks":{` + hooks + `}}`
-	f, err := os.CreateTemp("", "kontora-settings-*.json")
+	f, err := os.CreateTemp("", "kaban-settings-*.json")
 	if err != nil {
 		return "", err
 	}

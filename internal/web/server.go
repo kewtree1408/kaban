@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 //go:embed static

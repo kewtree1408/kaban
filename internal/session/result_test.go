@@ -78,10 +78,10 @@ func TestInvocationEnv(t *testing.T) {
 	inv := Invocation{Version: ResultVersion, ID: "inv-123", TicketID: "kon-test", Stage: "implement", ResultPath: filepath.Join(t.TempDir(), "result.json")}
 	env := inv.Env()
 	assert.Equal(t, map[string]string{
-		"KONTORA_RESULT_AUTOMATION": "", "KONTORA_RESULT_RUN_NUMBER": "",
-		"KONTORA_WAKE_MAX": "", "KONTORA_CHECK_TIMEOUT": "", "KONTORA_EXIT_CODE_COMPLETION": "",
-		"KONTORA_RESULT_VERDICTS": "", "KONTORA_WORKFLOW_EXECUTION_ID": "", "KONTORA_NODE_VISIT_ID": "", "KONTORA_DEFINITION_FINGERPRINT": "",
-		"KONTORA_RESULT_VERSION": "1", "KONTORA_INVOCATION_ID": "inv-123", "KONTORA_RESULT_TICKET": "kon-test", "KONTORA_RESULT_STAGE": "implement", "KONTORA_RESULT_FILE": inv.ResultPath,
+		"KABAN_RESULT_AUTOMATION": "", "KABAN_RESULT_RUN_NUMBER": "",
+		"KABAN_WAKE_MAX": "", "KABAN_CHECK_TIMEOUT": "", "KABAN_EXIT_CODE_COMPLETION": "",
+		"KABAN_RESULT_VERDICTS": "", "KABAN_WORKFLOW_EXECUTION_ID": "", "KABAN_NODE_VISIT_ID": "", "KABAN_DEFINITION_FINGERPRINT": "",
+		"KABAN_RESULT_VERSION": "1", "KABAN_INVOCATION_ID": "inv-123", "KABAN_RESULT_TICKET": "kon-test", "KABAN_RESULT_STAGE": "implement", "KABAN_RESULT_FILE": inv.ResultPath,
 	}, env)
 	got, err := InvocationFromEnv(func(k string) string { return env[k] })
 	require.NoError(t, err)

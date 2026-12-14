@@ -118,7 +118,7 @@ func Open(root, scope string) (*Store, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 		}
-		root = filepath.Join(home, ".kontora", "automations")
+		root = filepath.Join(home, ".kaban", "automations")
 	}
 	root, err := canonical(root)
 	if err != nil {

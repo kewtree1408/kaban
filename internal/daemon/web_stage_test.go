@@ -14,11 +14,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestStageActionsHTTPPauseFirst(t *testing.T) {
@@ -86,7 +86,7 @@ func TestImportedDraftStageSelectionHTTP(t *testing.T) {
 	require.NoError(t, d.UpdateTicket(imported.ID, web.UpdateTicketRequest{Pipeline: &pipeline}))
 	before, err := d.GetTicket(imported.ID)
 	require.NoError(t, err)
-	require.False(t, before.Kontora)
+	require.False(t, before.Kaban)
 	require.Empty(t, before.Stage)
 	require.Equal(t, []string{"step1", "step2"}, before.Stages)
 	srv, err := web.New(d, d.broker, "127.0.0.1", 0, "", nil, d.tmuxSession, testLogger(t))
@@ -104,11 +104,11 @@ func TestImportedDraftStageSelectionHTTP(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &result))
 	assert.Equal(t, "step2", result.Stage)
 	assert.Equal(t, "open", result.Status)
-	assert.False(t, result.Kontora)
+	assert.False(t, result.Kaban)
 	stored := h.readTask(imported.ID + ".md")
 	assert.Equal(t, "step2", stored.Stage)
 	assert.Equal(t, ticket.StatusOpen, stored.Status)
-	assert.False(t, stored.Kontora)
+	assert.False(t, stored.Kaban)
 	assert.Empty(t, d.queued)
 	assert.Empty(t, d.running)
 }
@@ -376,7 +376,7 @@ func TestStoppedStageActionsHTTP(t *testing.T) {
 			cfg := h.defaultConfig("true", "true")
 			cfg.AutoPickUp = new(false)
 			d := h.newDaemon(cfg)
-			path := h.writeTicket("tst-stage.md", fmt.Sprintf("---\nid: tst-stage\nkontora: true\nstatus: paused\npipeline: two-stage\nstage: %s\nattempt: 3\nlast_error: old error\npath: %s\n---\n# Stage test\n", tc.stage, h.repoDir))
+			path := h.writeTicket("tst-stage.md", fmt.Sprintf("---\nid: tst-stage\nkaban: true\nstatus: paused\npipeline: two-stage\nstage: %s\nattempt: 3\nlast_error: old error\npath: %s\n---\n# Stage test\n", tc.stage, h.repoDir))
 			d.tickets["tst-stage"] = newTicketState(h.readTask("tst-stage.md"), path)
 			srv, err := web.New(d, d.broker, "127.0.0.1", 0, "", nil, d.tmuxSession, testLogger(t))
 			require.NoError(t, err)

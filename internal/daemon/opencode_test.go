@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // The fixture checks the CLI arguments and emits raw output without an OpenCode
@@ -21,7 +21,7 @@ import (
 // https://github.com/anomalyco/opencode/blob/v2.5.1/packages/cli/src/run/noninteractive.ts
 // https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/cli/cmd/run.ts
 func TestOpenCodeRunOutputAndExitStatus(t *testing.T) {
-	dockerConfig, err := config.Load("../../docker/kontora/config.yaml")
+	dockerConfig, err := config.Load("../../docker/kaban/config.yaml")
 	require.NoError(t, err)
 	defaults := dockerConfig.Agents["opencode"]
 	require.Equal(t, []string{"run", "--"}, defaults.Args)

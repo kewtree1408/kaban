@@ -6,13 +6,13 @@ import { deferred, ready, routeTo } from './browser_fixture.mjs';
 
 const bundledReleases = JSON.parse(readFileSync(new URL('../whats_new.json', import.meta.url), 'utf8'));
 const releases = ['0.42.0', '0.41.0', '0.40.0'].map(version => bundledReleases.find(release => release.version === version));
-const seenKey = 'kontora.whatsNew.seenVersion';
-const optOutKey = 'kontora.whatsNew.optOut';
+const seenKey = 'kaban.whatsNew.seenVersion';
+const optOutKey = 'kaban.whatsNew.optOut';
 const getStored = (page, key) => page.evaluate(key => localStorage.getItem(key), key);
 const popup = page => page.getByRole('dialog', { name: "What's new" });
 const capture = async (page, file) => {
-  const dir = process.env.KONTORA_WHATS_NEW_CAPTURE_DIR;
-  if (dir && process.env.KONTORA_BROWSER_ENGINE === 'chromium') await page.screenshot({ path: join(dir, file) });
+  const dir = process.env.KABAN_WHATS_NEW_CAPTURE_DIR;
+  if (dir && process.env.KABAN_BROWSER_ENGINE === 'chromium') await page.screenshot({ path: join(dir, file) });
 };
 
 export function registerWhatsNewTests(test, withPage) {
@@ -82,7 +82,7 @@ export function registerWhatsNewTests(test, withPage) {
         await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
         await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(count);
         if (count === 1) {
-          await expect(dialog.getByText('Kontora was updated to 0.42.0.', { exact: false })).toBeVisible();
+          await expect(dialog.getByText('Kaban was updated to 0.42.0.', { exact: false })).toBeVisible();
           await expect(dialog.locator('.companion-cat')).toBeHidden();
         } else {
           await expect(dialog.getByText('You missed three releases.', { exact: false })).toBeVisible();
@@ -99,7 +99,7 @@ export function registerWhatsNewTests(test, withPage) {
         assert.deepEqual(await Promise.all([close.boundingBox(), done.boundingBox()]), before);
         const changelog = dialog.getByRole('link', { name: 'Full changelog' });
         await expect(changelog).toHaveAttribute('target', '_blank');
-        await expect(changelog).toHaveAttribute('href', 'https://github.com/worksonmyai/kontora/blob/main/CHANGELOG.md');
+        await expect(changelog).toHaveAttribute('href', 'https://github.com/kewtree1408/kaban/blob/main/CHANGELOG.md');
         const optOut = dialog.getByRole('checkbox', { name: "Don't show after updates" });
         await optOut.click();
         await expect(optOut).toBeChecked();

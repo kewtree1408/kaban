@@ -106,7 +106,7 @@ export function canReturnInteractionFocus(app, target) {
   return !mobileDetailCovered(app) || !!target.closest(mobileDetail);
 }
 
-export function kontoraDialogs() {
+export function kabanDialogs() {
   let owner = null;
   let current = null;
   let frame = null;

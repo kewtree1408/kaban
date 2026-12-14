@@ -17,8 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	controlstore "github.com/worksonmyai/kontora/internal/orchestrator/store"
+	"github.com/kewtree1408/kaban/internal/config"
+	controlstore "github.com/kewtree1408/kaban/internal/orchestrator/store"
 )
 
 // noTicketsDirEnv keeps a developer's exported TICKETS_DIR out of Doctor, which
@@ -184,23 +184,23 @@ func TestDoctor_Plugins(t *testing.T) {
 	}{
 		{"missing", "", []string{`✗ Plugin "my-ci" script`, "my-ci.lua"}, true, false, ""},
 		{"syntax error", "\nlocal = 1", []string{`✓ Plugin "my-ci" script`, `✗ Plugin "my-ci" load`, "my-ci.lua:2:"}, true, false, ""},
-		{"descriptor error", `return require('kontora').plugin {version='1'}`, []string{`✓ Plugin "my-ci" load`, `✗ Plugin "my-ci" descriptor`, "name is required"}, true, false, ""},
-		{"plugin row", `return require('kontora').plugin {
+		{"descriptor error", `return require('kaban').plugin {version='1'}`, []string{`✓ Plugin "my-ci" load`, `✗ Plugin "my-ci" descriptor`, "name is required"}, true, false, ""},
+		{"plugin row", `return require('kaban').plugin {
   name='ci', version='1', settings={{name='repo', type='string', default='example/repo'}},
   doctor=function(plugin)
-    return {{level='ok', name='Repository', detail=plugin.settings.repo .. ' on ' .. plugin.kontora_version}}
+    return {{level='ok', name='Repository', detail=plugin.settings.repo .. ' on ' .. plugin.kaban_version}}
   end,
 }`, []string{`✓ Plugin "my-ci" descriptor`, `✓ Plugin "my-ci": Repository`, "example/repo on v1.2.3"}, false, true, ""},
-		{"plugin failure", `return require('kontora').plugin {
+		{"plugin failure", `return require('kaban').plugin {
   name='ci', version='1', doctor=function() return {{level='fail', name='Health', detail='not ready'}} end,
 }`, []string{`✗ Plugin "my-ci": Health`, "not ready"}, true, true, ""},
-		{"malformed row", `return require('kontora').plugin {
+		{"malformed row", `return require('kaban').plugin {
   name='ci', version='1', doctor=function() return {{level='ok', name='Incomplete'}} end,
 }`, []string{`✗ Plugin "my-ci" doctor`, "doctor row 1: detail must be a string"}, true, true, ""},
-		{"negative concurrency", `return require('kontora').plugin {
+		{"negative concurrency", `return require('kaban').plugin {
   name='ci', version='1', doctor=function() error('INVALID_CONFIG_CALLBACK_RAN') end,
 }`, []string{`✓ Plugin "my-ci" descriptor`, "max_concurrent_agents must not be negative"}, true, true, "max_concurrent_agents: -1\n"},
-		{"invalid default agent", `return require('kontora').plugin {
+		{"invalid default agent", `return require('kaban').plugin {
   name='ci', version='1', doctor=function() error('INVALID_CONFIG_CALLBACK_RAN') end,
 }`, []string{`✓ Plugin "my-ci" descriptor`, `default_agent "missing": not found in agents`}, true, true, "default_agent: missing\n"},
 	} {
@@ -254,7 +254,7 @@ web: {enabled: false}
 `, dir)
 	require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "broken.lua"), []byte(`local = 1`), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "ci.lua"), []byte(`return require('kontora').plugin {
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ci.lua"), []byte(`return require('kaban').plugin {
   name='ci', version='1',
   waits={{mode='build', ports={'ready'}, default_poll='1m', probe=function() return {state='pending'} end}},
 }`), 0o600))
@@ -272,7 +272,7 @@ func TestDoctor_PluginFailuresAreIndependent(t *testing.T) {
 	cfgPath := writeValidConfig(t, dir)
 	cfg, err := os.ReadFile(cfgPath)
 	require.NoError(t, err)
-	cfg = bytes.Replace(cfg, []byte(`binary: "true"`), []byte("binary: kontora-doctor-missing-agent"), 1)
+	cfg = bytes.Replace(cfg, []byte(`binary: "true"`), []byte("binary: kaban-doctor-missing-agent"), 1)
 	cfg = fmt.Appendf(cfg, `
 web: {enabled: false}
 plugins_dir: %q
@@ -298,12 +298,12 @@ notifications:
       - {from: {node: pending, port: timeout}, to: end}
 `), 1)
 	require.NoError(t, os.WriteFile(cfgPath, cfg, 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "broken.lua"), []byte(`return require('kontora').plugin {version='1'}`), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "required.lua"), []byte(`return require('kontora').plugin {
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "broken.lua"), []byte(`return require('kaban').plugin {version='1'}`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "required.lua"), []byte(`return require('kaban').plugin {
   name='ci', version='1', settings={{name='repo', type='string', required=true}},
   doctor=function() error('INVALID_SETTINGS_CALLBACK_RAN') end,
 }`), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "healthy.lua"), []byte(`return require('kontora').plugin {
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "healthy.lua"), []byte(`return require('kaban').plugin {
   name='ci', version='1', doctor=function() return {{level='ok', name='Health', detail='healthy callback ran'}} end,
   waits={{mode='build', ports={'ready'}, default_poll='1m', needs={'commit'}, probe=function() error('unexpected probe') end}},
 }`), 0o600))
@@ -323,7 +323,7 @@ notifications:
 			assert.Regexp(t, `✗ Plugin "missing-setting" settings\s+with\.repo is required`, text)
 			assert.Regexp(t, `✗ Plugin "wrong-setting" settings\s+with\.repo must have type string`, text)
 			assert.Contains(t, text, `unknown channel type "healthy/missing"`)
-			assert.Contains(t, text, `✗ Agent "true" (kontora-doctor-missing-agent)`)
+			assert.Contains(t, text, `✗ Agent "true" (kaban-doctor-missing-agent)`)
 			assert.Contains(t, text, `node "pending": wait mode "healthy/build" requires an existing checkout`)
 			assert.NotContains(t, text, "INVALID_SETTINGS_CALLBACK_RAN")
 			if tc.run {
@@ -375,7 +375,7 @@ func TestDoctor_Daemon(t *testing.T) {
 
 			assert.Regexp(t, `Daemon\s+`+tc.want, buf.String())
 			if tc.want == "not running" {
-				assert.Contains(t, buf.String(), "kontora start")
+				assert.Contains(t, buf.String(), "kaban start")
 			}
 			if tc.lock == "stale" || tc.lock == "held" {
 				assert.FileExists(t, lockPath, "the probe must not remove the lock file")
@@ -607,7 +607,7 @@ func TestDoctor_WebPortBound(t *testing.T) {
 			name:        "a port the dashboard answers on is fine",
 			serveHealth: true,
 			wantSymbol:  "✓",
-			want:        "serving the kontora dashboard",
+			want:        "serving the kaban dashboard",
 		},
 	}
 
@@ -792,20 +792,20 @@ func TestDoctor_NotificationChannels(t *testing.T) {
 		{
 			name: "a set environment variable",
 			setup: func(t *testing.T, _ string) string {
-				t.Setenv("KONTORA_DOCTOR_TOKEN", secretValue)
-				return "      type: telegram\n      secret_env: KONTORA_DOCTOR_TOKEN\n      chat_id: \"1\"\n"
+				t.Setenv("KABAN_DOCTOR_TOKEN", secretValue)
+				return "      type: telegram\n      secret_env: KABAN_DOCTOR_TOKEN\n      chat_id: \"1\"\n"
 			},
 			wantLevel: "✓",
-			wantIn:    []string{`Notify "tg" (telegram)`, "$KONTORA_DOCTOR_TOKEN"},
+			wantIn:    []string{`Notify "tg" (telegram)`, "$KABAN_DOCTOR_TOKEN"},
 		},
 		{
 			name: "an unset environment variable",
 			setup: func(t *testing.T, _ string) string {
-				t.Setenv("KONTORA_DOCTOR_TOKEN", "")
-				return "      type: telegram\n      secret_env: KONTORA_DOCTOR_TOKEN\n      chat_id: \"1\"\n"
+				t.Setenv("KABAN_DOCTOR_TOKEN", "")
+				return "      type: telegram\n      secret_env: KABAN_DOCTOR_TOKEN\n      chat_id: \"1\"\n"
 			},
 			wantLevel: "!",
-			wantIn:    []string{"$KONTORA_DOCTOR_TOKEN", "empty or unset"},
+			wantIn:    []string{"$KABAN_DOCTOR_TOKEN", "empty or unset"},
 		},
 		{
 			name: "a readable owner-only file",

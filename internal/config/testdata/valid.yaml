@@ -1,7 +1,7 @@
 tickets_dir: ~/org/tickets
 branch_prefix: myprefix
 default_agent: claude-sonnet
-worktrees_dir: ~/kontora/worktrees
+worktrees_dir: ~/kaban/worktrees
 max_concurrent_agents: 3
 
 agents:

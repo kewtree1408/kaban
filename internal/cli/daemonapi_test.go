@@ -19,9 +19,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/stats"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/stats"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestPrintStatsOutcomes(t *testing.T) {
@@ -80,12 +80,12 @@ func TestLocalClient(t *testing.T) {
 		{name: "IPv6 wildcard", host: "::", ipv6: true},
 		{name: "bracketed IPv6 wildcard", host: "[::]", ipv6: true},
 		{name: "other board", host: "127.0.0.1", advertised: other, wantError: []string{"does not match requested board", board, other}},
-		{name: "unauthorized", host: "127.0.0.1", noToken: true, status: http.StatusUnauthorized, body: `{"error":"unauthorized: set KONTORA_TOKEN"}`, wantError: []string{"returned HTTP 401", "Set KONTORA_TOKEN to the daemon's token, or set a literal web.token in the local config, and retry"}},
-		{name: "KONTORA_TOKEN without web.token", host: "127.0.0.1", noToken: true, env: "env-token"},
-		{name: "KONTORA_TOKEN with file reference", host: "127.0.0.1", noToken: true, env: "env-token", tokenFile: filepath.Join(t.TempDir(), "unavailable")},
-		{name: "unauthorized with file reference", host: "127.0.0.1", noToken: true, env: "stale-token", tokenFile: filepath.Join(t.TempDir(), "unavailable"), status: http.StatusUnauthorized, wantError: []string{"returned HTTP 401", "Keep the web.token file reference. Set KONTORA_TOKEN to the running daemon's token and retry"}},
+		{name: "unauthorized", host: "127.0.0.1", noToken: true, status: http.StatusUnauthorized, body: `{"error":"unauthorized: set KABAN_TOKEN"}`, wantError: []string{"returned HTTP 401", "Set KABAN_TOKEN to the daemon's token, or set a literal web.token in the local config, and retry"}},
+		{name: "KABAN_TOKEN without web.token", host: "127.0.0.1", noToken: true, env: "env-token"},
+		{name: "KABAN_TOKEN with file reference", host: "127.0.0.1", noToken: true, env: "env-token", tokenFile: filepath.Join(t.TempDir(), "unavailable")},
+		{name: "unauthorized with file reference", host: "127.0.0.1", noToken: true, env: "stale-token", tokenFile: filepath.Join(t.TempDir(), "unavailable"), status: http.StatusUnauthorized, wantError: []string{"returned HTTP 401", "Keep the web.token file reference. Set KABAN_TOKEN to the running daemon's token and retry"}},
 		{name: "file reference still checks the board", host: "127.0.0.1", noToken: true, env: "env-token", tokenFile: filepath.Join(t.TempDir(), "unavailable"), advertised: other, wantError: []string{"does not match requested board"}},
-		{name: "web.token wins over KONTORA_TOKEN", host: "127.0.0.1", env: "env-token"},
+		{name: "web.token wins over KABAN_TOKEN", host: "127.0.0.1", env: "env-token"},
 		{name: "not found", host: "127.0.0.1", status: http.StatusNotFound, cause: "HTTP 404"},
 		{name: "invalid config response", host: "127.0.0.1", body: "{", cause: "unexpected EOF"},
 		{name: "connection refused", host: "127.0.0.1", closed: true, cause: "connection refused"},
@@ -153,9 +153,9 @@ func TestLocalClient(t *testing.T) {
 				assert.ErrorContains(t, err, tc.cause)
 				assert.Equal(t, 1, strings.Count(err.Error(), address))
 				if tc.closed {
-					assert.ErrorContains(t, err, "Is the daemon running? Start it with `kontora start`")
+					assert.ErrorContains(t, err, "Is the daemon running? Start it with `kaban start`")
 				} else {
-					assert.NotContains(t, err.Error(), "kontora start")
+					assert.NotContains(t, err.Error(), "kaban start")
 				}
 				assert.Nil(t, client)
 			case len(tc.wantError) > 0:

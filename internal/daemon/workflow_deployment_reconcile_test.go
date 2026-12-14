@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
 )
 
 func TestAcceptedReleaseKeepsAuthorityPastDeadline(t *testing.T) {
@@ -145,7 +145,7 @@ func TestDeploymentReconciliationSharesOnlyPassLocalProof(t *testing.T) {
 			}
 			second := f.tkt.Clone()
 			require.NoError(t, second.SetField("id", "tst-second"))
-			require.NoError(t, second.SetField("branch", "kontora/second"))
+			require.NoError(t, second.SetField("branch", "kaban/second"))
 			s := second.GraphState.Clone()
 			s.ExecutionID, s.Wait.ExecutionID, s.Wait.ID = "second", "second", "second-wait"
 			s.Wait.Branch, s.Wait.Worktree = second.Branch, filepath.Join(f.h.wtDir, "second")
@@ -267,7 +267,7 @@ func TestDeploymentHistoryDoesNotBlockWaitDeadline(t *testing.T) {
 	for _, kind := range []string{"timer", "check"} {
 		other := f.tkt.Clone()
 		require.NoError(t, other.SetField("id", "tst-"+kind))
-		require.NoError(t, other.SetField("branch", "kontora/"+kind))
+		require.NoError(t, other.SetField("branch", "kaban/"+kind))
 		require.NoError(t, other.SetField("stage", "work"))
 		state := s.Clone()
 		state.ExecutionID = "execution-" + kind

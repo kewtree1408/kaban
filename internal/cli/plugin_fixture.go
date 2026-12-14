@@ -13,13 +13,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/configload"
-	"github.com/worksonmyai/kontora/internal/event"
-	"github.com/worksonmyai/kontora/internal/plugin/catalog"
-	"github.com/worksonmyai/kontora/internal/plugin/fixture"
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/configload"
+	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/plugin/catalog"
+	"github.com/kewtree1408/kaban/internal/plugin/fixture"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 )
 
 func callPluginFixture(ctx context.Context, w, stderr io.Writer, target, method, file, version string) (bool, error) {

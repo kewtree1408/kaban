@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/orchestrator"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/orchestrator"
 )
 
 func TestManagedHandoffs(t *testing.T) {

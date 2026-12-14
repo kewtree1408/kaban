@@ -40,7 +40,7 @@ export function isoToLocalInput(iso) {
 
 // Duration units the schedule field takes, in milliseconds. The set mirrors
 // ticket.ParseScheduleDelay: Go's own units, plus d and w, so a delay learned
-// from `kontora schedule --after` works here and the other way round.
+// from `kaban schedule --after` works here and the other way round.
 const SCHEDULE_UNIT_MS = { ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000, w: 604800000 };
 
 // One <number><unit> group. A delay is a run of them ("1w2d3h"), summed the way
@@ -69,7 +69,7 @@ export function parseScheduleDelay(text) {
 const SCHEDULE_LOCAL = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/;
 
 // The one input on every schedule surface: an absolute local time or a delay
-// from now, the two grammars `kontora schedule` takes. Returns the instant it
+// from now, the two grammars `kaban schedule` takes. Returns the instant it
 // means, or the reason it means none.
 //
 // On New, only a future instant can create a scheduled ticket. The other
@@ -125,7 +125,7 @@ export function pickerToScheduleText(value) {
 }
 
 // An instant as the text the schedule fields hold: local, to the minute, in the
-// spelling parseScheduleInput and `kontora schedule --at` both read. What a
+// spelling parseScheduleInput and `kaban schedule --at` both read. What a
 // preset or the native picker writes back into the one input.
 export function localScheduleText(date) {
   var pad = function (n) { return String(n).padStart(2, '0'); };
@@ -144,7 +144,7 @@ export function storedISO(date) {
 
 // An instant as RFC 3339 in the local zone ("2026-09-01T09:00:00+02:00"). The
 // daemon stores the UTC spelling of the same instant; this is the spelling a
-// person reads and can paste into `kontora schedule --at`.
+// person reads and can paste into `kaban schedule --at`.
 export function isoWithOffset(date) {
   var pad = function (n) { return String(n).padStart(2, '0'); };
   var offset = -date.getTimezoneOffset();

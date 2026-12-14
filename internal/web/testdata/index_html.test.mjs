@@ -5,9 +5,9 @@ import test from "node:test";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { kontoraDetailMarkup } from '../ui/detail_markup.js';
-import { assistantBotWorkspaceMarkup, kontoraAssistantMarkup } from '../ui/assistant_markup.js';
-import { kontoraActivityMarkup } from '../ui/activity_markup.js';
+import { kabanDetailMarkup } from '../ui/detail_markup.js';
+import { assistantBotWorkspaceMarkup, kabanAssistantMarkup } from '../ui/assistant_markup.js';
+import { kabanActivityMarkup } from '../ui/activity_markup.js';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const htmlPath = path.join(dirname, "../static/index.html");
@@ -28,15 +28,15 @@ const uiSource = fs
 // Expand the shared, constant fragments at their actual mounting sites for
 // source assertions about both responsive shells and the bot workspace.
 function indexMarkup() {
-  const fragments = { ...kontoraDetailMarkup(), ...kontoraAssistantMarkup(), ...kontoraActivityMarkup(), assistantBotWorkspaceMarkup };
+  const fragments = { ...kabanDetailMarkup(), ...kabanAssistantMarkup(), ...kabanActivityMarkup(), assistantBotWorkspaceMarkup };
   return fs.readFileSync(htmlPath, 'utf8').replace(
     /x-html="((?:detail|assistant|activity)\w+Markup)"><\/div>/g,
     (_, name) => `>${fragments[name]}</div>`,
   );
 }
 
-const bundlePath = process.env.KONTORA_BUNDLE;
-if (!bundlePath) throw new Error("KONTORA_BUNDLE is unset; run this through go test");
+const bundlePath = process.env.KABAN_BUNDLE;
+if (!bundlePath) throw new Error("KABAN_BUNDLE is unset; run this through go test");
 
 // recomputeBoard builds its column buckets with array literals created inside
 // the VM realm, so their prototype differs from this file's Array and
@@ -171,7 +171,7 @@ function fakeBoard(colKeys) {
 // of ticket ids each later render rebuilt through _cardNode.
 function renderedBoard(tickets, overrides = {}) {
   const board = fakeBoard(["open", "in_progress", "human_review", "done", "cancelled"]);
-  const state = loadKontoraState({ document: board.document, ...overrides });
+  const state = loadKabanState({ document: board.document, ...overrides });
   const built = [];
   state._nodeFromHTML = html => board.nodesFromHTML(html)[0];
   state.tickets = tickets;
@@ -195,19 +195,19 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function loadKontoraState(overrides = {}) {
-  return loadKontoraContext(overrides).state;
+function loadKabanState(overrides = {}) {
+  return loadKabanContext(overrides).state;
 }
 
 // The bundle is an IIFE, so the only things it leaves behind are the three it
-// assigns to globalThis: `kontora`, and the module-scope `termState` and
+// assigns to globalThis: `kaban`, and the module-scope `termState` and
 // `statsDerive` the tests below drive directly. Running it in a VM context
 // makes globalThis that context, so `ctx.termState` is the terminal handles.
-function loadKontoraContext(overrides = {}) {
-  const context = kontoraContext(overrides);
+function loadKabanContext(overrides = {}) {
+  const context = kabanContext(overrides);
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(bundlePath, "utf8"), context);
-  return { ctx: context, state: context.kontora() };
+  return { ctx: context, state: context.kaban() };
 }
 
 const flushMicrotasks = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -397,7 +397,7 @@ function terminalHost() {
 // Tests can hold back the animation frame that starts the stream.
 async function openedTerminal(overrides = {}, { mobile = false, containerFor } = {}) {
   const container = { textContent: "" };
-  const { ctx, state } = loadKontoraContext({
+  const { ctx, state } = loadKabanContext({
     document: {
       getElementById(id) {
         if (containerFor) return containerFor(id);
@@ -474,7 +474,7 @@ function makeEventSourceFake(opened = []) {
   };
 }
 
-function kontoraContext(overrides = {}) {
+function kabanContext(overrides = {}) {
   const context = {
     console,
     queueMicrotask,
@@ -672,7 +672,7 @@ function fakeBodyDom({ body, blockHeights = [], proseTop = 500, editorTop = 500,
 // State wired to that geometry, with the real lexer and the refs the transition
 // methods read.
 function bodyEditState(dom, body) {
-  const state = loadKontoraState({ window: dom.window, marked: realMarked() });
+  const state = loadKabanState({ window: dom.window, marked: realMarked() });
   state.editing = true;
   state.selectedTicket = { id: "kon-1", status: "todo", body };
   state.editForm = { body, pipeline: "", path: "", agent: "", branch: "" };
@@ -681,8 +681,8 @@ function bodyEditState(dom, body) {
   return state;
 }
 
-test("kontora inline app initializes in a minimal VM context", () => {
-  const state = loadKontoraState();
+test("kaban inline app initializes in a minimal VM context", () => {
+  const state = loadKabanState();
 
   assert.equal(typeof state.openTerminal, "function");
   assert.equal(typeof state.reconnectTerminal, "function");
@@ -732,7 +732,7 @@ test("xterm is kept out of the initial page", () => {
 });
 
 test("openTerminal cancels stale startup after teardown", async () => {
-  const { ctx, state } = loadKontoraContext();
+  const { ctx, state } = loadKabanContext();
   const nextTick = deferred();
   const connectCalls = [];
 
@@ -758,7 +758,7 @@ test("openTerminal cancels stale startup after teardown", async () => {
 });
 
 test("openTerminal clears terminalOpen if the tab changes before startup completes", async () => {
-  const { ctx, state } = loadKontoraContext();
+  const { ctx, state } = loadKabanContext();
   const nextTick = deferred();
   const connectCalls = [];
   let closeCalls = 0;
@@ -789,7 +789,7 @@ test("openTerminal clears terminalOpen if the tab changes before startup complet
 });
 
 test("reconnectTerminal does nothing while the terminal is already opening", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   let closeCalls = 0;
   let openCalls = 0;
 
@@ -811,7 +811,7 @@ test("reconnectTerminal does nothing while the terminal is already opening", () 
 });
 
 test("reconnectTerminal tears down and reopens once when transport is ready", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   let closeCalls = 0;
   let openCalls = 0;
 
@@ -833,7 +833,7 @@ test("reconnectTerminal tears down and reopens once when transport is ready", ()
 });
 
 test("the component holds no xterm handles", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
 
   // Anything reachable through the component is wrapped in Alpine's reactive
   // Proxy, which taxes every property read inside xterm.
@@ -978,7 +978,7 @@ for (const mobile of [false, true]) {
 }
 
 test('terminal permission can be requested before startup without opening a stream', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const connects = [];
   state._connectWs = seq => connects.push(seq);
   state.setTerminalRW(true);
@@ -1082,7 +1082,7 @@ test("phone terminal compact mode follows the selected ticket or supervisor sess
     { name: 'desktop', detailTab: 'terminal', mobile: false, rw: true, height: 360, compact: false },
   ];
   for (const tc of cases) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     const subject = { id: 'subject', status: 'in_progress', ...(tc.epic ? { kind: 'epic', epic_execution: 'agent' } : {}) };
     Object.assign(state, { isMobile: tc.mobile ?? true, selectedEpic: tc.epic ? subject : null, selectedTicket: tc.epic ? null : subject,
       epicTab: tc.epicTab, detailTab: tc.detailTab, terminalRW: !!tc.rw, mobileViewportHeight: tc.height,
@@ -1403,7 +1403,7 @@ test('obsolete stream resets and disconnects cannot interrupt a current history 
 
 test('current terminal Activity targets runningRun instead of an older explicit selection', () => {
   for (const mobile of [false, true]) for (const epic of [false, true]) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     const subject = { id: 'live', status: 'in_progress', stage: 'code',
       history: [{ stage: 'code' }, { stage: 'review' }, { stage: 'code' }],
       ...(epic ? { kind: 'epic', epic_execution: 'agent' } : {}) };
@@ -1421,7 +1421,7 @@ test('current terminal Activity targets runningRun instead of an older explicit 
     { id: 'auto', kind: 'automation', n: 3, status: 'in_progress', stage: 'code' },
     { id: 'live', status: 'in_progress', stage: 'pause', graph_definition: { nodes: [{ id: 'pause', type: 'wait' }] } },
   ]) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     state.selectedTicket = subject;
     state.openActivity = () => assert.fail('unaddressable current run opened unrelated Activity');
     assert.equal(state.terminalCurrentActivityAvailable(), false);
@@ -1971,7 +1971,7 @@ test("a read-write toggle racing the first connect leaves one socket", async () 
 
   frames.forEach((frame) => frame());
 
-  assert.equal(raced.closed, true, "no orphaned kontora-view session");
+  assert.equal(raced.closed, true, "no orphaned kaban-view session");
   assert.notEqual(ctx.termState.ws, raced);
   assert.equal(ctx.termState.ws.closed, false);
 });
@@ -2071,7 +2071,7 @@ async function mobileInputTerminal(subject, overrides = {}) {
 }
 
 test('mobile composer drafts follow output subject identity and stay in memory', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.isMobile = true;
   state.detailTab = 'terminal';
   const ticket = { id: 'same', status: 'in_progress' };
@@ -2100,12 +2100,12 @@ test('mobile composer drafts follow output subject identity and stay in memory',
   state.selectedEpic = null;
   state.selectedTicket = { ...epic };
   assert.equal(state.mobileComposeDraft, 'Supervisor draft', 'supervisor overview and detail share a subject');
-  assert.equal(loadKontoraState().mobileComposeDrafts['primary:same'], undefined, 'a new application has no old drafts');
+  assert.equal(loadKabanState().mobileComposeDrafts['primary:same'], undefined, 'a new application has no old drafts');
 });
 
 for (const excluded of ['desktop', 'automation', 'other view', 'secondary', 'passive epic', 'completed', 'other tab', 'destroyed']) {
   test(`mobile input entry ignores excluded surface: ${excluded}`, () => {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     Object.assign(state, { isMobile: true, detailTab: 'terminal', selectedTicket: { id: 'subject', status: 'in_progress' } });
     if (excluded === 'desktop') state.isMobile = false;
     if (excluded === 'automation') { state.currentView = 'automations'; state.automationsOutputSubject = () => ({ kind: 'automation', id: 'job', n: 1, status: 'in_progress' }); }
@@ -2566,11 +2566,11 @@ for (const mobile of [false, true]) {
   });
 }
 
-test("board columns include non-Kontora tickets in their status columns", () => {
-  const state = loadKontoraState();
+test("board columns include non-Kaban tickets in their status columns", () => {
+  const state = loadKabanState();
   state.tickets = [
-    { id: "ext-001", title: "External", status: "todo", kontora: false },
-    { id: "kon-001", title: "Kontora", status: "todo", kontora: true },
+    { id: "ext-001", title: "External", status: "todo", kaban: false },
+    { id: "kon-001", title: "Kaban", status: "todo", kaban: true },
   ];
 
   const ids = state.ticketsByStatuses("todo").map(t => t.id);
@@ -2580,18 +2580,18 @@ test("board columns include non-Kontora tickets in their status columns", () => 
 
 test("start actions open initialization instead of posting", async () => {
   const posted = [];
-  const state = loadKontoraState({
-    fetch: async (url) => { posted.push(url); return { ok: true, json: async () => ({ id: 'kon-paused', status: 'todo', kontora: true }) }; },
+  const state = loadKabanState({
+    fetch: async (url) => { posted.push(url); return { ok: true, json: async () => ({ id: 'kon-paused', status: 'todo', kaban: true }) }; },
   });
   const opened = [];
   state.tickets = [
-    { id: "ext-run", title: "Run", status: "open", kontora: false },
-    { id: "ext-retry", title: "Retry", status: "paused", kontora: false },
+    { id: "ext-run", title: "Run", status: "open", kaban: false },
+    { id: "ext-retry", title: "Retry", status: "paused", kaban: false },
     // Managed, so it could run as it stands; queueing it still confirms the
     // fields first.
-    { id: "kon-open", title: "Queue", status: "open", kontora: true },
+    { id: "kon-open", title: "Queue", status: "open", kaban: true },
     // Managed and past open: resuming it posts.
-    { id: "kon-paused", title: "Resume", status: "paused", kontora: true },
+    { id: "kon-paused", title: "Resume", status: "paused", kaban: true },
   ];
   state.openInitModal = (ticket) => { opened.push(ticket.id); };
 
@@ -2607,13 +2607,13 @@ test("start actions open initialization instead of posting", async () => {
 });
 
 test("human_review column sorts by the last stage's finish, newest first", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = [
     {
       id: "rev-old",
       title: "Old",
       status: "human_review",
-      kontora: true,
+      kaban: true,
       created_at: "2026-05-19T07:00:00Z",
       finished_at: "2026-05-19T09:00:00Z",
       // Edited long after the run: a later mtime must not win.
@@ -2623,7 +2623,7 @@ test("human_review column sorts by the last stage's finish, newest first", () =>
       id: "rev-new",
       title: "New",
       status: "human_review",
-      kontora: true,
+      kaban: true,
       created_at: "2026-05-19T06:00:00Z",
       finished_at: "2026-05-19T11:00:00Z",
       updated_at: "2026-05-19T12:00:00Z",
@@ -2636,13 +2636,13 @@ test("human_review column sorts by the last stage's finish, newest first", () =>
 });
 
 test("human_review column falls back to updated_at, then created_at, without a finished stage", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = [
     {
       id: "rev-moved",
       title: "Moved by hand",
       status: "human_review",
-      kontora: true,
+      kaban: true,
       created_at: "2026-05-19T08:00:00Z",
       updated_at: "2026-05-19T11:00:00Z",
     },
@@ -2650,14 +2650,14 @@ test("human_review column falls back to updated_at, then created_at, without a f
       id: "rev-no-update",
       title: "NoUpdate",
       status: "human_review",
-      kontora: true,
+      kaban: true,
       created_at: "2026-05-19T12:00:00Z",
     },
     {
       id: "rev-never-ran",
       title: "Never ran",
       status: "human_review",
-      kontora: true,
+      kaban: true,
       created_at: "2026-05-19T09:00:00Z",
       updated_at: "2026-05-19T09:30:00Z",
     },
@@ -2669,7 +2669,7 @@ test("human_review column falls back to updated_at, then created_at, without a f
 });
 
 test("reviewFinishedAt reads finished_at and falls back to the mtime, then creation", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const review = (t) => state.reviewFinishedAt({ status: "human_review", ...t });
 
   assert.equal(review({ finished_at: "2026-05-19T09:00:00Z" }), "2026-05-19T09:00:00Z");
@@ -2693,13 +2693,13 @@ test("reviewFinishedAt reads finished_at and falls back to the mtime, then creat
 });
 
 test("non-review columns ignore updated_at and keep existing sort", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = [
     {
       id: "todo-recent-update",
       title: "Recent",
       status: "todo",
-      kontora: true,
+      kaban: true,
       created_at: "2026-05-19T08:00:00Z",
       updated_at: "2026-05-19T20:00:00Z",
     },
@@ -2707,7 +2707,7 @@ test("non-review columns ignore updated_at and keep existing sort", () => {
       id: "todo-newer-created",
       title: "Newer",
       status: "todo",
-      kontora: true,
+      kaban: true,
       created_at: "2026-05-19T10:00:00Z",
       updated_at: "2026-05-19T11:00:00Z",
     },
@@ -2719,52 +2719,52 @@ test("non-review columns ignore updated_at and keep existing sort", () => {
 });
 
 test("applyTicketUpdate removes a ticket that becomes archived", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.updateFavicon = () => {};
   state.tickets = [
-    { id: "kon-001", title: "Done", status: "done", kontora: true },
-    { id: "kon-002", title: "Todo", status: "todo", kontora: true },
+    { id: "kon-001", title: "Done", status: "done", kaban: true },
+    { id: "kon-002", title: "Todo", status: "todo", kaban: true },
   ];
 
-  state.applyTicketUpdate({ id: "kon-001", title: "Done", status: "archived", kontora: true });
+  state.applyTicketUpdate({ id: "kon-001", title: "Done", status: "archived", kaban: true });
 
   assert.deepEqual(state.tickets.map(t => t.id), ["kon-002"]);
 });
 
 test("applyTicketUpdate closes the detail panel when the selected ticket is archived", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.updateFavicon = () => {};
-  state.tickets = [{ id: "kon-001", title: "Done", status: "done", kontora: true }];
+  state.tickets = [{ id: "kon-001", title: "Done", status: "done", kaban: true }];
   state.selectedTicket = { id: "kon-001", title: "Done", status: "done" };
 
-  state.applyTicketUpdate({ id: "kon-001", title: "Done", status: "archived", kontora: true });
+  state.applyTicketUpdate({ id: "kon-001", title: "Done", status: "archived", kaban: true });
 
   assert.equal(state.selectedTicket, null);
   assert.deepEqual(state.tickets, []);
 });
 
 test("applyTicketUpdate keeps non-archived updates on the board", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.updateFavicon = () => {};
-  state.tickets = [{ id: "kon-001", title: "Todo", status: "todo", kontora: true }];
+  state.tickets = [{ id: "kon-001", title: "Todo", status: "todo", kaban: true }];
 
-  state.applyTicketUpdate({ id: "kon-001", title: "Todo", status: "paused", kontora: true });
+  state.applyTicketUpdate({ id: "kon-001", title: "Todo", status: "paused", kaban: true });
 
   assert.equal(state.tickets.length, 1);
   assert.equal(state.tickets[0].status, "paused");
 });
 
 test("applyTicketUpdate keeps the body off the board entry and on the open ticket", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.updateFavicon = () => {};
-  state.tickets = [{ id: "kon-001", title: "Todo", status: "todo", kontora: true }];
+  state.tickets = [{ id: "kon-001", title: "Todo", status: "todo", kaban: true }];
   state.selectedTicket = { id: "kon-001", title: "Todo", status: "todo", body: "fetched body" };
 
   state.applyTicketUpdate({
     id: "kon-001",
     title: "Todo",
     status: "in_progress",
-    kontora: true,
+    kaban: true,
     body: "event body",
     notes: [{ at: "2026-05-19T09:00:00Z", text: "a note" }],
     history: [{ stage: "code", completed_at: "2026-05-19T09:00:00Z" }],
@@ -2782,11 +2782,11 @@ test("applyTicketUpdate keeps the body off the board entry and on the open ticke
 });
 
 test("applyTicketUpdate appends a new ticket without its body", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.updateFavicon = () => {};
   state.tickets = [];
 
-  state.applyTicketUpdate({ id: "kon-002", title: "New", status: "todo", kontora: true, body: "event body" });
+  state.applyTicketUpdate({ id: "kon-002", title: "New", status: "todo", kaban: true, body: "event body" });
 
   assert.equal(state.tickets.length, 1);
   assert.equal(state.tickets[0].title, "New");
@@ -2797,10 +2797,10 @@ test("a board taking updates for every ticket does not grow with their bodies", 
   // The board held 59 KB per opened ticket before entries dropped the body:
   // 359 tickets converged on ~21 MB of retained JSON.
   const body = "x".repeat(55 * 1024);
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.updateFavicon = () => {};
   state.tickets = Array.from({ length: 80 }, (_, i) => ({
-    id: "kon-" + i, title: "T" + i, status: "todo", kontora: true,
+    id: "kon-" + i, title: "T" + i, status: "todo", kaban: true,
   }));
   const before = JSON.stringify(state.tickets).length;
 
@@ -2814,14 +2814,14 @@ test("a board taking updates for every ticket does not grow with their bodies", 
 });
 
 test("agent running counts come from the recompute pass and skip non-running tickets", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = [
-    { id: "kon-001", agent: "a1", status: "in_progress", kontora: true },
-    { id: "kon-002", agent: "a1", status: "in_progress", kontora: true },
-    { id: "ext-001", agent: "a1", status: "in_progress", kontora: false },
-    { id: "kon-003", agent: "a1", status: "done", kontora: true },
-    { id: "kon-004", status: "in_progress", kontora: true },
-    { id: "kon-005", agent: "a2", status: "in_progress", kontora: true },
+    { id: "kon-001", agent: "a1", status: "in_progress", kaban: true },
+    { id: "kon-002", agent: "a1", status: "in_progress", kaban: true },
+    { id: "ext-001", agent: "a1", status: "in_progress", kaban: false },
+    { id: "kon-003", agent: "a1", status: "done", kaban: true },
+    { id: "kon-004", status: "in_progress", kaban: true },
+    { id: "kon-005", agent: "a2", status: "in_progress", kaban: true },
   ];
 
   state.recomputeBoard();
@@ -2834,7 +2834,7 @@ test("agent running counts come from the recompute pass and skip non-running tic
 });
 
 test("canAnnotateTicket takes the daemon's answer, not its own status list", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
 
   assert.equal(state.canAnnotateTicket({ status: "open", can_annotate: true }), true);
   // An open ticket parked for an annotation run is refused, and only the daemon
@@ -2844,7 +2844,7 @@ test("canAnnotateTicket takes the daemon's answer, not its own status list", () 
 });
 
 test("historyLabel marks an annotation run and how it got its session", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
 
   assert.equal(state.historyLabel({ stage: "code" }), "code");
   assert.equal(
@@ -2862,11 +2862,11 @@ test("historyLabel marks an annotation run and how it got its session", () => {
   );
 });
 
-test("a history row chips what Kontora passed the agent", () => {
-  const state = loadKontoraState();
+test("a history row chips what Kaban passed the agent", () => {
+  const state = loadKabanState();
 
   assert.equal(state.historySettings({ stage: "code", model: "haiku", effort: "low" }), "haiku · low");
-  // Either half alone still says something; neither means Kontora passed no
+  // Either half alone still says something; neither means Kaban passed no
   // flag at all, so the row shows no chip.
   assert.equal(state.historySettings({ stage: "code", model: "haiku" }), "haiku");
   assert.equal(state.historySettings({ stage: "code", effort: "low" }), "low");
@@ -2877,14 +2877,14 @@ test("a history row chips what Kontora passed the agent", () => {
 test("columns and agents named after Object.prototype members stay data", () => {
   // Column keys come from config custom_statuses and agent names from ticket
   // data, so both key maps have to carry no prototype.
-  assert.equal(loadKontoraState().agentRunningCount("constructor"), 0);
+  assert.equal(loadKabanState().agentRunningCount("constructor"), 0);
 
   const board = fakeBoard(["open", "in_progress", "constructor", "human_review", "done", "cancelled"]);
-  const state = loadKontoraState({ document: board.document });
+  const state = loadKabanState({ document: board.document });
   state.configCache = { custom_statuses: ["constructor"] };
   state.tickets = [
-    { id: "kon-a", title: "A", status: "constructor", kontora: true, agent: "constructor", created_at: "2026-05-19T08:00:00Z" },
-    { id: "kon-b", title: "B", status: "in_progress", kontora: true, agent: "constructor", created_at: "2026-05-19T09:00:00Z" },
+    { id: "kon-a", title: "A", status: "constructor", kaban: true, agent: "constructor", created_at: "2026-05-19T08:00:00Z" },
+    { id: "kon-b", title: "B", status: "in_progress", kaban: true, agent: "constructor", created_at: "2026-05-19T09:00:00Z" },
   ];
   state._boardInit = true;
   state.recomputeBoard();
@@ -2904,15 +2904,15 @@ test("selectTicket refreshes the board entry from the fetched ticket but leaves 
     title: "One",
     status: "in_progress",
     agent: "a2",
-    kontora: true,
+    kaban: true,
     body: "# One\n\nlong body",
     notes: [{ at: "2026-05-19T09:00:00Z", text: "a note" }],
   };
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async () => ({ ok: true, json: async () => full }),
   });
   state.openTerminal = () => {};
-  state.tickets = [{ id: "kon-001", title: "One", status: "in_progress", agent: "a1", kontora: true }];
+  state.tickets = [{ id: "kon-001", title: "One", status: "in_progress", agent: "a1", kaban: true }];
   state.recomputeBoard();
   assert.equal(state.agentRunningCount("a1"), 1);
 
@@ -2929,12 +2929,12 @@ test("selectTicket refreshes the board entry from the fetched ticket but leaves 
 // GET /api/tickets is projected server-side today, so the client projection is
 // what keeps the invariant if that endpoint ever starts answering with a body.
 test("fetchTasks keeps the body off the board even when the list carries one", async () => {
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async () => ({
       ok: true,
       status: 200,
       json: async () => ({
-        tickets: [{ id: "kon-001", title: "One", status: "todo", kontora: true, body: "# One", notes: [{ at: "", text: "a note" }] }],
+        tickets: [{ id: "kon-001", title: "One", status: "todo", kaban: true, body: "# One", notes: [{ at: "", text: "a note" }] }],
         running_agents: 0,
       }),
     }),
@@ -2950,11 +2950,11 @@ test("fetchTasks keeps the body off the board even when the list carries one", a
 });
 
 test("recomputeBoard caches sorted+filtered lists keyed by column", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = [
-    { id: "kon-a", title: "A", status: "todo", kontora: true, created_at: "2026-05-19T08:00:00Z" },
-    { id: "kon-b", title: "B", status: "todo", kontora: true, created_at: "2026-05-19T10:00:00Z" },
-    { id: "kon-c", title: "C", status: "human_review", kontora: true, updated_at: "2026-05-19T09:00:00Z" },
+    { id: "kon-a", title: "A", status: "todo", kaban: true, created_at: "2026-05-19T08:00:00Z" },
+    { id: "kon-b", title: "B", status: "todo", kaban: true, created_at: "2026-05-19T10:00:00Z" },
+    { id: "kon-c", title: "C", status: "human_review", kaban: true, updated_at: "2026-05-19T09:00:00Z" },
   ];
 
   state.recomputeBoard();
@@ -2967,10 +2967,10 @@ test("recomputeBoard caches sorted+filtered lists keyed by column", () => {
 });
 
 test("recomputeBoard applies the search query to the cached board", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = [
-    { id: "kon-alpha", title: "Alpha", status: "todo", kontora: true },
-    { id: "kon-beta", title: "Beta", status: "todo", kontora: true },
+    { id: "kon-alpha", title: "Alpha", status: "todo", kaban: true },
+    { id: "kon-beta", title: "Beta", status: "todo", kaban: true },
   ];
   state.searchQuery = "alpha";
 
@@ -2984,17 +2984,17 @@ test("recomputeBoard applies the search query to the cached board", () => {
 const tok = (value, exact = false) => ({ value, exact });
 
 test("parseFilterQuery splits the box into tokens and free text", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const cases = [
-    { name: "a project token", q: "project:kontora", want: { text: "", project: [tok("kontora")], agent: [], epic: [] } },
+    { name: "a project token", q: "project:kaban", want: { text: "", project: [tok("kaban")], agent: [], epic: [] } },
     { name: "an agent token", q: "agent:Claude", want: { text: "", project: [], agent: [tok("claude")], epic: [] } },
-    { name: "an exact token", q: "project:=kontora", want: { text: "", project: [tok("kontora", true)], agent: [], epic: [] } },
+    { name: "an exact token", q: "project:=kaban", want: { text: "", project: [tok("kaban", true)], agent: [], epic: [] } },
     // A name with a space needs quotes.
     { name: "a quoted value", q: 'project:="my notes"', want: { text: "", project: [tok("my notes", true)], agent: [], epic: [] } },
     { name: "quoted free text", q: '"two words"', want: { text: "two words", project: [], agent: [], epic: [] } },
-    { name: "a token plus free text", q: "project:Kontora Fonts", want: { text: "fonts", project: [tok("kontora")], agent: [], epic: [] } },
-    { name: "two tokens", q: "project:kontora agent:claude", want: { text: "", project: [tok("kontora")], agent: [tok("claude")], epic: [] } },
-    { name: "a repeated key", q: "project:kontora project:widget-api", want: { text: "", project: [tok("kontora"), tok("widget-api")], agent: [], epic: [] } },
+    { name: "a token plus free text", q: "project:Kaban Fonts", want: { text: "fonts", project: [tok("kaban")], agent: [], epic: [] } },
+    { name: "two tokens", q: "project:kaban agent:claude", want: { text: "", project: [tok("kaban")], agent: [tok("claude")], epic: [] } },
+    { name: "a repeated key", q: "project:kaban project:widget-api", want: { text: "", project: [tok("kaban"), tok("widget-api")], agent: [], epic: [] } },
     // Between the colon and the first typed character the key constrains
     // nothing, rather than emptying the board.
     { name: "a bare prefix", q: "project:", want: { text: "", project: [], agent: [], epic: [] } },
@@ -3028,19 +3028,19 @@ test("parseFilterQuery splits the box into tokens and free text", () => {
 // and one repository that is not configured at all, so a project name has to
 // come from the config in one case and from the path in the other.
 const FILTER_PROJECTS = [
-  { name: "kontora", path: "~/projects/kontora", resolved_path: "/home/u/projects/kontora" },
-  { name: "kontora-web", path: "~/projects/kontora-web", resolved_path: "/home/u/projects/kontora-web" },
+  { name: "kaban", path: "~/projects/kaban", resolved_path: "/home/u/projects/kaban" },
+  { name: "kaban-web", path: "~/projects/kaban-web", resolved_path: "/home/u/projects/kaban-web" },
   { name: "agento11y", path: "~/projects/widget-api", resolved_path: "/home/u/projects/widget-api" },
   { name: "my notes", path: "~/projects/notes", resolved_path: "/home/u/projects/notes" },
 ];
 
 test("ticketProjectName names the configured project, or the repository", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.configCache = { projects: FILTER_PROJECTS, pipelines: [], agents: [] };
   const cases = [
-    { name: "the configured path", path: "~/projects/kontora", want: "kontora" },
+    { name: "the configured path", path: "~/projects/kaban", want: "kaban" },
     { name: "the resolved path", path: "/home/u/projects/widget-api", want: "agento11y" },
-    { name: "a trailing slash", path: "~/projects/kontora/", want: "kontora" },
+    { name: "a trailing slash", path: "~/projects/kaban/", want: "kaban" },
     { name: "no configured project", path: "/home/u/projects/scratch", want: "scratch" },
     { name: "no path at all", path: "", want: "" },
   ];
@@ -3051,14 +3051,14 @@ test("ticketProjectName names the configured project, or the repository", () => 
 });
 
 // One ticket per project, each with its own agent, so a token that names one of
-// them has the others to exclude. The kontora and kontora-web pair, and the
+// them has the others to exclude. The kaban and kaban-web pair, and the
 // claude and claude-opus pair, are what a substring token over-matches.
 const FILTER_TICKETS = [
-  { id: "kon-1", title: "Vendor the fonts", status: "todo", kontora: true, agent: "claude", path: "~/projects/kontora" },
-  { id: "kon-2", title: "Fonts on the stats page", status: "todo", kontora: true, agent: "codex", path: "/home/u/projects/widget-api" },
-  { id: "kon-3", title: "Scratch work", status: "todo", kontora: true, agent: "pi-opus", path: "/home/u/projects/scratch" },
-  { id: "kon-4", title: "Dashboard sidebar", status: "todo", kontora: true, agent: "claude-opus", path: "~/projects/kontora-web" },
-  { id: "kon-5", title: "Sort the inbox", status: "todo", kontora: true, agent: "codex", path: "/home/u/projects/notes" },
+  { id: "kon-1", title: "Vendor the fonts", status: "todo", kaban: true, agent: "claude", path: "~/projects/kaban" },
+  { id: "kon-2", title: "Fonts on the stats page", status: "todo", kaban: true, agent: "codex", path: "/home/u/projects/widget-api" },
+  { id: "kon-3", title: "Scratch work", status: "todo", kaban: true, agent: "pi-opus", path: "/home/u/projects/scratch" },
+  { id: "kon-4", title: "Dashboard sidebar", status: "todo", kaban: true, agent: "claude-opus", path: "~/projects/kaban-web" },
+  { id: "kon-5", title: "Sort the inbox", status: "todo", kaban: true, agent: "codex", path: "/home/u/projects/notes" },
 ];
 const FILTER_ALL = ["kon-1", "kon-2", "kon-3", "kon-4", "kon-5"];
 
@@ -3067,14 +3067,14 @@ test("recomputeBoard narrows the board by project, agent and machine tokens", ()
   const remoteOpen = { id: 'remote-draft', status: 'open', title: 'Remote draft', source: 'team' };
   const bothOpen = [localOpen.id, remoteOpen.id];
   const cases = [
-    { name: "a configured project by its path", q: "project:=kontora", want: ["kon-1"] },
+    { name: "a configured project by its path", q: "project:=kaban", want: ["kon-1"] },
     { name: "a configured project by its resolved path", q: "project:=agento11y", want: ["kon-2"] },
     { name: "a repository with no configured project", q: "project:=scratch", want: ["kon-3"] },
     { name: "a project name with a space", q: 'project:="my notes"', want: ["kon-5"] },
     // A typed value narrows by substring, so a name that contains another name
     // keeps both. Only the `=` form the sidebar writes selects one project.
-    { name: "a partly typed value", q: "project:kon", want: ["kon-1", "kon-4"] },
-    { name: "a name that contains another name", q: "project:kontora", want: ["kon-1", "kon-4"] },
+    { name: "a partly typed value", q: "project:kab", want: ["kon-1", "kon-4"] },
+    { name: "a name that contains another name", q: "project:kaban", want: ["kon-1", "kon-4"] },
     { name: "an agent, exactly", q: "agent:=claude", want: ["kon-1"] },
     { name: "an agent, as a substring", q: "agent:claude", want: ["kon-1", "kon-4"] },
     { name: "a machine, exactly", q: "machine:=STUDIO", want: ["kon-1", "kon-2"], open: bothOpen },
@@ -3085,8 +3085,8 @@ test("recomputeBoard narrows the board by project, agent and machine tokens", ()
     { name: "an open ticket matches the agent but not the machine", q: "machine:=studio agent:writer", want: [], open: [localOpen.id] },
     { name: "machine and project", q: "machine:=studio project:=drafts", want: [], open: [localOpen.id] },
     { name: "machine and free text", q: "machine:=studio Local draft", want: [], open: [localOpen.id] },
-    { name: "both keys at once", q: "project:kontora agent:codex", want: [] },
-    { name: "a token and free text", q: "project:kontora fonts", want: ["kon-1"] },
+    { name: "both keys at once", q: "project:kaban agent:codex", want: [] },
+    { name: "a token and free text", q: "project:kaban fonts", want: ["kon-1"] },
     { name: "free text alone", q: "fonts", want: ["kon-1", "kon-2"] },
     // A bare word must not reach the agent field: that split is what keeps the
     // command palette a wider search than the board filter.
@@ -3097,7 +3097,7 @@ test("recomputeBoard narrows the board by project, agent and machine tokens", ()
   ];
 
   for (const c of cases) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     state.configCache = { projects: FILTER_PROJECTS, pipelines: [], agents: [], instance_name: 'MBP', tickets_dir: '/local' };
     state.ticketSources = [
       { id: 'primary', name: 'ignored', available: true },
@@ -3137,7 +3137,7 @@ test("recomputeBoard narrows the board by project, agent and machine tokens", ()
 });
 
 test('board facet selections OR within each key, AND across keys, and keep search text', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.configCache = { projects: [{ name: 'another project', path: '/another' }] };
   state.tickets = [
     { id: 'api', status: 'done', title: 'Update docs', path: '/api', merge_state: 'unmerged' },
@@ -3169,10 +3169,10 @@ test('board facet selections OR within each key, AND across keys, and keep searc
 });
 
 test('project filters distinguish all, case variants, and quoted names', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const projects = ['all', 'All', 'the "mobile" tools'].map((name, i) => ({ name, path: '/repo' + i }));
   state.configCache = { projects };
-  state.tickets = projects.map(({ path }, i) => ({ id: 'kon-' + i, status: 'open', kontora: true, path }));
+  state.tickets = projects.map(({ path }, i) => ({ id: 'kon-' + i, status: 'open', kaban: true, path }));
   state.archiveRows = projects.map(({ name }, i) => ({ id: 'kon-' + i, project: name }));
   assert.deepEqual([...state.statsProjectOptions()], ['', ...projects.map(project => project.name)]);
   for (const [i, { name }] of projects.entries()) {
@@ -3195,7 +3195,7 @@ test('project filters distinguish all, case variants, and quoted names', () => {
 });
 
 test('activity ranges use the latest timestamp and local calendar boundaries', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const local = (day, hour = 0) => new Date(2026, 2, day, hour).getTime();
   state.now = local(9, 12);
   const cases = [
@@ -3233,7 +3233,7 @@ test('activity ranges use the latest timestamp and local calendar boundaries', (
 });
 
 test("queueTicketUpdate coalesces a burst into a single recompute", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.updateFavicon = () => {};
   let recomputes = 0;
   const realRecompute = state.recomputeBoard.bind(state);
@@ -3242,8 +3242,8 @@ test("queueTicketUpdate coalesces a burst into a single recompute", () => {
 
   // Hold derived work while every event updates the model.
   state._boardRaf = 1;
-  state.queueTicketUpdate({ id: "kon-1", title: "One", status: "todo", kontora: true });
-  state.queueTicketUpdate({ id: "kon-2", title: "Two", status: "todo", kontora: true });
+  state.queueTicketUpdate({ id: "kon-1", title: "One", status: "todo", kaban: true });
+  state.queueTicketUpdate({ id: "kon-2", title: "Two", status: "todo", kaban: true });
 
   assert.equal(state._boardDirty, true);
   assert.equal(state.tickets.length, 2);
@@ -3259,12 +3259,12 @@ test("queueTicketUpdate coalesces a burst into a single recompute", () => {
 });
 
 test("queueTicketUpdate applies immediately and refreshes the cached board", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.updateFavicon = () => {};
   state.tickets = [];
 
   // The harness runs requestAnimationFrame synchronously, so this flushes now.
-  state.queueTicketUpdate({ id: "kon-1", title: "One", status: "human_review", kontora: true, updated_at: "2026-05-19T09:00:00Z" });
+  state.queueTicketUpdate({ id: "kon-1", title: "One", status: "human_review", kaban: true, updated_at: "2026-05-19T09:00:00Z" });
 
   assert.deepEqual(bt(state, "human_review").map(t => t.id), ["kon-1"]);
   assert.equal(state._boardDirty, false);
@@ -3273,9 +3273,9 @@ test("queueTicketUpdate applies immediately and refreshes the cached board", () 
 test("moveTask re-buckets the cached board optimistically and reverts on failure", async () => {
   const reply = deferred();
   const drain = deferred();
-  const state = loadKontoraState({ fetch: () => reply.promise });
+  const state = loadKabanState({ fetch: () => reply.promise });
   state.lifecycleDraftBarrier = () => drain.promise;
-  state.tickets = [{ id: "kon-1", title: "One", status: "todo", kontora: true }];
+  state.tickets = [{ id: "kon-1", title: "One", status: "todo", kaban: true }];
   state.recomputeBoard();
   assert.deepEqual(bt(state, "in_progress").map(t => t.id), ["kon-1"]);
 
@@ -3299,8 +3299,8 @@ test("moveTask re-buckets the cached board optimistically and reverts on failure
 
 test('a failed draft drain refuses a drag before transport or optimistic writes', async () => {
   let posts = 0;
-  const state = loadKontoraState({ fetch: async () => { posts++; throw new Error('unexpected transport'); } });
-  state.tickets = [{ id: 'drain-failed', status: 'paused', kontora: true, execution_active: false }];
+  const state = loadKabanState({ fetch: async () => { posts++; throw new Error('unexpected transport'); } });
+  state.tickets = [{ id: 'drain-failed', status: 'paused', kaban: true, execution_active: false }];
   state.recomputeBoard();
   state.flushNotifySave = async key => {
     assert.equal(key, 'drain-failed');
@@ -3315,13 +3315,13 @@ test('a failed draft drain refuses a drag before transport or optimistic writes'
 });
 
 test("deleteSelectedTicket drops the card from the cached board on success", async () => {
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async () => ({ ok: true, json: async () => ({}) }),
   });
   state.updateFavicon = () => {};
   state.tickets = [
-    { id: "kon-1", title: "One", status: "todo", kontora: true },
-    { id: "kon-2", title: "Two", status: "todo", kontora: true },
+    { id: "kon-1", title: "One", status: "todo", kaban: true },
+    { id: "kon-2", title: "Two", status: "todo", kaban: true },
   ];
   state.selectedTicket = { id: "kon-1" };
   state.recomputeBoard();
@@ -3334,13 +3334,13 @@ test("deleteSelectedTicket drops the card from the cached board on success", asy
 });
 
 test("moveTicketVia re-buckets the cached board after a status change", async () => {
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async () => ({
       ok: true,
-      json: async () => ({ id: "kon-1", title: "One", status: "human_review", kontora: true, updated_at: "2026-05-19T10:00:00Z" }),
+      json: async () => ({ id: "kon-1", title: "One", status: "human_review", kaban: true, updated_at: "2026-05-19T10:00:00Z" }),
     }),
   });
-  state.tickets = [{ id: "kon-1", title: "One", status: "in_progress", kontora: true }];
+  state.tickets = [{ id: "kon-1", title: "One", status: "in_progress", kaban: true }];
   state.recomputeBoard();
   assert.deepEqual(bt(state, "in_progress").map(t => t.id), ["kon-1"]);
 
@@ -3357,7 +3357,7 @@ test("the detail header picks one state action and leaves secondary actions in t
   const run = { id: 'run', label: 'Run…', accent: true };
   const cases = [
     ['open managed', { status: 'open', can_annotate: true }, run, [skip, annotate]],
-    ['open imported', { status: 'open', kontora: false, stage: '', stages: [] }, run, []],
+    ['open imported', { status: 'open', kaban: false, stage: '', stages: [] }, run, []],
     ['queued', { status: 'todo' }, { id: 'move:open', label: 'Unqueue' }, [skip, { id: 'start', label: 'Run now' }]],
     ['queued for later', { status: 'todo', scheduled_at: '2026-05-19T12:00:00Z' },
       { id: 'move:open', label: 'Unqueue' }, [skip, { id: 'start', label: 'Run now' }]],
@@ -3377,9 +3377,9 @@ test("the detail header picks one state action and leaves secondary actions in t
     ['no ticket', null, null, []],
   ];
   for (const [name, fields, primary, menu] of cases) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     state.configCache = { custom_statuses: ['waiting'] };
-    const ticket = fields && { id: 'kon-actions', kontora: true, stage: 'code', stages: ['plan', 'code', 'review'], ...fields };
+    const ticket = fields && { id: 'kon-actions', kaban: true, stage: 'code', stages: ['plan', 'code', 'review'], ...fields };
     state.tickets = ticket ? [ticket] : [];
     assert.deepEqual(vmValue(state.detailPrimaryAction(ticket)), primary, name);
     assert.deepEqual(vmValue(state.detailMenuActions(ticket)), menu, name);
@@ -3387,8 +3387,8 @@ test("the detail header picks one state action and leaves secondary actions in t
 });
 
 test("queued continuations hide Run on board, palette, and mobile surfaces", () => {
-  const state = loadKontoraState();
-  const ticket = { id: 'kon-continuation', status: 'todo', kontora: true };
+  const state = loadKabanState();
+  const ticket = { id: 'kon-continuation', status: 'todo', kaban: true };
   state.tickets = [ticket];
   const hasRun = () => [
     /data-act="run"/.test(state._cardMenuHTML(ticket)),
@@ -3402,8 +3402,8 @@ test("queued continuations hide Run on board, palette, and mobile surfaces", () 
 });
 
 test("Set status leaves out Queued at a paused workflow end", () => {
-  const state = loadKontoraState();
-  const ticket = { id: 'kon-end', status: 'paused', kontora: true, graph_execution: { at_end: true } };
+  const state = loadKabanState();
+  const ticket = { id: 'kon-end', status: 'paused', kaban: true, graph_execution: { at_end: true } };
   state.tickets = [ticket];
   for (const destinations of [state.lifecycleDestinations(ticket), state.mobileMoveDestinations(ticket)]) {
     assert.ok(destinations.some(d => d.status === 'cancelled'));
@@ -3412,9 +3412,9 @@ test("Set status leaves out Queued at a paused workflow end", () => {
 });
 
 test("Set status preserves destination keys and guarded move descriptors", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   for (const status of ['in_progress', 'paused', 'human_review', 'done', 'cancelled']) {
-    const ticket = { id: 'kon-moves', status, kontora: true };
+    const ticket = { id: 'kon-moves', status, kaban: true };
     state.tickets = [ticket];
     const destinations = [...state.lifecycleDestinations(ticket)];
     assert.deepEqual(destinations.map(mv => mv.status),
@@ -3426,7 +3426,7 @@ test("Set status preserves destination keys and guarded move descriptors", () =>
 });
 
 test("formatDuration and timeAgo advance with the reactive clock", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const started = "2026-05-19T10:00:00Z";
   const base = new Date(started).getTime();
 
@@ -3441,7 +3441,7 @@ test("formatDuration and timeAgo advance with the reactive clock", () => {
 });
 
 test("_escapeHtml escapes the five HTML-significant characters", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
 
   assert.equal(state._escapeHtml('<b>'), "&lt;b&gt;");
   assert.equal(state._escapeHtml(`a & "b" 'c'`), "a &amp; &quot;b&quot; &#39;c&#39;");
@@ -3450,9 +3450,9 @@ test("_escapeHtml escapes the five HTML-significant characters", () => {
 });
 
 test("_cardHTML neutralizes HTML in interpolated text (no XSS)", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const html = state._cardHTML(
-    { id: "sta-1", title: "<img src=x onerror=alert(1)>", status: "todo", created_at: "2026-05-19T08:00:00Z", kontora: true, pipeline: "kontora" },
+    { id: "sta-1", title: "<img src=x onerror=alert(1)>", status: "todo", created_at: "2026-05-19T08:00:00Z", kaban: true, pipeline: "kaban" },
     { key: "open" },
   );
 
@@ -3461,7 +3461,7 @@ test("_cardHTML neutralizes HTML in interpolated text (no XSS)", () => {
 });
 
 const CARD_PROGRESS_TICKET = {
-  id: "kon-progress", title: "Pipeline progress", kontora: true,
+  id: "kon-progress", title: "Pipeline progress", kaban: true,
   status: "in_progress", stage: "code", stages: ["plan", "code", "review"],
 };
 const GRAPH_CARD_PROGRESS = { stages: undefined, graph_execution: { current_node: 'code' } };
@@ -3473,7 +3473,7 @@ const CARD_PROGRESS_CASES = [
   { name: "first of two", patch: { stage: "plan", stages: ["plan", "code"] }, label: "Stage 1 of 2: plan" },
   { name: "last of two", patch: { stages: ["plan", "code"] }, label: "Stage 2 of 2: code" },
   { name: "child ticket", patch: { parent: { id: "kon-epic" } }, label: "Stage 2 of 3: code" },
-  { name: "uninitialized ticket", patch: { kontora: false }, label: "Stage 2 of 3: code" },
+  { name: "uninitialized ticket", patch: { kaban: false }, label: "Stage 2 of 3: code" },
   { name: "standalone supervisor", patch: { kind: "epic", epic_execution: "agent" } },
   { name: "supervisor with children", patch: { kind: "epic", epic_execution: "agent", children: [{ id: "kon-child" }] } },
   ...["open", "todo", "paused", "human_review", "done", "cancelled", "archived"].map(status => ({ name: status, patch: { status } })),
@@ -3503,14 +3503,14 @@ const CARD_PROGRESS_CASES = [
 ];
 
 test("cardStageProgress returns null without a ticket", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   assert.equal(state.cardStageProgress(null), null);
   assert.equal(state.cardStageProgress(undefined), null);
 });
 
 for (const c of CARD_PROGRESS_CASES) {
   test(`cardStageProgress and desktop render: ${c.name}`, () => {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     const ticket = { ...CARD_PROGRESS_TICKET, ...c.patch };
     const progress = state.cardStageProgress(ticket);
     const html = state._cardHTML(ticket, { key: "in_progress" });
@@ -3537,7 +3537,7 @@ for (const c of CARD_PROGRESS_CASES) {
 const cardSegmentStates = html => [...html.matchAll(/class="card-seg" data-state="([^"]+)"/g)].map(([, state]) => state);
 
 test("_cardHTML uses the progress helper and escapes its accessible stage label", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const stage = `review <&> "quoted" 'stage'`;
   const ticket = { ...CARD_PROGRESS_TICKET, stage, stages: ["plan", stage] };
   const html = state._cardHTML(ticket, { key: "in_progress" });
@@ -3556,12 +3556,12 @@ test("_cardHTML uses the progress helper and escapes its accessible stage label"
 });
 
 test("_cardHTML renders an in-progress card with selection, glyph, bars, and a live duration span", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.selectedTicket = { id: "sta-2" };
   const html = state._cardHTML(
     {
       id: "sta-2", title: "Run it", status: "in_progress", started_at: "2026-05-19T10:00:00Z",
-      stage: "code", agent: "claude", kontora: true, pipeline: "kontora", stages: ["plan", "code"], attempt: 2,
+      stage: "code", agent: "claude", kaban: true, pipeline: "kaban", stages: ["plan", "code"], attempt: 2,
     },
     { key: "in_progress" },
   );
@@ -3577,9 +3577,9 @@ test("_cardHTML renders an in-progress card with selection, glyph, bars, and a l
 });
 
 test("a card's id carries a hover card only when the frontmatter names a relation", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const card = (extra) => state._cardHTML(
-    { id: "sta-rel", title: "Run it", status: "todo", kontora: true, pipeline: "kontora", ...extra },
+    { id: "sta-rel", title: "Run it", status: "todo", kaban: true, pipeline: "kaban", ...extra },
     { key: "todo" },
   );
 
@@ -3606,11 +3606,11 @@ test("_cardHTML meta line: id · project · [pipeline] · age, chips on their ow
     { name: 'config not loaded yet: treat unknown default as no badge', pipeline: 'commit-no-push', noConfig: true, badge: false },
   ];
   for (const c of cases) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     state.showPipelineBadges = !c.hidePipeline;
     state.configCache = c.noConfig ? null : { projects, default_pipeline: 'standard' };
     const ticket = { id: 'duc-xl4f', title: '[duckdb-aws] Define Redshift database selection behavior', status: 'open',
-      path: '/work/duckdb-aws', pipeline: c.pipeline, kontora: true, created_at: '2026-05-19T08:00:00Z' };
+      path: '/work/duckdb-aws', pipeline: c.pipeline, kaban: true, created_at: '2026-05-19T08:00:00Z' };
     const html = state._cardHTML(ticket, { key: 'open' });
     assert.doesNotMatch(html, /card-row1/, c.name);
     const meta = html.match(/<div class="card-meta\b[^>]*>([\s\S]*?)<\/div>\s*(?:<div|<\/div>)/)?.[1] ?? html;
@@ -3624,16 +3624,16 @@ test("_cardHTML meta line: id · project · [pipeline] · age, chips on their ow
 });
 
 test("_cardHTML supervisor badge and machine chip keep working in the new layout", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.ticketSources = [{ id: 'team', path: '/mnt/team', name: 'studio' }];
   const supervisor = state._cardHTML(
-    { id: 'sta-sup', title: 'Check it', status: 'in_progress', kontora: true, kind: 'epic', epic_execution: 'agent', pipeline: 'default' },
+    { id: 'sta-sup', title: 'Check it', status: 'in_progress', kaban: true, kind: 'epic', epic_execution: 'agent', pipeline: 'default' },
     { key: 'in_progress' },
   );
   assert.ok(supervisor.includes('class="card-pipe" title="Workflow">supervisor</span>'), 'supervisor badge always carries');
 
   const secondary = state._cardHTML(
-    { id: 'sta-sec', title: 'Check it', status: 'open', source: 'team', kontora: true },
+    { id: 'sta-sec', title: 'Check it', status: 'open', source: 'team', kaban: true },
     { key: 'open' },
   );
   assert.match(secondary, /class="machine-tag"[^>]*title="From \/mnt\/team\.[^"]*"/, 'machine chip moved to the chips row');
@@ -3641,11 +3641,11 @@ test("_cardHTML supervisor badge and machine chip keep working in the new layout
 });
 
 test("_cardHTML running card meta: duckling, stage, elapsed; no project, no age", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.configCache = { projects: [{ name: 'duckdb-httpfs', path: '/work/duckdb-httpfs', resolved_path: '/work/duckdb-httpfs', pipeline: 'standard' }] };
   state.now = Date.parse('2026-05-19T10:12:00Z');
   const html = state._cardHTML(
-    { id: 'duc-ca0b', title: '[duckdb-httpfs] Trace DuckDB system calls', status: 'in_progress', kontora: true,
+    { id: 'duc-ca0b', title: '[duckdb-httpfs] Trace DuckDB system calls', status: 'in_progress', kaban: true,
       path: '/work/duckdb-httpfs', pipeline: 'standard', stage: 'self-review', started_at: '2026-05-19T10:00:00Z',
       created_at: '2026-03-01T08:00:00Z' },
     { key: 'in_progress' },
@@ -3664,10 +3664,10 @@ test("_cardHTML running card meta: duckling, stage, elapsed; no project, no age"
 test("_cardHTML shows compact review age and updates it as time passes", () => {
   const finished = '2026-05-19T09:00:00Z';
   const timer = { dataset: { finished }, textContent: 'just now' };
-  const state = loadKontoraState({
+  const state = loadKabanState({
     document: { querySelectorAll: selector => selector === '#board-cols [data-finished]' ? [timer] : [] },
   });
-  const ticket = { id: 'sta-rev', title: 'Check it', status: 'human_review', kontora: true,
+  const ticket = { id: 'sta-rev', title: 'Check it', status: 'human_review', kaban: true,
     created_at: '2026-05-19T06:00:00Z', updated_at: '2026-05-19T10:30:00Z', finished_at: finished };
   for (const [now, age] of [['09:00:20', 'just now'], ['11:00:00', '2h']]) {
     state.now = Date.parse(`2026-05-19T${now}Z`);
@@ -3681,10 +3681,10 @@ test("_cardHTML shows compact review age and updates it as time passes", () => {
 });
 
 test("_cardHTML uses data-ago for non-running cards and omits is-selected when unselected", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.selectedTicket = null;
   const html = state._cardHTML(
-    { id: "sta-3", title: "Plain", status: "todo", created_at: "2026-05-19T08:00:00Z", kontora: true, pipeline: "kontora" },
+    { id: "sta-3", title: "Plain", status: "todo", created_at: "2026-05-19T08:00:00Z", kaban: true, pipeline: "kaban" },
     { key: "in_progress" },
   );
 
@@ -3694,9 +3694,9 @@ test("_cardHTML uses data-ago for non-running cards and omits is-selected when u
 });
 
 test("_cardHTML ships the menu button but no menu", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const html = state._cardHTML(
-    { id: "sta-4", title: "T", status: "todo", created_at: "2026-05-19T08:00:00Z", kontora: true },
+    { id: "sta-4", title: "T", status: "todo", created_at: "2026-05-19T08:00:00Z", kaban: true },
     { key: "in_progress" },
   );
 
@@ -3711,16 +3711,16 @@ test("_cardHTML ships the menu button but no menu", () => {
 });
 
 test("_cardMenuHTML separates execution actions from status destinations", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = [
-    { id: 'sta-4', status: 'todo', kontora: true },
-    { id: 'sta-5', status: 'open', kontora: true },
-    { id: 'sta-6', status: 'open', kontora: false },
-    { id: 'sta-8', status: 'review', kontora: true, can_control: false },
+    { id: 'sta-4', status: 'todo', kaban: true },
+    { id: 'sta-5', status: 'open', kaban: true },
+    { id: 'sta-6', status: 'open', kaban: false },
+    { id: 'sta-8', status: 'review', kaban: true, can_control: false },
   ];
 
-  // Kontora todo: move actions carry endpoint + target status.
-  const todo = state._cardMenuHTML({ id: "sta-4", title: "T", status: "todo", kontora: true });
+  // Kaban todo: move actions carry endpoint + target status.
+  const todo = state._cardMenuHTML({ id: "sta-4", title: "T", status: "todo", kaban: true });
   assert.match(todo, /class="card-menu /);
   assert.match(todo, /data-act="move" data-status="open"/);
   assert.match(todo, /data-act="move" data-status="cancelled"/);
@@ -3733,23 +3733,23 @@ test("_cardMenuHTML separates execution actions from status destinations", () =>
   assert.match(imported, /data-act="init"[^>]*>Set up and run…<\/button>/);
 
   // A canonical read-only subject has no commands even if an old card says otherwise.
-  assert.match(state._cardMenuHTML({ id: "sta-8", title: "C", status: "review", kontora: true }), /No actions available/);
+  assert.match(state._cardMenuHTML({ id: "sta-8", title: "C", status: "review", kaban: true }), /No actions available/);
 });
 
-test("_cardHTML keeps the not-a-kontora-ticket badge off open tickets", () => {
-  const state = loadKontoraState();
+test("_cardHTML keeps the not-a-kaban-ticket badge off open tickets", () => {
+  const state = loadKabanState();
 
   const ext = state._cardHTML(
-    { id: "sta-6", title: "Imported", status: "open", created_at: "2026-05-19T08:00:00Z", kontora: false, path: "/x/proj" },
+    { id: "sta-6", title: "Imported", status: "open", created_at: "2026-05-19T08:00:00Z", kaban: false, path: "/x/proj" },
     { key: "open" },
   );
-  assert.equal(ext.includes("not a kontora ticket"), false);
+  assert.equal(ext.includes("not a kaban ticket"), false);
 
   const extTodo = state._cardHTML(
-    { id: "sta-7", title: "Imported2", status: "todo", created_at: "2026-05-19T08:00:00Z", kontora: false, path: "/x/proj" },
+    { id: "sta-7", title: "Imported2", status: "todo", created_at: "2026-05-19T08:00:00Z", kaban: false, path: "/x/proj" },
     { key: "in_progress" },
   );
-  assert.match(extTodo, /not a kontora ticket/);
+  assert.match(extTodo, /not a kaban ticket/);
 });
 
 test("card menus are built on open and removed on close", () => {
@@ -3773,7 +3773,7 @@ test("card menus are built on open and removed on close", () => {
   cards["kon-1"] = fakeCard("kon-1");
   cards["kon-2"] = fakeCard("kon-2");
 
-  const state = loadKontoraState({
+  const state = loadKabanState({
     document: {
       getElementById() { return null; },
       querySelector() { return null; },
@@ -3791,8 +3791,8 @@ test("card menus are built on open and removed on close", () => {
     return menu;
   };
   state.tickets = [
-    { id: "kon-1", title: "One", status: "todo", kontora: true },
-    { id: "kon-2", title: "Two", status: "open", kontora: false },
+    { id: "kon-1", title: "One", status: "todo", kaban: true },
+    { id: "kon-2", title: "Two", status: "open", kaban: false },
   ];
 
   state._toggleCardMenu(cards["kon-1"]);
@@ -3821,7 +3821,7 @@ test("card menus are built on open and removed on close", () => {
 });
 
 test("_emptyStateHTML keeps the .empty-state class for Sortable's filter", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const html = state._emptyStateHTML({ key: "open", emptyText: "Nothing Here" });
 
   assert.match(html, /class="empty-state font-serif italic/);
@@ -3837,10 +3837,10 @@ test("a ticket seen running then in human_review gets the homecoming class once"
     const set = classes.get(id);
     return { add: c => set.add(c), has: c => set.has(c) };
   };
-  const running = { id: 'duc-ca0b', title: 'Trace', status: 'in_progress', kontora: true, execution_active: true, stage: 'self-review' };
+  const running = { id: 'duc-ca0b', title: 'Trace', status: 'in_progress', kaban: true, execution_active: true, stage: 'self-review' };
   // A ticket already in review keeps the column non-empty, so the arrival goes
   // through the incremental patch (innerHTML-built fake nodes have no classList).
-  const parked = { id: 'duc-parked', title: 'Waiting', status: 'human_review', kontora: true };
+  const parked = { id: 'duc-parked', title: 'Waiting', status: 'human_review', kaban: true };
   const { board, state } = renderedBoard([running, parked]);
   for (const key of ['in_progress', 'human_review']) {
     for (const node of board.els['col-' + key].children) node.classList = classList(node.dataset.ticketId);
@@ -3861,7 +3861,7 @@ test("a ticket seen running then in human_review gets the homecoming class once"
 
 test("homecoming is not applied under prefers-reduced-motion", () => {
   const classes = new Set();
-  const running = { id: 'duc-rm', title: 'T', status: 'in_progress', kontora: true, execution_active: true };
+  const running = { id: 'duc-rm', title: 'T', status: 'in_progress', kaban: true, execution_active: true };
   const { board, state } = renderedBoard([running], {
     window: { innerWidth: 1200, addEventListener() {}, removeEventListener() {},
       matchMedia: query => ({ matches: query === '(prefers-reduced-motion: reduce)' }) },
@@ -3876,7 +3876,7 @@ test("homecoming is not applied under prefers-reduced-motion", () => {
 test("Sortable excludes non-draggable board controls and busy cards", () => {
   let opts;
   const board = fakeBoard(['done']);
-  const state = loadKontoraState({ document: board.document, Sortable: class { constructor(_el, options) { opts = options; } } });
+  const state = loadKabanState({ document: board.document, Sortable: class { constructor(_el, options) { opts = options; } } });
   state.lifecycleBusy = id => id === 'kon-busy';
   state.initSortable(board.els['col-done']);
   for (const [selector, cardID, blocked] of [
@@ -3920,7 +3920,7 @@ test("the desktop ticket identity separates status, project, pipeline and title"
 });
 
 test("parseTitleTag extracts a [tag] title prefix and falls back to the project basename", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
 
   assert.deepEqual({ ...state.parseTitleTag({ title: "[api] Add retry backoff", path: "/x/proj" }) },
     { tag: "api", rest: "Add retry backoff" });
@@ -3940,7 +3940,7 @@ test("parseTitleTag extracts a [tag] title prefix and falls back to the project 
 
 test("cancelled column starts collapsed and toggling persists the set", () => {
   const stored = {};
-  const state = loadKontoraState({
+  const state = loadKabanState({
     localStorage: {
       getItem(k) { return Object.prototype.hasOwnProperty.call(stored, k) ? stored[k] : null; },
       setItem(k, v) { stored[k] = String(v); },
@@ -3953,14 +3953,14 @@ test("cancelled column starts collapsed and toggling persists the set", () => {
 
   state.toggleColumnCollapsed("cancelled");
   assert.equal(state.isCollapsed("cancelled"), false);
-  assert.equal(stored["kontora-collapsed-cols"], "[]");
+  assert.equal(stored["kaban-collapsed-cols"], "[]");
 
   state.toggleColumnCollapsed("done");
-  assert.equal(stored["kontora-collapsed-cols"], JSON.stringify(["done"]));
+  assert.equal(stored["kaban-collapsed-cols"], JSON.stringify(["done"]));
 });
 
 test("derived columns distinguish configured, archived and unknown statuses without changing their keys", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.configCache = { custom_statuses: ['needs_qa'] };
   state.secondaryArchivedCounts.external = 1877;
   state.secondaryTickets = ['needs_qa', 'tombstone'].map(status => ({ id: status, status, source: 'external' }));
@@ -3985,7 +3985,7 @@ test("derived columns distinguish configured, archived and unknown statuses with
 });
 
 test("expanded columns and the shared rail preserve column order across toggles", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.$nextTick = fn => fn?.();
   state.secondaryTickets = [{ id: 'hidden', source: 'external', status: 'tombstone' }];
   const original = Array.from(state._deriveColumns(), c => c.key);
@@ -4004,7 +4004,7 @@ test("expanded columns and the shared rail preserve column order across toggles"
 });
 
 test("the review column note uses the oldest visible finish and hides fresh or missing ages", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.now = Date.parse('2026-05-19T11:00:00Z');
   const review = (id, stamps) => ({ id, title: id, status: 'human_review', ...stamps });
   state.tickets = [
@@ -4028,7 +4028,7 @@ test("the review column note uses the oldest visible finish and hides fresh or m
 });
 
 test("Done groups merge states without changing the phone order", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = [
     ['m1', 'merged'], ['u1', 'unmerged'], ['p1', ''], ['m2', 'merged'],
     ['u2', 'unmerged'], ['u3', 'unmerged'],
@@ -4050,7 +4050,7 @@ test("Done divider follows merge state changes without rebuilding unchanged card
   const { board, state } = renderedBoard([
     ['u1', 'unmerged'], ['p1', ''], ['m1', 'merged'], ['m2', 'merged'],
   ].map(([id, merge_state], i) => ({
-    id, title: id, status: 'done', branch: 'kontora/' + id, merge_target: 'main', merge_state,
+    id, title: id, status: 'done', branch: 'kaban/' + id, merge_target: 'main', merge_state,
     created_at: `2026-05-19T0${4 - i}:00:00Z`,
   })));
   const rows = () => board.els['col-done'].children.map(n => n.dataset.ticketId || n.textContent);
@@ -4070,10 +4070,10 @@ test("Done divider follows merge state changes without rebuilding unchanged card
 
 test("renderColumn fills expanded columns but clears collapsed rails", () => {
   const board = fakeBoard(["open", "cancelled"]);
-  const state = loadKontoraState({ document: board.document });
+  const state = loadKabanState({ document: board.document });
   state.tickets = [
-    { id: "kon-open", title: "O", status: "open", kontora: true },
-    { id: "kon-cxl", title: "C", status: "cancelled", kontora: true },
+    { id: "kon-open", title: "O", status: "open", kaban: true },
+    { id: "kon-cxl", title: "C", status: "cancelled", kaban: true },
   ];
   state.recomputeBoard();
   // A card Sortable dropped onto the collapsed rail.
@@ -4098,10 +4098,10 @@ test("renderColumn fills expanded columns but clears collapsed rails", () => {
 });
 
 test("_cardSig changes for every field _cardHTML renders", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const base = {
-    id: "sig-1", title: "Base", status: "in_progress", stage: "code", pipeline: "kontora",
-    path: "/x/proj", agent: "claude", attempt: 0, kontora: true,
+    id: "sig-1", title: "Base", status: "in_progress", stage: "code", pipeline: "kaban",
+    path: "/x/proj", agent: "claude", attempt: 0, kaban: true,
     started_at: "2026-05-19T10:00:00Z", created_at: "2026-05-19T08:00:00Z", stages: ["plan", "code"],
     claimed_by: 'box',
   };
@@ -4127,7 +4127,7 @@ test("_cardSig changes for every field _cardHTML renders", () => {
     { name: "path", ticket: { path: "/x/other" } },
     { name: "agent", ticket: { agent: "codex" } },
     { name: "attempt", ticket: { attempt: 2 } },
-    { name: "kontora", ticket: { kontora: false } },
+    { name: "kaban", ticket: { kaban: false } },
     { name: "stages", ticket: { stages: ["plan", "code", "commit"] } },
     { name: "started_at", ticket: { started_at: "2026-05-19T11:00:00Z" } },
     { name: "created_at", ticket: { created_at: "2026-05-19T09:00:00Z" } },
@@ -4153,7 +4153,7 @@ test("_cardSig changes for every field _cardHTML renders", () => {
 });
 
 test("_cardSig follows position changes without a cursor change", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const col = { key: 'in_progress' };
   const ticket = { ...CARD_PROGRESS_TICKET, ...GRAPH_CARD_PROGRESS, workflow_card_progress: { index: 1, total: 3, done: [false, false, false] } };
   const sig = state._cardSig(ticket, col);
@@ -4167,9 +4167,9 @@ test("_cardSig follows position changes without a cursor change", () => {
 });
 
 test("_cardSig follows the review finish time", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const base = {
-    id: "sig-rev", title: "Review", status: "human_review", kontora: true,
+    id: "sig-rev", title: "Review", status: "human_review", kaban: true,
     created_at: "2026-05-19T08:00:00Z", updated_at: "2026-05-19T10:00:00Z",
     finished_at: "2026-05-19T09:00:00Z",
   };
@@ -4185,8 +4185,8 @@ test("_cardSig follows the review finish time", () => {
 });
 
 test("_cardHTML shows merge state only on Done cards with branch and target", () => {
-  const state = loadKontoraState();
-  const base = { id: 'm', title: 'Merge state', status: 'done', kontora: true, branch: 'kontora/work', merge_target: 'main', merge_state: 'unmerged' };
+  const state = loadKabanState();
+  const base = { id: 'm', title: 'Merge state', status: 'done', kaban: true, branch: 'kaban/work', merge_target: 'main', merge_state: 'unmerged' };
   for (const [key, patch, marker, label] of [
     ['done', {}, /class="merge-chip" data-state="open"[^>]*>.*→ main/, ', not merged into main'],
     ['done', { merge_state: 'merged' }, /class="merged-mark">.*merged → main/, ', merged into main'],
@@ -4210,16 +4210,16 @@ test("_cardHTML shows merge state only on Done cards with branch and target", ()
 });
 
 test("_cardSig follows Done merge state and its branch inputs", () => {
-  const state = loadKontoraState();
-  const base = { id: 'm', status: 'done', branch: 'kontora/work', base_branch: 'main', merge_state: 'unmerged', merge_target: 'main' };
+  const state = loadKabanState();
+  const base = { id: 'm', status: 'done', branch: 'kaban/work', base_branch: 'main', merge_state: 'unmerged', merge_target: 'main' };
   for (const [field, value] of Object.entries({ merge_state: 'merged', merge_target: 'develop', merge_via_epic: true, branch: 'other', base_branch: 'develop' })) {
     assert.notEqual(state._cardSig(base, { key: 'done' }), state._cardSig({ ...base, [field]: value }, { key: 'done' }), field);
   }
 });
 
 test("_cardSig ignores the reactive clock and the selection highlight", () => {
-  const state = loadKontoraState();
-  const ticket = { id: "sig-3", title: "T", status: "in_progress", started_at: "2026-05-19T10:00:00Z", kontora: true };
+  const state = loadKabanState();
+  const ticket = { id: "sig-3", title: "T", status: "in_progress", started_at: "2026-05-19T10:00:00Z", kaban: true };
   const col = { key: "in_progress" };
 
   state.now = new Date("2026-05-19T10:05:00Z").getTime();
@@ -4310,9 +4310,9 @@ test("_cardHTML board state is tracked by the signature or patched in place", ()
 
 test("one changed ticket patches one card and leaves the rest of the board alone", () => {
   const { board, state, built } = renderedBoard([
-    { id: "kon-a", title: "A", status: "todo", kontora: true, created_at: "2026-05-19T08:00:00Z" },
-    { id: "kon-b", title: "B", status: "todo", kontora: true, created_at: "2026-05-19T09:00:00Z" },
-    { id: "kon-c", title: "C", status: "todo", kontora: true, created_at: "2026-05-19T10:00:00Z" },
+    { id: "kon-a", title: "A", status: "todo", kaban: true, created_at: "2026-05-19T08:00:00Z" },
+    { id: "kon-b", title: "B", status: "todo", kaban: true, created_at: "2026-05-19T09:00:00Z" },
+    { id: "kon-c", title: "C", status: "todo", kaban: true, created_at: "2026-05-19T10:00:00Z" },
   ]);
   const before = board.uids("in_progress");
   assert.deepEqual(board.ids("in_progress"), ["kon-c", "kon-b", "kon-a"]);
@@ -4332,8 +4332,8 @@ test("one changed ticket patches one card and leaves the rest of the board alone
 
 test("a clock tick alone patches nothing", () => {
   const { board, state, built } = renderedBoard([
-    { id: "kon-a", title: "A", status: "in_progress", kontora: true, started_at: "2026-05-19T08:00:00Z" },
-    { id: "kon-b", title: "B", status: "human_review", kontora: true, updated_at: "2026-05-19T09:00:00Z" },
+    { id: "kon-a", title: "A", status: "in_progress", kaban: true, started_at: "2026-05-19T08:00:00Z" },
+    { id: "kon-b", title: "B", status: "human_review", kaban: true, updated_at: "2026-05-19T09:00:00Z" },
   ]);
 
   state.now += 30000;
@@ -4345,7 +4345,7 @@ test("a clock tick alone patches nothing", () => {
 
 test("a reordered card is moved, not rebuilt", () => {
   const rev = (id, finish) => ({
-    id, title: id.toUpperCase(), status: "human_review", kontora: true,
+    id, title: id.toUpperCase(), status: "human_review", kaban: true,
     created_at: "2026-05-19T06:00:00Z", finished_at: finish,
   });
   const { board, state, built } = renderedBoard([
@@ -4369,9 +4369,9 @@ test("a reordered card is moved, not rebuilt", () => {
 
 test("a ticket that changes column moves node-for-node and spares the others", () => {
   const { board, state, built } = renderedBoard([
-    { id: "kon-a", title: "A", status: "todo", kontora: true, created_at: "2026-05-19T08:00:00Z" },
-    { id: "kon-b", title: "B", status: "todo", kontora: true, created_at: "2026-05-19T09:00:00Z" },
-    { id: "rev-old", title: "Old", status: "human_review", kontora: true, updated_at: "2026-05-19T07:00:00Z" },
+    { id: "kon-a", title: "A", status: "todo", kaban: true, created_at: "2026-05-19T08:00:00Z" },
+    { id: "kon-b", title: "B", status: "todo", kaban: true, created_at: "2026-05-19T09:00:00Z" },
+    { id: "rev-old", title: "Old", status: "human_review", kaban: true, updated_at: "2026-05-19T07:00:00Z" },
   ]);
   const keptInProgress = board.uids("in_progress")[1];   // kon-a, below kon-b
   const keptReview = board.uids("human_review")[0];
@@ -4390,8 +4390,8 @@ test("a ticket that changes column moves node-for-node and spares the others", (
 
 test("a search query removes only the cards that stopped matching", () => {
   const { board, state, built } = renderedBoard([
-    { id: "kon-alpha", title: "Alpha", status: "todo", kontora: true, created_at: "2026-05-19T08:00:00Z" },
-    { id: "kon-beta", title: "Beta", status: "todo", kontora: true, created_at: "2026-05-19T09:00:00Z" },
+    { id: "kon-alpha", title: "Alpha", status: "todo", kaban: true, created_at: "2026-05-19T08:00:00Z" },
+    { id: "kon-beta", title: "Beta", status: "todo", kaban: true, created_at: "2026-05-19T09:00:00Z" },
   ]);
   const kept = board.uids("in_progress")[1];   // kon-alpha, below kon-beta
 
@@ -4428,8 +4428,8 @@ test("an open card menu survives a render that leaves its card alone", () => {
 
   for (const c of cases) {
     const { board, state } = renderedBoard([
-      { id: "menu-a", title: "Alpha", status: "todo", kontora: true, created_at: "2026-05-19T08:00:00Z" },
-      { id: "menu-b", title: "Beta", status: "todo", kontora: true, created_at: "2026-05-19T09:00:00Z" },
+      { id: "menu-a", title: "Alpha", status: "todo", kaban: true, created_at: "2026-05-19T08:00:00Z" },
+      { id: "menu-b", title: "Beta", status: "todo", kaban: true, created_at: "2026-05-19T09:00:00Z" },
     ]);
     board.openMenuOn("in_progress", "menu-a");
     state._openMenuId = "menu-a";
@@ -4445,7 +4445,7 @@ test("an open card menu survives a render that leaves its card alone", () => {
 
 test("a column emptied of cards renders the empty state once", () => {
   const { board, state, built } = renderedBoard([
-    { id: "kon-a", title: "A", status: "todo", kontora: true, created_at: "2026-05-19T08:00:00Z" },
+    { id: "kon-a", title: "A", status: "todo", kaban: true, created_at: "2026-05-19T08:00:00Z" },
   ]);
 
   state.tickets = [];
@@ -4462,7 +4462,7 @@ test("a column emptied of cards renders the empty state once", () => {
   assert.deepEqual(board.ops, []);
 
   // Refilling the column builds it in one innerHTML write, not node by node.
-  state.tickets = [{ id: "kon-b", title: "B", status: "todo", kontora: true, created_at: "2026-05-19T08:00:00Z" }];
+  state.tickets = [{ id: "kon-b", title: "B", status: "todo", kaban: true, created_at: "2026-05-19T08:00:00Z" }];
   state.recomputeBoard();
   assert.deepEqual(built, []);
   assert.deepEqual(board.ops, ["innerHTML:in_progress"]);
@@ -4471,7 +4471,7 @@ test("a column emptied of cards renders the empty state once", () => {
 
 test("renderColumn clears a card dropped onto a collapsed rail", () => {
   const { board, state } = renderedBoard([
-    { id: "kon-cxl", title: "C", status: "cancelled", kontora: true },
+    { id: "kon-cxl", title: "C", status: "cancelled", kaban: true },
   ]);
   // cancelled starts collapsed: the rail is a drop target only.
   assert.equal(state.isCollapsed("cancelled"), true);
@@ -4485,9 +4485,9 @@ test("renderColumn clears a card dropped onto a collapsed rail", () => {
 });
 
 test("Sortable rejects forbidden workflow drops before moving the card", () => {
-  const waiting = { id: 'kon-wait', status: 'paused', kontora: true, graph_execution: { wait_authority: true, wait: { id: 'wait' } } };
-  const ended = { id: 'kon-end', status: 'paused', kontora: true, graph_execution: { at_end: true } };
-  const ordinary = { id: 'kon-plain', status: 'paused', kontora: true };
+  const waiting = { id: 'kon-wait', status: 'paused', kaban: true, graph_execution: { wait_authority: true, wait: { id: 'wait' } } };
+  const ended = { id: 'kon-end', status: 'paused', kaban: true, graph_execution: { at_end: true } };
+  const ordinary = { id: 'kon-plain', status: 'paused', kaban: true };
   let opts;
   const { board, state } = renderedBoard([waiting, ended, ordinary], {
     Sortable: class { constructor(el, options) { opts = options; } option() {} },
@@ -4513,7 +4513,7 @@ test("a drag that only opens the init modal puts the card back", async () => {
   const cases = [
     {
       name: "target column has cards",
-      others: [{ id: "kon-a", title: "A", status: "todo", kontora: true, created_at: "2026-05-19T08:00:00Z" }],
+      others: [{ id: "kon-a", title: "A", status: "todo", kaban: true, created_at: "2026-05-19T08:00:00Z" }],
       target: ["kon-a"],
     },
     { name: "target column is empty", others: [], target: [] },
@@ -4522,7 +4522,7 @@ test("a drag that only opens the init modal puts the card back", async () => {
   for (const c of cases) {
     let opts = null;
     const { board, state } = renderedBoard(
-      [{ id: "ext-1", title: "External", status: "open", kontora: false }, ...c.others],
+      [{ id: "ext-1", title: "External", status: "open", kaban: false }, ...c.others],
       { Sortable: class { constructor(el, o) { opts = o; } option() {} } },
     );
     state.$nextTick = () => Promise.resolve();
@@ -4530,7 +4530,7 @@ test("a drag that only opens the init modal puts the card back", async () => {
     assert.ok(opts && opts.onEnd, `${c.name}: Sortable took no handlers`);
 
     // Sortable has already moved the card node into the target column when
-    // onEnd runs. ext-1 is not a kontora ticket, so moveTask opens the init
+    // onEnd runs. ext-1 is not a kaban ticket, so moveTask opens the init
     // modal and leaves the status alone instead of posting the move: nothing
     // in the board data changed, and only the dropped render cache makes the
     // card go back where it came from.
@@ -4554,15 +4554,15 @@ test("a drop into a busy column rebuilds only the card that moved", async () => 
   let opts = null;
   const { board, state, built } = renderedBoard(
     [
-      { id: "kon-move", title: "Move", status: "todo", kontora: true, created_at: "2026-05-19T09:00:00Z" },
-      { id: "kon-stay", title: "Stay", status: "todo", kontora: true, created_at: "2026-05-19T08:00:00Z" },
-      { id: "rev-1", title: "R1", status: "human_review", kontora: true, updated_at: "2026-05-19T12:00:00Z" },
-      { id: "rev-2", title: "R2", status: "human_review", kontora: true, updated_at: "2026-05-19T11:00:00Z" },
-      { id: "rev-3", title: "R3", status: "human_review", kontora: true, updated_at: "2026-05-19T10:00:00Z" },
+      { id: "kon-move", title: "Move", status: "todo", kaban: true, created_at: "2026-05-19T09:00:00Z" },
+      { id: "kon-stay", title: "Stay", status: "todo", kaban: true, created_at: "2026-05-19T08:00:00Z" },
+      { id: "rev-1", title: "R1", status: "human_review", kaban: true, updated_at: "2026-05-19T12:00:00Z" },
+      { id: "rev-2", title: "R2", status: "human_review", kaban: true, updated_at: "2026-05-19T11:00:00Z" },
+      { id: "rev-3", title: "R3", status: "human_review", kaban: true, updated_at: "2026-05-19T10:00:00Z" },
     ],
     {
       Sortable: class { constructor(el, o) { opts = o; } option() {} },
-      fetch: async () => ({ ok: true, json: async () => ({ id: 'kon-move', title: 'Move', status: 'human_review', execution_active: false, kontora: true, created_at: '2026-05-19T09:00:00Z' }) }),
+      fetch: async () => ({ ok: true, json: async () => ({ id: 'kon-move', title: 'Move', status: 'human_review', execution_active: false, kaban: true, created_at: '2026-05-19T09:00:00Z' }) }),
     },
   );
   state.$nextTick = () => Promise.resolve();
@@ -4594,8 +4594,8 @@ test("an update during a drag lands when the drag ends", async () => {
   let opts = null;
   const { board, state, built } = renderedBoard(
     [
-      { id: "kon-a", title: "A", status: "todo", kontora: true, created_at: "2026-05-19T09:00:00Z" },
-      { id: "rev-1", title: "R1", status: "human_review", kontora: true, updated_at: "2026-05-19T12:00:00Z" },
+      { id: "kon-a", title: "A", status: "todo", kaban: true, created_at: "2026-05-19T09:00:00Z" },
+      { id: "rev-1", title: "R1", status: "human_review", kaban: true, updated_at: "2026-05-19T12:00:00Z" },
     ],
     { Sortable: class { constructor(el, o) { opts = o; } option() {} } },
   );
@@ -4622,8 +4622,8 @@ test("ticket updates during a drag update the model without touching card DOM", 
   let opts = null;
   const { board, state, built } = renderedBoard(
     [
-      { id: "kon-a", title: "A", status: "todo", kontora: true, created_at: "2026-05-19T09:00:00Z" },
-      { id: "rev-1", title: "R1", status: "human_review", kontora: true, updated_at: "2026-05-19T12:00:00Z" },
+      { id: "kon-a", title: "A", status: "todo", kaban: true, created_at: "2026-05-19T09:00:00Z" },
+      { id: "rev-1", title: "R1", status: "human_review", kaban: true, updated_at: "2026-05-19T12:00:00Z" },
     ],
     { Sortable: class { constructor(el, o) { opts = o; } option() {} } },
   );
@@ -4636,7 +4636,7 @@ test("ticket updates during a drag update the model without touching card DOM", 
   state._updateCardTimers();
   board.document.querySelectorAll = query;
 
-  state.queueTicketUpdate({ id: "rev-1", title: "R1 renamed", status: "human_review", kontora: true, updated_at: "2026-05-19T12:00:00Z" });
+  state.queueTicketUpdate({ id: "rev-1", title: "R1 renamed", status: "human_review", kaban: true, updated_at: "2026-05-19T12:00:00Z" });
   assert.deepEqual(board.ops, [], "an update mid-drag must not touch the cards");
   assert.equal(state.tickets[1].title, "R1 renamed", "the canonical model updates immediately");
   assert.equal(state._boardDirty, true);
@@ -4657,14 +4657,14 @@ test("opening a ticket recomputes the board only when the card would change", as
     { name: "status moved on", patch: { status: "done" }, recomputes: 1 },
     { name: "agent reassigned", patch: { agent: "codex" }, recomputes: 1 },
     { name: "waiting for input", patch: { waiting_for_input: true }, recomputes: 1 },
-    { name: "merge state changed", before: { status: "done", branch: "kontora/work", merge_target: "main", merge_state: "unmerged" }, patch: { merge_state: "merged" }, recomputes: 1 },
+    { name: "merge state changed", before: { status: "done", branch: "kaban/work", merge_target: "main", merge_state: "unmerged" }, patch: { merge_state: "merged" }, recomputes: 1 },
   ];
 
   for (const c of cases) {
     const base = {
-      id: "kon-a", title: "A", status: "in_progress", stage: "code", kontora: true,
+      id: "kon-a", title: "A", status: "in_progress", stage: "code", kaban: true,
       ...c.before,
-      agent: "claude", pipeline: "kontora", created_at: "2026-05-19T08:00:00Z",
+      agent: "claude", pipeline: "kaban", created_at: "2026-05-19T08:00:00Z",
       started_at: "2026-05-19T09:00:00Z",
     };
     const full = { ...base, ...c.patch, body: "# Body" };
@@ -4684,7 +4684,7 @@ test("opening a ticket recomputes the board only when the card would change", as
 });
 
 test("formatElapsed renders history durations", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
 
   assert.equal(state.formatElapsed("2026-05-19T10:00:00Z", "2026-05-19T10:00:45Z"), "45s");
   assert.equal(state.formatElapsed("2026-05-19T10:00:00Z", "2026-05-19T10:38:00Z"), "38m");
@@ -4693,14 +4693,14 @@ test("formatElapsed renders history durations", () => {
 });
 
 test("display toggles invalidate the rendered-card cache and drop card sections", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state._rendered = { open: { empty: false, ids: ["kon-1"], sigs: { "kon-1": "x" } } };
 
   state.toggleShowBadges();
   assert.equal(state.showPipelineBadges, false);
   assert.deepEqual({ ...state._rendered }, {});
   const noBadge = state._cardHTML(
-    { id: "sta-9", title: "T", status: "open", created_at: "2026-05-19T08:00:00Z", kontora: true, pipeline: "kontora" },
+    { id: "sta-9", title: "T", status: "open", created_at: "2026-05-19T08:00:00Z", kaban: true, pipeline: "kaban" },
     { key: "open" },
   );
   assert.doesNotMatch(noBadge, /class="card-pipe"/);
@@ -4708,7 +4708,7 @@ test("display toggles invalidate the rendered-card cache and drop card sections"
   state.toggleShowAgentMeta();
   assert.equal(state.showAgentMeta, false);
   const noAgent = state._cardHTML(
-    { id: "sta-10", title: "T", status: "open", created_at: "2026-05-19T08:00:00Z", kontora: true, agent: "claude-agent" },
+    { id: "sta-10", title: "T", status: "open", created_at: "2026-05-19T08:00:00Z", kaban: true, agent: "claude-agent" },
     { key: "open" },
   );
   assert.equal(noAgent.includes("claude-agent"), false);
@@ -4918,8 +4918,8 @@ test("mobile typography, focus and motion contracts stay phone-scoped", () => {
 
 test("_mountBoard rebuilds the board and binds the delegated handler per mount", () => {
   const board = fakeBoard(["open", "in_progress", "human_review", "done", "cancelled"]);
-  const state = loadKontoraState({ document: board.document });
-  state.tickets = [{ id: "kon-a", title: "A", status: "todo", kontora: true, created_at: "2026-05-19T08:00:00Z" }];
+  const state = loadKabanState({ document: board.document });
+  state.tickets = [{ id: "kon-a", title: "A", status: "todo", kaban: true, created_at: "2026-05-19T08:00:00Z" }];
   state.recomputeBoard();
   // Nothing renders before the first mount.
   assert.deepEqual(board.ops, []);
@@ -4951,7 +4951,7 @@ test("_mountBoard rebuilds the board and binds the delegated handler per mount",
 
 test("crossing the breakpoint closes the terminal before the replacement board mounts", () => {
   const board = fakeBoard(["open", "in_progress", "human_review", "done", "cancelled"]);
-  const state = loadKontoraState({ document: board.document });
+  const state = loadKabanState({ document: board.document });
   const order = [];
   state.tickets = [];
   state._mountBoard();
@@ -5071,7 +5071,7 @@ test("desktop and mobile empty states distinguish no tickets from no matches", (
 });
 
 test("ticketBoardEmpty requires a successful load and no raw tickets, regardless of search", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   assert.equal(state.ticketBoardEmpty(), false, 'initial loading is not an empty board');
   state.ticketsLastLoaded = 1;
   assert.equal(state.ticketBoardEmpty(), false, 'a pending folder snapshot is not an empty board');
@@ -5106,17 +5106,17 @@ test("index.html shows the coding-agent request in both empty-board panels", () 
 });
 
 test("the coding-agent setup request names the command that prints the brief", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
 
   assert.equal(
     state.agentSetupRequest,
-    "Run `kontora setup --agent` on the Kontora daemon host and follow its instructions.",
+    "Run `kaban setup --agent` on the Kaban daemon host and follow its instructions.",
   );
 });
 
 test("the empty-board copy action goes through copyCmd", () => {
   let copied = null;
-  const state = loadKontoraState({
+  const state = loadKabanState({
     navigator: { clipboard: { writeText(v) { copied = v; } } },
   });
 
@@ -5127,7 +5127,7 @@ test("the empty-board copy action goes through copyCmd", () => {
 });
 
 test("setProse renders once and skips an identical second write", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   let renders = 0;
   const el = { _writes: 0, set innerHTML(v) { this._writes += 1; this._html = v; }, get innerHTML() { return this._html; } };
   state.renderMarkdown = (md) => { renders += 1; return `<p>${md}</p>`; };
@@ -5147,7 +5147,7 @@ test("setProse renders once and skips an identical second write", () => {
 
 test("renderMarkdown passes GFM blocks and reference links through the sanitizer", () => {
   const sanitized = [];
-  const state = loadKontoraState({ marked: realMarked(), DOMPurify: {
+  const state = loadKabanState({ marked: realMarked(), DOMPurify: {
     sanitize(html) { sanitized.push(html); return "sanitized output"; },
   } });
   const md = "## Status\n\n- [x] **Build**\n\n- [ ] Review\n\n```go\nx < 2 && y\n```\n\n" +
@@ -5165,7 +5165,7 @@ test("renderMarkdown passes GFM blocks and reference links through the sanitizer
 });
 
 test("renderMarkdown keeps whitespace between raw HTML blocks", () => {
-  const state = loadKontoraState({ marked: realMarked() });
+  const state = loadKabanState({ marked: realMarked() });
   const images = '<img src="first.png">\n\n<img src="second.png">\n';
   assert.equal(state.renderMarkdown(images), images);
   const quoted = '> <img src="first.png">\n>\n> <img src="second.png">\n';
@@ -5176,7 +5176,7 @@ test("renderMarkdown keeps whitespace between raw HTML blocks", () => {
 });
 
 test("bodyBlockOffsets maps every rendered block back to its source offset", () => {
-  const state = loadKontoraState({ marked: realMarked() });
+  const state = loadKabanState({ marked: realMarked() });
   const cases = [
     {
       name: "headings and paragraphs",
@@ -5226,7 +5226,7 @@ test("bodyBlockOffsets maps every rendered block back to its source offset", () 
 });
 
 test("bodyBlockOffsets gives up when a token's raw is not in the source", () => {
-  const state = loadKontoraState({
+  const state = loadKabanState({
     marked: { lexer: () => [{ type: "paragraph", raw: "para\n" }, { type: "paragraph", raw: "not in the source" }] },
   });
 
@@ -5234,7 +5234,7 @@ test("bodyBlockOffsets gives up when a token's raw is not in the source", () => 
 });
 
 test("bodyBlockOffsets does not recover by matching repeated text past a gap", () => {
-  const state = loadKontoraState({ marked: {
+  const state = loadKabanState({ marked: {
     lexer: () => [{ type: "paragraph", raw: "same\n\n" }, { type: "paragraph", raw: "same\n" }],
   } });
   assert.equal(state.bodyBlockOffsets("same\n\nuntracked text\n\nsame\n"), null);
@@ -5243,7 +5243,7 @@ test("bodyBlockOffsets does not recover by matching repeated text past a gap", (
 test("bodyBlockOffsets memoizes on the body and yields null without a lexer", () => {
   let calls = 0;
   const marked = realMarked();
-  const state = loadKontoraState({
+  const state = loadKabanState({
     marked: { lexer: (md) => { calls += 1; return marked.lexer(md); } },
   });
 
@@ -5253,7 +5253,7 @@ test("bodyBlockOffsets memoizes on the body and yields null without a lexer", ()
   assert.equal(calls, 1);
 
   // The harness default stub has parse but no lexer: no offsets, no throw.
-  assert.equal(loadKontoraState().bodyBlockOffsets("# H\n"), null);
+  assert.equal(loadKabanState().bodyBlockOffsets("# H\n"), null);
 });
 
 test("closestScroller takes the innermost scrolling ancestor, overflowing or not", () => {
@@ -5264,7 +5264,7 @@ test("closestScroller takes the innermost scrolling ancestor, overflowing or not
   const plain = { parentElement: inner };
   const leaf = { parentElement: plain };
   const overflow = new Map([[outer, "scroll"], [inner, "auto"], [plain, "visible"]]);
-  const state = loadKontoraState({
+  const state = loadKabanState({
     window: { innerWidth: 1200, addEventListener() {}, getComputedStyle: (el) => ({ overflowY: overflow.get(el) }) },
   });
 
@@ -5460,16 +5460,16 @@ test("leaving edit mode puts the caret's block back at the same screen position"
 });
 
 test("a save that lands after the panel closed does not reopen it", async () => {
-  const updated = { id: "kon-1", title: "One", status: "paused", kontora: true, body: "typed" };
+  const updated = { id: "kon-1", title: "One", status: "paused", kaban: true, body: "typed" };
   let sent = null;
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async (url, options) => {
       sent = JSON.parse(options.body);
       return { ok: true, json: async () => updated };
     },
   });
-  state.tickets = [{ id: "kon-1", title: "One", status: "todo", kontora: true }];
-  state.selectedTicket = { id: "kon-1", title: "One", status: "todo", kontora: true, body: "old" };
+  state.tickets = [{ id: "kon-1", title: "One", status: "todo", kaban: true }];
+  state.selectedTicket = { id: "kon-1", title: "One", status: "todo", kaban: true, body: "old" };
   state.configCache = {};
   state.$nextTick = async () => {};
   await state.startEditing();
@@ -5492,7 +5492,7 @@ test("a save that lands after the panel closed does not reopen it", async () => 
 function descriptionEditorUI(kind = '', id = 'kon-desc', source = '') {
   let stored = {
     ...(source ? { source, revision: 'reviewed', can_edit: true, can_claim: true, can_control: false } : {}),
-    id, title: 'Description', status: 'open', kontora: true, kind,
+    id, title: 'Description', status: 'open', kaban: true, kind,
     description: '# Description\n\n',
     description_tail: '## Notes\r\n\r\n**custom · person · a1b2**\r\nkeep raw\r\n\r\n## Later\r\nkeep later\r\n',
     notes: [{ id: 'a1b2', text: 'keep raw' }],
@@ -5502,7 +5502,7 @@ function descriptionEditorUI(kind = '', id = 'kon-desc', source = '') {
   const requests = [];
   let intercept = async () => true;
   let respond = async (_url, _opts, full) => ({ ok: true, json: async () => full });
-  const { state, ctx } = loadKontoraContext({
+  const { state, ctx } = loadKabanContext({
     fetch: async (url, opts) => {
       requests.push({ url, opts });
       if (opts?.method === 'PUT') {
@@ -5598,13 +5598,13 @@ for (const control of ['x-model="sourceFilter"', '@submit.prevent="saveSourceRel
 }
 
 test('combined secondary statuses never count as primary execution', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.updateFavicon = () => {};
   state.renderBoard = () => {};
-  state.tickets = [{ id: 'same', status: 'in_progress', kontora: true, agent: 'test' }];
+  state.tickets = [{ id: 'same', status: 'in_progress', kaban: true, agent: 'test' }];
   state.secondaryArchivedCounts.team = 1;
   state.secondaryTickets = [
-    { id: 'same', source: 'team', status: 'in_progress', kontora: true, agent: 'test' },
+    { id: 'same', source: 'team', status: 'in_progress', kaban: true, agent: 'test' },
     { id: 'foreign', source: 'team', status: 'external' },
   ];
   state.recomputeBoard();
@@ -5641,7 +5641,7 @@ test('expanding Archived loads the omitted secondary rows and keeps newer events
   const requests = [];
   const open = { id: 'to-archive', source: 'team', status: 'open' };
   const old = { id: 'old', source: 'team', status: 'archived' };
-  const state = loadKontoraState({ document: board.document, fetch: async url => {
+  const state = loadKabanState({ document: board.document, fetch: async url => {
     requests.push(url);
     if (url === '/api/tickets') return { ok: true, json: async () => ({ tickets: [] }) };
     if (url === '/api/ticket-sources') return { ok: true, json: async () => [{ id: 'team', available: true }] };
@@ -5685,7 +5685,7 @@ test('expanding Archived during an excluding refresh queues an including refresh
   const excluded = deferred();
   const old = { id: 'old', source: 'team', status: 'archived' };
   const modes = [];
-  const state = loadKontoraState({ fetch: async url => {
+  const state = loadKabanState({ fetch: async url => {
     if (url === '/api/tickets') return { ok: true, json: async () => ({ tickets: [] }) };
     if (url === '/api/ticket-sources') return { ok: true, json: async () => [{ id: 'team', available: true }] };
     const mode = new URL(url, 'http://localhost').searchParams.get('archived');
@@ -5709,7 +5709,7 @@ test('expanding Archived during an excluding refresh queues an including refresh
 test('a failed archive expansion clears its loading placeholder after the primary read settles', async () => {
   const board = fakeBoard(['archived']);
   const primary = deferred();
-  const state = loadKontoraState({ document: board.document, fetch: async url => {
+  const state = loadKabanState({ document: board.document, fetch: async url => {
     if (url === '/api/tickets') return { ok: true, json: () => primary.promise };
     if (url === '/api/ticket-sources') return { ok: true, json: async () => [{ id: 'team', available: true }] };
     assert.equal(url, '/api/sources/team/tickets?archived=include');
@@ -5735,7 +5735,7 @@ test('a failed archive expansion clears its loading placeholder after the primar
 test('excluding snapshots count a new ticket archived after its folder replied', async () => {
   const sibling = deferred();
   const ticket = { id: 'new', source: 'team', status: 'open' };
-  const state = loadKontoraState({ fetch: async url => {
+  const state = loadKabanState({ fetch: async url => {
     if (url === '/api/ticket-sources') {
       return { ok: true, json: async () => [{ id: 'team', available: true }, { id: 'slow', available: true }] };
     }
@@ -5760,7 +5760,7 @@ test('a recovering folder never inserts archived SSE rows during an excluding re
   const recovered = deferred();
   const ticket = { id: 'old', source: 'team', status: 'archived' };
   let first = true;
-  const state = loadKontoraState({ fetch: async url => {
+  const state = loadKabanState({ fetch: async url => {
     if (url === '/api/ticket-sources') return { ok: true, json: async () => [{ id: 'team', available: true }] };
     assert.equal(url, '/api/sources/team/tickets?archived=exclude');
     if (first) return { ok: false, status: 503 };
@@ -5784,7 +5784,7 @@ for (const counted of [false, true]) {
   test(`an excluding snapshot counts a concurrent archive once: serverAlreadyCounted=${counted}`, async () => {
     const ticket = { id: 'to-archive', source: 'team', status: 'open' };
     const response = deferred();
-    const state = loadKontoraState({ fetch: async url => {
+    const state = loadKabanState({ fetch: async url => {
       if (url === '/api/ticket-sources') return { ok: true, json: async () => [{ id: 'team', available: true }] };
       assert.equal(url, '/api/sources/team/tickets?archived=exclude');
       return { ok: true, json: () => response.promise };
@@ -5812,7 +5812,7 @@ for (const { name, collapsed, detailCode, previousStatus, staysOpen } of [
   test(name, async () => {
     const ticket = { id: 'old', source: 'team', status: 'archived', title: 'Archived secondary ticket' };
     let detailReads = 0;
-    const state = loadKontoraState({ fetch: async url => {
+    const state = loadKabanState({ fetch: async url => {
       if (url === '/api/tickets') return { ok: true, json: async () => ({ tickets: [] }) };
       if (url === '/api/ticket-sources') return { ok: true, json: async () => [{ id: 'team', available: true }] };
       if (url === '/api/sources/team/tickets/old') {
@@ -5915,11 +5915,11 @@ for (const source of ['', 'team', 'other']) {
     const scheduled = deferred();
     ui.respond(async (url, _opts, full) => url.endsWith('/schedule')
       ? scheduled.promise : { ok: true, json: async () => full });
-    const pending = state._postSchedule({ id: 'same', status: 'open', kontora: true }, { clear: true });
+    const pending = state._postSchedule({ id: 'same', status: 'open', kaban: true }, { clear: true });
     await flushMicrotasks();
     const form = state.editForm;
     const generation = state._editorGeneration;
-    scheduled.resolve({ ok: true, json: async () => ({ id: 'same', status: 'open', kontora: true, description: 'Scheduled primary body' }) });
+    scheduled.resolve({ ok: true, json: async () => ({ id: 'same', status: 'open', kaban: true, description: 'Scheduled primary body' }) });
     await pending;
     if (source) {
       assert.equal(state.selectedTicket.source, source);
@@ -5941,7 +5941,7 @@ for (const source of ['', 'team', 'other']) {
 test('a schedule started before navigating to a secondary namesake cannot change its save address', async () => {
   const ui = descriptionEditorUI('', 'same', 'team');
   const { state } = ui;
-  const primary = { id: 'same', status: 'open', kontora: true, description: 'Primary body' };
+  const primary = { id: 'same', status: 'open', kaban: true, description: 'Primary body' };
   const scheduled = deferred();
   ui.respond(async (url, _opts, full) => url.endsWith('/schedule') ? scheduled.promise
     : { ok: true, json: async () => url.startsWith('/api/tickets/') ? primary : full });
@@ -5963,7 +5963,7 @@ test('schedule completion preserves a dirty matching primary draft', async () =>
   const ui = descriptionEditorUI('', 'same');
   await ui.open();
   ui.state.editForm.body = 'Unsaved primary draft';
-  ui.state._applyScheduled({ id: 'same', status: 'open', kontora: true, description: 'Server body' });
+  ui.state._applyScheduled({ id: 'same', status: 'open', kaban: true, description: 'Server body' });
   assert.equal(ui.state.editForm.body, 'Unsaved primary draft');
 });
 
@@ -6142,7 +6142,7 @@ test('desktop and mobile native fieldsets disable every description and settings
 
 test('secondary __proto__ status survives recomputation, rendering and later primary refresh', () => {
   const board = fakeBoard(['open', '__proto__']);
-  const { state } = loadKontoraContext({ document: board.document });
+  const { state } = loadKabanContext({ document: board.document });
   state.updateFavicon = () => {};
   state._boardInit = true;
   state.tickets = [{ id: 'primary', title: 'Primary', status: 'open' }];
@@ -6163,7 +6163,7 @@ test('secondary __proto__ status survives recomputation, rendering and later pri
 for (const deleted of [{ id: 'same', source: 'team' }, { id: 'same' }]) {
   test(`deletion retains namesakes under ordered updates during a drag: source=${deleted.source || 'primary'}`, () => {
     const sources = [];
-    const { state } = loadKontoraContext({ EventSource: makeEventSourceFake(sources) });
+    const { state } = loadKabanContext({ EventSource: makeEventSourceFake(sources) });
     state.updateFavicon = () => {};
     state.renderBoard = () => {};
     state.tickets = [{ id: 'same', title: 'Primary', status: 'open' }];
@@ -6183,7 +6183,7 @@ for (const deleted of [{ id: 'same', source: 'team' }, { id: 'same' }]) {
 }
 
 test('imported summaries remain visible without artifact navigation', async () => {
-  const { state } = loadKontoraContext({ fetch: async () => { throw new Error('unexpected artifact request'); } });
+  const { state } = loadKabanContext({ fetch: async () => { throw new Error('unexpected artifact request'); } });
   state.selectedTicket = { id: 'imported', status: 'open', history: [{ stage: 'code', run: 0, imported: true, summary: 'Stored summary' }] };
   assert.equal(state.summaryCards()[0].summary, 'Stored summary');
   assert.equal(state.summaryCards()[0].imported, true);
@@ -6348,7 +6348,7 @@ for (const boundary of ['breakpoint', 'navigation', 'destroy']) {
     const writes = [];
     const a = { id: 'kon-a', title: 'A', status: 'open', description: '# A\n', path: '/repo' };
     const b = { id: 'kon-b', title: 'B', status: 'done', kind: 'epic', epic_mode: 'passive', description: '# B\n', path: '/repo', can_edit: true };
-    const state = loadKontoraState({ fetch: async (url, opts = {}) => {
+    const state = loadKabanState({ fetch: async (url, opts = {}) => {
       const record = url.endsWith('/kon-b') ? b : a;
       if (opts.method === 'PUT') {
         const body = JSON.parse(opts.body);
@@ -6402,7 +6402,7 @@ for (const source of ['primary', 'team']) {
 test('Archive opens a primary namesake of a retained secondary selection', async () => {
   const requests = [];
   const row = { id: 'same', title: 'Primary archived', status: 'archived' };
-  const state = loadKontoraState({ fetch: async url => {
+  const state = loadKabanState({ fetch: async url => {
     requests.push(url);
     return { ok: true, json: async () => ({ ...row, description: '# Primary\n' }) };
   } });
@@ -6630,7 +6630,7 @@ for (const { failure, kind } of ['http', 'json', 'identity'].flatMap(failure =>
 
 for (const active of ['ticket', 'epic', 'claim', 'replacement', 'continuation']) {
   test(`editor retirement rechecks ${active} ownership and the latest queue tail`, async () => {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     const ticket = { id: 'constructor', description: 'body', status: 'open' };
     const first = state._loadEditorDraft(ticket, { description: 'body' });
     state._retireEditorState(ticket.id);
@@ -6709,7 +6709,7 @@ for (const matchingDescription of [false, true]) {
 
 test('plaintext previews avoid repeated colorizing and truncated exports read the full log', async () => {
   const urls = [], opened = [], blobs = [];
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async url => { urls.push(url); return { ok: true, json: async () => ({ content: 'complete raw output' }) }; },
     Blob: class { constructor(parts) { blobs.push(parts.join('')); } },
     URL: { createObjectURL: () => 'blob:full-log' },
@@ -6908,7 +6908,7 @@ test('a queued description revert still follows an outstanding changed draft', a
 });
 
 test('description projections stay off browser board entries and protected tails remain visible', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const entry = state.boardEntry({ id: 'a', body: 'all', notes: [], description: '', description_tail: '## Notes' });
   assert.deepEqual(vmValue(entry), { id: 'a' });
   const html = fs.readFileSync(htmlPath, 'utf8');
@@ -6921,7 +6921,7 @@ test('description projections stay off browser board entries and protected tails
 });
 
 test("flushEditSave cancels the pending debounce and saves once", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   let saves = 0;
   state.editing = true;
   state.selectedTicket = { id: "kon-1", status: "todo" };
@@ -6949,7 +6949,7 @@ test("the editor hides the newline the frontmatter left on the body", async () =
   ];
   for (const c of cases) {
     let sent = null;
-    const state = loadKontoraState({
+    const state = loadKabanState({
       fetch: async (url, options) => {
         sent = JSON.parse(options.body);
         return { ok: true, json: async () => ({ id: "kon-1", status: "open", body: c.body + "typed" }) };
@@ -6978,14 +6978,14 @@ test("the editor hides the newline the frontmatter left on the body", async () =
 // Two projects with different defaults, so a retarget has something to move
 // between.
 const EDIT_PROJECTS = [
-  { name: "kontora", path: "~/projects/kontora", resolved_path: "/home/u/projects/kontora", pipeline: "implement", agent: "claude" },
+  { name: "kaban", path: "~/projects/kaban", resolved_path: "/home/u/projects/kaban", pipeline: "implement", agent: "claude" },
   { name: "widget-api", path: "~/projects/widget-api", resolved_path: "/home/u/projects/widget-api", pipeline: "commit-no-push", agent: "pi-opus" },
 ];
 
 // The edit form as startEditing leaves it for a ticket at fromPath, with the
 // project defaults for that path recorded as what the fields inherited.
 function editPathState(fromPath, fields) {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.configCache = { projects: EDIT_PROJECTS, pipelines: [], agents: [] };
   state.selectedTicket = { id: "kon-1", status: "open", path: fromPath, ...fields };
   state.editing = true;
@@ -7003,36 +7003,36 @@ test("the edit form preserves pipelines and applies agent defaults without chang
   const cases = [
     {
       name: "a blank pipeline stays standalone",
-      from: "", fields: {}, to: "~/projects/kontora",
+      from: "", fields: {}, to: "~/projects/kaban",
       want: { pipeline: "", agent: "claude", branch: "" },
     },
     {
       name: "an absolute path matches the same project",
-      from: "", fields: {}, to: "/home/u/projects/kontora",
+      from: "", fields: {}, to: "/home/u/projects/kaban",
       want: { pipeline: "", agent: "claude", branch: "" },
     },
     {
       name: "dot segments are cleaned before matching",
-      from: "", fields: {}, to: "/home/u/projects/other/../kontora/.",
+      from: "", fields: {}, to: "/home/u/projects/other/../kaban/.",
       want: { pipeline: "", agent: "claude", branch: "" },
     },
     {
       name: "inherited values follow the retarget",
-      from: "~/projects/kontora",
+      from: "~/projects/kaban",
       fields: { pipeline: "implement", agent: "claude", branch: "" },
       to: "~/projects/widget-api",
       want: { pipeline: "implement", agent: "pi-opus", branch: "" },
     },
     {
       name: "values the user chose are kept",
-      from: "~/projects/kontora",
+      from: "~/projects/kaban",
       fields: { pipeline: "review-only", agent: "codex", agent_override: true, branch: "wip/experiment" },
       to: "~/projects/widget-api",
       want: { pipeline: "review-only", agent: "codex", branch: "wip/experiment" },
     },
     {
       name: "a path outside every project clears inherited defaults",
-      from: "~/projects/kontora",
+      from: "~/projects/kaban",
       fields: { pipeline: "implement", agent: "claude", branch: "old/branch" },
       to: "~/projects/other",
       want: { pipeline: "implement", agent: "", branch: "old/branch" },
@@ -7053,9 +7053,9 @@ test("the edit form preserves pipelines and applies agent defaults without chang
 });
 
 test('initialization refuses unresolved subjects rather than authorizing a supplied snapshot', async () => {
-  const ticket = { id: 'unresolved', status: 'open', path: '/repo', kontora: false };
+  const ticket = { id: 'unresolved', status: 'open', path: '/repo', kaban: false };
   const requests = [];
-  const state = loadKontoraState({ fetch: async (url, options) => {
+  const state = loadKabanState({ fetch: async (url, options) => {
     requests.push({ url, options });
     return { ok: true, json: async () => ticket };
   } });
@@ -7075,7 +7075,7 @@ for (const explicitAgent of [false, true]) {
     const path = '~/repos/widget';
     const oldConfig = { revision: 1, home_dir: '/daemon/user', projects: [{ name: 'Widget', path, agent: 'before' }] };
     const newConfig = { revision: 2, home_dir: '/daemon/user', projects: [{ name: 'Widget', path: '/daemon/user/repos/widget', agent: 'after', notify: ['waiting'] }] };
-    const state = loadKontoraState({ fetch: async (url) => {
+    const state = loadKabanState({ fetch: async (url) => {
       assert.equal(url, '/api/config');
       return { ok: true, json: async () => newConfig };
     } });
@@ -7103,11 +7103,11 @@ for (const explicitAgent of [false, true]) {
 
 test("the init form never fills or replaces the branch", async () => {
   for (const branch of ["", "my/custom-branch"]) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     state.configCache = { projects: EDIT_PROJECTS, pipelines: [], agents: [] };
     state.$nextTick = async () => {};
 
-    state.tickets = [{ id: 'kon-1', status: 'open', path: '~/projects/kontora', branch }];
+    state.tickets = [{ id: 'kon-1', status: 'open', path: '~/projects/kaban', branch }];
     await state.openInitModal(state.tickets[0]);
     assert.equal(state.initForm.branch, branch);
     assert.equal(state.initForm.pipeline, "implement");
@@ -7139,7 +7139,7 @@ test("create and init pipeline choices keep preview strings separate from reques
   for (const c of cases) {
     const sent = [];
     const ticket = { id: 'kon-child', status: 'open', path: '/repos/api', parent: { id: 'kon-parent' }, epic_child: c.epicChild !== false };
-    const state = loadKontoraState({ fetch: async (url, options = {}) => {
+    const state = loadKabanState({ fetch: async (url, options = {}) => {
       if (!options.method) return { ok: true, json: async () => ticket };
       sent.push({ url, body: JSON.parse(options.body) });
       return { ok: true, json: async () => ({}) };
@@ -7210,7 +7210,7 @@ test("init refreshes child membership on relevant events without changing explic
     const listeners = {};
     const requests = [];
     let fresh = { id: 'kon-child', status: 'open', path: '/repo', pipeline: '', description: '', parent: { id: 'kon-parent' }, epic_child: true };
-    const state = loadKontoraState({
+    const state = loadKabanState({
       EventSource: class { addEventListener(name, fn) { listeners[name] = fn; } close() {} },
       fetch: async (url, options = {}) => {
         requests.push({ url, ...options });
@@ -7268,7 +7268,7 @@ test("init ignores stale refresh responses and responses after closing", async (
     for (const cancellation of cancellations) {
       const delayed = deferred();
       const ticket = { id: 'kon-child', status: 'open', path: '/repo' };
-      const state = loadKontoraState({ fetch: async () => {
+      const state = loadKabanState({ fetch: async () => {
         if (phase === 'response') await delayed.promise;
         return { ok: true, json: async () => {
           if (phase === 'body') await delayed.promise;
@@ -7292,7 +7292,7 @@ test("init ignores stale refresh responses and responses after closing", async (
     }
   }
   const openings = [];
-  const superseded = loadKontoraState({ fetch: () => {
+  const superseded = loadKabanState({ fetch: () => {
     const response = deferred();
     openings.push(response);
     return response.promise;
@@ -7315,7 +7315,7 @@ test("init ignores stale refresh responses and responses after closing", async (
   const pending = [];
   const ticket = { id: 'kon-child', path: '/repo', parent: { id: 'kon-parent' }, epic_child: false };
   let hold = false;
-  const controlled = loadKontoraState({ fetch: () => hold
+  const controlled = loadKabanState({ fetch: () => hold
     ? new Promise(resolve => pending.push(resolve))
     : Promise.resolve({ ok: true, json: async () => ticket }) });
   controlled.configCache = { projects: [{ name: 'repo', path: '/repo', pipeline: 'ordinary', epic_child_pipeline: 'child' }] };
@@ -7342,10 +7342,10 @@ test("init ignores stale refresh responses and responses after closing", async (
 test("create and init requests omit empty branches and send custom branches", async () => {
   for (const branch of ["", "my/custom-branch"]) {
     const sent = [];
-    const state = loadKontoraState({
+    const state = loadKabanState({
       fetch: async (_url, options) => {
         sent.push(JSON.parse(options.body));
-        return { ok: true, json: async () => ({ id: 'kon-1', status: 'todo', kontora: true }) };
+        return { ok: true, json: async () => ({ id: 'kon-1', status: 'todo', kaban: true }) };
       },
     });
     state.configCache = {};
@@ -7395,14 +7395,14 @@ test("edit path requests preserve pipelines, omit empty branches and send custom
 
   for (const c of cases) {
     let sent = null;
-    const state = loadKontoraState({
+    const state = loadKabanState({
       fetch: async (_url, options) => {
         sent = JSON.parse(options.body);
         return { ok: true, json: async () => ({ id: "kon-1", path: "~/projects/widget-api", branch: c.edited, pipeline: c.pipeline || '' }) };
       },
     });
     state.configCache = { projects: EDIT_PROJECTS };
-    state.selectedTicket = { id: "kon-1", status: 'open', description: '', path: "~/projects/kontora", branch: c.selected, pipeline: c.pipeline || '' };
+    state.selectedTicket = { id: "kon-1", status: 'open', description: '', path: "~/projects/kaban", branch: c.selected, pipeline: c.pipeline || '' };
     state.$nextTick = async () => {};
     await state.startEditing();
     state.editForm = {
@@ -7484,7 +7484,7 @@ test("the init modal's error line is its own, not the app-wide one", () => {
 });
 
 test("the init modal's error line reports the start it is showing and nothing else", async () => {
-  const ticket = { id: "kon-1", status: "open", path: "~/projects/kontora" };
+  const ticket = { id: "kon-1", status: "open", path: "~/projects/kaban" };
   const cases = [
     {
       name: "an unrelated failure still inside the toast's window",
@@ -7511,7 +7511,7 @@ test("the init modal's error line reports the start it is showing and nothing el
       name: "a start that works closes the modal",
       submit: true,
       fetch: async (_url, options) => ({ ok: true, json: async () => options?.method
-        ? { ...ticket, status: 'todo', kontora: true } : ticket }),
+        ? { ...ticket, status: 'todo', kaban: true } : ticket }),
       wantInitError: null,
       wantModal: false,
     },
@@ -7533,7 +7533,7 @@ test("the init modal's error line reports the start it is showing and nothing el
   ];
 
   for (const c of cases) {
-    const state = loadKontoraState(c.fetch ? { fetch: c.fetch } : {});
+    const state = loadKabanState(c.fetch ? { fetch: c.fetch } : {});
     state.configCache = { projects: EDIT_PROJECTS, pipelines: [], agents: [] };
     state.$nextTick = async () => {};
     if (c.error) state.error = c.error;
@@ -7551,10 +7551,10 @@ test("the init modal's error line reports the start it is showing and nothing el
 });
 
 test('pickup preserves a managed draft’s persisted standalone pipeline', async () => {
-  const draft = { id: 'kon-solo', status: 'open', path: '/configured', kontora: true };
+  const draft = { id: 'kon-solo', status: 'open', path: '/configured', kaban: true };
   // After a reload the daemon reports a blank pipeline, not the original `none` request.
   const writes = [];
-  const state = loadKontoraState({ fetch: async (url, options) => {
+  const state = loadKabanState({ fetch: async (url, options) => {
     if (options?.method === 'POST') {
       writes.push([url, JSON.parse(options.body)]);
       return { ok: true, json: async () => ({ ...draft, status: 'todo', ready: false, execution_active: false }) };
@@ -7587,24 +7587,24 @@ test("the pipeline badge names a project only when the pipeline came from it", a
   const cases = [
     {
       name: "a value inherited from the path's project",
-      ticket: { id: "kon-1", status: "open", path: "~/projects/kontora" },
-      want: "kontora",
+      ticket: { id: "kon-1", status: "open", path: "~/projects/kaban" },
+      want: "kaban",
     },
     {
       name: "a value the ticket carries itself",
-      ticket: { id: "kon-1", status: "open", path: "~/projects/kontora", pipeline: "commit-no-push" },
+      ticket: { id: "kon-1", status: "open", path: "~/projects/kaban", pipeline: "commit-no-push" },
       want: null,
     },
     {
       name: "a stored pipeline equal to the old default is still explicit",
-      ticket: { id: "kon-1", status: "open", path: "~/projects/kontora", pipeline: "implement" },
+      ticket: { id: "kon-1", status: "open", path: "~/projects/kaban", pipeline: "implement" },
       retarget: "~/projects/widget-api",
       want: null,
       wantPipeline: "implement",
     },
     {
       name: "selecting the default by name is explicit",
-      ticket: { id: "kon-1", status: "open", path: "~/projects/kontora" },
+      ticket: { id: "kon-1", status: "open", path: "~/projects/kaban" },
       pipeline: "implement",
       want: null,
     },
@@ -7616,13 +7616,13 @@ test("the pipeline badge names a project only when the pipeline came from it", a
     },
     {
       name: "a value the user picked in the select",
-      ticket: { id: "kon-1", status: "open", path: "~/projects/kontora" },
+      ticket: { id: "kon-1", status: "open", path: "~/projects/kaban" },
       pipeline: "commit-no-push",
       want: null,
     },
     {
       name: "the none pipeline",
-      ticket: { id: "kon-1", status: "open", path: "~/projects/kontora" },
+      ticket: { id: "kon-1", status: "open", path: "~/projects/kaban" },
       pipeline: "",
       want: null,
     },
@@ -7633,7 +7633,7 @@ test("the pipeline badge names a project only when the pipeline came from it", a
     },
     {
       name: "a retargeted path re-inherits, and the badge follows",
-      ticket: { id: "kon-1", status: "open", path: "~/projects/kontora" },
+      ticket: { id: "kon-1", status: "open", path: "~/projects/kaban" },
       retarget: "~/projects/widget-api",
       want: "widget-api",
     },
@@ -7641,7 +7641,7 @@ test("the pipeline badge names a project only when the pipeline came from it", a
 
   for (const c of cases) {
     let submitted;
-    const state = loadKontoraState({ fetch: async (_url, options = {}) => {
+    const state = loadKabanState({ fetch: async (_url, options = {}) => {
       if (options.method) submitted = JSON.parse(options.body);
       return { ok: true, json: async () => options.method ? {} : c.ticket };
     } });
@@ -7680,48 +7680,48 @@ test("the init form's derived values follow the pipeline, the path and the branc
   const cases = [
     {
       name: "a pipeline with stages",
-      ticket: { id: "kon-1", status: "open", path: "~/projects/kontora", auto_branch: "kontora/fix-retry-kon-1" },
+      ticket: { id: "kon-1", status: "open", path: "~/projects/kaban", auto_branch: "kaban/fix-retry-kon-1" },
       wantStages: ["implement", "review", "fix-review", "commit"],
       wantBranchResolved: true,
     },
     {
       name: "no pipeline selected",
-      ticket: { id: "kon-1", status: "open", path: "~/projects/kontora", auto_branch: "kontora/fix-retry-kon-1" },
+      ticket: { id: "kon-1", status: "open", path: "~/projects/kaban", auto_branch: "kaban/fix-retry-kon-1" },
       pipeline: "",
       wantStages: [],
       wantBranchResolved: true,
     },
     {
       name: "a pipeline the config does not know",
-      ticket: { id: "kon-1", status: "open", path: "~/projects/kontora", auto_branch: "kontora/fix-retry-kon-1" },
+      ticket: { id: "kon-1", status: "open", path: "~/projects/kaban", auto_branch: "kaban/fix-retry-kon-1" },
       pipeline: "gone",
       wantStages: [],
       wantBranchResolved: true,
     },
     {
       name: "a branch typed by hand overrides the automatic name",
-      ticket: { id: "kon-1", status: "open", path: "~/projects/kontora", auto_branch: "kontora/fix-retry-kon-1" },
+      ticket: { id: "kon-1", status: "open", path: "~/projects/kaban", auto_branch: "kaban/fix-retry-kon-1" },
       branch: "  my-branch  ",
       wantStages: ["implement", "review", "fix-review", "commit"],
       wantBranchResolved: false,
     },
     {
       name: "a retargeted path re-resolves the pipeline and drops the preview",
-      ticket: { id: "kon-1", status: "open", path: "~/projects/kontora", auto_branch: "kontora/fix-retry-kon-1" },
+      ticket: { id: "kon-1", status: "open", path: "~/projects/kaban", auto_branch: "kaban/fix-retry-kon-1" },
       retarget: "~/projects/widget-api",
       wantStages: ["implement", "commit"],
       wantBranchResolved: false,
     },
     {
       name: "the server named no branch",
-      ticket: { id: "kon-1", status: "open", path: "~/projects/kontora" },
+      ticket: { id: "kon-1", status: "open", path: "~/projects/kaban" },
       wantStages: ["implement", "review", "fix-review", "commit"],
       wantBranchResolved: false,
     },
   ];
 
   for (const c of cases) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     state.configCache = { projects: EDIT_PROJECTS, pipelines: ["implement", "commit-no-push"], agents: [], pipeline_infos: infos };
     state.tickets = [c.ticket];
     state.$nextTick = async () => {};
@@ -7743,16 +7743,16 @@ test("openInitModal carries the ticket's status and parsed title into the header
   const cases = [
     {
       name: "a literal [tag] prefix",
-      ticket: { id: "kon-1", status: "open", title: "[widget-api] Bound the eval worker", path: "~/projects/kontora" },
+      ticket: { id: "kon-1", status: "open", title: "[widget-api] Bound the eval worker", path: "~/projects/kaban" },
       wantStatus: "open",
       wantTag: "widget-api",
       wantRest: "Bound the eval worker",
     },
     {
       name: "no prefix falls back to the path basename",
-      ticket: { id: "kon-1", status: "todo", title: "Bound the eval worker", path: "~/projects/kontora" },
+      ticket: { id: "kon-1", status: "todo", title: "Bound the eval worker", path: "~/projects/kaban" },
       wantStatus: "todo",
-      wantTag: "kontora",
+      wantTag: "kaban",
       wantRest: "Bound the eval worker",
     },
     {
@@ -7765,7 +7765,7 @@ test("openInitModal carries the ticket's status and parsed title into the header
   ];
 
   for (const c of cases) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     state.configCache = { projects: EDIT_PROJECTS, pipelines: [], agents: [] };
     state.$nextTick = async () => {};
 
@@ -7783,30 +7783,30 @@ test("an empty branch field shows the name the daemon would assign", async () =>
   const cases = [
     {
       name: "the ticket's own path",
-      ticket: { id: "kon-1", path: "~/projects/kontora", auto_branch: "kontora/fix-retry-kon-1" },
-      want: "kontora/fix-retry-kon-1",
+      ticket: { id: "kon-1", path: "~/projects/kaban", auto_branch: "kaban/fix-retry-kon-1" },
+      want: "kaban/fix-retry-kon-1",
     },
     {
       name: "a retargeted path drops the name",
-      ticket: { id: "kon-1", path: "~/projects/kontora", auto_branch: "kontora/fix-retry-kon-1" },
+      ticket: { id: "kon-1", path: "~/projects/kaban", auto_branch: "kaban/fix-retry-kon-1" },
       retarget: "~/projects/widget-api",
       want: generic,
     },
     {
       name: "a trailing slash is the same path",
-      ticket: { id: "kon-1", path: "~/projects/kontora", auto_branch: "kontora/fix-retry-kon-1" },
-      retarget: "~/projects/kontora/",
-      want: "kontora/fix-retry-kon-1",
+      ticket: { id: "kon-1", path: "~/projects/kaban", auto_branch: "kaban/fix-retry-kon-1" },
+      retarget: "~/projects/kaban/",
+      want: "kaban/fix-retry-kon-1",
     },
     {
       name: "no name from the server",
-      ticket: { id: "kon-1", path: "~/projects/kontora" },
+      ticket: { id: "kon-1", path: "~/projects/kaban" },
       want: generic,
     },
   ];
 
   for (const c of cases) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     state.configCache = { projects: EDIT_PROJECTS, pipelines: [], agents: [] };
     state.$nextTick = async () => {};
 
@@ -7831,7 +7831,7 @@ test("closeDetail, the SSE editability guard, and switchTab flush before clearin
     },
     {
       name: "a run starts under the editor",
-      act: (s) => s.applyTicketUpdate({ id: "kon-1", status: "in_progress", kontora: true }),
+      act: (s) => s.applyTicketUpdate({ id: "kon-1", status: "in_progress", kaban: true }),
       check: (s) => { assert.equal(s.editing, false); assert.equal(s.editingBody, false); },
     },
     {
@@ -7842,12 +7842,12 @@ test("closeDetail, the SSE editability guard, and switchTab flush before clearin
   ];
 
   for (const c of cases) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     const saved = [];
     state.updateFavicon = () => {};
     state.closeTerminal = () => {};
     state.openTerminal = () => {};
-    state.tickets = [{ id: "kon-1", title: "One", status: "todo", kontora: true }];
+    state.tickets = [{ id: "kon-1", title: "One", status: "todo", kaban: true }];
     state.selectedTicket = { id: "kon-1", title: "One", status: "todo", body: "old" };
     state.editing = true;
     state.editingBody = true;
@@ -7872,8 +7872,8 @@ test("opening another ticket never writes the previous body onto it", async () =
 
   for (const c of cases) {
     const puts = [];
-    const other = { id: "kon-2", title: "Two", status: "in_progress", kontora: true, body: "two" };
-    const state = loadKontoraState({
+    const other = { id: "kon-2", title: "Two", status: "in_progress", kaban: true, body: "two" };
+    const state = loadKabanState({
       fetch: async (url, options) => {
         if (options?.method === "PUT") {
           puts.push({ url, body: JSON.parse(options.body) });
@@ -7884,7 +7884,7 @@ test("opening another ticket never writes the previous body onto it", async () =
     });
     state.closeTerminal = () => {};
     state.openTerminal = () => {};
-    state.tickets = [{ id: "kon-1", title: "One", status: "todo", kontora: true, body: "old" }, other];
+    state.tickets = [{ id: "kon-1", title: "One", status: "todo", kaban: true, body: "old" }, other];
     state.selectedTicket = state.tickets[0];
     state.configCache = {};
     state.$nextTick = async () => {};
@@ -7912,7 +7912,7 @@ test("blurBodyEdit saves but keeps the editor open when the window lost focus", 
   ];
 
   for (const c of cases) {
-    const state = loadKontoraState({
+    const state = loadKabanState({
       window: dom.window,
       document: { getElementById: () => null, querySelector: () => null, hasFocus: () => c.hasFocus, documentElement: { style: {} } },
     });
@@ -7994,7 +7994,7 @@ function archiveRow(over = {}) {
     project: "web",
     pipeline: "default",
     agent: "claude",
-    branch: "kontora/kon-001",
+    branch: "kaban/kon-001",
     status: "done",
     wall_seconds: 600,
     archived_at: "2026-08-20T09:00:00Z",
@@ -8008,11 +8008,11 @@ const ARCHIVE_DEFAULTS = {
 };
 
 test("archiveDerive filters on the search box, the pills and the date range", () => {
-  const { ctx } = loadKontoraContext();
+  const { ctx } = loadKabanContext();
   const rows = [
     archiveRow({ id: "kon-001", project: "web", agent: "claude", status: "done", archived_at: "2026-08-20T09:00:00Z" }),
     archiveRow({ id: "kon-002", project: "web-sdk", agent: "codex", status: "cancelled", archived_at: "2026-08-19T09:00:00Z", title: "Drop the shim" }),
-    archiveRow({ id: "kon-003", project: "api", agent: "claude", status: "done", archived_at: "2026-01-01T09:00:00Z", pipeline: "review", branch: "kontora/kon-003", title: "Run go test go build" }),
+    archiveRow({ id: "kon-003", project: "api", agent: "claude", status: "done", archived_at: "2026-01-01T09:00:00Z", pipeline: "review", branch: "kaban/kon-003", title: "Run go test go build" }),
   ];
   // Two days after the newest row, so the 7-day window holds the first two.
   const now = Date.parse("2026-08-22T09:00:00Z");
@@ -8022,7 +8022,7 @@ test("archiveDerive filters on the search box, the pills and the date range", ()
     { name: "free text matches the id", state: { query: "kon-002" }, want: ["kon-002"] },
     { name: "free text matches the title, case-insensitively", state: { query: "DROP THE" }, want: ["kon-002"] },
     { name: "repeated words remain part of the free-text phrase", state: { query: "go test go build" }, want: ["kon-003"] },
-    { name: "free text matches the branch", state: { query: "kontora/kon-003" }, want: ["kon-003"] },
+    { name: "free text matches the branch", state: { query: "kaban/kon-003" }, want: ["kon-003"] },
     { name: "a substring token widens to both projects", state: { query: "project:web" }, want: ["kon-001", "kon-002"] },
     { name: "the = form takes the whole field", state: { query: "project:=web" }, want: ["kon-001"] },
     { name: "tokens of different keys are ANDed", state: { query: "project:web agent:claude" }, want: ["kon-001"] },
@@ -8048,7 +8048,7 @@ test("archiveDerive filters on the search box, the pills and the date range", ()
 });
 
 test("archiveDerive sorts by any of the six columns, newest archived first by default", () => {
-  const { ctx } = loadKontoraContext();
+  const { ctx } = loadKabanContext();
   const rows = [
     archiveRow({ id: "kon-002", title: "b", project: "web", status: "done", wall_seconds: 30, archived_at: "2026-08-19T09:00:00Z" }),
     archiveRow({ id: "kon-001", title: "c", project: "api", status: "cancelled", wall_seconds: 900, archived_at: "2026-08-20T09:00:00Z" }),
@@ -8076,7 +8076,7 @@ test("a patched archive row is filtered and sorted on its new values", () => {
   // object, so every path that changes a row has to replace it rather than
   // write into it. archivePatchRow is the one that does, on the SSE event for a
   // ticket archived while the view is open.
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.archiveRows = [
     archiveRow({ id: "kon-001", title: "Old work", archived_at: "2026-08-20T09:00:00Z" }),
     archiveRow({ id: "kon-002", title: "Other work", archived_at: "2026-08-19T09:00:00Z" }),
@@ -8097,7 +8097,7 @@ test("a patched archive row is filtered and sorted on its new values", () => {
 });
 
 test("archiveDerive gives a row with no archived_from a status to filter and sort by", () => {
-  const { ctx } = loadKontoraContext();
+  const { ctx } = loadKabanContext();
   const rows = [archiveRow({ id: "kon-001", status: "" })];
 
   const out = ctx.archiveDerive(rows, Object.assign({}, ARCHIVE_DEFAULTS, { status: "unknown" }), 0);
@@ -8105,7 +8105,7 @@ test("archiveDerive gives a row with no archived_from a status to filter and sor
 });
 
 test("the archive's parsed tokens carry the term they were typed as, so a chip can cut it back out", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.archiveRows = [archiveRow()];
   state.archiveQuery = 'fonts project:="web sdk" agent:codex';
 
@@ -8119,7 +8119,7 @@ test("the archive's parsed tokens carry the term they were typed as, so a chip c
 });
 
 test("the count line reports the shown total beside the archived total", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.archiveRows = [
     archiveRow({ id: "kon-001", project: "web" }),
     archiveRow({ id: "kon-002", project: "web-sdk" }),
@@ -8148,7 +8148,7 @@ test("the heavy views are built and torn down, not hidden in place", () => {
 });
 
 test("closing the ticket page disconnects the stream before removing the pane", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.selectedTicket = { id: "kon-001", title: "Some ticket" };
   let selectedAtDisconnect;
   state.closeTerminal = () => { selectedAtDisconnect = state.selectedTicket; };
@@ -8178,7 +8178,7 @@ test("the archive list draws its window, and offers the rest behind show more", 
 // Alpine holds every binding of every row it draws, and the list is thousands of
 // rows long on a real tickets_dir.
 test("the list renders a window of the filtered rows and grows it a page at a time", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.archiveRows = Array.from({ length: 250 }, (_, i) =>
     archiveRow({ id: "kon-" + String(i).padStart(3, "0") }));
 
@@ -8212,7 +8212,7 @@ test("every change that re-derives the archive puts the window back", () => {
   ];
 
   for (const c of cases) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     state.archiveRows = rows;
     state.archiveShowMore();
     assert.equal(state.archiveVisibleRows().length, 200, c.name + ": grown first");
@@ -8222,7 +8222,7 @@ test("every change that re-derives the archive puts the window back", () => {
 });
 
 test("leaving the archive drops the rows and the list derived from them", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.currentView = "archive";
   state.archiveRows = [archiveRow({ id: "kon-001" }), archiveRow({ id: "kon-002" })];
   state.archiveShowMore();
@@ -8237,7 +8237,7 @@ test("leaving the archive drops the rows and the list derived from them", () => 
 });
 
 test("one row click serves the row and its three action buttons", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const calls = [];
   state.archiveOpenRow = row => calls.push(["open", row.id]);
   state.archiveRestore = id => calls.push(["restore", id]);
@@ -8255,7 +8255,7 @@ test("one row click serves the row and its three action buttons", () => {
 });
 
 test("the pipeline dot binds its colour and its presence together, and hides with no pipeline", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const dot = state.archivePipeDot(archiveRow({ pipeline: "review" }));
   assert.equal(dot["data-pipe-color"], state.pipelineColorByName("review"));
   assert.match(dot.style, /--pipe-h/);
@@ -8264,7 +8264,7 @@ test("the pipeline dot binds its colour and its presence together, and hides wit
 });
 
 test("archiveSort flips the direction on the active key and picks a sensible one on a new key", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   assert.equal(state.archiveSortKey, "archived");
   assert.equal(state.archiveSortDir, "desc");
   assert.equal(state.archiveSortMark("archived"), "▼");
@@ -8282,7 +8282,7 @@ test("archiveSort flips the direction on the active key and picks a sensible one
 });
 
 test("the archive's pill options are the values the rows actually carry", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.archiveRows = [
     archiveRow({ id: "kon-001", project: "web", status: "done", agent: "claude" }),
     archiveRow({ id: "kon-002", project: "api", status: "superseded", agent: "claude" }),
@@ -8295,7 +8295,7 @@ test("the archive's pill options are the values the rows actually carry", () => 
 });
 
 test("clear all empties the box and every pill", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.archiveRows = [archiveRow()];
   assert.equal(state.archiveFiltersActive(), false);
 
@@ -8310,7 +8310,7 @@ test("clear all empties the box and every pill", () => {
 });
 
 test("the archive overlay opens only for the ticket the archive itself opened", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.currentView = "archive";
   assert.equal(state.archiveDetailOpen(), false, "nothing open");
 
@@ -8328,10 +8328,10 @@ test("the archive overlay opens only for the ticket the archive itself opened", 
 });
 
 test("applyTicketUpdate keeps the archive's open ticket instead of closing it", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.updateFavicon = () => {};
   state.currentView = "archive";
-  state.tickets = [{ id: "kon-001", title: "Done", status: "done", kontora: true }];
+  state.tickets = [{ id: "kon-001", title: "Done", status: "done", kaban: true }];
   state.archiveRows = [archiveRow({ id: "kon-001", title: "Old work", status: "", archived_at: null })];
   state.selectedTicket = { id: "kon-001", title: "Old work", status: "archived" };
   state._archiveDetailId = "kon-001";
@@ -8341,7 +8341,7 @@ test("applyTicketUpdate keeps the archive's open ticket instead of closing it", 
   // broadcastTicketUpdate strips the body from the event, so this is the shape
   // the overlay actually receives.
   const event = {
-    id: "kon-001", title: "Renamed", status: "archived", kontora: true,
+    id: "kon-001", title: "Renamed", status: "archived", kaban: true,
     archived_from: "done", archived_at: "2026-08-26T09:12:00Z", archived_by: "web",
   };
   state.applyTicketUpdate(event);
@@ -8356,26 +8356,26 @@ test("applyTicketUpdate keeps the archive's open ticket instead of closing it", 
 });
 
 test("a board ticket archived elsewhere closes its page even while the archive is open", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.updateFavicon = () => {};
   state.writeHash = () => {};
   // Opening a board ticket and then the Archive view leaves that ticket in
   // selectedTicket without the archive owning it, so an archive event for it
   // must close the board's page rather than restamp it as archived.
   state.currentView = "archive";
-  state.tickets = [{ id: "kon-009", title: "Live", status: "done", kontora: true }];
+  state.tickets = [{ id: "kon-009", title: "Live", status: "done", kaban: true }];
   state.archiveRows = [archiveRow({ id: "kon-001" })];
   state.selectedTicket = { id: "kon-009", title: "Live", status: "done" };
   state._archiveDetailId = null;
 
-  state.applyTicketUpdate({ id: "kon-009", title: "Live", status: "archived", kontora: true, archived_from: "done" });
+  state.applyTicketUpdate({ id: "kon-009", title: "Live", status: "archived", kaban: true, archived_from: "done" });
 
   assert.deepEqual(state.tickets, []);
   assert.equal(state.selectedTicket, null, "the board's page cannot outlive the board row");
 });
 
 test("applyTicketUpdate drops a restored ticket from the archive list and closes its overlay", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.updateFavicon = () => {};
   state.currentView = "archive";
   state.tickets = [];
@@ -8385,7 +8385,7 @@ test("applyTicketUpdate drops a restored ticket from the archive list and closes
 
   // The restore could come from another browser, so the list has to follow the
   // event rather than only the optimistic removal this session made.
-  state.applyTicketUpdate({ id: "kon-001", title: "Old work", status: "done", kontora: true });
+  state.applyTicketUpdate({ id: "kon-001", title: "Old work", status: "done", kaban: true });
 
   assert.deepEqual([...state.archiveRows].map(r => r.id), ["kon-002"]);
   assert.deepEqual(state.tickets.map(t => t.id), ["kon-001"]);
@@ -8393,7 +8393,7 @@ test("applyTicketUpdate drops a restored ticket from the archive list and closes
 });
 
 test("the archive detail chip reads archived_from, not the archived status beside it", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
 
   // A list row carries archived_from in its own status field; the detail
   // payload answers status: archived with archived_from beside it.
@@ -8408,14 +8408,14 @@ test("the archive detail chip reads archived_from, not the archived status besid
 });
 
 test("applyTicketUpdate still closes the board's detail panel from the archive view's row", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.updateFavicon = () => {};
   // The board is the open view, so an archived update closes its panel as ever.
   state.currentView = "board";
-  state.tickets = [{ id: "kon-001", title: "Done", status: "done", kontora: true }];
+  state.tickets = [{ id: "kon-001", title: "Done", status: "done", kaban: true }];
   state.selectedTicket = { id: "kon-001", title: "Done", status: "done" };
 
-  state.applyTicketUpdate({ id: "kon-001", title: "Done", status: "archived", kontora: true });
+  state.applyTicketUpdate({ id: "kon-001", title: "Done", status: "archived", kaban: true });
 
   assert.equal(state.selectedTicket, null);
 });
@@ -8429,7 +8429,7 @@ const yamlPath = path.join(dirname, "../static/vendor/yaml@2.9.1/yaml.mjs");
 // A commented config exercising everything the form must preserve but does not
 // model: an editor key, a per-agent environment map, a | block prompt with a
 // trailing comment, and an agent that disables failure detection with [].
-const SETTINGS_FIXTURE = `# kontora configuration
+const SETTINGS_FIXTURE = `# kaban configuration
 tickets_dir: ~/org/tickets
 editor: nvim # not modelled by the form
 
@@ -8475,12 +8475,12 @@ pipelines:
       on_failure: pause
 
 projects:
-  kontora:
-    path: ~/projects/kontora
+  kaban:
+    path: ~/projects/kaban
     pipeline: full
 
 environment:
-  KONTORA_MODE: dev
+  KABAN_MODE: dev
 
 web:
   host: 127.0.0.1
@@ -8505,7 +8505,7 @@ agents:
 // A Settings view with the fixture parsed, using the real vendored yaml module
 // in place of the dynamic import() the browser resolves.
 async function settingsState(text = SETTINGS_FIXTURE, overrides = {}) {
-  const state = loadKontoraState({ URL, ...overrides });
+  const state = loadKabanState({ URL, ...overrides });
   state._settingsYAML = await import(yamlPath);
   await state._settingsParse(text);
   return state;
@@ -8521,7 +8521,7 @@ function settingsSectionMarkup(html, key) {
 
 // Alpine wraps the x-data object in a deep reactive Proxy, so in the browser
 // every read of settingsConfig hands back a Proxy rather than the stored
-// object. loadKontoraState returns the bare object, which hides anything that
+// object. loadKabanState returns the bare object, which hides anything that
 // breaks on a Proxy (structuredClone throws DataCloneError on one). Wrap the
 // state the way @vue/reactivity does: plain objects, arrays, maps and sets are
 // proxied on read, everything else (RegExp, module namespaces) is handed back
@@ -8583,7 +8583,7 @@ test('audit32-fixture Settings config snapshots survive independent header and d
   const config = { custom_statuses: ['captured'], assistant: { autonomy: 'auto' } };
   const daemon = settingsFetch({ config });
   const old = daemon.holdConfig({ delayBody: true });
-  const state = loadKontoraState({ fetch: daemon.fetch });
+  const state = loadKabanState({ fetch: daemon.fetch });
   // Exercise the actual compiled bundle with a single controlled refresh. The
   // reordered transport probe below deliberately makes no product-fix claim.
   const refresh = state.refreshConfigCache();
@@ -8613,7 +8613,7 @@ test("settings loads the fixture clean and defaults to General", async () => {
 
 test("the whole edit cycle runs on Alpine's reactive proxy", async () => {
   const daemon = settingsFetch();
-  const state = settingsReactive(loadKontoraState({ fetch: daemon.fetch }));
+  const state = settingsReactive(loadKabanState({ fetch: daemon.fetch }));
   state._settingsYAML = await import(yamlPath);
 
   await state._settingsParse(SETTINGS_FIXTURE);
@@ -8696,7 +8696,7 @@ test("client validation uses the daemon's exact wording", async () => {
   assert.deepEqual(vmValue(state.settingsClientErrors()), [
     'agent "claude": binary is required',
     'default_agent "codex": not found in agents',
-    'project "kontora": path is required',
+    'project "kaban": path is required',
     'custom status "Needs-QA": must match [a-z][a-z0-9_]*',
   ]);
 });
@@ -8864,10 +8864,10 @@ test("keys the file leaves empty accept a value instead of throwing", async () =
   assert.match(await args._settingsWrite(), /args:\n\s+- --dangerously-skip-permissions/);
 
   const env = await settingsState(SETTINGS_BARE_FIXTURE);
-  env.settingsNewEnvKey = "KONTORA_TEST";
+  env.settingsNewEnvKey = "KABAN_TEST";
   env.settingsAddEnv();
-  env.settingsConfig.environment.KONTORA_TEST = "enabled";
-  assert.match(await env._settingsWrite(), /environment:\n\s+KONTORA_TEST: enabled/);
+  env.settingsConfig.environment.KABAN_TEST = "enabled";
+  assert.match(await env._settingsWrite(), /environment:\n\s+KABAN_TEST: enabled/);
 
   // The keys keep their position and the file keeps its comment.
   assert.match(await env._settingsWrite(), /^# nothing configured yet\nstatuses:/);
@@ -8892,7 +8892,7 @@ test("paths and durations are trimmed, prompts and environment values are not", 
 
   state.settingsConfig.general.tickets_dir = "~/org/other ";
   state.settingsConfig.stages.plan.timeout = " 45m ";
-  state.settingsConfig.environment.KONTORA_MODE = "dev ";
+  state.settingsConfig.environment.KABAN_MODE = "dev ";
   state.settingsConfig.stages.implement.prompt = "Implement PLAN.md ";
   const out = await state._settingsWrite();
 
@@ -8900,7 +8900,7 @@ test("paths and durations are trimmed, prompts and environment values are not", 
   assert.match(out, /timeout: 45m$/m);
   // yaml quotes a value whose whitespace matters, which is the tell that these
   // two reached the file untouched.
-  assert.match(out, /KONTORA_MODE: "dev "/);
+  assert.match(out, /KABAN_MODE: "dev "/);
   assert.match(out, /prompt: "Implement PLAN\.md "/);
 });
 
@@ -9237,7 +9237,7 @@ test("saving one field leaves comments, unmodelled keys, and block style intact"
     await state._settingsWrite();
     const out = String(state._settingsDoc);
 
-    assert.match(out, /^# kontora configuration$/m, tc.name);
+    assert.match(out, /^# kaban configuration$/m, tc.name);
     assert.match(out, /editor: nvim # not modelled by the form/, tc.name);
     assert.match(out, /ANTHROPIC_LOG: debug/, tc.name);
     assert.match(out, /# the planning pass\n {2}plan:/, tc.name);
@@ -9321,7 +9321,7 @@ test("config_reloaded re-reads a clean Settings form, including a hidden form", 
 test("a reload leaves unopened, dirty, or saving Settings forms alone", async (t) => {
   for (const mode of ["unopened", "dirty", "saving"]) await t.test(mode, async () => {
     const daemon = settingsFetch();
-    const state = mode === "unopened" ? loadKontoraState({ fetch: daemon.fetch }) :
+    const state = mode === "unopened" ? loadKabanState({ fetch: daemon.fetch }) :
       await settingsState(SETTINGS_FIXTURE, { fetch: daemon.fetch });
     if (mode === "dirty") state.settingsConfig.general.branch_prefix = "unsaved";
     if (mode === "saving") state.settingsSaving = true;
@@ -9498,7 +9498,7 @@ test("duplicate reload events keep the save confirmation and open controls", asy
 test("a reload during the initial Settings load supersedes the old read", async () => {
   const gate = deferred();
   let reads = 0;
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async () => ++reads === 1 ? gate.promise :
       { ok: true, status: 200, json: async () => ({ content: "instance_name: newest\n" }) },
   });
@@ -9512,12 +9512,12 @@ test("a reload during the initial Settings load supersedes the old read", async 
 });
 
 test("501 and 401 produce explicit states instead of an empty form", async () => {
-  const unavailable = loadKontoraState({ fetch: async () => ({ status: 501, ok: false }) });
+  const unavailable = loadKabanState({ fetch: async () => ({ status: 501, ok: false }) });
   await unavailable.openSettings();
   assert.equal(unavailable.settingsState, "unavailable");
   assert.equal(unavailable.settingsConfig, null);
 
-  const unauthorized = loadKontoraState({ fetch: async () => ({ status: 401, ok: false }) });
+  const unauthorized = loadKabanState({ fetch: async () => ({ status: 401, ok: false }) });
   await unauthorized.openSettings();
   assert.equal(unauthorized.needsAuth, true);
   assert.equal(unauthorized.settingsConfig, null);
@@ -9643,7 +9643,7 @@ test("the restart list contains exactly the pinned fields the form edits", async
     "max_concurrent_agents", "max_concurrent_epic_supervisors", "auto_pick_up", "branch_prefix",
     "plannotator.binary", "plannotator.timeout", "notifications", "notifications.enabled",
     "notifications.default", "notifications.attempts", "notifications.backoff", "notifications.timeout",
-    "notifications.channels.ops", "notifications.channels.ops.url", "projects.kontora.notify_channels",
+    "notifications.channels.ops", "notifications.channels.ops.url", "projects.kaban.notify_channels",
   ];
   for (const path of live) assert.equal(state.settingsIsRestartOnly(path), false, path);
 
@@ -9712,14 +9712,14 @@ test("add flows create modelled entries and removal undoes them", async () => {
   assert.equal(state.settingsOpenStage, "qa");
   assert.deepEqual([...state.settingsChangedPaths()], ["stages.qa.prompt", "stages.qa.timeout"]);
 
-  state.settingsNewEnvKey = "KONTORA_TEST";
+  state.settingsNewEnvKey = "KABAN_TEST";
   state.settingsAddEnv();
-  state.settingsConfig.environment.KONTORA_TEST = "enabled";
-  assert.equal(state.settingsChangedPaths().includes("environment.KONTORA_TEST"), true);
+  state.settingsConfig.environment.KABAN_TEST = "enabled";
+  assert.equal(state.settingsChangedPaths().includes("environment.KABAN_TEST"), true);
 
-  state.settingsRemoveEnv("KONTORA_TEST");
-  assert.equal(state.settingsChangedPaths().includes("environment.KONTORA_TEST"), false);
-  assert.equal(state.settingsConfig.environment.KONTORA_MODE, "dev");
+  state.settingsRemoveEnv("KABAN_TEST");
+  assert.equal(state.settingsChangedPaths().includes("environment.KABAN_TEST"), false);
+  assert.equal(state.settingsConfig.environment.KABAN_MODE, "dev");
 
   state.settingsNewStatus = "needs_qa";
   state.settingsAddStatus();
@@ -9759,8 +9759,8 @@ test("card display preferences stay in localStorage and never enter the diff", a
   state.toggleShowBadges();
   state.toggleShowAgentMeta();
 
-  assert.equal(stored["kontora-show-badges"], "0");
-  assert.equal(stored["kontora-show-agent-meta"], "0");
+  assert.equal(stored["kaban-show-badges"], "0");
+  assert.equal(stored["kaban-show-agent-meta"], "0");
   assert.deepEqual([...state.settingsChangedPaths()], []);
   assert.equal(state.settingsDirty(), false);
 });
@@ -9853,7 +9853,7 @@ test("index.html wires the settings shell to the guard and the section rail", ()
   // The guard closes before the create form and every other overlay below it.
   const guardEscape = html.match(/else if \(settingsGuard\) \{ if \(!settingsSaving\) (\w+)\(\); \}/);
   assert.ok(guardEscape, "Escape must not dismiss the guard while saving");
-  assert.equal(typeof loadKontoraState()[guardEscape[1]], "function", "the guard Escape handler must exist");
+  assert.equal(typeof loadKabanState()[guardEscape[1]], "function", "the guard Escape handler must exist");
   assert.match(html, /else if \(automationsDeleteOpen\) automationsCloseDelete\(\);[\s\S]*?else if \(sheet\) closeSheet\(\); else if \(currentView === 'new'\)/);
 
   assert.match(html, /<template x-if="!loading && currentView === 'settings'">/);
@@ -9873,7 +9873,7 @@ test("index.html wires the settings shell to the guard and the section rail", ()
 
 test("index.html renders every settings section the rail lists", () => {
   const html = fs.readFileSync(htmlPath, "utf8");
-  const rail = [...loadKontoraState().settingsSections].map(section => section.key);
+  const rail = [...loadKabanState().settingsSections].map(section => section.key);
   assert.deepEqual(rail, [
     "general", "environment", "agents", "stages", "pipelines", "statuses",
     "projects", "web", "assistant", "plannotator", "notifications", "display",
@@ -9906,7 +9906,7 @@ test("Settings shows either the read-only token file path or a masked literal to
   assert.ok(file && literal);
   assert.match(web, /<label for="web-token"/);
   assert.match(file, /<input id="web-token" type="text" :value="settingsConfig\.web\.tokenFile" readonly/);
-  assert.match(file, /On the daemon host, run <code>kontora config edit --config PATH<\/code> with the daemon’s config path/);
+  assert.match(file, /On the daemon host, run <code>kaban config edit --config PATH<\/code> with the daemon’s config path/);
   assert.doesNotMatch(file, /x-model|settingsShowToken/);
   assert.match(literal, /id="web-token" :type="settingsShowToken \? 'text' : 'password'" x-model="settingsConfig\.web\.token"/);
   assert.match(literal, /@click="settingsShowToken = !settingsShowToken"/);
@@ -9939,13 +9939,13 @@ test("replacement picker and permission controls retain unset and repair stale v
 });
 
 // Board tickets for the live counts the rail and status pills read.
-// Only kontora tickets count towards a status column.
+// Only kaban tickets count towards a status column.
 const SETTINGS_TICKETS = [
-  { id: "kon-1", status: "in_progress", kontora: true, project: "kontora" },
-  { id: "kon-2", status: "in_progress", kontora: true, project: "kontora" },
-  { id: "kon-3", status: "todo", kontora: true, project: "kontora" },
-  { id: "kon-4", status: "done", kontora: true, project: "other" },
-  { id: "kon-5", status: "todo", kontora: false, project: "kontora" },
+  { id: "kon-1", status: "in_progress", kaban: true, project: "kaban" },
+  { id: "kon-2", status: "in_progress", kaban: true, project: "kaban" },
+  { id: "kon-3", status: "todo", kaban: true, project: "kaban" },
+  { id: "kon-4", status: "done", kaban: true, project: "other" },
+  { id: "kon-5", status: "todo", kaban: false, project: "kaban" },
 ];
 
 test("the rail summarizes each section from the loaded config", async () => {
@@ -9978,7 +9978,7 @@ test("the rail summarizes each section from the loaded config", async () => {
 test("the rail and catalogue render against a config that is not loaded yet", () => {
   // The rail and search render while the file is still being read and after a
   // parse error, when settingsConfig is null.
-  const state = loadKontoraState();
+  const state = loadKabanState();
   assert.equal(state.settingsConfig, null);
 
   for (const s of state.settingsSections) {
@@ -10010,8 +10010,8 @@ test("the rail and catalogue read a config whose collections are all empty", asy
 
 test("settings badges reflect draft, validation and restart state without exposing values", async () => {
   const state = await settingsState();
-  state.configCache = { config_path: '/fixtures/home/.config/kontora/config.yaml', home_dir: '/fixtures/home' };
-  assert.equal(state.settingsConfigDisplayPath(), '~/.config/kontora/config.yaml');
+  state.configCache = { config_path: '/fixtures/home/.config/kaban/config.yaml', home_dir: '/fixtures/home' };
+  assert.equal(state.settingsConfigDisplayPath(), '~/.config/kaban/config.yaml');
   assert.equal(state.settingsConfigStatus().tone, 'ok');
 
   state.settingsConfig.general.max_concurrent_agents = '12';
@@ -10097,7 +10097,7 @@ test("settings search renders a results view with context, target activation and
 });
 
 test("every general field is drawn exactly once in the recomposed form", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const general = settingsSectionMarkup(fs.readFileSync(htmlPath, "utf8"), "general");
   const placed = [];
   for (const match of general.matchAll(/settingsGeneralFields\.filter\(f => [^"\[]*(\[[^\]]+\])\.includes\(f\.key\)\)/g)) {
@@ -10149,7 +10149,7 @@ test("mobile limit steppers reuse the defaults and exact integer drafts", async 
 });
 
 test("mobile Settings opens the list for generic navigation, not for an editor route", async () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.isMobile = true;
   await state.settingsApplyRoute({ view: 'settings' }, state._navigationSeq);
   assert.equal(state.settingsMobileListOpen, true);
@@ -10183,14 +10183,14 @@ test("the live counts come from the board the page already holds", async () => {
   assert.deepEqual([...state.settingsAgentStages("claude")], ["implement", "plan"]);
   assert.deepEqual([...state.settingsAgentStages("pi")], []);
 
-  // A non-kontora ticket sits in no kontora column.
+  // A non-kaban ticket sits in no kaban column.
   assert.equal(state.settingsStatusCount("in_progress"), 2);
   assert.equal(state.settingsStatusCount("todo"), 1);
   assert.equal(state.settingsStatusCount("human_review"), 0);
 
-  // Every ticket on the board counts here, kontora-managed or not: the card
-  // exists either way, unlike a status column, which only kontora fills.
-  assert.deepEqual(vmValue(state.settingsProjectTickets("kontora")), { total: 4, running: 2 });
+  // Every ticket on the board counts here, kaban-managed or not: the card
+  // exists either way, unlike a status column, which only kaban fills.
+  assert.deepEqual(vmValue(state.settingsProjectTickets("kaban")), { total: 4, running: 2 });
   assert.deepEqual(vmValue(state.settingsProjectTickets("nothing")), { total: 0, running: 0 });
 });
 
@@ -10211,7 +10211,7 @@ test("a pipeline step node resolves the stage's model for the agent that runs it
 });
 
 test("every settings section is in exactly one rail group", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const grouped = [...state.settingsNavGroups].flatMap((g) => [...g.keys]);
 
   assert.deepEqual(grouped.slice().sort(), [...state.settingsSections].map((s) => s.key).sort());
@@ -10230,14 +10230,14 @@ notifications:
   channels:
     tg-me:
       type: telegram
-      secret_env: KONTORA_TG_TOKEN
+      secret_env: KABAN_TG_TOKEN
       chat_id: "123456"
     ops:
       type: webhook
-      url: https://example.com/hooks/kontora
+      url: https://example.com/hooks/kaban
       method: POST
       headers:
-        X-Kontora: board
+        X-Kaban: board
 `;
 
 test("a channel written under Alpine's proxy reaches the daemon as YAML", async () => {
@@ -10245,7 +10245,7 @@ test("a channel written under Alpine's proxy reaches the daemon as YAML", async 
   // written: a node stored through the reactive Proxy fails yaml's own isMap
   // check, and stringify then throws instead of writing the file.
   const daemon = settingsFetch({ raw: SETTINGS_NOTIFY_FIXTURE });
-  const state = settingsReactive(loadKontoraState({ fetch: daemon.fetch }));
+  const state = settingsReactive(loadKabanState({ fetch: daemon.fetch }));
   state._settingsYAML = await import(yamlPath);
   await state._settingsParse(SETTINGS_NOTIFY_FIXTURE);
 
@@ -10280,14 +10280,14 @@ test("the notifications model reads the block as the form holds it", async () =>
   assert.deepEqual([...n.default], ["tg-me"]);
   assert.deepEqual([...state.settingsNotifChannelNames()], ["ops", "tg-me"]);
   assert.equal(state.settingsNotifChannel("tg-me").chat_id, "123456");
-  assert.deepEqual({ ...state.settingsNotifChannel("ops").headers }, { "X-Kontora": "board" });
+  assert.deepEqual({ ...state.settingsNotifChannel("ops").headers }, { "X-Kaban": "board" });
   // Read off the type rather than stored: a webhook draws url, method and
   // headers, and nothing a telegram channel would.
   const ops = state.settingsNotifChannel("ops");
   assert.equal(state.settingsNotifHasField(ops.type, "url"), true);
   assert.equal(state.settingsNotifHasField(ops.type, "chat_id"), false);
-  assert.equal(state.settingsNotifTarget(ops), "POST https://example.com/hooks/kontora");
-  assert.equal(state.settingsNotifSecretLabel(state.settingsNotifChannel("tg-me")), "secret from $KONTORA_TG_TOKEN");
+  assert.equal(state.settingsNotifTarget(ops), "POST https://example.com/hooks/kaban");
+  assert.equal(state.settingsNotifSecretLabel(state.settingsNotifChannel("tg-me")), "secret from $KABAN_TG_TOKEN");
 });
 
 test("an absent notifications block reads as enabled with nothing configured", async () => {
@@ -10339,12 +10339,12 @@ test("a channel added in the form is written whole", async () => {
   state.settingsNotifAddChannel();
   const ch = state.settingsNotifChannel("mm");
   ch.type = "mattermost";
-  ch.secret_file = "~/.config/kontora/mm-url";
-  ch.channel = "kontora";
+  ch.secret_file = "~/.config/kaban/mm-url";
+  ch.channel = "kaban";
   state.settingsNotifToggleDefault("mm");
   const out = await state._settingsWrite();
 
-  assert.match(out, /^ {4}mm:\n {6}type: mattermost\n {6}secret_file: ~\/\.config\/kontora\/mm-url\n {6}channel: kontora$/m);
+  assert.match(out, /^ {4}mm:\n {6}type: mattermost\n {6}secret_file: ~\/\.config\/kaban\/mm-url\n {6}channel: kaban$/m);
   assert.match(out, /^ {2}default:\n {4}- tg-me\n {4}- mm$/m);
   assert.equal(state.settingsNewChannelName, "");
 });
@@ -10370,11 +10370,11 @@ test("a header added and one removed are written entry by entry", async () => {
   state.settingsNewHeaderKey.ops = "X-Token";
   state.settingsNotifAddHeader("ops");
   state.settingsNotifChannel("ops").headers["X-Token"] = "abc";
-  state.settingsNotifRemoveHeader("ops", "X-Kontora");
+  state.settingsNotifRemoveHeader("ops", "X-Kaban");
   const out = await state._settingsWrite();
 
   assert.match(out, /^ {8}X-Token: abc$/m);
-  assert.equal(out.includes("X-Kontora"), false);
+  assert.equal(out.includes("X-Kaban"), false);
   assert.equal(state.settingsNewHeaderOpen.ops, false);
 });
 
@@ -10385,7 +10385,7 @@ test("switching a channel's type drops the fields the new type does not use", as
   state.settingsNotifChannel("tg-me").url = "https://example.com/tg";
   const out = await state._settingsWrite();
 
-  assert.match(out, /^ {4}tg-me:\n {6}type: webhook\n {6}secret_env: KONTORA_TG_TOKEN\n {6}url: https:\/\/example\.com\/tg$/m);
+  assert.match(out, /^ {4}tg-me:\n {6}type: webhook\n {6}secret_env: KABAN_TG_TOKEN\n {6}url: https:\/\/example\.com\/tg$/m);
   assert.equal(out.includes("chat_id"), false);
   // The value is kept in the form, so switching back does not lose it.
   assert.equal(state.settingsNotifChannel("tg-me").chat_id, "123456");
@@ -10398,12 +10398,12 @@ test("picking one secret source clears the other", async () => {
   // A webhook with no credential shows none rather than an empty env var row.
   assert.equal(state.settingsNotifSecretMode("ops"), "none");
   state.settingsNotifSetSecretMode("tg-me", "file");
-  state.settingsNotifChannel("tg-me").secret_file = "~/.config/kontora/tg";
+  state.settingsNotifChannel("tg-me").secret_file = "~/.config/kaban/tg";
   const out = await state._settingsWrite();
 
   assert.equal(state.settingsNotifChannel("tg-me").secret_env, "");
   assert.equal(out.includes("secret_env"), false);
-  assert.match(out, /^ {6}secret_file: ~\/\.config\/kontora\/tg$/m);
+  assert.match(out, /^ {6}secret_file: ~\/\.config\/kaban\/tg$/m);
 });
 
 test("the default picker and the opt-out clear each other", async () => {
@@ -10469,8 +10469,8 @@ test("the notifications section blocks a save the daemon would refuse", async ()
     },
     {
       name: "two headers that are one header",
-      edit: (s) => { s.settingsNotifChannel("ops").headers["x-kontora"] = "board"; },
-      want: 'notifications.channels "ops": headers "X-Kontora" and "x-kontora" are the same header',
+      edit: (s) => { s.settingsNotifChannel("ops").headers["x-kaban"] = "board"; },
+      want: 'notifications.channels "ops": headers "X-Kaban" and "x-kaban" are the same header',
     },
     {
       name: "attempts outside the range",
@@ -10547,8 +10547,8 @@ const SETTINGS_PROJECT_DEFAULTS_FIXTURE = `${SETTINGS_NOTIFY_FIXTURE}
 pipelines:
   child-workflow: []
 projects:
-  kontora:
-    path: ~/projects/kontora
+  kaban:
+    path: ~/projects/kaban
     epic_child_pipeline: "child-workflow" # keep this comment and quoting
     notify_channels:
       - ops
@@ -10559,7 +10559,7 @@ test("editable project defaults are searchable by key and referenced pipeline na
   for (const query of ['epic_child_pipeline', 'child-workflow']) {
     state.settingsQuery = query;
     assert.ok(state.settingsSearchResults().some(field =>
-      field.section === 'projects' && field.entity === 'kontora' && field.key.at(-1) === 'epic_child_pipeline' && !field.readonly), query);
+      field.section === 'projects' && field.entity === 'kaban' && field.key.at(-1) === 'epic_child_pipeline' && !field.readonly), query);
   }
 });
 
@@ -10604,7 +10604,7 @@ test("slash focuses the visible desktop filter or settings search without steali
       'board-filter': { getClientRects: () => visible ? [{}] : [], focus: () => actions.push('filter:focus'), select: () => actions.push('filter:select') },
       'settings-search': { focus: () => actions.push('settings:focus') },
     };
-    const state = loadKontoraState({ document: { getElementById: id => nodes[id] || null } });
+    const state = loadKabanState({ document: { getElementById: id => nodes[id] || null } });
     state.currentView = view;
     state.isMobile = mobile;
     let prevented = false;
@@ -10618,7 +10618,7 @@ test("slash focuses the visible desktop filter or settings search without steali
 test("the running pill respects navigation guards and expands In progress before scrolling", async () => {
   for (const [allow, reduceMotion] of [[false, false], [true, false], [true, true]]) {
     const scrolls = [], destinations = [];
-    const state = loadKontoraState({
+    const state = loadKabanState({
       window: { innerWidth: 1200, matchMedia: () => ({ matches: reduceMotion }) },
       document: { getElementById: id => id === 'col-in_progress' ? {
         closest(selector) {
@@ -10656,8 +10656,8 @@ const PICKER_AGENTS = [
 ];
 
 function pickerState({ recents = [], agents = PICKER_AGENTS, config = {}, overrides = {} } = {}) {
-  const stored = { "kontora-recent-agents": JSON.stringify(recents) };
-  const state = loadKontoraState({
+  const stored = { "kaban-recent-agents": JSON.stringify(recents) };
+  const state = loadKabanState({
     localStorage: {
       getItem(key) { return Object.hasOwn(stored, key) ? stored[key] : null; },
       setItem(key, value) { stored[key] = String(value); },
@@ -10777,8 +10777,8 @@ function mobileGroupKeys(state) {
 }
 
 test('phone home projects prioritized runs, a four-ticket Open preview, and list counts', () => {
-  const state = loadKontoraState();
-  const waiting = { id: 'waiting', title: 'Needs an answer', status: 'in_progress', kontora: true,
+  const state = loadKabanState();
+  const waiting = { id: 'waiting', title: 'Needs an answer', status: 'in_progress', kaban: true,
     waiting_for_input: true, started_at: '2026-05-01T00:00:00Z' };
   state.configCache = { custom_statuses: ['awaiting_data'] };
   state.tickets = [
@@ -10819,7 +10819,7 @@ test('phone home projects prioritized runs, a four-ticket Open preview, and list
 });
 
 test('phone search groups by status and intersects Project, Agent, status, and source filters', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const match = { id: 'same', title: 'Shared name', status: 'open', path: '/work/backend', agent: 'claude' };
   state.configCache = { projects: [{ name: 'Repo', path: match.path }, { name: 'Repo-tools', path: '/work/tools' }] };
   state.ticketSources = [{ id: 'team', path: '/shared/tickets', available: true }];
@@ -10859,13 +10859,13 @@ test('phone search groups by status and intersects Project, Agent, status, and s
 });
 
 test('phone Open selection excludes ineligible rows and prunes filtered or changed tickets', () => {
-  const state = loadKontoraState();
-  const draft = { id: 'same', title: 'Draft', status: 'open', kontora: true, path: '/work/repo' };
+  const state = loadKabanState();
+  const draft = { id: 'same', title: 'Draft', status: 'open', kaban: true, path: '/work/repo' };
   const keep = { ...draft, id: 'keep', title: 'Keep' };
   state.mobileColumnKey = 'open';
   state.tickets = [draft, keep, { ...draft, id: 'other-project', path: '/work/tools' },
     { ...draft, id: 'scheduled', scheduled_at: '2026-05-03T00:00:00Z' },
-    { ...draft, id: 'unmanaged', kontora: false }];
+    { ...draft, id: 'unmanaged', kaban: false }];
   state.secondaryTickets = [{ ...draft, source: 'team' }];
   state.recomputeBoard();
   assert.equal(state.mobileSelectionReason(state.secondaryTickets[0]), 'From another ticket folder');
@@ -10890,9 +10890,9 @@ test('phone Open selection excludes ineligible rows and prunes filtered or chang
 });
 
 test('phone review selection uses the shared lifecycle rules without resolving each board row again', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const supervisor = { id: 'supervisor', title: 'Review supervisor', kind: 'epic', epic_execution: 'agent',
-    status: 'human_review', kontora: true };
+    status: 'human_review', kaban: true };
   const paused = { ...supervisor, id: 'passive', epic_execution: 'passive' };
   state.mobileColumnKey = 'human_review';
   state.tickets = [supervisor, paused];
@@ -10906,8 +10906,8 @@ test('phone review selection uses the shared lifecycle rules without resolving e
 });
 
 test('phone row swipe ignores vertical drags and rechecks the ticket before queuing', () => {
-  const state = loadKontoraState({ window: { innerWidth: 390 } });
-  const draft = { id: 'swipe', status: 'open', kontora: true };
+  const state = loadKabanState({ window: { innerWidth: 390 } });
+  const draft = { id: 'swipe', status: 'open', kaban: true };
   state.tickets = [draft];
   const captured = [];
   const row = { isConnected: true, setPointerCapture: id => captured.push(id) };
@@ -11120,7 +11120,7 @@ test("agent choices are remembered most recent first, deduplicated, and capped",
   }
 
   assert.deepEqual([...state.recentAgents], ["aider", "haiku", "pi"]);
-  assert.deepEqual(JSON.parse(stored["kontora-recent-agents"]), ["aider", "haiku", "pi"]);
+  assert.deepEqual(JSON.parse(stored["kaban-recent-agents"]), ["aider", "haiku", "pi"]);
   assert.equal(state.createTouched.agent, true);
 
   state.agentPickerChoose("create", "", false);
@@ -11128,13 +11128,13 @@ test("agent choices are remembered most recent first, deduplicated, and capped",
 });
 
 test("malformed or unavailable recent-agent storage leaves an empty list", () => {
-  const malformed = loadKontoraState({
+  const malformed = loadKabanState({
     localStorage: { getItem: () => "{", setItem() { throw new Error("full"); } },
   });
   assert.deepEqual([...malformed.recentAgents], []);
   assert.doesNotThrow(() => malformed.rememberAgent("claude"));
 
-  const unavailable = loadKontoraState({
+  const unavailable = loadKabanState({
     localStorage: { getItem() { throw new Error("blocked"); }, setItem() {} },
   });
   assert.deepEqual([...unavailable.recentAgents], []);
@@ -11671,9 +11671,9 @@ test("the shared picker markup wires all hosts, ARIA, Popover, and fallback beha
 
 // Three tickets across the statuses the palette rows differ on.
 const PALETTE_TICKETS = [
-  { id: "kon-1", title: "[kontora] Add a settings view", path: "/w/kontora", pipeline: "default", status: "in_progress", stage: "code", stages: ["plan", "code", "review"], agent: "claude", kontora: true },
-  { id: "kon-2", title: "[kontora] Vendor the fonts", path: "/w/kontora", pipeline: "default", status: "paused", stage: "plan", stages: ["plan", "code", "review"], agent: "codex", kontora: true },
-  { id: "gol-3", title: "Toroidal grid wrapping", path: "/w/game-of-life", pipeline: "simple", status: "open", stage: "", stages: [], agent: "claude", kontora: false },
+  { id: "kon-1", title: "[kaban] Add a settings view", path: "/w/kaban", pipeline: "default", status: "in_progress", stage: "code", stages: ["plan", "code", "review"], agent: "claude", kaban: true },
+  { id: "kon-2", title: "[kaban] Vendor the fonts", path: "/w/kaban", pipeline: "default", status: "paused", stage: "plan", stages: ["plan", "code", "review"], agent: "codex", kaban: true },
+  { id: "gol-3", title: "Toroidal grid wrapping", path: "/w/game-of-life", pipeline: "simple", status: "open", stage: "", stages: [], agent: "claude", kaban: false },
 ];
 
 // A component with the palette open. $refs.paletteInput records the focus and
@@ -11694,9 +11694,9 @@ function paletteState(tickets = PALETTE_TICKETS, { recents = [], ...overrides } 
     blur() { this.blurred += 1; },
   };
   let frame = 0;
-  const state = loadKontoraState({
+  const state = loadKabanState({
     localStorage: {
-      getItem: (k) => (k === "kontora-recent-tickets" ? JSON.stringify(recents) : null),
+      getItem: (k) => (k === "kaban-recent-tickets" ? JSON.stringify(recents) : null),
       setItem() {},
     },
     requestAnimationFrame(callback) {
@@ -11723,10 +11723,10 @@ const rowIds = (items) => [...items.map((r) => r.id)];
 const rowTitles = (items) => [...items.map((r) => r.title)];
 
 test("typing in the board filter still narrows the columns", async () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = [
-    { id: "kon-alpha", title: "Alpha", status: "todo", kontora: true },
-    { id: "kon-beta", title: "Beta", status: "todo", kontora: true },
+    { id: "kon-alpha", title: "Alpha", status: "todo", kaban: true },
+    { id: "kon-beta", title: "Beta", status: "todo", kaban: true },
   ];
   state.recomputeBoard();
   assert.equal(bt(state, "in_progress").length, 2);
@@ -11805,12 +11805,12 @@ test("the palette matches on stage and agent, which the board filter ignores", (
 
 test("the palette reads the same project and agent tokens as the board", () => {
   const cases = [
-    // The two kontora tickets, by the repository their path names.
-    { name: "a project token", q: "project:=kontora", want: ["ticket:kon-1", "ticket:kon-2"] },
+    // The two kaban tickets, by the repository their path names.
+    { name: "a project token", q: "project:=kaban", want: ["ticket:kon-1", "ticket:kon-2"] },
     { name: "an agent token", q: "agent:=codex", want: ["ticket:kon-2"] },
     // The token narrows, and the free text next to it still reaches the two
     // fields only the palette searches.
-    { name: "a token and a stage as free text", q: "project:=kontora plan", want: ["ticket:kon-2"] },
+    { name: "a token and a stage as free text", q: "project:=kaban plan", want: ["ticket:kon-2"] },
     { name: "a token no ticket has", q: "project:=nothing", want: [] },
   ];
 
@@ -11830,16 +11830,16 @@ test("a ticket row carries its status pill, project tag, and stage position", ()
   const row = groupIn(state, "Recent").items[0];
   assert.equal(row.glyph, "●");
   assert.equal(row.glyphClass, "text-st-progress");
-  assert.equal(row.tag, "[kontora]");
+  assert.equal(row.tag, "[kaban]");
   assert.equal(row.status, "in_progress");
   assert.equal(row.statusText, "running");
   assert.equal(row.sub, "kon-1  ·  code 2/3  ·  claude");
   assert.equal(row.meta, "→");
 });
 
-test("an unstarted ticket reports its stage count and whether kontora manages it", () => {
+test("an unstarted ticket reports its stage count and whether kaban manages it", () => {
   const state = paletteState([
-    { id: "gol-4", title: "Add a CLI", path: "/w/game-of-life", status: "open", stages: ["plan", "code"], agent: "claude", kontora: false },
+    { id: "gol-4", title: "Add a CLI", path: "/w/game-of-life", status: "open", stages: ["plan", "code"], agent: "claude", kaban: false },
   ], { recents: ["gol-4"] });
 
   const row = groupIn(state, "Recent").items[0];
@@ -12167,7 +12167,7 @@ test("the palette chord is ⌘K on macOS and Ctrl+K elsewhere, from a capture-ph
   ];
   for (const c of cases) {
     const listeners = [];
-    const state = loadKontoraState({
+    const state = loadKabanState({
       navigator: { platform: c.platform, clipboard: { writeText() {} } },
       window: { innerWidth: 1200, addEventListener(type, handler, capture) { listeners.push({ type, handler, capture }); } },
       document: { getElementById: () => null, querySelector: () => null, documentElement: { style: {} }, addEventListener() {} },
@@ -12207,7 +12207,7 @@ test("the palette chord is ⌘K on macOS and Ctrl+K elsewhere, from a capture-ph
 });
 
 test("the phone layout leaves the palette closed", () => {
-  const state = loadKontoraState({ window: { innerWidth: 500, addEventListener() {} } });
+  const state = loadKabanState({ window: { innerWidth: 500, addEventListener() {} } });
   assert.equal(state.isMobile, true);
 
   state.openPalette();
@@ -12282,8 +12282,8 @@ test("editing the query moves the highlight back to the top of the new list", ()
 
 test("query matches are ordered like the board, and the hint counts the rows left out", () => {
   const many = Array.from({ length: 8 }, (_, i) => ({
-    id: "kon-" + (i + 1), title: "[kontora] Task " + (i + 1), path: "/w/kontora",
-    status: i === 7 ? "in_progress" : "todo", stages: [], agent: "claude", kontora: true,
+    id: "kon-" + (i + 1), title: "[kaban] Task " + (i + 1), path: "/w/kaban",
+    status: i === 7 ? "in_progress" : "todo", stages: [], agent: "claude", kaban: true,
   }));
   const state = paletteState(many);
 
@@ -12331,14 +12331,14 @@ test("hovering a row moves the highlight to it", () => {
 
 test("opened tickets are remembered most recent first, deduplicated and capped at three", async () => {
   const stored = {};
-  const state = loadKontoraState({
+  const state = loadKabanState({
     localStorage: {
       getItem(k) { return Object.prototype.hasOwnProperty.call(stored, k) ? stored[k] : null; },
       setItem(k, v) { stored[k] = String(v); },
     },
     fetch: async () => ({ ok: false, json: async () => ({}) }),
   });
-  state.tickets = ["kon-1", "kon-2", "kon-3", "kon-4"].map((id) => ({ id, title: id, status: "todo", kontora: true }));
+  state.tickets = ["kon-1", "kon-2", "kon-3", "kon-4"].map((id) => ({ id, title: id, status: "todo", kaban: true }));
   state.startEditing = () => {};
 
   for (const id of ["kon-1", "kon-2", "kon-1", "kon-3", "kon-4"]) {
@@ -12347,7 +12347,7 @@ test("opened tickets are remembered most recent first, deduplicated and capped a
   }
 
   assert.deepEqual([...state.recentTickets], ["kon-4", "kon-3", "kon-1"]);
-  assert.deepEqual(JSON.parse(stored["kontora-recent-tickets"]), ["kon-4", "kon-3", "kon-1"]);
+  assert.deepEqual(JSON.parse(stored["kaban-recent-tickets"]), ["kon-4", "kon-3", "kon-1"]);
 });
 
 test("recent tickets survive a reload and drop ids that no longer exist", () => {
@@ -12467,7 +12467,7 @@ test("every color utility the page writes exists in the built app.css", () => {
 // a test can assert the inverse mapping without a real browser.
 function routerState(hash = "", overrides = {}) {
   const location = { protocol: "http:", host: "localhost:8080", hash };
-  const state = loadKontoraState({ location, ...overrides });
+  const state = loadKabanState({ location, ...overrides });
   state.$nextTick = (cb) => { if (cb) cb(); return Promise.resolve(); };
   state.closeTerminal = () => {};
   state.startEditing = () => {};
@@ -12584,7 +12584,7 @@ function automationUI() {
     invocation_id: 'invocation-' + i, phase: 'terminal', outcome: ['complete', 'failed', 'skipped'][i % 3], trigger: i % 2 ? 'manual' : 'schedule',
     scheduled_for: automationFires[0], accepted_at: automationFires[0], started_at: automationFires[0], completed_at: '2026-11-10T08:04:12Z',
     exit_code: i % 3 === 1 ? 1 : 0, result: 'Result from run ' + (29 - i), cost: i % 3 === 2 ? null : '0.31' }));
-  const lines = [{ at: automationFires[0], source: 'kontora', kind: 'lifecycle', text: 'automation auto-1 · run #29 · trigger schedule' },
+  const lines = [{ at: automationFires[0], source: 'kaban', kind: 'lifecycle', text: 'automation auto-1 · run #29 · trigger schedule' },
     { at: automationFires[0], source: 'agent', kind: 'tool_call', text: 'Inspect repository' },
     { at: automationFires[0], source: 'agent', kind: 'success', text: 'No regressions found <script>not markup</script>' }];
   const fetch = async (url, options = {}) => {
@@ -12653,7 +12653,7 @@ function automationUI() {
   };
   function mount(hash = '#/automations') {
     const location = { protocol: 'http:', host: 'fixture', hash };
-    const state = loadKontoraState({ fetch, location, EventSource: makeEventSourceFake(events),
+    const state = loadKabanState({ fetch, location, EventSource: makeEventSourceFake(events),
       setTimeout: fn => { timers.set(++timer, fn); return timer; }, clearTimeout: id => timers.delete(id),
       window: { innerWidth: 1280, confirm: () => behavior.confirm, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) } });
     state.$nextTick = callback => { callback?.(); return Promise.resolve(); }; state.$refs = {};
@@ -12887,7 +12887,7 @@ for (const phase of ['queued', 'preparing', 'running', 'stopping', 'recovery_req
 
 test('automation terminal subjects use server-resolved run paths and change identity between runs', async () => {
   const container = { textContent: '' }, sockets = [];
-  const { ctx, state } = loadKontoraContext({
+  const { ctx, state } = loadKabanContext({
     document: { getElementById: id => id === 'automation-terminal-session' ? container : null, querySelector: () => null, documentElement: { style: {} } },
     WebSocket: class {
       static OPEN = 1;
@@ -13014,7 +13014,7 @@ test('archive reconnect refreshes the selected primary detail and deletion marks
   const opened = [];
   state.companionRefresh = () => {};
   state.resyncTickets = () => {};
-  state.connectSSE = loadKontoraState({ EventSource: makeEventSourceFake(opened) }).connectSSE;
+  state.connectSSE = loadKabanState({ EventSource: makeEventSourceFake(opened) }).connectSSE;
   state.connectSSE();
   ui.archived.body = '# Updated after reconnect';
   opened[0].emit('open'); await flushMicrotasks();
@@ -13196,7 +13196,7 @@ for (const row of [
     const full = { id: 'mobile-output', description: 'body', stage: 'code', status: row.status,
       summary: row.summary, source: row.source, history: row.history || [{ stage: 'code', run: 0 }] };
     const requests = [];
-    const state = loadKontoraState({ fetch: async url => {
+    const state = loadKabanState({ fetch: async url => {
       requests.push(url);
       return { ok: true, headers: { get: () => null }, json: async () => /\/(logs|activity)/.test(url) ? { content: 'output' } : full };
     } });
@@ -13254,7 +13254,7 @@ test("mobileSwitchTab drives the terminal and synchronizes the shared detail mod
   ];
 
   for (const c of cases) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     const calls = [];
     state.isMobile = true;
     state.activeTab = "ticket";
@@ -13278,7 +13278,7 @@ test("mobileSwitchTab drives the terminal and synchronizes the shared detail mod
 
 // A state wired for the page's derived views, with no network of its own.
 function pageState(ticket, overrides = {}) {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.selectedTicket = ticket;
   state.now = Date.parse("2026-08-08T12:00:00Z");
   Object.assign(state, overrides);
@@ -13515,7 +13515,7 @@ for (const [ticket, label] of [
   [null, '—'],
 ]) {
   test(`mobile pipeline metadata preserves source case: ${label}`, () => {
-    assert.equal(loadKontoraState().mobileTagLabel(ticket), label);
+    assert.equal(loadKabanState().mobileTagLabel(ticket), label);
   });
 }
 
@@ -13670,7 +13670,7 @@ test("mobile stage strip preserves stage navigation with and without costs", () 
 
 test("normal and archive detail open paths request ticket cost", async () => {
   for (const archive of [false, true]) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     const requested = [];
     state.fetchTicketCost = (id) => requested.push(id);
     if (archive) {
@@ -13692,7 +13692,7 @@ test("obsolete detail reads preserve the current selection, loading and error", 
         const label = `${source}/${boundary}/${outcome}/settled=${newerSettled}`;
         const first = deferred(), second = deferred(), json = deferred(), decoding = deferred();
         let calls = 0;
-        const state = loadKontoraState({ fetch: () => (++calls === 1 ? first.promise : second.promise) });
+        const state = loadKabanState({ fetch: () => (++calls === 1 ? first.promise : second.promise) });
         state.fetchTicketCost = () => {};
         state.fetchChain = () => {};
         state.fetchChanges = () => {};
@@ -13750,7 +13750,7 @@ test("same-ticket SSE updates outrank older detail responses", async () => {
     const second = deferred();
     const secondStarted = deferred();
     var calls = 0;
-    const state = loadKontoraState({
+    const state = loadKabanState({
       fetch: () => {
         calls++;
         if (calls === 2) secondStarted.resolve();
@@ -13772,7 +13772,7 @@ test("same-ticket SSE updates outrank older detail responses", async () => {
       title: "New event",
       status: archive ? "archived" : "human_review",
       history: [{ stage: "plan" }, { stage: "code" }],
-      kontora: true,
+      kaban: true,
     });
     first.resolve({ ok: true, json: async () => ({ ...row, title: "Old detail", body: "# Old" }) });
     await secondStarted.promise;
@@ -13798,7 +13798,7 @@ test("an archived detail response cannot cross a close and reopen", async () => 
   const first = deferred();
   const second = deferred();
   var calls = 0;
-  const state = loadKontoraState({ fetch: () => (++calls === 1 ? first.promise : second.promise) });
+  const state = loadKabanState({ fetch: () => (++calls === 1 ? first.promise : second.promise) });
   state.fetchTicketCost = () => {};
   const row = { id: "kon-archive", title: "Archive", status: "done" };
   state.currentView = 'archive';
@@ -13819,7 +13819,7 @@ test("ticket cost requests reject older responses for the same ticket", async ()
   const first = deferred();
   const second = deferred();
   var calls = 0;
-  const state = loadKontoraState({ fetch: () => (++calls === 1 ? first.promise : second.promise) });
+  const state = loadKabanState({ fetch: () => (++calls === 1 ? first.promise : second.promise) });
   state.selectedTicket = { id: "kon-cost" };
 
   const oldRequest = state.fetchTicketCost("kon-cost");
@@ -13842,7 +13842,7 @@ test("a failed ticket cost refresh clears stale coverage", async () => {
     { name: "request error", fetch: async () => { throw new Error("offline"); } },
   ];
   for (const tc of cases) {
-    const state = loadKontoraState({ fetch: tc.fetch });
+    const state = loadKabanState({ fetch: tc.fetch });
     state.selectedTicket = { id: "kon-cost" };
     state.ticketCost = { id: "kon-cost", cost_usd: "1.000000", priced_runs: 1, tracked_runs: 1 };
 
@@ -13856,7 +13856,7 @@ test("ticket cost requests cannot cross ticket or archive close boundaries", asy
   const first = deferred();
   const second = deferred();
   var calls = 0;
-  const state = loadKontoraState({ fetch: () => (++calls === 1 ? first.promise : second.promise) });
+  const state = loadKabanState({ fetch: () => (++calls === 1 ? first.promise : second.promise) });
   state.selectedTicket = { id: "kon-first" };
   const oldRequest = state.fetchTicketCost("kon-first");
   state.selectedTicket = { id: "kon-second" };
@@ -13896,7 +13896,7 @@ test("relevant SSE changes refetch cost once per batch", () => {
   ];
 
   for (const tc of cases) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     state.selectedTicket = { ...tc.initial };
     state.tickets = [{ ...tc.initial }];
     state.updateFavicon = () => {};
@@ -13968,7 +13968,7 @@ function scrolledTape(n, scrollTop) {
     clientHeight: 400,
     get scrollHeight() { return Math.min(state.tapeWindow, n) * 10; },
   };
-  state = loadKontoraState({
+  state = loadKabanState({
     document: {
       getElementById: (id) => (id === "activity-scroll" ? scroller : null),
       querySelector: () => null,
@@ -14191,7 +14191,7 @@ test("the plaintext fallback renders one block and no window control", () => {
 
 test("index.html binds the transcript to the windowed tail", () => {
   const html = indexMarkup();
-  const { activityTapeMarkup: fragment } = kontoraActivityMarkup();
+  const { activityTapeMarkup: fragment } = kabanActivityMarkup();
   assert.equal(html.split(fragment).length - 1, 4);
   assert.match(fragment, /x-for="step in steps" :key="step.key"/);
   assert.match(fragment, /x-for="row in step.tools" :key="row.key"/);
@@ -14268,7 +14268,7 @@ test("the activity header reports the effort of the run it shows", () => {
   state.activityStage = "review";
   state.activityRun = 1;
   // The tape reports the model the agent itself ran as, which need not be the
-  // alias Kontora passed. Only the effort is chipped, so the two never disagree
+  // alias Kaban passed. Only the effort is chipped, so the two never disagree
   // on screen.
   state.activity = { tape: { model: "claude-opus-4-6" } };
 
@@ -14342,7 +14342,7 @@ function activityHarness(responses, ticket = RUNNING_TICKET) {
   const timers = new Map();
   const held = [];
   let nextTimer = 1;
-  const state = loadKontoraState({
+  const state = loadKabanState({
     setTimeout: (fn, ms) => {
       timers.set(nextTimer, { fn, ms });
       return nextTimer++;
@@ -14816,7 +14816,7 @@ for (const [label, refs, snapshot] of [
   for (const key of Object.keys(refs)) if (updated[key] === undefined) delete updated[key];
   const pending = [];
   const answer = data => ({ ok: true, json: async () => data });
-  const state = loadKontoraState({ fetch: url => {
+  const state = loadKabanState({ fetch: url => {
     if (url === '/api/tickets') return Promise.resolve(answer({ tickets: [updated] }));
     assert.equal(url, '/api/tickets/kon-compare/changes');
     const read = deferred();
@@ -14863,7 +14863,7 @@ for (const [label, refs, snapshot] of [
 });
 
 test("Changes explains a missing repository instead of reporting an empty comparison", () => {
-  const markup = kontoraDetailMarkup().detailChangesMarkup;
+  const markup = kabanDetailMarkup().detailChangesMarkup;
   assert.match(markup, /x-show="!isSecondary\(selectedTicket\) && selectedTicket\?\.branch && !selectedTicket\.path"[^>]*>Cannot compare commits: no repository path is stored for this ticket\./);
   assert.match(markup, /x-if="canCompareChanges\(\) && !ticketChangesLoading && !ticketChangesError"/);
 });
@@ -15048,7 +15048,7 @@ test("the blocker action only offers a move for a controllable live ticket", () 
   for (const c of cases) {
     const chain = { ...CHAIN_PAYLOAD, nodes: CHAIN_PAYLOAD.nodes.map((n) => (n.holds_chain ? { ...n, status: c.status, source: c.source } : n)) };
     const state = chainState(chain);
-    state.tickets.push(...chain.nodes.map(n => ({ ...n, kontora: true })));
+    state.tickets.push(...chain.nodes.map(n => ({ ...n, kaban: true })));
     const move = vmValue(state.chainResumeMove());
     if (move) assert.equal(move.ref.id, c.want?.id, c.name);
     if (move) delete move.ref;
@@ -15093,7 +15093,7 @@ test("an SSE batch refetches the chain when it names a node or waits on one", ()
 test("deleting a node of the open chain refetches the dependency data", async () => {
   const listeners = {};
   let fetched = 0;
-  const state = loadKontoraState({
+  const state = loadKabanState({
     EventSource: class {
       addEventListener(name, fn) { listeners[name] = fn; }
       close() {}
@@ -15117,7 +15117,7 @@ test("deleting a node of the open chain refetches the dependency data", async ()
 test("chain fetch accepts the current response and drops stale or superseded responses", async () => {
   for (const verdict of ['blocked', 'ready', 'cycle']) {
     const payload = { ...CHAIN_PAYLOAD, verdict };
-    const state = loadKontoraState({ fetch: async () => ({ ok: true, json: async () => payload }) });
+    const state = loadKabanState({ fetch: async () => ({ ok: true, json: async () => payload }) });
     state.selectedTicket = { id: payload.id, status: 'todo' };
     await state.fetchChain(payload.id);
     assert.equal(state.chainVerdict(), verdict);
@@ -15125,14 +15125,14 @@ test("chain fetch accepts the current response and drops stale or superseded res
   }
 
   // A response for a ticket the user has already navigated away from is dropped.
-  const stale = loadKontoraState({ fetch: async () => ({ ok: true, json: async () => CHAIN_PAYLOAD }) });
+  const stale = loadKabanState({ fetch: async () => ({ ok: true, json: async () => CHAIN_PAYLOAD }) });
   stale.selectedTicket = { id: "pca-other", status: "todo" };
   await stale.fetchChain("pca-d3q9");
   assert.equal(stale.chain, null);
 
   // Two fetches for the same ticket in flight: the older answer is dropped
   // whatever order they resolve in, so the panel ends on the newer graph.
-  const raced = loadKontoraState({
+  const raced = loadKabanState({
     fetch: async (url) => {
       const nth = raced._nth = (raced._nth || 0) + 1;
       if (nth === 1) await new Promise((r) => setTimeout(r, 10));
@@ -15145,7 +15145,7 @@ test("chain fetch accepts the current response and drops stale or superseded res
   await Promise.all([first, second]);
   assert.equal(raced.chain.total, 2, "the newer fetch wins");
 
-  const failed = loadKontoraState({ fetch: async () => ({ ok: false, json: async () => ({}) }) });
+  const failed = loadKabanState({ fetch: async () => ({ ok: false, json: async () => ({}) }) });
   failed.selectedTicket = { id: "pca-d3q9", status: "todo" };
   await failed.fetchChain("pca-d3q9");
   assert.equal(failed.chain, null);
@@ -15169,7 +15169,7 @@ const CHILDREN_TICKET = {
   id: "kon-epic",
   status: "open",
   children: [
-    { id: "kon-child-1", title: "[kontora] First", status: "done", stage: "commit", stage_index: 4, stage_count: 4,
+    { id: "kon-child-1", title: "[kaban] First", status: "done", stage: "commit", stage_index: 4, stage_count: 4,
       started_at: "2026-08-12T09:00:00Z", completed_at: "2026-08-12T09:41:00Z" },
     { id: "kon-child-2", title: "Second", status: "done", stage: "commit",
       started_at: "2026-08-12T09:00:00Z", completed_at: "2026-08-12T10:12:00Z" },
@@ -15352,7 +15352,7 @@ test("a relation opens through the board entry when the board has one", async ()
 
 test('shared relationships render complete, readable references without relying on hover', () => {
   const html = indexMarkup();
-  const relationships = kontoraDetailMarkup().detailRelationshipsMarkup;
+  const relationships = kabanDetailMarkup().detailRelationshipsMarkup;
   assert.equal((html.match(/data-detail-relationships/g) || []).length, 1, 'desktop retains the original relationship surface');
   assert.match(html, /class="mobile-ticket-callout mobile-ticket-dependencies" aria-label="Dependencies"/);
   assert.match(html, /x-if="sheet.type === 'related'"[\s\S]*x-for="group in mobileRelationGroups\(\)"/);
@@ -15380,7 +15380,7 @@ test('the detail shells retain the parent crumb, blocker, cycle alert and expand
   for (const attr of ['', '-tag', '-tag-color', '-body', '-hint']) {
     assert.match(html, new RegExp(`:data-tip-e${attr}="ticketTip\\(selectedTicket\\.parent\\)\\.`));
   }
-  const relationships = kontoraDetailMarkup().detailRelationshipsMarkup;
+  const relationships = kabanDetailMarkup().detailRelationshipsMarkup;
   assert.match(relationships, /x-show="chainError" role="status"/);
   assert.match(relationships, /x-text="chainError"/);
   assert.match(relationships, /<template x-if="chainVerdict\(\) === 'cycle'">/);
@@ -15470,7 +15470,7 @@ const NOTES_TICKET = {
   notes: [
     { id: "q88f", at: "2026-08-08T11:02:00Z", author: "claude", author_kind: "agent", text: "done" },
     { id: "a1b2", at: "2026-08-08T11:03:00Z", author: "alexander", author_kind: "human", parent_id: "q88f", text: "ack" },
-    { id: "n3x0", at: "2026-08-08T11:40:00Z", author: "kontora", author_kind: "system", text: "paused: hook failed", reactions: [{ emoji: "👍", actors: ["alexander"] }] },
+    { id: "n3x0", at: "2026-08-08T11:40:00Z", author: "kaban", author_kind: "system", text: "paused: hook failed", reactions: [{ emoji: "👍", actors: ["alexander"] }] },
   ],
 };
 
@@ -15585,7 +15585,7 @@ test("the notes tab is always present and its composer is never gated on status"
 });
 
 test('shared Notes retains newest-comment scrolling after markup extraction', () => {
-  const pane = kontoraDetailMarkup().detailNotesMarkup;
+  const pane = kabanDetailMarkup().detailNotesMarkup;
   assert.match(pane, /\$el\.scrollTop = \$el\.scrollHeight/);
 });
 
@@ -15612,7 +15612,7 @@ const SUMMARY_TICKET = {
   id: "kon-s1",
   status: "human_review",
   stage: "commit",
-  branch: "kontora/kon-s1",
+  branch: "kaban/kon-s1",
   summary: "Committed the redesign.",
   stages: ["implement", "review", "fix-review", "commit"],
   history: [
@@ -16381,8 +16381,8 @@ const ENTITY_TICKETS = [
 // The entity pass reaches the document global, so the double has to be the
 // context's document rather than a field on the component.
 function entityState(dom, overrides = {}) {
-  const state = loadKontoraState({ document: dom.doc });
-  state.selectedTicket = { ...SUMMARY_TICKET, branch: "kontora/kon-s1" };
+  const state = loadKabanState({ document: dom.doc });
+  state.selectedTicket = { ...SUMMARY_TICKET, branch: "kaban/kon-s1" };
   state.now = Date.parse("2026-08-08T12:00:00Z");
   state.ticketChanges = ENTITY_CHANGES;
   state.tickets = ENTITY_TICKETS;
@@ -16395,7 +16395,7 @@ test("entity chips skip code and links and stop at the cap", () => {
   const state = entityState(dom);
   const many = Array.from({ length: 50 }, (_, i) => `ENV_VAR${i}`).join(" ");
   const root = dom.build(["div",
-    `Committed abc1234 on kontora/kon-s1. ${many}`,
+    `Committed abc1234 on kaban/kon-s1. ${many}`,
     ["code", "abc1234"],
     ["pre", ["code", "abc1234 in a fence"]],
     ["a", "abc1234"],
@@ -16448,13 +16448,13 @@ test("each pattern claims only the text it names", () => {
     },
     {
       name: "a dotted file name is a file, not an attribute path",
-      branch: "kontora/kon-s1",
+      branch: "kaban/kon-s1",
       text: "Added cases to contract.test.ts.",
       want: [["contract.test.ts", "ent ent-file"]],
     },
     {
       name: "a dotted attribute path is still an attribute",
-      branch: "kontora/kon-s1",
+      branch: "kaban/kon-s1",
       text: "Raised api.client.timeout.",
       want: [["api.client.timeout", "ent ent-attr"]],
     },
@@ -16462,13 +16462,13 @@ test("each pattern claims only the text it names", () => {
       // The extension list decides this one: an extension missing from it
       // leaves the run to the attribute pattern, which claims it on the dots.
       name: "a test file with two dots is a file, not an attribute path",
-      branch: "kontora/kon-s1",
+      branch: "kaban/kon-s1",
       text: "Extended index_html.test.mjs.",
       want: [["index_html.test.mjs", "ent ent-file"]],
     },
     {
       name: "a file chips with the directories it was written with",
-      branch: "kontora/kon-s1",
+      branch: "kaban/kon-s1",
       text: "Rewrote /Users/a/org/x.md and internal/web/static/app.css.",
       want: [
         ["/Users/a/org/x.md", "ent ent-file"],
@@ -16477,20 +16477,20 @@ test("each pattern claims only the text it names", () => {
     },
     {
       name: "a library named after an extension stays prose",
-      branch: "kontora/kon-s1",
+      branch: "kaban/kon-s1",
       text: "Alpine.js reads app.js.",
       want: [["app.js", "ent ent-file"]],
     },
     {
       name: "an uppercase word is an env var only with an underscore",
-      branch: "kontora/kon-s1",
+      branch: "kaban/kon-s1",
       text: "README and CHANGELOG describe ASTRA_BENCH_GATE.",
       want: [["ASTRA_BENCH_GATE", "ent ent-env"]],
     },
     {
       // chips() walks into the chip, so the halves follow their parent.
       name: "a diff stat splits into a green half and a red one",
-      branch: "kontora/kon-s1",
+      branch: "kaban/kon-s1",
       text: "The branch is +750/-350 so far.",
       want: [
         ["+750/-350", "ent ent-diff"],
@@ -16500,7 +16500,7 @@ test("each pattern claims only the text it names", () => {
     },
     {
       name: "the deleted half is red whichever side it was written on",
-      branch: "kontora/kon-s1",
+      branch: "kaban/kon-s1",
       text: "Reverted, -50/+350 against main.",
       want: [
         ["-50/+350", "ent ent-diff"],
@@ -16510,20 +16510,20 @@ test("each pattern claims only the text it names", () => {
     },
     {
       name: "the exit code is coloured by zero against everything else",
-      branch: "kontora/kon-s1",
+      branch: "kaban/kon-s1",
       text: "The stage exits 0; the retry exited 5.",
       want: [["exits 0", "ent ent-ok"], ["exited 5", "ent ent-bad"]],
     },
     {
       // test-lisp has the shape of an id and names no ticket.
       name: "a ticket id chips only when the board holds that ticket",
-      branch: "kontora/kon-s1",
+      branch: "kaban/kon-s1",
       text: "Follows kon-4h2p, and test-lisp still runs.",
       want: [["kon-4h2p", "ent ent-ticket text-st-done"]],
     },
     {
       name: "a counted noun takes one word in front of it",
-      branch: "kontora/kon-s1",
+      branch: "kaban/kon-s1",
       text: "239 node tests and 1 skipped.",
       want: [["239 node tests", "ent-count"], ["1 skipped", "ent-count"]],
     },
@@ -16543,12 +16543,12 @@ test("each pattern claims only the text it names", () => {
 test("the branch chip carries the base it forked from", () => {
   const dom = fakeProseDom();
   const state = entityState(dom);
-  const root = dom.build(["div", "Pushed kontora/kon-s1."]);
+  const root = dom.build(["div", "Pushed kaban/kon-s1."]);
 
   state._markEntities(root);
   const chip = dom.chips(root)[0];
 
-  assert.equal(chip.textContent, "kontora/kon-s1");
+  assert.equal(chip.textContent, "kaban/kon-s1");
   assert.match(chip.getAttribute("data-tip-e-body"), /main/);
 });
 
@@ -16889,7 +16889,7 @@ function statsPayload(over = {}) {
       { name: "implement", p50_ms: 132000, p90_ms: 600000, share: 40, runs: 4, failed: 1, retry_pct: 25, tokens: 500, tokens_p90: 500, token_share: 62.5, token_runs: 1 },
     ],
     agents: [{ name: "claude", model: "sonnet-4.6", runs: 4, first_pass_pct: 82, median_ms: 132000, tokens_per_run: 14200, retries_per_ticket: 0.4 }],
-    projects: [{ name: "kontora", done: 3, median_cycle_ms: 13200000 }],
+    projects: [{ name: "kaban", done: 3, median_cycle_ms: 13200000 }],
     live: { running: 1, slots: 3, queued: 2, oldest_wait_ms: 360000, in_review: 5, busy: ["claude"] },
     totals: {
       shipped: 3, shipped_this_week: 3, runs: 13, median_cycle_ms: 15120000,
@@ -16909,7 +16909,7 @@ function statsState(payload = statsPayload()) {
   const fetched = [];
   const store = {};
   const location = { protocol: "http:", host: "localhost:8080", hash: "" };
-  const { ctx, state } = loadKontoraContext({
+  const { ctx, state } = loadKabanContext({
     location,
     localStorage: {
       getItem: (k) => (k in store ? store[k] : null),
@@ -16940,7 +16940,7 @@ function statsState(payload = statsPayload()) {
 // test can seed the stage mode read at construction, corrupt it, or make the
 // read throw the way a browser in private mode does.
 function statsModeState(storage) {
-  const { state } = loadKontoraContext({
+  const { state } = loadKabanContext({
     location: { protocol: "http:", host: "localhost:8080", hash: "" },
     localStorage: storage,
     setInterval() { return 1; },
@@ -17246,7 +17246,7 @@ test("the stage mode persists and switches without another request", async () =>
   state.setStatsStageMode("tokens");
   await flushMicrotasks();
 
-  assert.equal(store["kontora-stats-mode"], "tokens");
+  assert.equal(store["kaban-stats-mode"], "tokens");
   assert.equal(fetched.length, 1, "both orders come out of the payload already held");
   assert.deepEqual(state.statsStageRows().map((s) => s.name), ["implement", "plan"]);
 
@@ -17331,13 +17331,13 @@ test("the range persists and every filter change refetches", async () => {
 
   state.setStatsRange("30d");
   await flushMicrotasks();
-  assert.equal(store["kontora-stats-range"], "30d");
+  assert.equal(store["kaban-stats-range"], "30d");
   assert.ok(fetched[1].includes("range=30d"), fetched[1]);
 
-  state.setStatsProject("kontora");
+  state.setStatsProject("kaban");
   state.setStatsPipeline("default");
   await flushMicrotasks();
-  assert.ok(fetched[3].includes("project=kontora"), fetched[3]);
+  assert.ok(fetched[3].includes("project=kaban"), fetched[3]);
   assert.ok(fetched[3].includes("pipeline=default"), fetched[3]);
 
   // Setting the same value again is not a reason to hit the daemon.
@@ -17393,7 +17393,7 @@ test("the range chips are labelled with the window the server cuts", async () =>
 test("a 401 while Stats is open asks for the token instead of polling on", async () => {
   const timers = { made: 0, cleared: [], fn: null };
   const store = {};
-  const { state } = loadKontoraContext({
+  const { state } = loadKabanContext({
     location: { protocol: "http:", host: "localhost:8080", hash: "" },
     localStorage: {
       getItem: (k) => (k in store ? store[k] : null),
@@ -17444,7 +17444,7 @@ test("index.html adds the Stats nav item and loads the bundle as a classic scrip
 
   assert.ok(html.includes("gotoView('stats')"), "the sidebar navigates through the guarded gotoView");
 
-  // Alpine is deferred, so it starts after this tag runs and kontora() is
+  // Alpine is deferred, so it starts after this tag runs and kaban() is
   // there when it walks x-init. defer, async or type="module" on the tag all
   // reverse that and leave x-data unresolved; async only sometimes, which is
   // worse.
@@ -17466,7 +17466,7 @@ test("the Stats view paints from theme tokens, never a literal hex", () => {
 test("a slow earlier request cannot overwrite the newest answer", async () => {
   const pending = [];
   const store = {};
-  const { state } = loadKontoraContext({
+  const { state } = loadKabanContext({
     location: { protocol: "http:", host: "localhost:8080", hash: "" },
     localStorage: {
       getItem: (k) => (k in store ? store[k] : null),
@@ -17517,9 +17517,9 @@ test("the stage picker opens on every status but a running one", () => {
   ];
 
   for (const c of cases) {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     state.configCache = c.custom ? { custom_statuses: c.custom } : null;
-    state.selectedTicket = { id: "kon-a", kontora: true, kind: c.kind || "", status: c.status, stage: "plan", stages: ["plan", "code"] };
+    state.selectedTicket = { id: "kon-a", kaban: true, kind: c.kind || "", status: c.status, stage: "plan", stages: ["plan", "code"] };
     if (c.review) state.plannotatorInFlight["kon-a"] = true;
     assert.equal(state.canSetStage(), c.want, `${c.status} custom=${c.custom || "none"}`);
     assert.equal(state.canSkipStage(), c.want, `${c.status} review=${!!c.review}`);
@@ -17527,15 +17527,15 @@ test("the stage picker opens on every status but a running one", () => {
   }
 
   // Nothing selected, nothing to move.
-  assert.equal(loadKontoraState().canSetStage(), false);
+  assert.equal(loadKabanState().canSetStage(), false);
 });
 
 test("stage actions refuse active execution and review without making requests", async () => {
   for (const operation of ["skip", "set-stage"]) {
     for (const review of [false, true]) {
       const calls = [];
-      const { state } = loadKontoraContext({ fetch: url => { calls.push(url); throw new Error("unexpected request"); } });
-      state.selectedTicket = { id: "kon-a", kontora: true, status: review ? "paused" : "in_progress", stage: "plan", stages: ["plan", "code"] };
+      const { state } = loadKabanContext({ fetch: url => { calls.push(url); throw new Error("unexpected request"); } });
+      state.selectedTicket = { id: "kon-a", kaban: true, status: review ? "paused" : "in_progress", stage: "plan", stages: ["plan", "code"] };
       if (review) state.plannotatorInFlight["kon-a"] = true;
       if (operation === "skip") await state.action("skip");
       else await state.setStage("code");
@@ -17547,7 +17547,7 @@ test("stage actions refuse active execution and review without making requests",
 });
 
 test("Run settings labels the start stage without saving an implicit first stage", () => {
-  const metadata = kontoraDetailMarkup().detailMetadataMarkup;
+  const metadata = kabanDetailMarkup().detailMetadataMarkup;
   assert.match(metadata, /aria-label="Run settings"/);
   assert.match(metadata, /\['open', 'todo'\]\.includes\(selectedTicket\?\.status\) \? 'Start at stage' : 'Stage'/);
   assert.match(metadata, /<template x-if="[^\"]*canSetStage\(\)[^\"]*">\s*<select\b[^>]*@change="setStage\(\$event\.target\.value\)"/);
@@ -17558,7 +17558,7 @@ test("Run settings labels the start stage without saving an implicit first stage
 });
 
 test("pipeline choices describe stage count or graph without spelling out the stages", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.configCache = { pipeline_infos: [
     { name: 'solo', stages: ['implement'] },
     { name: 'full', stages: ['implement', 'review'] },
@@ -17573,7 +17573,7 @@ test("pipeline choices describe stage count or graph without spelling out the st
 
 test("an empty stage shows the pipeline's first stage without writing it", async () => {
   const calls = [];
-  const { state } = loadKontoraContext({
+  const { state } = loadKabanContext({
     fetch: (url) => {
       calls.push(url);
       return Promise.resolve({ ok: true, json: async () => ({ id: "kon-a", status: "done", stage: "code" }) });
@@ -17596,8 +17596,8 @@ test("an empty stage shows the pipeline's first stage without writing it", async
 });
 
 test("the detail retry action is disabled while busy or missing a required workflow input", () => {
-  const state = loadKontoraState();
-  const ticket = { id: 'kon-retry', status: 'paused', kontora: true };
+  const state = loadKabanState();
+  const ticket = { id: 'kon-retry', status: 'paused', kaban: true };
   state.tickets = [ticket];
   assert.deepEqual(vmValue(state.detailPrimaryAction(ticket)), { id: 'retry', label: 'Run again' });
   assert.deepEqual(vmValue(state.detailMenuActions(ticket)), []);
@@ -17610,7 +17610,7 @@ test("the detail retry action is disabled while busy or missing a required workf
 
 const waitingTicket = (extra) => ({
   id: "kon-wait", title: "Blocked", status: "in_progress", stage: "implement",
-  pipeline: "kontora", path: "/x/proj", agent: "pi", attempt: 0, kontora: true,
+  pipeline: "kaban", path: "/x/proj", agent: "pi", attempt: 0, kaban: true,
   started_at: "2026-05-19T10:00:00Z",
   waiting_for_input: true,
   waiting_since: "2026-05-19T10:40:00Z",
@@ -17620,7 +17620,7 @@ const waitingTicket = (extra) => ({
 });
 
 test("_cardHTML badges a waiting ticket with the tool, the question and the elapsed time", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.now = new Date("2026-05-19T11:05:00Z").getTime();
 
   const html = state._cardHTML(waitingTicket(), { key: "in_progress" });
@@ -17639,7 +17639,7 @@ test("_cardHTML badges a waiting ticket with the tool, the question and the elap
 });
 
 test("_cardHTML leaves a card with no pending question unbadged", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const html = state._cardHTML(waitingTicket({
     waiting_for_input: false, waiting_since: undefined,
     waiting_tool: undefined, waiting_question: undefined,
@@ -17650,7 +17650,7 @@ test("_cardHTML leaves a card with no pending question unbadged", () => {
 });
 
 test("_cardSig changes for every waiting field", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const col = { key: "in_progress" };
   const sig = state._cardSig(waitingTicket(), col);
 
@@ -17681,7 +17681,7 @@ test("the waiting badge's elapsed text advances on the clock tick alone", () => 
 });
 
 test("waitingLabel names the tool, and falls back to it when there is no question", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
 
   assert.equal(state.waitingLabel(waitingTicket()),
     "ask_user_question: Which database should I use?");
@@ -17692,7 +17692,7 @@ test("waitingLabel names the tool, and falls back to it when there is no questio
 });
 
 test('Phone Needs input counts search and source matches before applying the toggle', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.isMobile = true;
   state.configCache = { custom_statuses: ['waiting_external'] };
   state.tickets = [waitingTicket({ status: 'waiting_external', execution_active: true }),
@@ -17718,7 +17718,7 @@ test('Phone Needs input counts search and source matches before applying the tog
 });
 
 for (const editing of [true, false]) test(`omitted live wait fields clear on primary snapshot while editing=${editing}`, async () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const cleared = waitingTicket();
   for (const name of Object.keys(state.liveWaitFields(cleared))) delete cleared[name];
   state.tickets = [waitingTicket()];
@@ -17773,12 +17773,12 @@ test('a list refresh clearing a supervisor question supersedes an in-flight epic
 });
 
 test("recomputeBoard tallies waiting tickets and the favicon ranks them over running ones", () => {
-  const { ctx, state } = loadKontoraContext();
+  const { ctx, state } = loadKabanContext();
   state.tickets = [
     waitingTicket(),
-    { id: "kon-run", title: "Running", status: "in_progress", kontora: true },
-    // Not a kontora ticket: outside the tally, like every other status count.
-    waitingTicket({ id: "kon-foreign", kontora: false }),
+    { id: "kon-run", title: "Running", status: "in_progress", kaban: true },
+    // Not a kaban ticket: outside the tally, like every other status count.
+    waitingTicket({ id: "kon-foreign", kaban: false }),
   ];
   state.recomputeBoard();
 
@@ -17786,21 +17786,21 @@ test("recomputeBoard tallies waiting tickets and the favicon ranks them over run
   assert.equal(state._statusCounts.in_progress, 2);
 
   state.updateFavicon();
-  assert.equal(ctx.document.title, "(1 needs input) kontora");
+  assert.equal(ctx.document.title, "(1 needs input) kaban");
 
   // "waiting" is a legal custom status. It must not be read as a pending
   // question, which is why the tally key is camelCase.
-  state.tickets = [{ id: "kon-st", title: "Custom status", status: "waiting", kontora: true }];
+  state.tickets = [{ id: "kon-st", title: "Custom status", status: "waiting", kaban: true }];
   state.recomputeBoard();
   assert.equal(state._statusCounts.needsInput, 0);
   state.updateFavicon();
-  assert.equal(ctx.document.title, "kontora");
+  assert.equal(ctx.document.title, "kaban");
 
   // With nothing waiting, the running count takes the title back.
-  state.tickets = [{ id: "kon-run", title: "Running", status: "in_progress", kontora: true }];
+  state.tickets = [{ id: "kon-run", title: "Running", status: "in_progress", kaban: true }];
   state.recomputeBoard();
   state.updateFavicon();
-  assert.equal(ctx.document.title, "(1 running) kontora");
+  assert.equal(ctx.document.title, "(1 running) kaban");
 });
 
 test('index.html shows waiting badges in detail and a reply action in phone rows', () => {
@@ -17871,7 +17871,7 @@ function assistantState(opts = {}) {
     },
     opts.routes,
   );
-  const { state } = loadKontoraContext({
+  const { state } = loadKabanContext({
     location: { protocol: "http:", host: "localhost:8080", hash: "" },
     EventSource: makeEventSourceFake(streams),
     ...(opts.manualTimers
@@ -17935,7 +17935,7 @@ for (const boundary of ['Tickets tab', 'new', 'breakpoint', 'companion ticket', 
     const loading = state._loadAssistantActivity();
     const sheetThread = state.assistantThread;
     state.loadCreateConfig = async () => true;
-    const ticket = { id: 'navigation', status: 'open', kontora: true };
+    const ticket = { id: 'navigation', status: 'open', kaban: true };
     if (boundary === 'Tickets tab') await state.mobileNavigate('board');
     if (boundary === 'new') await state.openNewSheet();
     if (boundary === 'breakpoint') {
@@ -17974,14 +17974,14 @@ test("the floating window opens and collapses, and remembers that it was open", 
   assert.equal(state.assistantOpen, false);
   state.toggleAssistant();
   assert.equal(state.assistantOpen, true);
-  assert.equal(store["kontora-assistant-open"], "1");
+  assert.equal(store["kaban-assistant-open"], "1");
 
   state.toggleAssistant();
   assert.equal(state.assistantOpen, false);
-  assert.equal(store["kontora-assistant-open"], "0");
+  assert.equal(store["kaban-assistant-open"], "0");
 
   // A second component over the same storage comes back open.
-  const reopened = assistantState({ store: { "kontora-assistant-open": "1" } });
+  const reopened = assistantState({ store: { "kaban-assistant-open": "1" } });
   assert.equal(reopened.state.assistantOpen, true);
 });
 
@@ -18005,7 +18005,7 @@ test("floating chat is unavailable on phones, in focused sessions, and on full b
 
 test("⌘J toggles the pane from the same capture-phase listener as ⌘K", () => {
   const listeners = [];
-  const state = loadKontoraState({
+  const state = loadKabanState({
     navigator: { platform: "MacIntel", clipboard: { writeText() {} } },
     window: { innerWidth: 1200, addEventListener(type, handler, capture) { listeners.push({ type, handler, capture }); } },
     document: { getElementById: () => null, querySelector: () => null, documentElement: { style: {} }, addEventListener() {} },
@@ -18171,7 +18171,7 @@ test("approving a parked write answers the gate and clears the card", async () =
   const { state, requests } = assistantState();
   await state.initAssistant();
   state.assistantThread = { id: "t1" };
-  state.assistantGate = { id: "g1", tool: "Bash", arg: "kontora run kon-7d21", kind: "write" };
+  state.assistantGate = { id: "g1", tool: "Bash", arg: "kaban run kon-7d21", kind: "write" };
 
   await state.resolveAssistantGate(true);
 
@@ -18192,9 +18192,9 @@ test("approval labels distinguish deletion, writes and unclassified calls", () =
   assert.equal((html.match(/x-text="assistantApprovalLabel\(\)"/g) || []).length, 3);
   state.assistantGate = { tool: 'move_ticket', arg: 'al-6ukh → todo' };
   assert.deepEqual(vmValue(state.mobileAssistantProposal()), { ticket: 'al-6ukh', status: 'Queued' });
-  state.assistantGate = { tool: 'Bash', arg: 'kontora move al-6ukh todo' };
+  state.assistantGate = { tool: 'Bash', arg: 'kaban move al-6ukh todo' };
   assert.deepEqual(vmValue(state.mobileAssistantProposal()), { ticket: 'al-6ukh', status: 'Queued' });
-  state.assistantGate = { tool: 'Bash', arg: 'kontora move al-6ukh todo && other-command' };
+  state.assistantGate = { tool: 'Bash', arg: 'kaban move al-6ukh todo && other-command' };
   assert.equal(state.mobileAssistantProposal().text, state.assistantGate.arg, 'never hide extra arguments in a proposed command');
   assert.match(state.assistantAutonomies().find((a) => a.key === "auto").hint, /asks for deletes and unclassified calls/);
   assert.deepEqual(requests, [], "rendering approval labels does not fetch");
@@ -18204,7 +18204,7 @@ test("skipping a parked write sends the refusal", async () => {
   const { state, requests } = assistantState();
   await state.initAssistant();
   state.assistantThread = { id: "t1" };
-  state.assistantGate = { id: "g9", tool: "Bash", arg: "kontora delete kon-7d21", kind: "delete" };
+  state.assistantGate = { id: "g9", tool: "Bash", arg: "kaban delete kon-7d21", kind: "delete" };
 
   await state.resolveAssistantGate(false);
 
@@ -18244,27 +18244,27 @@ test("a config reload re-reads the assistant payload without touching the open c
 
 test("a changed assistant.autonomy beats the stored picker, an unchanged one does not", async () => {
   // First run: nothing seeded, so the config value is adopted and recorded.
-  const first = assistantState({ store: { "kontora-assistant-autonomy": "read" } });
+  const first = assistantState({ store: { "kaban-assistant-autonomy": "read" } });
   await first.state.initAssistant();
   assert.equal(first.state.assistantAutonomy, "ask");
-  assert.equal(first.store["kontora-assistant-autonomy-seed"], "ask");
+  assert.equal(first.store["kaban-assistant-autonomy-seed"], "ask");
 
   // The user picks a mode by hand. The seed does not move with it, so the same
   // config value on the next refresh leaves the pick alone.
   first.state.setAssistantAutonomy("read");
-  assert.equal(first.store["kontora-assistant-autonomy-seed"], "ask");
+  assert.equal(first.store["kaban-assistant-autonomy-seed"], "ask");
   await first.state._assistantRefreshConfig();
   assert.equal(first.state.assistantAutonomy, "read");
 
   // The file changes: the config wins over the manual pick.
   const changed = assistantState({
-    store: { "kontora-assistant-autonomy": "read", "kontora-assistant-autonomy-seed": "ask" },
+    store: { "kaban-assistant-autonomy": "read", "kaban-assistant-autonomy-seed": "ask" },
     routes: { "/api/assistant": { enabled: true, agent: "cl", kind: "claude", autonomy: "auto" } },
   });
   await changed.state.initAssistant();
   assert.equal(changed.state.assistantAutonomy, "auto");
-  assert.equal(changed.store["kontora-assistant-autonomy"], "auto");
-  assert.equal(changed.store["kontora-assistant-autonomy-seed"], "auto");
+  assert.equal(changed.store["kaban-assistant-autonomy"], "auto");
+  assert.equal(changed.store["kaban-assistant-autonomy-seed"], "auto");
 
   // A thread carries its own mode, which the seed has no say over.
   changed.state._assistantAdopt({ id: "t1", autonomy: "ask" }, []);
@@ -18274,13 +18274,13 @@ test("a changed assistant.autonomy beats the stored picker, an unchanged one doe
   // and the next message would otherwise go out at a mode nobody picked. The
   // seed moves anyway, so the next new chat starts on the file's value.
   const busy = assistantState({
-    store: { "kontora-assistant-autonomy": "ask", "kontora-assistant-autonomy-seed": "ask" },
+    store: { "kaban-assistant-autonomy": "ask", "kaban-assistant-autonomy-seed": "ask" },
     routes: { "/api/assistant": { enabled: true, agent: "cl", kind: "claude", autonomy: "auto" } },
   });
   busy.state.assistantThread = { id: "t1", autonomy: "ask" };
   await busy.state._assistantRefreshConfig();
   assert.equal(busy.state.assistantAutonomy, "ask");
-  assert.equal(busy.store["kontora-assistant-autonomy-seed"], "auto");
+  assert.equal(busy.store["kaban-assistant-autonomy-seed"], "auto");
 });
 
 test("a refresh that cannot reach the daemon leaves a working pane alone", async () => {
@@ -18309,7 +18309,7 @@ test("config_reloaded refreshes the assistant payload, bot list, and board confi
     "/api/bots": { available: true, bots: [{ id: "triage", name: "Triage" }] },
     "/api/config": { pipelines: ["review"] },
   };
-  const state = loadKontoraState({
+  const state = loadKabanState({
     EventSource: class {
       addEventListener(name, fn) { listeners[name] = fn; }
       close() {}
@@ -18345,10 +18345,10 @@ test("the autonomy switch persists and names itself", () => {
   state.setAssistantAutonomy("read");
   assert.equal(state.assistantAutonomy, "read");
   assert.equal(state.assistantAutonomyLabel(), "read only");
-  assert.equal(store["kontora-assistant-autonomy"], "read");
+  assert.equal(store["kaban-assistant-autonomy"], "read");
   assert.equal(state.assistantAutonomyOpen, false, "choosing a mode closes the popover");
 
-  const restored = assistantState({ store: { "kontora-assistant-autonomy": "auto" } });
+  const restored = assistantState({ store: { "kaban-assistant-autonomy": "auto" } });
   assert.equal(restored.state.assistantAutonomy, "auto");
 });
 
@@ -18356,8 +18356,8 @@ test("the page the message was sent from goes out with it", async () => {
   const { state, requests } = assistantState();
   await state.initAssistant();
   state.assistantThread = { id: "t1" };
-  state.selectedTicket = { id: "kon-7d21", status: "in_progress", stage: "review", title: "Fix the index", branch: "kontora/kon-7d21" };
-  state.searchQuery = "project:=kontora fonts";
+  state.selectedTicket = { id: "kon-7d21", status: "in_progress", stage: "review", title: "Fix the index", branch: "kaban/kon-7d21" };
+  state.searchQuery = "project:=kaban fonts";
   state.assistantDraft = "what am I looking at";
 
   await state.sendAssistantMessage();
@@ -18366,9 +18366,9 @@ test("the page the message was sent from goes out with it", async () => {
   assert.deepEqual(JSON.parse(sent.init.body).context.split("\n"), [
     "Open ticket: kon-7d21 (in_progress, stage review)",
     "Title: Fix the index",
-    "Branch: kontora/kon-7d21",
+    "Branch: kaban/kon-7d21",
     "View: board",
-    "Board filter: text \"fonts\", project kontora",
+    "Board filter: text \"fonts\", project kaban",
   ]);
 });
 
@@ -18502,7 +18502,7 @@ test("a message sits above the events its own turn produced", () => {
     { kind: "model", model: "claude-sonnet-5", time: "2026-08-23T08:25:52Z" },
     { kind: "text", text: "Hey.", time: "2026-08-23T08:25:53Z" },
     // No time of its own: grouped with the event before it.
-    { kind: "tool", tool: "Bash", arg: "kontora ls" },
+    { kind: "tool", tool: "Bash", arg: "kaban ls" },
     { kind: "text", text: "Four tickets.", time: "2026-08-23T08:26:14Z" },
   ];
 
@@ -19105,12 +19105,12 @@ test("enter sends unless a menu is open, and shift+enter is a newline", () => {
 test("the context strip says what a bare 'it' would mean", () => {
   const { state } = assistantState();
   state.selectedTicket = { id: "kon-7d21" };
-  state.searchQuery = "project:kontora";
+  state.searchQuery = "project:kaban";
 
-  assert.deepEqual(vmValue(state.assistantRecomputeContext().map((c) => c.label)), ["kon-7d21", "project:kontora"]);
+  assert.deepEqual(vmValue(state.assistantRecomputeContext().map((c) => c.label)), ["kon-7d21", "project:kaban"]);
 
   state.selectedTicket = null;
-  assert.deepEqual(vmValue(state.assistantRecomputeContext().map((c) => c.label)), ["project:kontora"]);
+  assert.deepEqual(vmValue(state.assistantRecomputeContext().map((c) => c.label)), ["project:kaban"]);
 
   state.searchQuery = "  ";
   assert.deepEqual(vmValue(state.assistantRecomputeContext()), []);
@@ -19149,14 +19149,14 @@ test("a daemon that never answers leaves the pane in the configure state", async
 
 test("a remembered thread the daemon has dropped opens empty and quietly", async () => {
   const { state, store } = assistantState({
-    store: { "kontora-assistant-thread": "gone" },
+    store: { "kaban-assistant-thread": "gone" },
     fallback: { __status: 404 },
   });
   await state.initAssistant();
 
   assert.equal(state.assistantThread, null);
   assert.equal(state.assistantError, null, "a thread the user cannot see gone is not an error to show");
-  assert.equal(store["kontora-assistant-thread"], "");
+  assert.equal(store["kaban-assistant-thread"], "");
 });
 
 // The local wall time the schedule fields hold, and the instant it means. Built
@@ -19167,11 +19167,11 @@ const SCHED_ISO = new Date(2099, 8, 1, 9, 0, 0, 0).toISOString().replace(/\.\d{3
 // A component whose fetch records what was posted where.
 function scheduleState() {
   const posted = [];
-  const state = loadKontoraState({
+  const state = loadKabanState({
     // Opening New fetches config; only ticket writes belong in this log.
     fetch: async (url, opts) => {
       if (opts && opts.method === "POST") posted.push({ url, body: JSON.parse(opts.body) });
-      return { ok: true, json: async () => ({ id: "kon-1", status: "open", kontora: true, scheduled_at: SCHED_ISO }) };
+      return { ok: true, json: async () => ({ id: "kon-1", status: "open", kaban: true, scheduled_at: SCHED_ISO }) };
     },
   });
   state._boardInit = false;
@@ -19215,7 +19215,7 @@ for (const entry of ["desktop", "mobile"]) {
   });
 }
 
-test("the start-at field takes both grammars kontora schedule takes", async () => {
+test("the start-at field takes both grammars kaban schedule takes", async () => {
   const cases = [
     { name: "a space between date and time", text: "2099-09-01 09:00", want: SCHED_ISO },
     { name: "a T between date and time", text: SCHED_LOCAL, want: SCHED_ISO },
@@ -19344,7 +19344,7 @@ for (const kind of ["", "epic"]) {
   for (const scenario of ["desktop:http", "desktop:unreadable", "desktop:network", "mobile:http", "mobile:unreadable", "mobile:network"]) {
     const [entry, failure] = scenario.split(":");
     test(`create failures keep the draft and allow a retry: kind=${kind || "ticket"}, ${scenario}`, async () => {
-      const { state, ctx } = loadKontoraContext();
+      const { state, ctx } = loadKabanContext();
       state.configCache = {};
       if (entry === "mobile") { state.isMobile = true; await state.openNewSheet(); }
       else await state.openCreateModal();
@@ -19398,7 +19398,7 @@ for (const entry of ["desktop", "mobile"]) {
   });
 
   test(`create ignores a second submit while the first POST is pending: ${entry}`, async () => {
-    const { state, ctx } = loadKontoraContext();
+    const { state, ctx } = loadKabanContext();
     state.configCache = {};
     await createLater(state, SCHED_LOCAL, entry);
     const gate = deferred();
@@ -19455,7 +19455,7 @@ for (const phase of ['config', 'POST']) {
     for (const overlay of ['navigation']) {
       for (const closeOverlay of [false, true]) {
         test(`routed New keeps pending ${phase} ${reply.name} across ${overlay}: close=${closeOverlay}`, async () => {
-          const { state, ctx } = loadKontoraContext();
+          const { state, ctx } = loadKabanContext();
           state.isMobile = true;
           state.error = 'Unrelated failure';
           const data = phase === 'config'
@@ -19506,10 +19506,10 @@ for (const phase of ['config', 'POST']) {
     for (const clear of ['primary deletion', 'secondary deletion', 'primary archive']) {
       test(`routed New keeps pending ${phase} ${reply.name} across SSE ${clear}`, async () => {
         const sources = [];
-        const { state, ctx } = loadKontoraContext({ EventSource: makeEventSourceFake(sources) });
+        const { state, ctx } = loadKabanContext({ EventSource: makeEventSourceFake(sources) });
         state.isMobile = true;
         state.updateFavicon = () => {};
-        const primary = { id: 'same', title: 'Primary', status: 'open', kontora: true };
+        const primary = { id: 'same', title: 'Primary', status: 'open', kaban: true };
         const secondary = { ...primary, source: 'team', title: 'Secondary' };
         state.tickets = [primary];
         state.secondaryTickets = [secondary];
@@ -19584,7 +19584,7 @@ for (const entry of ['desktop', 'mobile']) {
       test(`create config owns its draft across ${change}: ${entry}, ${reply.name}`, async () => {
         const data = { projects: [{ path: '/repo', agent: 'project-agent', pipeline: 'project-pipeline' }] };
         const pending = pendingCreateReply(reply, data);
-        const { state } = loadKontoraContext({ fetch: pending.fetch });
+        const { state } = loadKabanContext({ fetch: pending.fetch });
         state.isMobile = entry === 'mobile';
         state.openStats = () => {};
         const opening = state.gotoView('new');
@@ -19633,7 +19633,7 @@ for (const entry of ['desktop', 'mobile']) {
 for (const scenario of ["desktop:http", "desktop:network", "mobile:http", "mobile:network"]) {
   const [entry, failure] = scenario.split(":");
   test(`create config reports ${scenario} failure only on the current form`, async () => {
-    const { state } = loadKontoraContext({ fetch: async () => {
+    const { state } = loadKabanContext({ fetch: async () => {
       if (failure === "network") throw new Error("offline");
       return { ok: false };
     } });
@@ -19651,7 +19651,7 @@ for (const entry of ['desktop', 'mobile']) {
   for (const reply of pendingCreateCases.POST) {
     for (const change of ['close', 'return', 'reopen', 'navigate', 'overlay']) {
       test(`create POST retains ownership across ${change}: ${entry}, ${reply.name}`, async () => {
-        const { state, ctx } = loadKontoraContext();
+        const { state, ctx } = loadKabanContext();
         state.configCache = {};
         state.openStats = () => {};
         await createLater(state, SCHED_LOCAL, entry);
@@ -19714,7 +19714,7 @@ for (const entry of ['desktop', 'mobile']) {
 
     for (const change of ['replacement', 'generation', 'destroy', 'new owner']) {
       test(`create POST ignores stale acknowledgement after ${change}: ${entry}, ${reply.name}`, async () => {
-        const { state, ctx } = loadKontoraContext();
+        const { state, ctx } = loadKabanContext();
         state.configCache = {};
         await createLater(state, SCHED_LOCAL, entry);
         const pending = pendingCreateReply(reply, { error: 'Old failure' });
@@ -19784,7 +19784,7 @@ test("presets write a time the field itself can read back", async () => {
 
 test("the schedule editor round-trips the stored instant through local time", () => {
   const { state } = scheduleState();
-  state.selectedTicket = { id: "kon-1", status: "open", kontora: true, scheduled_at: SCHED_ISO };
+  state.selectedTicket = { id: "kon-1", status: "open", kaban: true, scheduled_at: SCHED_ISO };
 
   state.openScheduleEditor();
 
@@ -19794,8 +19794,8 @@ test("the schedule editor round-trips the stored instant through local time", ()
 
 test("saving a schedule posts the instant and folds the answer back in", async () => {
   const { state, posted } = scheduleState();
-  state.tickets = [{ id: "kon-1", title: "T", status: "todo", kontora: true }];
-  state.selectedTicket = { id: "kon-1", title: "T", status: "todo", kontora: true };
+  state.tickets = [{ id: "kon-1", title: "T", status: "todo", kaban: true }];
+  state.selectedTicket = { id: "kon-1", title: "T", status: "todo", kaban: true };
   state.openScheduleEditor();
   state.scheduleDraft = SCHED_LOCAL;
 
@@ -19810,7 +19810,7 @@ test("saving a schedule posts the instant and folds the answer back in", async (
 
 test("clearing a schedule says so rather than sending an empty instant", async () => {
   const { state, posted } = scheduleState();
-  state.selectedTicket = { id: "kon-1", status: "open", kontora: true, scheduled_at: SCHED_ISO };
+  state.selectedTicket = { id: "kon-1", status: "open", kaban: true, scheduled_at: SCHED_ISO };
 
   await state.clearTicketSchedule();
 
@@ -19819,7 +19819,7 @@ test("clearing a schedule says so rather than sending an empty instant", async (
 
 test("an empty draft is refused without a request", async () => {
   const { state, posted } = scheduleState();
-  state.selectedTicket = { id: "kon-1", status: "open", kontora: true };
+  state.selectedTicket = { id: "kon-1", status: "open", kaban: true };
   state.openScheduleEditor();
   state.scheduleDraft = "";
 
@@ -19833,11 +19833,11 @@ test("only a managed open or todo ticket offers the schedule controls", () => {
   const { state } = scheduleState();
   const can = (t) => state.canSchedule(t);
 
-  assert.equal(can({ status: "open", kontora: true }), true);
-  assert.equal(can({ status: "todo", kontora: true }), true);
-  assert.equal(can({ status: "open", kontora: false }), false);
-  assert.equal(can({ status: "in_progress", kontora: true }), false);
-  assert.equal(can({ status: "done", kontora: true }), false);
+  assert.equal(can({ status: "open", kaban: true }), true);
+  assert.equal(can({ status: "todo", kaban: true }), true);
+  assert.equal(can({ status: "open", kaban: false }), false);
+  assert.equal(can({ status: "in_progress", kaban: true }), false);
+  assert.equal(can({ status: "done", kaban: true }), false);
   assert.equal(can(null), false);
 });
 
@@ -19850,11 +19850,11 @@ test("a schedule the daemon could not parse is shown as it stands", () => {
 
 test("a schedule change reaches the panel while the body is being edited", () => {
   const { state } = scheduleState();
-  state.tickets = [{ id: "kon-1", title: "T", status: "open", kontora: true }];
-  state.selectedTicket = { id: "kon-1", title: "T", status: "open", kontora: true, body: "typing" };
+  state.tickets = [{ id: "kon-1", title: "T", status: "open", kaban: true }];
+  state.selectedTicket = { id: "kon-1", title: "T", status: "open", kaban: true, body: "typing" };
   state.editing = true;
 
-  state.applyTicketUpdate({ id: "kon-1", title: "T", status: "open", kontora: true, scheduled_at: SCHED_ISO });
+  state.applyTicketUpdate({ id: "kon-1", title: "T", status: "open", kaban: true, scheduled_at: SCHED_ISO });
 
   assert.equal(state.selectedTicket.scheduled_at, SCHED_ISO);
   assert.equal(state.selectedTicket.body, "typing", "the edited body survives");
@@ -19863,9 +19863,9 @@ test("a schedule change reaches the panel while the body is being edited", () =>
 // A component holding one schedulable ticket, opened in the palette's schedule
 // scope. Records what each row posts.
 function scheduleScopeState(overrides) {
-  const ticket = Object.assign({ id: "kon-1", title: "Later", status: "open", kontora: true, scheduled_at: "" }, overrides || {});
+  const ticket = Object.assign({ id: "kon-1", title: "Later", status: "open", kaban: true, scheduled_at: "" }, overrides || {});
   const posted = [];
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async (url, opts) => {
       if (opts && opts.method === "POST") posted.push({ url, body: opts.body ? JSON.parse(opts.body) : null });
       return { ok: true, json: async () => Object.assign({}, ticket, { scheduled_at: SCHED_ISO }) };
@@ -19886,12 +19886,12 @@ test("the schedule scope is offered only for a ticket that can carry a schedule"
     { name: "todo", ticket: { status: "todo" }, want: true },
     { name: "running", ticket: { status: "in_progress" }, want: false },
     { name: "done", ticket: { status: "done" }, want: false },
-    { name: "not initialized", ticket: { status: "open", kontora: false }, want: false },
+    { name: "not initialized", ticket: { status: "open", kaban: false }, want: false },
   ];
   for (const c of cases) {
-    const state = loadKontoraState({});
+    const state = loadKabanState({});
     state._boardInit = false;
-    state.tickets = [Object.assign({ id: "kon-1", title: "T", kontora: true }, c.ticket)];
+    state.tickets = [Object.assign({ id: "kon-1", title: "T", kaban: true }, c.ticket)];
     state.paletteOpen = true;
     state.palettePush("kon-1", "actions");
     const drill = rowsOf(state).includes("scheduledrill:kon-1");
@@ -20031,14 +20031,14 @@ test("a phone preset fills the field with a time the field can read back", () =>
 
 // One epic in in_progress and three children, the shape the spec names.
 const EPIC_TICKETS = [
-  { id: "kon-e7c1", title: "Epics", status: "in_progress", kontora: true, kind: "epic", path: "/r/kontora", child_order: ["kon-c04d", "kon-b12e"] },
-  { id: "kon-b12e", title: "Rollup counts", status: "in_progress", kontora: true, stage: "implement", agent: "claude", created_at: "2026-01-01T00:00:00Z", started_at: "2026-01-03T00:00:00Z", parent: { id: "kon-e7c1" } },
-  { id: "kon-c04d", title: "Rail section", status: "human_review", kontora: true, created_at: "2026-01-02T00:00:00Z", parent: { id: "kon-e7c1" } },
-  { id: "kon-9b31", title: "Epic page", status: "done", kontora: true, created_at: "2026-01-03T00:00:00Z", parent: { id: "kon-e7c1" } },
+  { id: "kon-e7c1", title: "Epics", status: "in_progress", kaban: true, kind: "epic", path: "/r/kaban", child_order: ["kon-c04d", "kon-b12e"] },
+  { id: "kon-b12e", title: "Rollup counts", status: "in_progress", kaban: true, stage: "implement", agent: "claude", created_at: "2026-01-01T00:00:00Z", started_at: "2026-01-03T00:00:00Z", parent: { id: "kon-e7c1" } },
+  { id: "kon-c04d", title: "Rail section", status: "human_review", kaban: true, created_at: "2026-01-02T00:00:00Z", parent: { id: "kon-e7c1" } },
+  { id: "kon-9b31", title: "Epic page", status: "done", kaban: true, created_at: "2026-01-03T00:00:00Z", parent: { id: "kon-e7c1" } },
 ];
 
 test("a passive epic takes no column and does not count toward the status tallies", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = EPIC_TICKETS;
   state.recomputeBoard();
 
@@ -20053,7 +20053,7 @@ test("a passive epic takes no column and does not count toward the status tallie
 });
 
 test("the roll-up derives the count, the order, the meter and what holds the epic", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = EPIC_TICKETS;
   state.recomputeBoard();
 
@@ -20076,17 +20076,17 @@ test("the roll-up derives the count, the order, the meter and what holds the epi
 // ticket does not carry: the roll-up derives them the way the daemon's childInfo
 // does, so the stage and elapsed columns are not blank for every row.
 test("the roll-up gives each child the stage position and the wall the table reads", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = [
-    { id: "e", title: "E", status: "in_progress", kontora: true, kind: "epic" },
+    { id: "e", title: "E", status: "in_progress", kaban: true, kind: "epic" },
     {
-      id: "run", title: "Running", status: "in_progress", kontora: true,
+      id: "run", title: "Running", status: "in_progress", kaban: true,
       stage: "implement", stages: ["plan", "implement", "review"],
       created_at: "2026-01-01T00:00:00Z", started_at: "2026-01-03T09:00:00Z",
       parent: { id: "e" },
     },
     {
-      id: "fin", title: "Finished", status: "done", kontora: true,
+      id: "fin", title: "Finished", status: "done", kaban: true,
       stage: "review", stages: ["plan", "implement", "review"],
       created_at: "2026-01-02T00:00:00Z", started_at: "2026-01-03T11:00:00Z",
       history: [
@@ -20109,14 +20109,14 @@ test("the roll-up gives each child the stage position and the wall the table rea
 });
 
 test("an epic with nothing left to do reads as ready to close", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = [
-    { id: "e", title: "E", status: "done", kontora: true, kind: "epic" },
-    { id: "a", title: "A", status: "done", kontora: true, created_at: "2026-01-01T00:00:00Z", parent: { id: "e" } },
-    { id: "b", title: "B", status: "cancelled", kontora: true, created_at: "2026-01-02T00:00:00Z", parent: { id: "e" } },
+    { id: "e", title: "E", status: "done", kaban: true, kind: "epic" },
+    { id: "a", title: "A", status: "done", kaban: true, created_at: "2026-01-01T00:00:00Z", parent: { id: "e" } },
+    { id: "b", title: "B", status: "cancelled", kaban: true, created_at: "2026-01-02T00:00:00Z", parent: { id: "e" } },
     // The daemon's derivation counts the legacy "closed" status as finished, so
     // the meter has to agree or it reads 1/3 on an epic the daemon calls done.
-    { id: "c", title: "C", status: "closed", kontora: true, created_at: "2026-01-03T00:00:00Z", parent: { id: "e" } },
+    { id: "c", title: "C", status: "closed", kaban: true, created_at: "2026-01-03T00:00:00Z", parent: { id: "e" } },
   ];
   state.recomputeBoard();
 
@@ -20128,8 +20128,8 @@ test("an epic with nothing left to do reads as ready to close", () => {
 });
 
 test("an epic with no children says so rather than reading as finished", () => {
-  const state = loadKontoraState();
-  state.tickets = [{ id: "e", title: "E", status: "open", kontora: true, kind: "epic" }];
+  const state = loadKabanState();
+  state.tickets = [{ id: "e", title: "E", status: "open", kaban: true, kind: "epic" }];
   state.recomputeBoard();
 
   assert.equal(state.epicNote("e"), "no sub-tickets");
@@ -20138,7 +20138,7 @@ test("an epic with no children says so rather than reading as finished", () => {
 });
 
 test("both roll-up paths use the same rail meter colors and keep open children neutral", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const epic = { id: 'e', kind: 'epic' };
   const statuses = ['open', 'todo', 'in_progress', 'paused', 'human_review', 'done', 'closed', 'cancelled', 'blocked'];
   const children = [...statuses, ...Array(9).fill('open')].map((status, i) => ({ id: 'child-' + i, status }));
@@ -20174,7 +20174,7 @@ test("only a local child card shows a parent epic button above the title", () =>
 });
 
 test("a sibling finishing changes the card signature of every other child", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = EPIC_TICKETS.map((t) => ({ ...t }));
   state.recomputeBoard();
   const col = state.columns.find((c) => c.key === "in_progress");
@@ -20208,7 +20208,7 @@ test("the epics rail row opens the page and draws one block per child", () => {
 });
 
 test("the epic page routes, opens and closes as an overlay over the board", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = EPIC_TICKETS;
   state.recomputeBoard();
 
@@ -20229,7 +20229,7 @@ test("the epic page routes, opens and closes as an overlay over the board", () =
 });
 
 test("the epic page groups its sub-tickets by status and numbers them", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = EPIC_TICKETS;
   state.recomputeBoard();
   state.openEpic("kon-e7c1");
@@ -20247,7 +20247,7 @@ test("the epic page groups its sub-tickets by status and numbers them", () => {
 
 test("a drop inside a group writes the epic's children and touches no child", async () => {
   const posted = [];
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async (url, opts) => { posted.push({ url, ...opts }); return { ok: true, json: async () => ({}) }; },
   });
   state.tickets = EPIC_TICKETS;
@@ -20266,7 +20266,7 @@ test("a drop inside a group writes the epic's children and touches no child", as
 
 test("pulling a ticket in and moving one out write the child's parent", async () => {
   const posted = [];
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async (url, opts) => { posted.push({ url, ...opts }); return { ok: true, json: async () => ({}) }; },
   });
   state.tickets = EPIC_TICKETS;
@@ -20274,7 +20274,7 @@ test("pulling a ticket in and moving one out write the child's parent", async ()
   await state.openEpic("kon-e7c1");
   posted.length = 0;
 
-  state.tickets = state.tickets.concat([{ id: 'kon-solo', title: 'Standalone', status: 'open', kontora: true }]);
+  state.tickets = state.tickets.concat([{ id: 'kon-solo', title: 'Standalone', status: 'open', kaban: true }]);
   await state.epicPullIn("kon-solo");
   await state.epicMoveOut("kon-9b31");
 
@@ -20287,11 +20287,11 @@ test("pulling a ticket in and moving one out write the child's parent", async ()
 });
 
 test("the pull-in picker offers what could join the epic and nothing else", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = [
     ...EPIC_TICKETS,
-    { id: "kon-solo", title: "Alone", status: "open", kontora: true },
-    { id: "kon-e999", title: "Another epic", status: "open", kontora: true, kind: "epic" },
+    { id: "kon-solo", title: "Alone", status: "open", kaban: true },
+    { id: "kon-e999", title: "Another epic", status: "open", kaban: true, kind: "epic" },
   ];
   state.recomputeBoard();
   state.openEpic("kon-e7c1");
@@ -20310,7 +20310,7 @@ test("the pull-in picker offers what could join the epic and nothing else", () =
 
 test("the inline add row posts one sub-ticket under the epic", async () => {
   const posted = [];
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async (url, opts) => { posted.push({ url, ...opts }); return { ok: true, json: async () => ({}) }; },
   });
   state.tickets = EPIC_TICKETS;
@@ -20329,7 +20329,7 @@ test("the inline add row posts one sub-ticket under the epic", async () => {
   assert.equal(posted[0].url, "/api/tickets");
   assert.deepEqual(JSON.parse(posted[0].body), {
     title: "A new sub-ticket",
-    path: "/r/kontora",
+    path: "/r/kaban",
     parent: "kon-e7c1",
     status: "open",
   });
@@ -20337,10 +20337,10 @@ test("the inline add row posts one sub-ticket under the epic", async () => {
 });
 
 test("the create preview drops the fields an epic does not have", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   // Everything the form may still hold from before the kind was switched.
   state.createForm = {
-    ...state.createForm, title: "An epic", path: "/r/kontora", pipeline: "default",
+    ...state.createForm, title: "An epic", path: "/r/kaban", pipeline: "default",
     agent: "claude", status: "todo", kind: "epic", scheduleMode: "later", scheduled_at: "2099-01-01 09:00",
   };
 
@@ -20355,7 +20355,7 @@ test("the create preview drops the fields an epic does not have", () => {
 
 test("creating an epic selects its agent without activating supervision", async () => {
   const posted = [];
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async (url, opts) => { posted.push({ url, ...opts }); return { ok: true, json: async () => ({ id: "kon-e7c1" }) }; },
   });
   state.configCache = {};
@@ -20363,7 +20363,7 @@ test("creating an epic selects its agent without activating supervision", async 
     for (const choice of ["inherit", "none", "pipeline:default"]) {
       await state.openCreateModal();
       Object.assign(state.createForm, {
-        title: "An epic", path: "/r/kontora", body: "## Description\n",
+        title: "An epic", path: "/r/kaban", body: "## Description\n",
         pipeline: "default", agent: "claude", status: "todo", kind: "epic",
         scheduleMode: "later", scheduled_at: schedule, pipelineChoice: choice,
       });
@@ -20381,7 +20381,7 @@ test("creating an epic selects its agent without activating supervision", async 
   for (const request of posted) {
     assert.equal(request.url, "/api/tickets");
     assert.deepEqual(JSON.parse(request.body), {
-      title: "An epic", path: "/r/kontora", kind: "epic", status: "open", agent: "claude", body: "## Description\n",
+      title: "An epic", path: "/r/kaban", kind: "epic", status: "open", agent: "claude", body: "## Description\n",
     });
   }
 });
@@ -20404,7 +20404,7 @@ test("switching from an epic restores the ticket schedule without activating the
 
 test("the brief seeds the description editor and saves only the description", async () => {
   const seen = [];
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async (url, opts) => {
       seen.push({ url, ...opts });
       if (!opts || !opts.method || opts.method === "GET") {
@@ -20442,7 +20442,7 @@ test("the brief seeds the description editor and saves only the description", as
 });
 
 test("opening a ticket replaces the epic page rather than stacking on it", async () => {
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async (url) => ({
       ok: true,
       json: async () => (String(url).includes("kon-e7c1")
@@ -20466,7 +20466,7 @@ test("opening a ticket replaces the epic page rather than stacking on it", async
 
 function epicSupervisorUI({ mobile = false, status = 'in_progress', mode = 'agent', overrides = {} } = {}) {
   const requests = [], sockets = [];
-  const epic = { id: 'kon-e7c1', title: 'Supervised epic', kind: 'epic', kontora: true, path: '/r/kontora',
+  const epic = { id: 'kon-e7c1', title: 'Supervised epic', kind: 'epic', kaban: true, path: '/r/kaban',
     status, epic_execution: mode, agent: 'claude', agent_override: true,
     stage: mode === 'agent' ? 'default' : '', stages: mode === 'agent' ? ['default'] : [],
     body: '\n# Brief\n', branch: 'epic/integration', history: [] };
@@ -20475,7 +20475,7 @@ function epicSupervisorUI({ mobile = false, status = 'in_progress', mode = 'agen
     'terminal-session', 'terminal-container-mobile', 'epic-terminal-session', 'epic-terminal-mobile',
     'activity-scroll', 'epic-activity-scroll', 'epic-activity-scroll-mobile',
   ].map(id => [id, { textContent: '', scrollTop: 0, scrollHeight: 1000 }]));
-  const { ctx, state } = loadKontoraContext({
+  const { ctx, state } = loadKabanContext({
     location,
     document: {
       getElementById: id => containers[id] || null,
@@ -20518,7 +20518,7 @@ function epicSupervisorUI({ mobile = false, status = 'in_progress', mode = 'agen
   // /api/tickets is deliberately slimmer than detail and SSE payloads.
   for (const key of ['history', 'last_error', 'last_log']) delete slimEpic[key];
   state.tickets = [slimEpic, ...['child-a', 'child-b', 'child-c'].map(id => ({
-    id, title: id, kontora: true, agent: 'claude', status: 'open', path: epic.path, parent: { id: epic.id },
+    id, title: id, kaban: true, agent: 'claude', status: 'open', path: epic.path, parent: { id: epic.id },
   }))];
   state.recomputeBoard();
   return { state, ctx, location, epic, requests, sockets, containers };
@@ -20786,7 +20786,7 @@ function rawLogPopup(opened = [], reserved = []) {
 for (const mobile of [false, true]) for (const structured of [false, true]) {
   test(`activity Raw ignores a different cached Logs stage: mobile=${mobile}, structured=${structured}`, async () => {
     const opened = [], blobs = [], reads = [];
-    const { state } = loadKontoraContext({
+    const { state } = loadKabanContext({
       Blob,
       URL: { createObjectURL: blob => { blobs.push(blob); return 'blob:activity-log'; } },
       window: { open: () => rawLogPopup(opened) },
@@ -20810,7 +20810,7 @@ for (const mobile of [false, true]) for (const structured of [false, true]) {
 
 for (const issue of ['stale', 'unmarked preview', 'imported', 'missing']) test(`Raw reports ${issue} output before offering a separate latest-stage export`, async () => {
   const reads = [], blobs = [];
-  const { state } = loadKontoraContext({
+  const { state } = loadKabanContext({
     Blob,
     URL: { createObjectURL: blob => { blobs.push(blob); return 'blob:activity-log'; } },
     window: { open: () => rawLogPopup() },
@@ -20839,7 +20839,7 @@ for (const issue of ['stale', 'unmarked preview', 'imported', 'missing']) test(`
 
 for (const delayed of ['response', 'json']) test(`Raw reserves its tab before awaiting ${delayed}`, async () => {
   const response = deferred(), opened = [], reserved = [];
-  const { state } = loadKontoraContext({
+  const { state } = loadKabanContext({
     Blob, URL: { createObjectURL: () => 'blob:raw-output' },
     window: { open: (url, target) => {
       assert.equal(url, 'about:blank');
@@ -20871,7 +20871,7 @@ for (const delayed of ['response', 'json']) test(`Raw reserves its tab before aw
 
 test('Raw reports when the reserved tab closes before the log arrives', async () => {
   const response = deferred(), opened = [], reserved = [];
-  const { state } = loadKontoraContext({
+  const { state } = loadKabanContext({
     Blob, URL: { createObjectURL: () => assert.fail('a closed tab must not create a blob URL') },
     window: { open: () => rawLogPopup(opened, reserved) },
     fetch: () => response.promise,
@@ -20886,7 +20886,7 @@ test('Raw reports when the reserved tab closes before the log arrives', async ()
 });
 
 for (const blocked of ['null', 'throws']) test(`Raw reports a blocked popup: ${blocked}`, async () => {
-  const { state } = loadKontoraContext({
+  const { state } = loadKabanContext({
     window: { open() {
       if (blocked === 'throws') throw new Error('popup blocked');
       return null;
@@ -20901,7 +20901,7 @@ for (const blocked of ['null', 'throws']) test(`Raw reports a blocked popup: ${b
 
 for (const failure of [404, 409, 503, 'network', 'invalid response', 'invalid JSON']) test(`Raw retries the same occurrence after ${failure}`, async () => {
   const reads = [], opened = [], reserved = [];
-  const { state } = loadKontoraContext({
+  const { state } = loadKabanContext({
     Blob,
     URL: { createObjectURL: () => 'blob:raw-output' },
     window: { open: () => rawLogPopup(opened, reserved) },
@@ -20931,7 +20931,7 @@ for (const failure of [404, 409, 503, 'network', 'invalid response', 'invalid JS
 
 test('Raw does not open results after the source changes to a ticket with the same ID', async () => {
   const response = deferred(), opened = [];
-  const { state } = loadKontoraContext({
+  const { state } = loadKabanContext({
     Blob, URL: { createObjectURL: () => 'blob:activity-log' }, window: { open: () => rawLogPopup(opened) },
     fetch: url => {
       assert.equal(url, '/api/tickets/kon-1/logs?stage=code&run=0');
@@ -20947,7 +20947,7 @@ test('Raw does not open results after the source changes to a ticket with the sa
 });
 
 test('a failed activity tool starts open and follows explicit disclosure changes', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   const event = { id: 'tool-1', is_error: true };
   assert.equal(state.toolExpanded(event, 0), true);
   state.toggleTool(event, 0);
@@ -21459,7 +21459,7 @@ test('brief navigation saves the previous epic draft and ignores late detail res
   state.closeDetail();
 
   const late = deferred();
-  const delayed = loadKontoraState({ fetch: () => late.promise });
+  const delayed = loadKabanState({ fetch: () => late.promise });
   delayed.tickets = [epic];
   const opening = delayed.openEpic(epic.id);
   delayed.closeEpic();
@@ -21917,7 +21917,7 @@ test('phone rows label worker and supervisor statuses even when metadata prefere
 
 test('supervisor status and process counts stay separate from child progress', async () => {
   const { state, epic } = epicSupervisorUI();
-  state.tickets.push({ id: 'passive', kind: 'epic', status: 'in_progress', kontora: true, agent: 'claude' });
+  state.tickets.push({ id: 'passive', kind: 'epic', status: 'in_progress', kaban: true, agent: 'claude' });
   state.tickets[1].status = 'in_progress';
   state.recomputeBoard();
   assert.equal(state.runningAgents, 2);
@@ -22057,13 +22057,13 @@ test('Settings uses shared notification presets independently of delivery routin
 
 // One channel, one project, so the resolution has all three levels to walk.
 function notifyState(overrides = {}, config = {}) {
-  const state = loadKontoraState(overrides);
+  const state = loadKabanState(overrides);
   state.configCache = {
     pipelines: ["build"],
     agents: ["claude"],
     channels: ["tg"],
     default_channels: ["tg"],
-    projects: [{ name: "kontora", path: "~/projects/kontora", resolved_path: "/home/a/projects/kontora" }],
+    projects: [{ name: "kaban", path: "~/projects/kaban", resolved_path: "/home/a/projects/kaban" }],
     ...config,
   };
   return state;
@@ -22112,7 +22112,7 @@ for (const [name, config, key, allowed, channels] of [
 for (const recover of [false, true]) {
   test(`the init modal starts without channels${recover ? " after explicit Off recovery" : " when already off"}`, async () => {
     const seen = [];
-    const ticket = { id: "kon-1", path: "~/projects/kontora", notify: recover ? ["done"] : [], notify_channels: recover ? ["removed"] : [] };
+    const ticket = { id: "kon-1", path: "~/projects/kaban", notify: recover ? ["done"] : [], notify_channels: recover ? ["removed"] : [] };
     const state = notifyState({ fetch: async (url, options) => {
       seen.push({ url, options });
       return { ok: true, json: async () => ticket };
@@ -22163,7 +22163,7 @@ test("the start dialog binds notification availability and accessible configurat
   assert.match(modal, /id="init-notify-unavailable" x-show="configCache && !notifyHasChannels\(\)">No notification channels/);
   assert.match(modal, /To start without notifications, select off first, even if it is already selected\./);
   assert.match(modal, /notifications\.channels<\/code>, then restart the daemon/);
-  assert.match(modal, /<a href="https:\/\/worksonmyai\.github\.io\/kontora\/configuration\/#notifications" target="_blank" rel="noopener noreferrer"[^>]*>Configure notifications<\/a>/);
+  assert.match(modal, /<a href="https:\/\/kewtree1408\.github\.io\/kaban\/configuration\/#notifications" target="_blank" rel="noopener noreferrer"[^>]*>Configure notifications<\/a>/);
   assert.match(modal, /<\/template>\s*<p id="init-notify-help"/);
 });
 
@@ -22183,7 +22183,7 @@ test("the notify mode is read off the statuses instead of being stored beside th
 
 test("picking a mode replaces the statuses and leaves the channels alone", () => {
   const state = notifyState();
-  const form = { notify: ["done"], notifyChannels: ["tg"], path: "~/projects/kontora" };
+  const form = { notify: ["done"], notifyChannels: ["tg"], path: "~/projects/kaban" };
 
   state.notifyPickMode(form, "needs");
   assert.deepEqual(vmValue(form.notify), ["paused", "human_review", "waiting"]);
@@ -22215,18 +22215,18 @@ test("the row states the channel it resolves to, through every level", () => {
   assert.equal(where({ notify: ["done"], notifyChannels: ["tg"], path: "" }), "→ tg");
   // Then the project's, matched on either spelling of the path.
   state.configCache.projects[0].notify_channels = ["ops"];
-  assert.equal(where({ notify: ["done"], notifyChannels: [], path: "/home/a/projects/kontora" }), "→ ops");
+  assert.equal(where({ notify: ["done"], notifyChannels: [], path: "/home/a/projects/kaban" }), "→ ops");
   // Then the global default, for a path no project owns.
   assert.equal(where({ notify: ["done"], notifyChannels: [], path: "~/elsewhere" }), "→ tg");
   // `none` stops the walk rather than falling through to the level below.
-  assert.equal(where({ notify: ["done"], notifyChannels: ["none"], path: "~/projects/kontora" }), "→ no channel");
+  assert.equal(where({ notify: ["done"], notifyChannels: ["none"], path: "~/projects/kaban" }), "→ no channel");
   // Nothing to route while no status is picked.
   assert.equal(where({ notify: [], notifyChannels: ["tg"], path: "" }), "");
 });
 
 test("the echo line and the rail value say the same thing two ways", () => {
   const state = notifyState();
-  const form = { notify: [], notifyChannels: [], path: "~/projects/kontora" };
+  const form = { notify: [], notifyChannels: [], path: "~/projects/kaban" };
 
   assert.equal(state.notifyEcho(form), "notify: []");
   assert.equal(state.notifyLabel(form), "off");
@@ -22247,7 +22247,7 @@ test("the echo line and the rail value say the same thing two ways", () => {
 
 test("the channel row appears for a choice or an unrouted notification", () => {
   const state = notifyState();
-  const form = { notify: ["human_review", "done"], notifyChannels: [], path: "~/projects/kontora" };
+  const form = { notify: ["human_review", "done"], notifyChannels: [], path: "~/projects/kaban" };
   assert.equal(state.notifyPicksChannel(form), false, "one inherited channel needs no choice");
 
   state.configCache.default_channels = [];
@@ -22285,17 +22285,17 @@ test("the channel row appears for a choice or an unrouted notification", () => {
 
 test("an unrouted notification is invalid unless it is explicitly silenced", () => {
   const state = notifyState();
-  const form = { notify: ["human_review", "done"], notifyChannels: [], path: "~/projects/kontora" };
+  const form = { notify: ["human_review", "done"], notifyChannels: [], path: "~/projects/kaban" };
 
   assert.equal(state.notifyRouteError(form), "");
   state.configCache.default_channels = [];
   assert.equal(state.notifyRouteError(form), "Choose a notification channel, configure an inherited route, or turn notifications off.");
 
   state.configCache.projects[0].notify_channels = ["tg"];
-  form.path = "/home/a/projects/other/../kontora/.";
+  form.path = "/home/a/projects/other/../kaban/.";
   assert.equal(state.notifyRouteError(form), "", "project matching cleans dot segments like the daemon");
   state.configCache.projects[0].notify_channels = [];
-  form.path = "~/projects/kontora";
+  form.path = "~/projects/kaban";
 
   form.notifyChannels = ["none"];
   assert.equal(state.notifyRouteError(form), "");
@@ -22308,7 +22308,7 @@ test("an unrouted notification is invalid unless it is explicitly silenced", () 
   state.configCache.default_channels = [];
   state.configCache.projects[0].notify_channels = ["none"];
   assert.equal(state.notifyRouteError(form), "", "a project silence is deliberate");
-  assert.match(state.notifyChannelHint(form), /^Inherited: silenced by project kontora\./);
+  assert.match(state.notifyChannelHint(form), /^Inherited: silenced by project kaban\./);
 
   form.notify = [];
   state.configCache.projects[0].notify_channels = [];
@@ -22317,12 +22317,12 @@ test("an unrouted notification is invalid unless it is explicitly silenced", () 
 
 test("the init modal does not start a ticket with an accidental silent route", async () => {
   const seen = [];
-  const state = notifyState({ fetch: async (...args) => { seen.push(args); return { ok: true, json: async () => ({ id: 'kon-1', status: 'todo', kontora: true }) }; } });
-  state.tickets = [{ id: 'kon-1', status: 'open', path: '/home/a/projects/kontora' }];
+  const state = notifyState({ fetch: async (...args) => { seen.push(args); return { ok: true, json: async () => ({ id: 'kon-1', status: 'todo', kaban: true }) }; } });
+  state.tickets = [{ id: 'kon-1', status: 'open', path: '/home/a/projects/kaban' }];
   state._lifecycleInitCommand = state.lifecycleCommand('kon-1', 'initialize');
   state.configCache.default_channels = [];
   state.initForm = {
-    ticketId: "kon-1", path: "/home/a/projects/kontora", pipeline: "build", agent: "claude",
+    ticketId: "kon-1", path: "/home/a/projects/kaban", pipeline: "build", agent: "claude",
     branch: "", notify: ["human_review", "done"], notifyChannels: [],
   };
 
@@ -22341,7 +22341,7 @@ test("the init modal does not start a ticket with an accidental silent route", a
 
 test("changing the init path clears an unrouted error when the project supplies a route", async () => {
   const seen = [];
-  const state = notifyState({ fetch: async (...args) => { seen.push(args); return { ok: true, json: async () => ({ id: 'kon-1', status: 'todo', kontora: true }) }; } });
+  const state = notifyState({ fetch: async (...args) => { seen.push(args); return { ok: true, json: async () => ({ id: 'kon-1', status: 'todo', kaban: true }) }; } });
   state.tickets = [{ id: 'kon-1', status: 'open', path: '/elsewhere' }];
   state._lifecycleInitCommand = state.lifecycleCommand('kon-1', 'initialize');
   state.configCache.default_channels = [];
@@ -22355,7 +22355,7 @@ test("changing the init path clears an unrouted error when the project supplies 
   await state.submitInitTicket();
   assert.ok(state.initError);
 
-  state.initForm.path = "/home/a/projects/kontora";
+  state.initForm.path = "/home/a/projects/kaban";
   state.onInitPathChange();
   assert.equal(state.initError, null);
 
@@ -22373,9 +22373,9 @@ test("the rail waits for a channel before saving an enabled notification", async
   });
   state.configCache.default_channels = [];
   state.tickets = [{ id: "kon-1", status: "todo" }];
-  state.selectedTicket = { id: "kon-1", status: "todo", path: "/home/a/projects/kontora", notify: [], notify_channels: [] };
+  state.selectedTicket = { id: "kon-1", status: "todo", path: "/home/a/projects/kaban", notify: [], notify_channels: [] };
   state.notifyDraft = {
-    notify: ["human_review", "done"], notifyChannels: [], path: "/home/a/projects/kontora", autosave: true,
+    notify: ["human_review", "done"], notifyChannels: [], path: "/home/a/projects/kaban", autosave: true,
   };
 
   await state.saveNotify();
@@ -22395,15 +22395,15 @@ test("the channel hint names what the ticket will actually do", () => {
   const hint = (form) => state.notifyChannelHint(form);
 
   // No status beats every channel state.
-  assert.match(hint({ notify: [], notifyChannels: ["ops"], path: "~/projects/kontora" }), /^Silent\./);
+  assert.match(hint({ notify: [], notifyChannels: ["ops"], path: "~/projects/kaban" }), /^Silent\./);
   assert.match(hint({ notify: ["done"], notifyChannels: ["none"], path: "" }), /^Silenced for this ticket\./);
-  assert.match(hint({ notify: ["done"], notifyChannels: ["ops"], path: "~/projects/kontora" }), /^Overrides notifications\.default /);
-  assert.match(hint({ notify: ["done"], notifyChannels: [], path: "~/projects/kontora" }), /^Inherited: resolves to tg, from notifications\.default\./);
+  assert.match(hint({ notify: ["done"], notifyChannels: ["ops"], path: "~/projects/kaban" }), /^Overrides notifications\.default /);
+  assert.match(hint({ notify: ["done"], notifyChannels: [], path: "~/projects/kaban" }), /^Inherited: resolves to tg, from notifications\.default\./);
   state.configCache.projects[0].notify_channels = ["ops"];
-  assert.match(hint({ notify: ["done"], notifyChannels: [], path: "~/projects/kontora" }), /^Inherited: resolves to ops, from project kontora\./);
+  assert.match(hint({ notify: ["done"], notifyChannels: [], path: "~/projects/kaban" }), /^Inherited: resolves to ops, from project kaban\./);
   state.configCache.projects[0].notify_channels = [];
   state.configCache.default_channels = [];
-  assert.match(hint({ notify: ["done"], notifyChannels: ["ops"], path: "~/projects/kontora" }), /^Set for this ticket because no project or default route applies\./);
+  assert.match(hint({ notify: ["done"], notifyChannels: ["ops"], path: "~/projects/kaban" }), /^Set for this ticket because no project or default route applies\./);
 });
 
 test("the rail row is read-only exactly where the API refuses a frontmatter edit", () => {
@@ -22473,7 +22473,7 @@ test("a rail edit saves at once and folds the answer back into the board", async
     },
   });
   state.tickets = [{ id: "kon-1", status: "todo" }];
-  state.selectedTicket = { id: "kon-1", status: "todo", path: "~/projects/kontora", notify: ["paused"], notify_channels: ["tg"] };
+  state.selectedTicket = { id: "kon-1", status: "todo", path: "~/projects/kaban", notify: ["paused"], notify_channels: ["tg"] };
 
   state.openNotifyEditor();
   assert.deepEqual(vmValue(state.notifyDraft.notify), ["paused"]);
@@ -22515,7 +22515,7 @@ for (const [name, stored, project, global, expected, follows] of [
 ]) {
   test(`start notification preselection: ${name}`, async () => {
     const posts = [];
-    const ticket = { id: 'kon-1', path: '~/projects/kontora', notify: stored };
+    const ticket = { id: 'kon-1', path: '~/projects/kaban', notify: stored };
     const state = notifyState({ fetch: async (url, options) => {
       if (options?.method === 'POST') posts.push(JSON.parse(options.body));
       return { ok: true, json: async () => ticket };
@@ -22535,7 +22535,7 @@ for (const [name, stored, project, global, expected, follows] of [
 
 test('start defaults follow path and config until a status choice, not a channel choice', async () => {
   const state = notifyState({}, { default_notify: ['paused'] });
-  state.initForm = { path: '~/projects/kontora', notify: [], notifyChannels: [], notifyFollowsDefaults: true };
+  state.initForm = { path: '~/projects/kaban', notify: [], notifyChannels: [], notifyFollowsDefaults: true };
   state.configCache.projects[0].notify = ['done'];
   state.syncInitNotifyDefaults();
   assert.deepEqual(vmValue(state.initForm.notify), ['done']);
@@ -22547,7 +22547,7 @@ test('start defaults follow path and config until a status choice, not a channel
   state.syncInitNotifyDefaults();
   assert.deepEqual(vmValue(state.initForm.notify), ['waiting']);
   state.notifyPickMode(state.initForm, 'off');
-  state.initForm.path = '~/projects/kontora';
+  state.initForm.path = '~/projects/kaban';
   state.onInitPathChange();
   assert.deepEqual(vmValue(state.initForm.notify), []);
   assert.equal(state.initForm.notifyFollowsDefaults, false);
@@ -22992,7 +22992,7 @@ test("focus and the 30 second fallback revalidate settled evidence without atten
   const intervals = new Map();
   const calls = [];
   let outdated = false, enabled = false;
-  const state = loadKontoraState({
+  const state = loadKabanState({
     window: { innerWidth: 1200, addEventListener: (name, fn) => handlers.set(name, fn), removeEventListener: name => handlers.delete(name) },
     setInterval: (fn, ms) => { intervals.set(ms, fn); return ms; },
     clearInterval: id => intervals.delete(id),
@@ -23199,7 +23199,7 @@ for (const change of ["chat", "draft", "view", "roundtrip", "pending selection",
     const created = deferred();
     const original = { id: "ksource", purpose: "companion", running: false };
     const other = { id: "abc123", running: false, autonomy: "ask" };
-    const { state, requests, store } = companionState({ store: { "kontora-assistant-thread": original.id }, fetch: async (url, init) => {
+    const { state, requests, store } = companionState({ store: { "kaban-assistant-thread": original.id }, fetch: async (url, init) => {
       if (url === "/api/assistant/companion/messages") return admission.promise;
       if (url === "/api/assistant/threads" && init?.method === "POST") return created.promise;
       if (url === "/api/assistant/threads/abc123" && change === "pending selection") return selection.promise;
@@ -23226,14 +23226,14 @@ for (const change of ["chat", "draft", "view", "roundtrip", "pending selection",
     state.assistantDraft = "New unsent text";
     const selected = state.assistantThread;
     const view = state.assistantView;
-    const savedID = store["kontora-assistant-thread"];
+    const savedID = store["kaban-assistant-thread"];
     admission.resolve({ ok: true, json: async () => ({ ...original, turns: 2, messages: [] }) });
     await pending;
     assert.equal(state.assistantDraft, "New unsent text");
     if (change === "draft") assert.equal(state.assistantThread.id, selected.id);
     else assert.equal(state.assistantThread, selected, "the delayed response must not adopt over a newer selection");
     assert.equal(state.assistantView, view);
-    assert.equal(store["kontora-assistant-thread"], savedID);
+    assert.equal(store["kaban-assistant-thread"], savedID);
     assert.equal(state.companionBusy, false);
     assert.ok(requests.some(r => r.url === "/api/assistant/threads" && !r.init?.method), "the accepted turn remains discoverable in history");
     if (change === "pending selection") selection.resolve({ ok: true, json: async () => other });
@@ -23286,8 +23286,8 @@ for (const entry of ["startup", "desktop", "mobile", "history"]) {
     const thread = { id: "ksaved", purpose: "companion", running: false };
     const ordinary = { id: "abc123", running: false };
     const { state, requests, routes, store } = companionState({ store: {
-      "kontora-assistant-open": entry === "startup" ? "1" : "0",
-      "kontora-assistant-thread": entry === "startup" ? thread.id : "",
+      "kaban-assistant-open": entry === "startup" ? "1" : "0",
+      "kaban-assistant-thread": entry === "startup" ? thread.id : "",
     }, routes: {
       "/api/assistant/companion": { ...COMPANION_SNAPSHOT, enabled: false },
       "/api/assistant/threads": { threads: [thread, ordinary] },
@@ -23305,7 +23305,7 @@ for (const entry of ["startup", "desktop", "mobile", "history"]) {
     assert.equal(state.assistantThread, null);
     assert.equal(await state.assistantSelectThread(thread.id), false);
     assert.equal(requests.some(r => r.url.includes("/ksaved/activity")), false);
-    if (entry === "startup") assert.equal(store["kontora-assistant-thread"], thread.id);
+    if (entry === "startup") assert.equal(store["kaban-assistant-thread"], thread.id);
     const view = state.assistantView;
     routes["/api/assistant/companion"] = COMPANION_SNAPSHOT;
     await state.companionRefresh();
@@ -23322,7 +23322,7 @@ for (const entry of ["startup", "desktop", "mobile", "history"]) {
 for (const enabled of [false, true]) {
   test(`ordinary remembered chats restore independently of observation: ${enabled}`, async () => {
     const thread = { id: "abc123", running: false };
-    const { state } = companionState({ store: { "kontora-assistant-thread": thread.id }, routes: {
+    const { state } = companionState({ store: { "kaban-assistant-thread": thread.id }, routes: {
       "/api/assistant": { enabled: true },
       "/api/assistant/companion": { ...COMPANION_SNAPSHOT, enabled },
       "/api/assistant/threads/abc123": thread,
@@ -23340,7 +23340,7 @@ for (const enabled of [false, true, null]) {
       const snapshot = deferred();
       const thread = { id: "ksaved", purpose: "companion", running: false };
       const ordinary = { id: "abc123", running: false };
-      const { state } = companionState({ store: { "kontora-assistant-thread": thread.id }, fetch: async url => {
+      const { state } = companionState({ store: { "kaban-assistant-thread": thread.id }, fetch: async url => {
         if (url === "/api/assistant/companion") return snapshot.promise;
         const body = url === "/api/assistant/threads/ksaved" ? thread :
           url === "/api/assistant/threads/abc123" ? ordinary : {};
@@ -23469,7 +23469,7 @@ test("companion settings round-trip independently without rewriting the assistan
 for (const outcome of ['success', 'http', 'json', 'network']) {
   test(`raw logs from ticket A cannot overwrite ticket B after ${outcome}`, async () => {
     const first = deferred(), body = deferred(), second = deferred();
-    const state = loadKontoraState({ fetch: url => url.includes('/ticket-a/') ? first.promise : second.promise });
+    const state = loadKabanState({ fetch: url => url.includes('/ticket-a/') ? first.promise : second.promise });
     state.isMobile = true;
     state.detailTab = 'logs';
     state.selectedTicket = { id: 'ticket-a' };
@@ -23500,7 +23500,7 @@ for (const sameStage of [false, true]) {
       if (delayed === 'json' && outcome === 'network') continue;
       test(`stage logs ignore obsolete ${outcome}: delayed ${delayed}, same stage=${sameStage}`, async () => {
         const requests = [];
-        const state = loadKontoraState({ fetch: () => {
+        const state = loadKabanState({ fetch: () => {
           const pending = deferred();
           requests.push(pending);
           return pending.promise;
@@ -23546,7 +23546,7 @@ for (const boundary of ['close/reopen', 'source', 'mobile tab', 'desktop tab', '
       let logsReads = 0;
       const identity = { id: 'logs-a', status: 'paused', kind: 'ticket', source: 'primary' };
       const epic = { id: 'epic-a', status: 'open', kind: 'epic' };
-      const state = loadKontoraState({ fetch: async url => {
+      const state = loadKabanState({ fetch: async url => {
         if (/\/logs(?:\?|$)/.test(url)) {
           // Reopening now restores the Logs view and starts a NEW owned read.
           if (logsReads++) return { ok: true, json: async () => ({ content: 'current context' }) };
@@ -23604,7 +23604,7 @@ for (const destination of [
       const primary = { id: 'route-a', status: 'in_progress', kind: 'ticket' };
       const secondary = { ...primary, source: 'other', status: 'open' };
       const epic = { id: 'epic-a', kind: 'epic', status: 'open' };
-      const state = loadKontoraState({ location, fetch: async url => ({ ok: true, json: async () => url.includes('epic-a') ? epic : url.includes('/sources/') ? secondary : primary }) });
+      const state = loadKabanState({ location, fetch: async url => ({ ok: true, json: async () => url.includes('epic-a') ? epic : url.includes('/sources/') ? secondary : primary }) });
       state.$nextTick = cb => { cb?.(); return Promise.resolve(); };
       state.currentView = 'settings';
       state.isMobile = true;
@@ -23662,7 +23662,7 @@ for (const mobile of [false, true]) {
       writes.push(value);
       queueMicrotask(() => state.applyRoute());
     } };
-    state = loadKontoraState({ location, fetch: async url => {
+    state = loadKabanState({ location, fetch: async url => {
       assert.equal(url, '/api/tickets/route-next');
       await detail.promise;
       return { ok: true, json: async () => next };
@@ -23703,7 +23703,7 @@ for (const mobile of [false, true]) {
 
 for (const filter of ['', 'secondary-1741']) {
   test(`large corpus metadata reads scan zero tickets: ${filter || 'full board'}`, () => {
-    const state = loadKontoraState();
+    const state = loadKabanState();
     state.tickets = Array.from({ length: 5 }, (_, i) => ({ id: 'primary-' + i, status: 'open', title: 'Primary' }));
     let reads = 0;
     state.secondaryTickets = Array.from({ length: 2161 }, (_, i) => ({
@@ -23749,7 +23749,7 @@ for (const filter of ['', 'secondary-1741']) {
 test('withheld frames retain no event snapshots and preserve intermediate editor transitions', () => {
   const frames = new Map();
   let sequence = 0;
-  const state = loadKontoraState({ requestAnimationFrame: cb => { frames.set(++sequence, cb); return sequence; }, cancelAnimationFrame: id => frames.delete(id) });
+  const state = loadKabanState({ requestAnimationFrame: cb => { frames.set(++sequence, cb); return sequence; }, cancelAnimationFrame: id => frames.delete(id) });
   state.updateFavicon = () => {};
   state.selectedTicket = { id: 'same', status: 'open', history: [], body: 'Reviewed' };
   state.tickets = [{ ...state.selectedTicket }];
@@ -23774,7 +23774,7 @@ test('withheld frames retain no event snapshots and preserve intermediate editor
 });
 
 test('secondary sweep uses indexed slots and has no primary cost or chain effects', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state._boardRaf = 1;
   state.tickets = [{ id: 'same', title: 'Primary', status: 'open', history: [] }];
   state.selectedTicket = { ...state.tickets[0] };
@@ -23807,7 +23807,7 @@ for (const secondary of [false, true]) {
     const events = [];
     const identity = secondary ? { source: 'team' } : {};
     const stale = ['updated', 'deleted', 'untouched'].map(id => ({ ...identity, id, title: 'Stale', status: 'open', revision: 'old' }));
-    const { state } = loadKontoraContext({ EventSource: makeEventSourceFake(events), fetch: async url => {
+    const { state } = loadKabanContext({ EventSource: makeEventSourceFake(events), fetch: async url => {
       if (url === '/api/ticket-sources') return { ok: true, json: async () => [{ id: 'team', available: true }] };
       return { ok: true, json: () => decode.promise };
     } });
@@ -23840,7 +23840,7 @@ for (const secondary of [false, true]) {
 test('source refresh renders new names and matches their filters before ticket reads finish', async () => {
   const slowList = deferred();
   const ticket = { id: 'stays', source: 'team', title: 'Last known ticket', status: 'in_progress' };
-  const state = loadKontoraState({ fetch: async url => {
+  const state = loadKabanState({ fetch: async url => {
     if (url === '/api/ticket-sources') return { ok: true, json: async () => [
       { id: 'team', name: 'Studio', path: '/team', available: true },
       { id: 'slow', name: 'Slow', path: '/slow', available: true },
@@ -23871,7 +23871,7 @@ for (const status of [200, 401, 503]) {
   test(`superseded folder reads cannot replace the new catalog or tickets: HTTP ${status}`, async () => {
     const oldList = deferred();
     let catalogs = 0;
-    const state = loadKontoraState({ fetch: async url => {
+    const state = loadKabanState({ fetch: async url => {
       if (url === '/api/ticket-sources') {
         const name = ++catalogs === 1 ? 'Old' : 'New';
         return { ok: true, json: async () => [{ id: 'team', name, available: true }] };
@@ -23896,7 +23896,7 @@ for (const secondary of [false, true]) {
   test(`snapshot refreshes coalesce one trailing read: ${secondary ? 'secondary' : 'primary'}`, async () => {
     const first = deferred();
     let calls = 0, active = 0, maximum = 0;
-    const state = loadKontoraState({ fetch: async url => {
+    const state = loadKabanState({ fetch: async url => {
       if (url === '/api/ticket-sources') return { ok: true, json: async () => [{ id: 'team', available: true }] };
       if (url === '/api/tickets' && secondary) return { ok: true, json: async () => ({ tickets: [] }) };
       if (url === '/api/sources/team/tickets?archived=include' && !secondary) return { ok: true, json: async () => ({ tickets: [], archived_count: 0 }) };
@@ -23920,7 +23920,7 @@ for (const secondary of [false, true]) for (const editing of [false, true]) {
   test(`reconnect refreshes detail without replacing drafts or reviewed revisions: secondary=${secondary}, editing=${editing}`, async () => {
     const ticket = { id: 'reviewed', source: secondary ? 'team' : 'primary', status: 'open', title: 'Current', revision: 'new', can_edit: true };
     const requests = [];
-    const state = loadKontoraState({ fetch: async url => {
+    const state = loadKabanState({ fetch: async url => {
       requests.push(url);
       if (url === '/api/ticket-sources') return { ok: true, json: async () => [{ id: 'team', available: true }] };
       if (url === '/api/tickets') return { ok: true, json: async () => ({ tickets: secondary ? [] : [ticket] }) };
@@ -23948,7 +23948,7 @@ for (const secondary of [false, true]) for (const editing of [false, true]) {
   test(`snapshot clears an omitted claim even if detail fails: secondary=${secondary}, editing=${editing}`, async () => {
     const ticket = { id: 'active', source: secondary ? 'team' : 'primary', status: 'in_progress', title: 'Active', can_edit: true };
     const original = { ...ticket, claimed_by: 'laptop' };
-    const state = loadKontoraState({ fetch: async url => {
+    const state = loadKabanState({ fetch: async url => {
       if (url === '/api/ticket-sources') return { ok: true, json: async () => [{ id: 'team', available: true }] };
       if (url === '/api/tickets') return { ok: true, json: async () => ({ tickets: secondary ? [] : [ticket] }) };
       if (url === '/api/sources/team/tickets?archived=include') return { ok: true, json: async () => ({ tickets: secondary ? [ticket] : [], archived_count: 0 }) };
@@ -23981,7 +23981,7 @@ for (const editing of [false, true]) {
       stage: 'verify', graph_execution: { execution_id: 'exec', revision: 2, definition_fingerprint: 'graph' },
     };
     const original = { ...ticket, workflow_card_progress: { index: 1, total: 3 } };
-    const state = loadKontoraState({ fetch: async url => {
+    const state = loadKabanState({ fetch: async url => {
       if (url === '/api/tickets') return { ok: true, json: async () => ({ tickets: [ticket] }) };
       return { ok: false, status: 503 };
     } });
@@ -24006,7 +24006,7 @@ test('a successful ticket refresh replaces stalled initial hydration', async () 
   const decode = deferred();
   let reads = 0, initialSignal;
   const ticket = { id: 'selected', status: 'open' };
-  const state = loadKontoraState({ fetch: async (url, options) => {
+  const state = loadKabanState({ fetch: async (url, options) => {
     assert.equal(url, '/api/tickets/selected');
     if (++reads === 1) {
       initialSignal = options.signal;
@@ -24040,7 +24040,7 @@ test('a successful ticket refresh replaces stalled initial hydration', async () 
 test('reconnect detail retries an overtaken decode and cannot reopen a different selection', async () => {
   const decode = deferred();
   let calls = 0;
-  const state = loadKontoraState({ fetch: async () => {
+  const state = loadKabanState({ fetch: async () => {
     calls++;
     return { ok: true, json: () => calls === 1 ? decode.promise : Promise.resolve({ id: 'selected', status: 'open', body: 'Latest body' }) };
   } });
@@ -24055,7 +24055,7 @@ test('reconnect detail retries an overtaken decode and cannot reopen a different
   assert.equal(state.selectedTicket.body, 'Latest body');
   const late = deferred();
   state.selectedTicket = { id: 'selected', status: 'open' };
-  const context = loadKontoraContext({ fetch: async () => ({ ok: true, json: () => late.promise }) });
+  const context = loadKabanContext({ fetch: async () => ({ ok: true, json: () => late.promise }) });
   context.state.selectedTicket = state.selectedTicket;
   const opening = context.state.refreshSelectedTicket();
   await flushMicrotasks();
@@ -24074,7 +24074,7 @@ for (const failure of ['unavailable', 'HTTP failure', 'rejection']) {
     const sibling = deferred();
     const ticket = { id: 'draft', source: 'team', title: 'Draft', status: 'open', can_edit: true,
       can_claim: true, revision: 'reviewed', description: 'Server text', description_tail: '' };
-    const { state } = loadKontoraContext({ EventSource: makeEventSourceFake(streams),
+    const { state } = loadKabanContext({ EventSource: makeEventSourceFake(streams),
       setTimeout: cb => { timers.set(++timer, cb); return timer; },
       clearTimeout: id => timers.delete(id),
       fetch: async (url, options) => {
@@ -24160,7 +24160,7 @@ for (const secondary of [false, true]) for (const editing of [false, true]) {
     const streams = [], detailReads = [], lists = deferred();
     const ticket = { id: 'shared', source: secondary ? 'team' : 'primary', status: 'open', title: 'Shared',
       revision: 'new', can_edit: true };
-    const { state } = loadKontoraContext({ EventSource: makeEventSourceFake(streams), fetch: async url => {
+    const { state } = loadKabanContext({ EventSource: makeEventSourceFake(streams), fetch: async url => {
       if (url === '/api/tickets') { await lists.promise; return { ok: true, json: async () => ({ tickets: secondary ? [] : [ticket] }) }; }
       if (url === '/api/ticket-sources') { await lists.promise; return { ok: true, json: async () => [{ id: 'team', available: true }] }; }
       if (url === '/api/sources/team/tickets?archived=include') return { ok: true, json: async () => ({ tickets: secondary ? [ticket] : [], archived_count: 0 }) };
@@ -24211,7 +24211,7 @@ for (const failure of ['HTTP failure', 'rejection', 'decode failure']) {
     const streams = [], first = deferred();
     let reads = 0;
     const ticket = { id: 'recovered', status: 'open' };
-    const { state } = loadKontoraContext({ EventSource: makeEventSourceFake(streams), fetch: async url => {
+    const { state } = loadKabanContext({ EventSource: makeEventSourceFake(streams), fetch: async url => {
       if (url === '/api/ticket-sources') return { ok: true, json: async () => [] };
       assert.equal(url, '/api/tickets');
       if (++reads === 1) return first.promise;
@@ -24236,7 +24236,7 @@ test('a pending reconnect detail cannot close an editor after its source becomes
   const streams = [], decoding = deferred();
   let available = true, detailReads = 0;
   const ticket = { id: 'editing', source: 'team', status: 'open', can_edit: true, revision: 'reviewed', description: 'Reviewed' };
-  const { state } = loadKontoraContext({ EventSource: makeEventSourceFake(streams), fetch: async url => {
+  const { state } = loadKabanContext({ EventSource: makeEventSourceFake(streams), fetch: async url => {
     if (url === '/api/tickets') return { ok: true, json: async () => ({ tickets: [] }) };
     if (url === '/api/ticket-sources') return { ok: true, json: async () => [{ id: 'team', available }] };
     if (url === '/api/sources/team/tickets?archived=include') return { ok: true, json: async () => ({ tickets: [ticket], archived_count: 0 }) };
@@ -24276,7 +24276,7 @@ test('a failed shared reconnect detail releases its flight for the next reconnec
   const streams = [], failing = deferred();
   let reads = 0;
   const ticket = { id: 'retry-detail', status: 'open' };
-  const { state } = loadKontoraContext({ EventSource: makeEventSourceFake(streams), fetch: async url => {
+  const { state } = loadKabanContext({ EventSource: makeEventSourceFake(streams), fetch: async url => {
     if (url === '/api/tickets') return { ok: true, json: async () => ({ tickets: [ticket] }) };
     if (url === '/api/ticket-sources') return { ok: true, json: async () => [] };
     assert.equal(url, '/api/tickets/retry-detail');
@@ -24304,15 +24304,15 @@ test('a failed shared reconnect detail releases its flight for the next reconnec
 });
 
 test('a failed primary refresh without a queued reconnect still reports its error', async () => {
-  const state = loadKontoraState({ fetch: async () => ({ ok: false }) });
+  const state = loadKabanState({ fetch: async () => ({ ok: false }) });
   await assert.rejects(state.fetchTasks(), /Failed to fetch tickets/);
 });
 
 test('custom activity is independent of status, grouping, filters and edit permission', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.configCache = { custom_statuses: ['awaiting_data'] };
   const active = { id: 'active', title: 'Active', status: 'awaiting_data', execution_active: true,
-    kontora: true, can_edit: true, agent: 'claude', stage: 'wait', stages: ['collect', 'wait'], started_at: '2026-10-01T10:00:00Z' };
+    kaban: true, can_edit: true, agent: 'claude', stage: 'wait', stages: ['collect', 'wait'], started_at: '2026-10-01T10:00:00Z' };
   const parked = { ...active, id: 'parked', execution_active: false };
   state.tickets = [active, parked, { ...active, id: 'epic', kind: 'epic' }];
   state.recomputeBoard();
@@ -24355,9 +24355,9 @@ test('custom activity is independent of status, grouping, filters and edit permi
 });
 
 test('removed custom declarations leave display-only primary and child groups', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.configCache = { custom_statuses: [] };
-  const active = { id: 'active', title: 'Active', status: 'awaiting_data', execution_active: true, kontora: true };
+  const active = { id: 'active', title: 'Active', status: 'awaiting_data', execution_active: true, kaban: true };
   state.tickets = [active];
   state.recomputeBoard();
   const col = state.columns.find(c => c.key === active.status);
@@ -24377,7 +24377,7 @@ for (const mobile of [false, true]) test(`same-name custom parking closes the li
   const { ctx, state } = await openedTerminal({}, { mobile });
   state.closeTerminal();
   state.selectedTicket = { id: 'tst-001', status: 'awaiting_data', execution_active: true,
-    kontora: true, stage: 'wait', started_at: '2026-10-01T10:00:00Z', history: [] };
+    kaban: true, stage: 'wait', started_at: '2026-10-01T10:00:00Z', history: [] };
   state.tickets = [{ ...state.selectedTicket }];
   await state.openTerminal();
   const ws = ctx.termState.ws;
@@ -24401,11 +24401,11 @@ for (const mobile of [false, true]) test(`same-name custom parking closes the li
 });
 
 test('same-name pickup ends editing and refreshes activity snapshots', () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state._boardRaf = 1;
   state.configCache = { custom_statuses: ['awaiting_data'] };
   state.selectedTicket = { id: 'pickup', status: 'awaiting_data', execution_active: false,
-    body: 'Preserved body', stage: 'wait', kontora: true };
+    body: 'Preserved body', stage: 'wait', kaban: true };
   state.tickets = [{ ...state.selectedTicket }];
   state.editing = true;
   state.flushEditSave = () => {};
@@ -24419,10 +24419,10 @@ test('same-name pickup ends editing and refreshes activity snapshots', () => {
 for (const outcome of ['success', 'failure', 'network']) for (const race of ['none', 'SSE', 'second drag']) {
   test(`drag reconciles status and activity: ${outcome}, ${race}`, async () => {
     const pending = deferred();
-    const state = loadKontoraState({ fetch: () => pending.promise });
+    const state = loadKabanState({ fetch: () => pending.promise });
     state._boardRaf = 1;
     state.configCache = { custom_statuses: ['awaiting_data', 'parked'] };
-    state.selectedTicket = { id: 'drag', title: 'Drag', status: 'awaiting_data', execution_active: true, kontora: true };
+    state.selectedTicket = { id: 'drag', title: 'Drag', status: 'awaiting_data', execution_active: true, kaban: true };
     state.tickets = [{ ...state.selectedTicket }];
     state.activeTab = 'ticket';
     state.recomputeBoard();
@@ -24433,7 +24433,7 @@ for (const outcome of ['success', 'failure', 'network']) for (const race of ['no
     let second;
     if (race === 'SSE') state.queueTicketUpdate({ ...state.tickets[0], status: 'awaiting_data', execution_active: true, title: 'Newer event' });
     if (race === 'second drag') second = state._moveTaskTransport('drag', 'done');
-    const response = { id: 'drag', title: 'Authoritative', status: race === 'second drag' ? 'done' : 'paused', execution_active: false, kontora: true };
+    const response = { id: 'drag', title: 'Authoritative', status: race === 'second drag' ? 'done' : 'paused', execution_active: false, kaban: true };
     if (outcome === 'network') pending.reject(new Error('offline'));
     else pending.resolve({ ok: outcome === 'success', json: async () => outcome === 'success' ? response : { error: 'Rejected' } });
     await moving; if (second) await second;
@@ -24458,7 +24458,7 @@ for (const first of ['success', 'failure', 'network']) for (const second of ['su
   for (const order of [[0, 1], [1, 0]]) for (const race of ['none', 'SSE', 'action response']) {
     test(`overlapping drags retain authoritative state: ${first}/${second}, order=${order}, ${race}`, async () => {
       const replies = [deferred(), deferred()];
-      const original = { id: 'drag', title: 'Running', status: 'awaiting_data', execution_active: true, kontora: true };
+      const original = { id: 'drag', title: 'Running', status: 'awaiting_data', execution_active: true, kaban: true };
       const responses = [
         { ...original, title: 'First response', status: 'paused', execution_active: false },
         { ...original, title: 'Second response', status: 'done', execution_active: false },
@@ -24466,7 +24466,7 @@ for (const first of ['success', 'failure', 'network']) for (const second of ['su
       const intervening = { ...original, title: 'New authority' };
       let moveRequests = 0;
       const refreshes = [], unexpected = [];
-      const state = loadKontoraState({ fetch: async (url, options) => {
+      const state = loadKabanState({ fetch: async (url, options) => {
         const method = options?.method || 'GET';
         if (method === 'POST' && url === '/api/tickets/drag/move') return replies[moveRequests++].promise;
         if (method === 'POST' && url === '/api/tickets/drag/pause') return { ok: true, json: async () => intervening };
@@ -24509,10 +24509,10 @@ for (const first of ['success', 'failure', 'network']) for (const second of ['su
 }
 
 test('a drag accepts authoritative custom activity rather than retaining its optimistic pair', async () => {
-  const response = { id: 'drag', title: 'Claimed while moving', status: 'awaiting_data', execution_active: true, kontora: true };
-  const state = loadKontoraState({ fetch: async () => ({ ok: true, json: async () => response }) });
+  const response = { id: 'drag', title: 'Claimed while moving', status: 'awaiting_data', execution_active: true, kaban: true };
+  const state = loadKabanState({ fetch: async () => ({ ok: true, json: async () => response }) });
   state._boardRaf = 1;
-  state.tickets = [{ id: 'drag', status: 'paused', execution_active: false, kontora: true }];
+  state.tickets = [{ id: 'drag', status: 'paused', execution_active: false, kaban: true }];
   const moving = state._moveTaskTransport('drag', 'todo');
   assert.equal(state.tickets[0].status, 'todo');
   assert.equal(state.tickets[0].execution_active, false);
@@ -24524,16 +24524,16 @@ test('a drag accepts authoritative custom activity rather than retaining its opt
 
 for (const race of ['SSE during decode', 'deleted ticket']) test(`drag response cannot overwrite ${race}`, async () => {
   const decode = deferred();
-  const state = loadKontoraState({ fetch: async () => ({ ok: true, json: () => decode.promise }) });
+  const state = loadKabanState({ fetch: async () => ({ ok: true, json: () => decode.promise }) });
   state._boardRaf = 1;
-  state.tickets = [{ id: 'drag', status: 'awaiting_data', execution_active: true, kontora: true }];
+  state.tickets = [{ id: 'drag', status: 'awaiting_data', execution_active: true, kaban: true }];
   state.activeTab = 'ticket';
   const moving = state.moveTask('drag', 'paused');
   await flushMicrotasks();
   if (race === 'deleted ticket') {
     state._touchTicket({ id: 'drag' });
     state.tickets = [];
-  } else state.queueTicketUpdate({ id: 'drag', status: 'awaiting_data', execution_active: true, title: 'New execution', kontora: true });
+  } else state.queueTicketUpdate({ id: 'drag', status: 'awaiting_data', execution_active: true, title: 'New execution', kaban: true });
   decode.resolve({ id: 'drag', status: 'paused', execution_active: false, title: 'Old response' });
   await moving;
   if (race === 'deleted ticket') assert.equal(state.tickets.length, 0);
@@ -24556,11 +24556,11 @@ for (const { name, beforeMove, event, absent, newerRead, detail, missing, expect
   test(`pending move reconciles with ${name}`, async () => {
     const streams = [], snapshot = deferred(), reply = deferred();
     const original = { id: 'drag', title: 'Before move', status: 'in_progress', execution_active: true,
-      kontora: true, updated_at: '2026-11-20T10:00:00.000000001Z' };
+      kaban: true, updated_at: '2026-11-20T10:00:00.000000001Z' };
     const newer = { ...original, title: 'Newer write', updated_at: '2026-11-20T10:00:00.000000002Z' };
     const expectedRead = detail || missing ? '/api/tickets/drag' : '/api/tickets';
     const reads = [];
-    const { state } = loadKontoraContext({ EventSource: makeEventSourceFake(streams), fetch: async (url, options) => {
+    const { state } = loadKabanContext({ EventSource: makeEventSourceFake(streams), fetch: async (url, options) => {
       if (options?.method !== 'POST') {
         reads.push(url);
         assert.equal(url, expectedRead);
@@ -24667,7 +24667,7 @@ test('read-only running_status survives an unrelated Settings save byte-for-byte
 for (const [selected, arriving] of [['archived', 'abandoned'], ['tombstone', 'closed']]) {
   test(`secondary SSE preserves phone status ${selected} across sorted insertion and falls back when it disappears`, () => {
     const streams = [];
-    const { state } = loadKontoraContext({ EventSource: makeEventSourceFake(streams) });
+    const { state } = loadKabanContext({ EventSource: makeEventSourceFake(streams) });
     state.isMobile = true;
     state._boardRaf = 1;
     state.updateFavicon = () => {};
@@ -24690,7 +24690,7 @@ for (const [selected, arriving] of [['archived', 'abandoned'], ['tombstone', 'cl
 }
 
 test("the header today line reads date · running · spend", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.now = Date.parse("2026-12-12T12:00:00");
   state.runningAgents = 1;
   assert.equal(state.todayHeaderLine(), "Sat 12 Dec · 1 running", "no spend segment before /api/today answers");
@@ -24701,7 +24701,7 @@ test("the header today line reads date · running · spend", () => {
 });
 
 test("boar precedence: review beats awake beats asleep", () => {
-  const state = loadKontoraState();
+  const state = loadKabanState();
   state.tickets = [{ id: "boar-1", status: "human_review" }, { id: "boar-2", status: "in_progress" }];
   state.runningAgents = 1;
   assert.equal(state.boarState(), "review");
@@ -24714,7 +24714,7 @@ test("boar precedence: review beats awake beats asleep", () => {
 test("fetchToday fills the header while the board view is open", async () => {
   const today = { start: "2026-12-13T00:00:00Z", end: "2026-12-14T00:00:00Z", updated_at: "2026-12-13T12:00:00Z",
     spend: { shipped: { micro_usd: 840000, priced: 1 } } };
-  const state = loadKontoraState({
+  const state = loadKabanState({
     fetch: async url => {
       assert.equal(url, "/api/today");
       return { ok: true, status: 200, json: async () => structuredClone(today) };

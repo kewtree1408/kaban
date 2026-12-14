@@ -54,7 +54,7 @@ func TestParseBasic(t *testing.T) {
 	assert.Equal(t, "kon-q88f", tkt.ID)
 	assert.Equal(t, StatusOpen, tkt.Status)
 	assert.Equal(t, "default", tkt.Pipeline)
-	assert.Equal(t, "~/projects/kontora", tkt.Path)
+	assert.Equal(t, "~/projects/kaban", tkt.Path)
 	assert.Equal(t, "code", tkt.Stage)
 	assert.Equal(t, 1, tkt.Attempt)
 	require.NotNil(t, tkt.StartedAt)
@@ -241,7 +241,7 @@ func TestDashesInBody(t *testing.T) {
 }
 
 func TestClaimedByDecodeAndRoundTrip(t *testing.T) {
-	src := "---\nid: clm-001\nkontora: true\nstatus: in_progress\nclaimed_by: alpha\n---\n# Claimed ticket\n"
+	src := "---\nid: clm-001\nkaban: true\nstatus: in_progress\nclaimed_by: alpha\n---\n# Claimed ticket\n"
 
 	tkt, err := ParseBytes([]byte(src))
 	require.NoError(t, err)
@@ -258,7 +258,7 @@ func TestClaimedByDecodeAndRoundTrip(t *testing.T) {
 	assert.Equal(t, "alpha", reparsed.ClaimedBy)
 
 	// Setting the claim on a ticket that had none appends it and decodes back.
-	fresh, err := ParseBytes([]byte("---\nid: clm-002\nkontora: true\nstatus: in_progress\n---\n# body\n"))
+	fresh, err := ParseBytes([]byte("---\nid: clm-002\nkaban: true\nstatus: in_progress\n---\n# body\n"))
 	require.NoError(t, err)
 	assert.Empty(t, fresh.ClaimedBy)
 	require.NoError(t, fresh.SetField("claimed_by", "beta"))
@@ -276,17 +276,17 @@ func TestFinalSummaryDecodeAndRoundTrip(t *testing.T) {
 	}{
 		{
 			name: "legacy ticket without the field",
-			src:  "---\nid: fin-001\nkontora: true\nstatus: done\nsummary: last run\n---\n# body\n",
+			src:  "---\nid: fin-001\nkaban: true\nstatus: done\nsummary: last run\n---\n# body\n",
 			want: "",
 		},
 		{
 			name: "empty value",
-			src:  "---\nid: fin-002\nkontora: true\nstatus: done\nfinal_summary: \"\"\n---\n# body\n",
+			src:  "---\nid: fin-002\nkaban: true\nstatus: done\nfinal_summary: \"\"\n---\n# body\n",
 			want: "",
 		},
 		{
 			name: "multi-line value",
-			src:  "---\nid: fin-003\nkontora: true\nstatus: done\nfinal_summary: |-\n  first line\n  second line\n---\n# body\n",
+			src:  "---\nid: fin-003\nkaban: true\nstatus: done\nfinal_summary: |-\n  first line\n  second line\n---\n# body\n",
 			want: "first line\nsecond line",
 		},
 	}
@@ -324,7 +324,7 @@ func TestRelationsDecode(t *testing.T) {
 		wantChildren []string
 	}{
 		{
-			name: "kontora ticket without the fields",
+			name: "kaban ticket without the fields",
 			fm:   "id: rel-001\nstatus: todo\n",
 		},
 		{
@@ -416,12 +416,12 @@ func TestAnnotationReturnStatusRoundTrip(t *testing.T) {
 	}{
 		{
 			name: "legacy ticket without the field",
-			src:  "---\nid: ann-001\nkontora: true\nstatus: todo\nmy_field: keep me\n---\n# body\n",
+			src:  "---\nid: ann-001\nkaban: true\nstatus: todo\nmy_field: keep me\n---\n# body\n",
 			want: "",
 		},
 		{
 			name: "parked ticket carrying the field",
-			src:  "---\nid: ann-002\nkontora: true\nstatus: todo\nannotation_return_status: human_review\nmy_field: keep me\n---\n# body\n",
+			src:  "---\nid: ann-002\nkaban: true\nstatus: todo\nannotation_return_status: human_review\nmy_field: keep me\n---\n# body\n",
 			want: "human_review",
 		},
 	}
@@ -457,7 +457,7 @@ func TestAnnotationReturnStatusRoundTrip(t *testing.T) {
 // carry omitempty, so a write leaves an entry that has none of them alone. started_at and completed_at do
 // not, and every write adds them as nulls to an entry that never carried them.
 func TestHistoryEntryKindRoundTrip(t *testing.T) {
-	src := "---\nid: hk-001\nkontora: true\nstatus: todo\nhistory:\n  - stage: code\n    agent: claude\n    exit_code: 0\n---\n# body\n"
+	src := "---\nid: hk-001\nkaban: true\nstatus: todo\nhistory:\n  - stage: code\n    agent: claude\n    exit_code: 0\n---\n# body\n"
 	tkt, err := ParseBytes([]byte(src))
 	require.NoError(t, err)
 	require.Len(t, tkt.History, 1)
@@ -549,7 +549,7 @@ func TestSetFieldPreservesOthers(t *testing.T) {
 
 	require.NoError(t, tkt.SetField("status", "paused"))
 
-	const logPath = "/var/log/kontora/unk-001/default.log"
+	const logPath = "/var/log/kaban/unk-001/default.log"
 	require.NoError(t, tkt.SetField("last_log", logPath))
 	assert.Equal(t, logPath, tkt.LastLog)
 
@@ -825,7 +825,7 @@ func TestNotifyIntentRoundTrip(t *testing.T) {
 }
 
 func TestNotifyRoundTrip(t *testing.T) {
-	src := "---\nid: n-2\nkontora: true\nstatus: todo\nnotify: [human_review, done]\nnotify_channels: [mm]\ncustom_key: kept\n---\n# body\n"
+	src := "---\nid: n-2\nkaban: true\nstatus: todo\nnotify: [human_review, done]\nnotify_channels: [mm]\ncustom_key: kept\n---\n# body\n"
 
 	tkt, err := ParseBytes([]byte(src))
 	require.NoError(t, err)
@@ -901,7 +901,7 @@ func TestIsImportedRun(t *testing.T) {
 }
 
 func TestNotifyIsNotAddedToATicketWithoutIt(t *testing.T) {
-	tkt, err := ParseBytes([]byte("---\nid: n-3\nkontora: true\nstatus: todo\n---\n# body\n"))
+	tkt, err := ParseBytes([]byte("---\nid: n-3\nkaban: true\nstatus: todo\n---\n# body\n"))
 	require.NoError(t, err)
 	require.NoError(t, tkt.SetField("status", "done"))
 

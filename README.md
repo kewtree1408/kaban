@@ -1,16 +1,16 @@
-# Kontora
+# Kaban
 
-[![CI](https://github.com/worksonmyai/kontora/actions/workflows/ci.yml/badge.svg)](https://github.com/worksonmyai/kontora/actions/workflows/ci.yml)
-[![Go Report Card](https://goreportcard.com/badge/github.com/worksonmyai/kontora)](https://goreportcard.com/report/github.com/worksonmyai/kontora)
+[![CI](https://github.com/kewtree1408/kaban/actions/workflows/ci.yml/badge.svg)](https://github.com/kewtree1408/kaban/actions/workflows/ci.yml)
+[![Go Report Card](https://goreportcard.com/badge/github.com/kewtree1408/kaban)](https://goreportcard.com/report/github.com/kewtree1408/kaban)
 
-Kontora runs AI coding agents on tasks you write as Markdown tickets. You can queue work across repositories, watch agents in a web or terminal board, and review their changes.
+Kaban runs AI coding agents on tasks you write as Markdown tickets. You can queue work across repositories, watch agents in a web or terminal board, and review their changes.
 
 Each ticket gets a branch and a separate checkout, called a Git worktree. Use one agent run per ticket, or a pipeline that implements, reviews, and fixes code in separate steps.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/light.png">
-  <img alt="Kontora board showing Catalog API and Web SDK tickets in Open, In Progress, Human Review, and Done. An agent is working on the request logging ticket." src="docs/dark.png">
+  <img alt="Kaban board showing Catalog API and Web SDK tickets in Open, In Progress, Human Review, and Done. An agent is working on the request logging ticket." src="docs/dark.png">
 </picture>
 
 <details>
@@ -27,39 +27,39 @@ Each ticket gets a branch and a separate checkout, called a Git worktree. Use on
 
 ## Install
 
-You need macOS or Linux, Git, tmux, and an installed coding agent such as Claude Code, Pi, or OpenCode. Sign in to your agent before using it with Kontora.
+You need macOS or Linux, Git, tmux, and an installed coding agent such as Claude Code, Pi, or OpenCode. Sign in to your agent before using it with Kaban.
 
 With Homebrew:
 
 ```bash
-brew tap worksonmyai/kontora https://github.com/worksonmyai/kontora
-brew install kontora
+brew tap kewtree1408/kaban https://github.com/kewtree1408/kaban
+brew install kaban
 ```
 
 Or build from source with Go 1.27.5 or newer:
 
 ```bash
-git clone https://github.com/worksonmyai/kontora.git
-cd kontora
+git clone https://github.com/kewtree1408/kaban.git
+cd kaban
 make install
 ```
 
 To ask a coding agent for help:
 
-> Help me install and set up Kontora: https://raw.githubusercontent.com/worksonmyai/kontora/main/llms.txt
+> Help me install and set up Kaban: https://raw.githubusercontent.com/kewtree1408/kaban/main/llms.txt
 
 ## Run your first ticket
 
 Create a config and check your tools:
 
 ```bash
-kontora setup
-kontora doctor
+kaban setup
+kaban doctor
 ```
 
 Choose the `default` pipeline for your first run. It asks the agent to implement and test, then waits in `human_review`. The optional `implement-review-commit` pipeline also commits before waiting for you. Neither starter pipeline asks the agent to push.
 
-The wizard normally writes `~/.config/kontora/config.yaml`. It does not overwrite an existing config. For agent-assisted configuration, use `kontora setup --agent`; it prints instructions without writing anything.
+The wizard normally writes `~/.config/kaban/config.yaml`. It does not overwrite an existing config. For agent-assisted configuration, use `kaban setup --agent`; it prints instructions without writing anything.
 
 > [!WARNING]
 > The wizard's Claude arguments include `--dangerously-skip-permissions`. Worktrees separate checkouts, but do not restrict an agent's filesystem or network access. Use agent permissions or an external sandbox appropriate for your repositories.
@@ -67,28 +67,28 @@ The wizard normally writes `~/.config/kontora/config.yaml`. It does not overwrit
 Start the daemon, which runs tickets and serves the board. Keep this terminal open until you stop it with Ctrl-C:
 
 ```bash
-kontora start
+kaban start
 ```
 
 In another terminal, create a draft in your repository:
 
 ```bash
 cd ~/projects/myrepo
-kontora new --status open "Add a health check endpoint"
+kaban new --status open "Add a health check endpoint"
 ```
 
 The command prints a ticket ID. Replace `TICKET_ID` below with that ID:
 
 ```bash
-kontora edit TICKET_ID
-kontora run TICKET_ID
+kaban edit TICKET_ID
+kaban run TICKET_ID
 ```
 
-Add the requirements and expected tests before running. Without `--status open`, `kontora new` creates a queued ticket that a running daemon can pick up immediately.
+Add the requirements and expected tests before running. Without `--status open`, `kaban new` creates a queued ticket that a running daemon can pick up immediately.
 
-Open http://127.0.0.1:8080 or run `kontora` for the terminal board. For the web board, use Chrome 111 or later, Safari 16.4 or later, or Firefox 128 or later.
+Open http://127.0.0.1:8080 or run `kaban` for the terminal board. For the web board, use Chrome 111 or later, Safari 16.4 or later, or Firefox 128 or later.
 
-When the ticket reaches `human_review`, inspect its changes before closing it. Kontora does not automatically merge the ticket's branch.
+When the ticket reaches `human_review`, inspect its changes before closing it. Kaban does not automatically merge the ticket's branch.
 
 See [Getting started](docs/getting-started.md) for monitoring, review, retries, and configuration choices.
 
@@ -103,3 +103,5 @@ See [Getting started](docs/getting-started.md) for monitoring, review, retries, 
 - [Changelog](CHANGELOG.md): release history.
 
 Tickets are Markdown files with YAML frontmatter, inspired by [wedow/ticket](https://github.com/wedow/ticket). No database is required.
+
+Kaban is a fork of [Kontora](https://github.com/worksonmyai/kontora). Changelog entries before the fork describe Kontora releases.

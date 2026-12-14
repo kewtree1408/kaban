@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>kontora</title>
+  <title>kaban</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%235b6078'/></svg>">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -1457,7 +1457,7 @@
   </style>
 </head>
 
-<body class="app-shell bg-surface-950 text-tx font-sans overflow-hidden" x-data="kontora()" x-cloak
+<body class="app-shell bg-surface-950 text-tx font-sans overflow-hidden" x-data="kaban()" x-cloak
       x-init="$watch('sessionDrawerScope', () => { sessionDrawerOpen = false })"
       :data-mobile-layout="mobileLayout" :data-mobile-rail="mobileRailSide || null"
       :data-bb-desktop="uiBB && !isMobile && !sessionFocused() ? '' : null"
@@ -1728,7 +1728,7 @@
             <p id="init-notify-help" x-show="!configCache || !notifyHasChannels()" class="m-0 text-[11px] leading-[1.5] text-surface-600">
               <span id="init-notify-loading" x-show="!configCache">Waiting for notification configuration. If loading does not finish, close and reopen this dialog to retry.</span>
               <span id="init-notify-unavailable" x-show="configCache && !notifyHasChannels()">No notification channels are configured. Add a channel in <code>notifications.channels</code>, then restart the daemon. To start without notifications, select off first, even if it is already selected.
-                <a href="https://worksonmyai.github.io/kontora/configuration/#notifications" target="_blank" rel="noopener noreferrer" class="text-accent hover:underline">Configure notifications</a>
+                <a href="https://kewtree1408.github.io/kaban/configuration/#notifications" target="_blank" rel="noopener noreferrer" class="text-accent hover:underline">Configure notifications</a>
               </span>
             </p>
             <p class="m-0 font-mono text-[11px] text-tx-3" x-text="notifyEcho(initForm)"></p>
@@ -1926,7 +1926,7 @@
           Don't show after updates
         </button>
         <div class="whats-new-actions">
-          <a href="https://github.com/worksonmyai/kontora/blob/main/CHANGELOG.md" target="_blank" rel="noopener"
+          <a href="https://github.com/kewtree1408/kaban/blob/main/CHANGELOG.md" target="_blank" rel="noopener"
              class="whats-new-changelog" :class="isMobile ? 'mobile-control' : ''">
             <span x-text="isMobile ? 'Full changelog' : 'full changelog'"></span>
             <svg x-show="!isMobile" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6m0-6-9 9m6 1v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
@@ -1987,7 +1987,7 @@
     <div role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" data-dialog-panel tabindex="-1" class="auth-dialog bg-surface-900 border border-surface-700/50 rounded-xl p-5 w-full max-w-md mx-4 slide-up">
       <div class="flex items-center gap-2 mb-4">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-accent opacity-70"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        <span id="auth-modal-title" class="text-sm font-semibold text-tx-2" x-text="pocketIDAuth ? 'Sign in to Kontora' : 'Enter access token'"></span>
+        <span id="auth-modal-title" class="text-sm font-semibold text-tx-2" x-text="pocketIDAuth ? 'Sign in to Kaban' : 'Enter access token'"></span>
       </div>
       <template x-if="pocketIDAuth">
         <div class="auth-dialog-actions flex justify-end mt-5">
@@ -2173,12 +2173,12 @@
       <button type="button" class="today-line" @click="showInProgress()"
               aria-description="Show the In progress column"
               :data-tip="(runningAgents + automationsRunningCount()) + ' running · show In progress'">
-        <b class="num" x-text="todayHeaderDate()"></b>
-        <span aria-hidden="true">·</span>
+        <b class="num today-line-date" x-text="todayHeaderDate()"></b>
+        <span class="today-line-date" aria-hidden="true">·</span>
         <span class="today-line-dot" :class="runningAgents + automationsRunningCount() > 0 ? 'is-live pulse-dot' : ''" aria-hidden="true"></span>
         <span class="num" x-text="todayHeaderRunning()"></span>
         <template x-if="todayHeaderSpend()">
-          <span class="contents"><span aria-hidden="true">·</span><span class="num" x-text="todayHeaderSpend()"></span></span>
+          <span class="contents today-line-spend"><span aria-hidden="true">·</span><span class="num" x-text="todayHeaderSpend()"></span></span>
         </template>
       </button>
       <button type="button" id="assistant-trigger" x-show="!uiBB && assistantFloatingAvailable()" @click="toggleAssistant()" data-pipe-color="mauve"
@@ -2285,7 +2285,7 @@
                 <div id="run-confirm" role="dialog" aria-labelledby="run-confirm-title" class="run-confirm font-sans">
                   <div class="run-confirm-head">
                     <span id="run-confirm-title" class="text-[14px] font-semibold text-tx-hi" x-text="'Run ' + (selectedTicket?.id || '')"></span>
-                    <span x-show="runConfirmView().repo" class="text-[12.5px] leading-[1.45] text-tx-3">Kontora may reuse an existing checkout for the saved branch.</span>
+                    <span x-show="runConfirmView().repo" class="text-[12.5px] leading-[1.45] text-tx-3">Kaban may reuse an existing checkout for the saved branch.</span>
                   </div>
                   <p x-show="runConfirmLoading" role="status" class="px-4 py-3 text-sm text-tx-3">Reading saved run settings…</p>
                   <p x-show="runConfirmView().error" role="alert" class="px-4 py-3 text-sm text-err" x-text="runConfirmView().error"></p>
@@ -2587,7 +2587,7 @@
               Upload
             </button>
           </div>
-          <div class="bb-sidebar-label" aria-hidden="true">kontora</div>
+          <div class="bb-sidebar-label" aria-hidden="true">kaban</div>
         </div>
       </template>
       <!-- Nav -->
@@ -2891,7 +2891,7 @@
       <div class="w-full max-w-[460px] rounded-xl border border-edge-card bg-surface-900 p-6 flex flex-col gap-4">
         <div>
           <h2 class="text-base font-semibold text-tx-hi m-0 mb-1.5">The board is empty</h2>
-          <p class="text-[12.5px] leading-[1.6] text-tx-3 m-0">A ticket is one piece of work. Kontora gives it a git worktree and runs the pipeline stages on it.</p>
+          <p class="text-[12.5px] leading-[1.6] text-tx-3 m-0">A ticket is one piece of work. Kaban gives it a git worktree and runs the pipeline stages on it.</p>
         </div>
         <div>
           <button @click="gotoView('new')"
@@ -3013,7 +3013,7 @@
       <template x-if="sessionFocused()">
         <div class="shrink-0">
           <header class="flex items-center min-h-[51px] gap-[10px] px-[16px] py-[10px] bg-surface-rail">
-            <button type="button" @click="closeDetail()" class="shrink-0 font-mono font-bold text-[16px] text-tx-hi hover:text-accent">kontora</button>
+            <button type="button" @click="closeDetail()" class="shrink-0 font-mono font-bold text-[16px] text-tx-hi hover:text-accent">kaban</button>
             <span x-show="!uiBB && localMachineLabel()" class="machine-identity" :data-pipe-color="localMachineHue()"
                   role="img" :aria-label="localMachineDisplayName()" :title="localMachineTooltip()">
               <span class="contents" x-html="machineIcon()"></span>
@@ -3119,8 +3119,8 @@
               </span>
             </template>
           </span>
-          <span x-show="selectedTicket && !selectedTicket.kontora"
-                class="font-mono text-[11px] px-2 py-0.5 rounded-full border border-warn/20 bg-warn/10 text-warn shrink-0">not a kontora ticket</span>
+          <span x-show="selectedTicket && !selectedTicket.kaban"
+                class="font-mono text-[11px] px-2 py-0.5 rounded-full border border-warn/20 bg-warn/10 text-warn shrink-0">not a kaban ticket</span>
         </div>
         <h1 class="m-0 text-[20px] font-semibold leading-[1.35] text-tx-hi [text-wrap:pretty] min-w-0" x-text="parseTitleTag(selectedTicket || {}).rest"></h1>
         <div x-show="detailBotFiler()" x-html="detailBotAttributionMarkup"></div>
@@ -3381,7 +3381,7 @@
                 <span x-show="activityRun > 0 || isGraphTicket(outputSubject())" class="font-mono text-[10.5px] text-surface-600" x-text="activityRunLabel()"></span>
                 <span x-show="activity?.live" class="font-mono text-[10.5px] px-2 py-[2px] rounded-full border border-st-progress/40 text-st-progress">live</span>
                 <span x-show="activity?.tape?.model" class="font-mono text-[10.5px] px-2 py-[2px] rounded-full border border-surface-700 text-tx-faint" x-text="activity?.tape?.model"></span>
-                <!-- The effort Kontora passed. No model chip beside it: the one
+                <!-- The effort Kaban passed. No model chip beside it: the one
                      above is the model the agent itself reported, and a second
                      one that disagrees would read as a bug. -->
                 <span x-show="activityEffort()" class="font-mono text-[10.5px] px-2 py-[2px] rounded-full border border-surface-700 text-tx-faint" x-text="activityEffort()"></span>
@@ -3525,9 +3525,9 @@
               <div class="flex-1 min-h-0 overflow-y-auto">
                 <div class="max-w-[960px] mx-auto px-6 pt-[18px] pb-6 flex flex-col gap-[22px]">
                   <div x-show="selectedTicket?.bot_actions?.length" x-html="detailBotActionsMarkup"></div>
-                  <template x-if="selectedTicket && !selectedTicket.kontora">
+                  <template x-if="selectedTicket && !selectedTicket.kaban">
                     <div class="border-l-[3px] border-warn pl-3 text-xs">
-                      <span class="text-warn text-xs font-mono font-semibold">not a kontora ticket</span>
+                      <span class="text-warn text-xs font-mono font-semibold">not a kaban ticket</span>
                       <p class="text-tx-log text-xs font-mono mt-1" x-text="isSecondary(selectedTicket) ? (ticketCanClaim(selectedTicket) ? 'Select Run here… to review the move and run settings.' : 'This daemon cannot run this ticket from its current folder.') : 'Select Run… to set up the ticket and request pickup.'"></p>
                     </div>
                   </template>
@@ -4120,7 +4120,7 @@
               </div>
             </template>
             <div x-show="descriptionTail(selectedEpic)" class="mt-4">
-              <p class="text-xs font-mono text-surface-600">Notes and later sections are read only here. Use kontora note to add notes and CLI full-body editing for later sections.</p>
+              <p class="text-xs font-mono text-surface-600">Notes and later sections are read only here. Use kaban note to add notes and CLI full-body editing for later sections.</p>
               <div class="ticket-prose ticket-read" x-effect="setProse($el, descriptionTail(selectedEpic))"></div>
             </div>
           </div>
@@ -4301,7 +4301,7 @@
             <template x-if="createForm.templateID && createTemplatePreview()">
               <section aria-labelledby="new-template-preview" class="bg-surface-900 border border-edge-card rounded-[9px] min-w-0">
                 <div class="min-h-9 flex items-center justify-between gap-2 px-3 py-1 border-b border-surface-700/50">
-                  <h2 id="new-template-preview" class="font-mono text-[10.5px] font-semibold uppercase tracking-widest text-tx-log">Kontora will create</h2>
+                  <h2 id="new-template-preview" class="font-mono text-[10.5px] font-semibold uppercase tracking-widest text-tx-log">Kaban will create</h2>
                   <span x-show="!isMobile" class="font-mono text-[10px] text-tx-log truncate">Ticket ID assigned on save</span>
                 </div>
                 <div class="p-3 space-y-2.5">
@@ -4500,7 +4500,7 @@
               <span class="w-px h-4 bg-surface-700"></span>
               <div class="automations-list-search relative flex-1 max-w-[430px] min-w-[180px]">
                 <svg aria-hidden="true" class="absolute left-2.5 top-2 w-3.5 h-3.5 text-surface-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-                <input type="search" aria-label="Filter automations" placeholder="Filter automations, or project:kontora agent:claude" x-model="automationsQuery" @input.debounce.200ms="writeHash()" class="w-full h-[30px] pl-8 pr-2 text-[12px] font-mono rounded-[7px] bg-surface-900 border border-edge-input text-tx focus:border-accent">
+                <input type="search" aria-label="Filter automations" placeholder="Filter automations, or project:kaban agent:claude" x-model="automationsQuery" @input.debounce.200ms="writeHash()" class="w-full h-[30px] pl-8 pr-2 text-[12px] font-mono rounded-[7px] bg-surface-900 border border-edge-input text-tx focus:border-accent">
               </div>
               <div role="group" aria-label="Schedule state" class="flex gap-1 bg-surface-900 border border-edge-card rounded-[7px] p-[3px]">
                 <template x-for="scope in ['all', 'enabled', 'paused']" :key="scope">
@@ -4532,7 +4532,7 @@
               <div x-show="automationsAvailable && !automationsLoading && !automationsRows().length" class="max-w-[460px] mx-auto mt-16 rounded-xl border border-edge-card bg-surface-900 p-6 flex flex-col gap-3">
                 <h2 class="text-[15px] font-semibold text-tx-hi" x-text="automations.length ? 'No automation matches' : 'No automations yet'"></h2>
                 <p class="text-[12.5px] leading-[1.6] text-tx-3">An automation runs an agent with a saved prompt. It can start on a schedule, on an event, or when you select Run now. Each run gets its own tmux session and log.</p>
-                <div class="flex items-center gap-3"><button type="button" @click="automationsNew()" class="h-[30px] px-3 rounded-[7px] bg-accent text-accent-fg font-mono text-[12px]">new automation</button><button type="button" @click="copyCmd('kontora automation new')" class="copyable font-mono text-[11px] text-tx-3">kontora automation new</button></div>
+                <div class="flex items-center gap-3"><button type="button" @click="automationsNew()" class="h-[30px] px-3 rounded-[7px] bg-accent text-accent-fg font-mono text-[12px]">new automation</button><button type="button" @click="copyCmd('kaban automation new')" class="copyable font-mono text-[11px] text-tx-3">kaban automation new</button></div>
                 <button x-show="automations.length" type="button" @click="automationsFilter = 'all'; automationsQuery = ''; writeHash()" class="text-left font-mono text-[11px] text-accent">clear filters</button>
               </div>
             </div>
@@ -4578,7 +4578,7 @@
                   <div class="automations-output-actions ml-auto flex items-center gap-3 pb-[9px] font-mono text-[11px] whitespace-nowrap"><button type="button" x-show="automationsTab === 'session'" @click="automationsFollow()" class="text-tx-3">Follow output</button><a x-show="automationsTab === 'runs' && automationsLogRun" :href="automationsRawURL()" target="_blank" rel="noopener" class="text-tx-3">⧉ raw</a><button type="button" x-show="automationsRow().running && automationsTab !== 'session'" @click="automationsSwitchTab('session')" class="text-accent">← live</button></div>
                 </div>
                 <div x-show="automationsTab === 'session'" role="tabpanel" class="flex flex-col flex-1 min-h-0">
-                  <div class="automations-session-controls flex flex-wrap items-center gap-3 px-6 py-3 font-mono text-[11px] text-surface-600"><span class="automations-session-context flex-1" x-text="'tmux · ' + (automationsRow().current_run?.session || 'kontora-auto-' + automationsSelected + '-' + automationsRow().current_run?.n) + ' · ' + automationsRow().agent + ' · running ' + automationsWall(automationsRow().current_run)"></span><button type="button" @click="toggleTerminalRW()" class="px-2 py-1 rounded border" :class="terminalRW ? 'text-err bg-err/10 border-err/40' : 'text-surface-600 border-edge-input'" x-text="terminalRW ? 'In control · hand back' : 'Watching · take over'"></button><button type="button" @click="copyCmd('kontora attach ' + automationsSelected)" class="copyable" x-text="'kontora attach ' + automationsSelected"></button></div>
+                  <div class="automations-session-controls flex flex-wrap items-center gap-3 px-6 py-3 font-mono text-[11px] text-surface-600"><span class="automations-session-context flex-1" x-text="'tmux · ' + (automationsRow().current_run?.session || 'kaban-auto-' + automationsSelected + '-' + automationsRow().current_run?.n) + ' · ' + automationsRow().agent + ' · running ' + automationsWall(automationsRow().current_run)"></span><button type="button" @click="toggleTerminalRW()" class="px-2 py-1 rounded border" :class="terminalRW ? 'text-err bg-err/10 border-err/40' : 'text-surface-600 border-edge-input'" x-text="terminalRW ? 'In control · hand back' : 'Watching · take over'"></button><button type="button" @click="copyCmd('kaban attach ' + automationsSelected)" class="copyable" x-text="'kaban attach ' + automationsSelected"></button></div>
                   <p x-show="terminalError" role="alert" class="px-6 text-xs text-err"><span x-text="terminalError"></span> <button type="button" @click="automationsReconnect()" class="font-mono text-[11px] text-accent">retry</button></p>
                   <div id="automation-terminal-session" class="flex-1 min-h-[200px] mx-6 mb-5 bg-surface-deep border border-surface-700 rounded-[10px] px-[18px] py-[14px] overflow-hidden" :class="terminalRW ? 'ring-1 ring-err/40' : ''"></div>
                 </div>
@@ -5375,7 +5375,7 @@
         <div class="w-full max-w-[420px] rounded-xl border border-edge-card bg-surface-900 p-6 flex flex-col gap-3">
           <h2 class="m-0 text-[15px] font-semibold text-tx-hi"
               x-text="archiveView().total ? 'Nothing archived matches' : 'Nothing is archived'"></h2>
-          <p class="m-0 text-[12.5px] leading-[1.6] text-tx-3">The archive holds the tickets someone archived on purpose, plus whatever <span class="font-mono">kontora archive</span> swept. Restoring one returns it to the column it left.</p>
+          <p class="m-0 text-[12.5px] leading-[1.6] text-tx-3">The archive holds the tickets someone archived on purpose, plus whatever <span class="font-mono">kaban archive</span> swept. Restoring one returns it to the column it left.</p>
           <div>
             <button type="button" x-show="archiveFiltersActive()" @click="archiveClearFilters()"
                     class="font-mono text-[11.5px] h-[30px] px-2.5 rounded-[7px] bg-surface-850 border border-edge-input text-tx-2 hover:border-edge-hover transition-colors">reset filters</button>
@@ -5781,7 +5781,7 @@
             <div x-show="!settingsLoading && settingsState === 'unavailable' && settingsSection !== 'display'" x-cloak
                  class="border border-edge-card rounded-lg bg-surface-900 p-5">
               <div class="settings-label mb-1.5">No configuration file</div>
-              <p class="text-[12px] leading-[1.6] text-tx-3 m-0">This daemon is running without a config file, so there is nothing to edit here. On the daemon host, run <span class="font-mono text-tx-2">kontora setup</span> to create one, or <span class="font-mono text-tx-2">kontora setup --agent</span> to have a coding agent do it. Then restart the daemon and reload this page.</p>
+              <p class="text-[12px] leading-[1.6] text-tx-3 m-0">This daemon is running without a config file, so there is nothing to edit here. On the daemon host, run <span class="font-mono text-tx-2">kaban setup</span> to create one, or <span class="font-mono text-tx-2">kaban setup --agent</span> to have a coding agent do it. Then restart the daemon and reload this page.</p>
             </div>
 
             <div x-show="!settingsLoading && settingsLoadError && settingsSection !== 'display'" x-cloak
@@ -5859,7 +5859,7 @@
                       <div :id="settingsFieldID(['stages', name], 'editor')">
                         <template x-if="settingsOpenStage === name">
                           <div>
-                            <p x-show="stage.builtin" class="settings-inset settings-warning border-t border-edge-card">Kontora runs this built-in stage after a Plannotator review. Saving an edit writes <code>stages.rework</code> as an ordinary stage in config.yaml. Add a rework step to the workflow or tickets sent back for rework will pause.</p>
+                            <p x-show="stage.builtin" class="settings-inset settings-warning border-t border-edge-card">Kaban runs this built-in stage after a Plannotator review. Saving an edit writes <code>stages.rework</code> as an ordinary stage in config.yaml. Add a rework step to the workflow or tickets sent back for rework will pause.</p>
                             <div class="settings-row">
                               <div>
                                 <label :for="settingsFieldID(['stages', name, 'prompt'])" class="settings-label">Prompt</label>
@@ -6289,7 +6289,7 @@
                       </summary>
                       <div class="settings-panel settings-agents-add-help">
                         <p class="settings-help">Add a named entry under <code>agents</code> in the daemon’s configuration file. Save or discard any Settings changes before editing the file outside the browser.</p>
-                        <p class="settings-help">To open the file in your editor, use <code>kontora config edit</code> pointed at this daemon’s config.</p>
+                        <p class="settings-help">To open the file in your editor, use <code>kaban config edit</code> pointed at this daemon’s config.</p>
                         <div class="settings-agents-line" x-show="configCache?.config_path">
                           <code x-text="configCache?.config_path"></code>
                           <button type="button" class="settings-icon-button" aria-label="Copy config path" title="Copy config path" @click="settingsCopy(configCache?.config_path)">
@@ -6879,8 +6879,8 @@
                           <div class="settings-web-row-body">
                             <input id="web-token" type="text" :value="settingsConfig.web.tokenFile" readonly
                                    aria-describedby="web-token-file-help" class="settings-input font-mono">
-                            <p id="web-token-file-help" class="settings-help">On the daemon host, run <code>kontora config edit --config PATH</code> with the daemon’s config path.</p>
-                            <p class="settings-help settings-web-callout">If the web listener is enabled and <code>KONTORA_WEB_TOKEN</code> does not override the file, the daemon checks the file at startup. Startup fails if the file cannot supply a valid token.</p>
+                            <p id="web-token-file-help" class="settings-help">On the daemon host, run <code>kaban config edit --config PATH</code> with the daemon’s config path.</p>
+                            <p class="settings-help settings-web-callout">If the web listener is enabled and <code>KABAN_WEB_TOKEN</code> does not override the file, the daemon checks the file at startup. Startup fails if the file cannot supply a valid token.</p>
                           </div>
                         </template>
                         <template x-if="settingsConfig.web.tokenFile === null">
@@ -6902,7 +6902,7 @@
                           An empty YAML field does not tell you whether authentication is on. With an external sign-in proxy, you can keep this field empty and set the daemon token in its service environment.
                         </p>
                         <p class="settings-help" id="settings-web-token-help">
-                          <code>KONTORA_WEB_TOKEN</code> overrides this field.
+                          <code>KABAN_WEB_TOKEN</code> overrides this field.
                           <span x-show="!pocketIDAuth">An optional sign-in proxy can supply the daemon token. This preview does not inspect the running listener, startup overrides, or proxy settings. Use TLS on untrusted networks.</span>
                         </p>
                       </div>
@@ -7024,11 +7024,11 @@
                       <div class="flex flex-col gap-1 min-w-0">
                         <label for="as-prompt" class="settings-label" x-text="fieldInfo(['assistant', 'prompt']).label">Custom assistant prompt</label>
                         <code class="settings-key">assistant.prompt</code>
-                        <span class="settings-help" x-text="fieldInfo(['assistant', 'prompt']).help">Replaces Kontora's default board-chat instructions. Leave empty to use the default.</span>
+                        <span class="settings-help" x-text="fieldInfo(['assistant', 'prompt']).help">Replaces Kaban's default board-chat instructions. Leave empty to use the default.</span>
                       </div>
                       <div class="flex flex-col gap-1.5 min-w-0">
                         <textarea id="as-prompt" x-model="settingsConfig.assistant.prompt" spellcheck="false"
-                                  placeholder="Leave empty to use Kontora's default instructions"
+                                  placeholder="Leave empty to use Kaban's default instructions"
                                   rows="6" class="settings-input"></textarea>
                         <p class="settings-help">Applies to subsequent turns, including existing chats. A custom prompt removes automatic board and page guidance. It does not replace the agent CLI's own instructions, companion instructions, or tool approval rules.</p>
                         <button type="button" x-show="settingsConfig.assistant.prompt" @click="settingsConfig.assistant.prompt = ''" class="settings-button">Use default prompt</button>
@@ -7139,11 +7139,11 @@
                             <template x-if="settingsNotifTypeSpec(channel.type)?.optionalSecret"><option value="none" :selected="settingsNotifSecretMode(name, channel) === 'none'">No credential</option></template>
                           </select>
                           <input :id="settingsFieldID(['notifications', 'channels', name, 'secret_env'])" x-show="settingsNotifSecretMode(name, channel) === 'env'" type="text" x-model="channel.secret_env"
-                                 :aria-label="name + ' credential environment variable'" :placeholder="pluginChannel ? 'KONTORA_PLUGIN_TOKEN' : 'KONTORA_TELEGRAM_TOKEN'" class="settings-input"
+                                 :aria-label="name + ' credential environment variable'" :placeholder="pluginChannel ? 'KABAN_PLUGIN_TOKEN' : 'KABAN_TELEGRAM_TOKEN'" class="settings-input"
                                  :aria-invalid="!!settingsFieldIssue(settingsFieldID(['notifications', 'channels', name, 'secret_env']))" :aria-describedby="settingsFieldID(['notifications', 'channels', name, 'secret_env'], 'issue')">
                           <p :id="settingsFieldID(['notifications', 'channels', name, 'secret_env'], 'issue')" class="settings-field-issue" x-text="settingsFieldIssue(settingsFieldID(['notifications', 'channels', name, 'secret_env']))"></p>
                           <input :id="settingsFieldID(['notifications', 'channels', name, 'secret_file'])" x-show="settingsNotifSecretMode(name, channel) === 'file'" type="text" x-model="channel.secret_file"
-                                 :aria-label="name + ' credential file'" :placeholder="pluginChannel ? '~/.config/kontora/plugin-token' : '~/.config/kontora/telegram-token'" class="settings-input"
+                                 :aria-label="name + ' credential file'" :placeholder="pluginChannel ? '~/.config/kaban/plugin-token' : '~/.config/kaban/telegram-token'" class="settings-input"
                                  :aria-invalid="!!settingsFieldIssue(settingsFieldID(['notifications', 'channels', name, 'secret_file']))" :aria-describedby="settingsFieldID(['notifications', 'channels', name, 'secret_file'], 'issue')">
                           <p :id="settingsFieldID(['notifications', 'channels', name, 'secret_file'], 'issue')" class="settings-field-issue" x-text="settingsFieldIssue(settingsFieldID(['notifications', 'channels', name, 'secret_file']))"></p>
                           <span class="settings-help" x-text="settingsNotifSecretLabel(channel)"></span>
@@ -7192,7 +7192,7 @@
                           <span class="settings-help">Where the ticket is posted as JSON. http or https.</span>
                         </div>
                         <div class="flex flex-col gap-1.5 min-w-0">
-                          <input :id="settingsFieldID(['notifications', 'channels', name, 'url'])" type="url" x-model="channel.url" :aria-label="name + ' webhook URL'" placeholder="https://example.com/hooks/kontora" class="settings-input"
+                          <input :id="settingsFieldID(['notifications', 'channels', name, 'url'])" type="url" x-model="channel.url" :aria-label="name + ' webhook URL'" placeholder="https://example.com/hooks/kaban" class="settings-input"
                                  :aria-invalid="!!settingsFieldIssue(settingsFieldID(['notifications', 'channels', name, 'url']))" :aria-describedby="settingsFieldID(['notifications', 'channels', name, 'url'], 'issue')">
                           <p :id="settingsFieldID(['notifications', 'channels', name, 'url'], 'issue')" class="settings-field-issue" x-text="settingsFieldIssue(settingsFieldID(['notifications', 'channels', name, 'url']))"></p>
                           <label :for="settingsFieldID(['notifications', 'channels', name, 'method'])" class="settings-label">HTTP method</label>
@@ -7230,7 +7230,7 @@
                             Add header
                           </button>
                           <div x-show="settingsNewHeaderOpen[name]" x-cloak class="settings-remaining-inline">
-                            <input type="text" x-model="settingsNewHeaderKey[name]" placeholder="X-Kontora" :aria-label="name + ' new header name'"
+                            <input type="text" x-model="settingsNewHeaderKey[name]" placeholder="X-Kaban" :aria-label="name + ' new header name'"
                                    @keydown.enter.prevent="settingsNotifAddHeader(name)" @keydown.escape="settingsNewHeaderOpen[name] = false; settingsNewHeaderKey[name] = ''"
                                    class="settings-input settings-remaining-inline-input">
                             <button type="button" @click="settingsNotifAddHeader(name)"
@@ -7895,7 +7895,7 @@
       <template x-if="!mobileColumnKey && !needsInputOnly && mobileBoardEmpty()">
         <div id="board-empty-mobile" style="border:1px solid rgba(var(--surface-700),.6);border-radius:12px;background:rgba(var(--surface-900),1);padding:18px 16px;margin-top:6px;display:flex;flex-direction:column;gap:12px;">
           <div style="font-size:15px;font-weight:600;color:rgba(var(--tx),1);">The board is empty</div>
-          <p class="mobile-prose text-tx-3 m-0">A ticket is one piece of work. Kontora gives it a git worktree and runs the pipeline stages on it.</p>
+          <p class="mobile-prose text-tx-3 m-0">A ticket is one piece of work. Kaban gives it a git worktree and runs the pipeline stages on it.</p>
           <button @click="gotoView('new')" class="mobile-primary">New ticket</button>
           <p class="mobile-prose text-tx-3 m-0">Agents, stages, and pipelines live in the config file on the daemon host. To create or change them, give a coding agent running there this request:</p>
           <!-- Shown, not only copied: the clipboard needs a secure context, and
@@ -7978,7 +7978,7 @@
                   <template x-if="!mobileSelecting && ticket.status === 'open' && !lifecycleNeedsReconciliation(ticket) && scheduleChip(ticket)">
                     <button type="button" class="mobile-ios-row-action" @click="openActionsSheet(ticket)" aria-haspopup="dialog"><span class="mobile-ios-pill" x-text="scheduleChip(ticket).abs"></span></button>
                   </template>
-                  <template x-if="!mobileSelecting && ticket.status === 'open' && !ticket.kontora && ticketCanControl(ticket) && !ticket.scheduled_at">
+                  <template x-if="!mobileSelecting && ticket.status === 'open' && !ticket.kaban && ticketCanControl(ticket) && !ticket.scheduled_at">
                     <button type="button" class="mobile-ios-row-action" @click="dispatchLifecycle(ticketKey(ticket), 'start')" :disabled="lifecycleBusy(ticket)"><span class="mobile-ios-pill">Set up</span></button>
                   </template>
                 </div>
@@ -8157,7 +8157,7 @@
             </div>
           </template>
           <div x-show="descriptionTail(selectedEpic)" class="mt-4">
-            <p class="text-xs font-mono text-surface-600">Notes and later sections are read only here. Use kontora note to add notes and CLI full-body editing for later sections.</p>
+            <p class="text-xs font-mono text-surface-600">Notes and later sections are read only here. Use kaban note to add notes and CLI full-body editing for later sections.</p>
             <div class="ticket-prose ticket-read" x-effect="setProse($el, descriptionTail(selectedEpic))"></div>
           </div>
         </div>
@@ -8628,9 +8628,9 @@
             <dt>Created</dt><dd x-text="formatAbsDate(selectedTicket?.created_at) || '—'"></dd>
           </dl>
           <button type="button" x-show="!isSecondary(selectedTicket) && selectedTicket?.kind === 'epic'" @click="openEpic(selectedTicket.id)" class="mobile-ticket-text-button self-start">Epic overview</button>
-          <button type="button" x-show="!isSecondary(selectedTicket) && mobileHasRun(selectedTicket)" @click="copyCmd('kontora attach ' + selectedTicket?.id)"
+          <button type="button" x-show="!isSecondary(selectedTicket) && mobileHasRun(selectedTicket)" @click="copyCmd('kaban attach ' + selectedTicket?.id)"
                   class="copyable text-sm text-tx-3 self-start break-all" aria-label="Copy attach command"
-                  x-text="copiedCmd === 'kontora attach ' + selectedTicket?.id ? 'Copied' : 'kontora attach ' + selectedTicket?.id"></button>
+                  x-text="copiedCmd === 'kaban attach ' + selectedTicket?.id ? 'Copied' : 'kaban attach ' + selectedTicket?.id"></button>
           <template x-if="finalSummary()">
             <section class="mobile-ticket-callout mobile-ticket-outcome">
               <h2>Final outcome</h2>
@@ -8998,7 +8998,7 @@
 
           <template x-if="sheet.type === 'run'">
             <div class="mobile-run-sheet" data-compact-scroll>
-              <p class="mobile-run-explanation" x-text="runConfirmView().repo && runConfirmView().agent ? 'The agent works in its own worktree. Kontora may reuse an existing checkout for the saved branch.' : 'Review the saved run settings before requesting pickup.'"></p>
+              <p class="mobile-run-explanation" x-text="runConfirmView().repo && runConfirmView().agent ? 'The agent works in its own worktree. Kaban may reuse an existing checkout for the saved branch.' : 'Review the saved run settings before requesting pickup.'"></p>
               <p x-show="runConfirmLoading" role="status" class="text-sm text-tx-3">Reading saved run settings…</p>
               <p x-show="runConfirmView().error" role="alert" class="text-sm text-err" x-text="runConfirmView().error"></p>
               <div x-show="runConfirmPreview && !runConfirmPreview.error" class="mobile-run-preview">

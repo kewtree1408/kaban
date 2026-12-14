@@ -21,9 +21,9 @@ func WorkerEnvironment(overrides, operatorSecretKeys []string) ([]string, error)
 // Callers must name every custom operator-secret key, including aliases.
 func SanitizeEnvironment(inherited, overrides, operatorSecretKeys []string) ([]string, error) {
 	blocked := map[string]bool{
-		"KONTORA_TOKEN":          true,
-		"KONTORA_WEB_TOKEN":      true,
-		"KONTORA_OPERATOR_TOKEN": true,
+		"KABAN_TOKEN":          true,
+		"KABAN_WEB_TOKEN":      true,
+		"KABAN_OPERATOR_TOKEN": true,
 	}
 	for _, key := range operatorSecretKeys {
 		if !validEnvironmentKey(key) {

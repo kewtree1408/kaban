@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/worksonmyai/kontora/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 )
 
 type fixtureHost struct{ f *Fixture }

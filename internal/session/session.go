@@ -1,6 +1,6 @@
 // Package session locates the files one run of a stage leaves behind.
 //
-// Kontora's own artifacts sit under <logs_dir>/<ticket-id>: the plaintext
+// Kaban's own artifacts sit under <logs_dir>/<ticket-id>: the plaintext
 // stage log, the per-run activity sidecar, and the resume records. The agent's
 // raw session JSONL is elsewhere: pi writes it under the same ticket directory,
 // while Claude writes it under its own config directory, keyed by the worktree
@@ -20,10 +20,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/logfmt"
 )
 
-// The agent runtimes whose session files Kontora can locate. The values equal
+// The agent runtimes whose session files Kaban can locate. The values equal
 // config.AgentKindClaude and config.AgentKindPi, which TestKindsMatchConfig
 // pins: they are written into ticket history, so a rename here would orphan
 // every row already on disk.
@@ -194,7 +194,7 @@ func ReadClaudeTape(main io.Reader, subagents []string) (logfmt.Tape, error) {
 }
 
 // ClaudeConfigDir reports where Claude keeps its projects directory, given the
-// environment Kontora passes an agent. The returned path still holds a literal
+// environment Kaban passes an agent. The returned path still holds a literal
 // `~` when the configured value does; callers expand it.
 func ClaudeConfigDir(env map[string]string) string {
 	if v, ok := env["CLAUDE_CONFIG_DIR"]; ok && v != "" {

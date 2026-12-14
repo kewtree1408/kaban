@@ -7,8 +7,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 )
 
 func TestActionCatalog(t *testing.T) {
@@ -60,7 +60,7 @@ func TestResolve(t *testing.T) {
 		{name: "relative", dir: "/p", path: "my-ci.lua", wantPath: "/p/my-ci.lua"},
 		{name: "absolute", dir: "/p", path: "/scripts/test.lua", wantPath: "/scripts/test.lua"},
 		{name: "tilde", path: "~/test.lua", wantPath: config.ExpandTilde("~/test.lua")},
-		{name: "default directory", path: "test.lua", wantPath: config.ExpandTilde("~/.kontora/plugins/test.lua")},
+		{name: "default directory", path: "test.lua", wantPath: config.ExpandTilde("~/.kaban/plugins/test.lua")},
 		{name: "symlink and parent traversal", dir: "/p", path: "link/../test.lua", wantPath: "/p/link/../test.lua"},
 		{name: "relative directory", dir: "plugins", path: "test.lua", wantErr: "plugins_dir must be absolute"},
 		{name: "tilde script without HOME", dir: "/p", path: "~/test.lua", noHome: true, wantErr: "cannot expand ~/ in path: home directory is not set"},

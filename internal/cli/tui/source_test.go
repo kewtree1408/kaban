@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/cli/remote"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/cli/remote"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // listResponseEnvelope mirrors the daemon's GET /api/tickets body for tests.
@@ -418,7 +418,7 @@ func TestFileSource_BuildFileTicketInfoSimpleTask(t *testing.T) {
 	info, err := src.FetchTask("sim-001")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"default"}, info.Stages)
-	assert.True(t, info.Kontora)
+	assert.True(t, info.Kaban)
 }
 
 func TestFileSource_BuildFileTicketInfoSimpleTaskNoLogs(t *testing.T) {
@@ -434,10 +434,10 @@ func TestFileSource_BuildFileTicketInfoSimpleTaskNoLogs(t *testing.T) {
 	assert.Equal(t, []string{"default"}, info.Stages)
 }
 
-func TestFileSource_FetchTicketsShowsNonKontoraButDoesNotCountRunning(t *testing.T) {
+func TestFileSource_FetchTicketsShowsNonKabanButDoesNotCountRunning(t *testing.T) {
 	ticketsDir := t.TempDir()
 	logsDir := t.TempDir()
-	writeTicket(t, ticketsDir, "sim-001", "in_progress", "Kontora running")
+	writeTicket(t, ticketsDir, "sim-001", "in_progress", "Kaban running")
 	content := "---\nid: ext-001\nstatus: in_progress\n---\n# External running\n"
 	require.NoError(t, os.WriteFile(filepath.Join(ticketsDir, "ext-001.md"), []byte(content), 0o644))
 
@@ -456,7 +456,7 @@ func TestFileSource_FetchTicketsShowsNonKontoraButDoesNotCountRunning(t *testing
 
 func writeTicket(t *testing.T, dir, id, status, title string) {
 	t.Helper()
-	content := fmt.Sprintf("---\nid: %s\nstatus: %s\nkontora: true\n---\n# %s\n", id, status, title)
+	content := fmt.Sprintf("---\nid: %s\nstatus: %s\nkaban: true\n---\n# %s\n", id, status, title)
 	err := os.WriteFile(filepath.Join(dir, id+".md"), []byte(content), 0o644)
 	require.NoError(t, err)
 }

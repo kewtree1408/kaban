@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestBoardQueryAndTicketLookupUnicodeParity(t *testing.T) {
@@ -94,13 +94,13 @@ func TestBoardQueryTodayFlagsMatchTicketLookup(t *testing.T) {
 		"team": {source: web.TicketSourceInfo{Name: "Team", Available: true}, board: map[string]web.TicketInfo{
 			"shipped": {ID: "shipped", Source: "team", Status: "done", FinishedAt: &start, MergeState: "unmerged"},
 			"review":  {ID: "review", Source: "team", Status: "human_review"},
-			"running": {ID: "running", Source: "team", Status: "in_progress", ExecutionActive: true, Kontora: true, WaitingForInput: true},
+			"running": {ID: "running", Source: "team", Status: "in_progress", ExecutionActive: true, Kaban: true, WaitingForInput: true},
 			"later":   {ID: "later", Source: "team", Status: "open", ScheduledAt: later.Format(time.RFC3339Nano)},
 		}},
 	}}
 	d.cfg.Store(&config.Config{})
 	add := func(id string, tk ticket.Ticket) {
-		tk.ID, tk.Body, tk.Kontora = id, "# "+id, true
+		tk.ID, tk.Body, tk.Kaban = id, "# "+id, true
 		d.tickets[id] = &ticketState{ticket: &tk, modTime: now}
 	}
 	add("shipped", ticket.Ticket{Status: ticket.StatusDone, CompletedAt: &start})
@@ -210,7 +210,7 @@ func TestBoardQueryTodayDayEdges(t *testing.T) {
 				Status: ticket.StatusPaused, History: []ticket.HistoryEntry{{CompletedAt: &at, ExitCode: 1}},
 			}}, false))
 			assert.Equal(t, tc.scheduledForToday, filter.matches("scheduled-today", boardTodayTicket{ticket: &ticket.Ticket{
-				Status: ticket.StatusOpen, Kontora: true, ScheduledAt: at.Format(time.RFC3339Nano),
+				Status: ticket.StatusOpen, Kaban: true, ScheduledAt: at.Format(time.RFC3339Nano),
 			}}, false))
 		})
 	}

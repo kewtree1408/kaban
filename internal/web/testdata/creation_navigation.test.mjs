@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { kontoraCreate, newCreateForm } from '../ui/create.js';
+import { kabanCreate, newCreateForm } from '../ui/create.js';
 import { lookupPR, newPRField } from '../ui/pr_field.js';
-import { kontoraMobile } from '../ui/mobile.js';
-import { kontoraSettings } from '../ui/settings.js';
-import { kontoraFilter } from '../ui/filter.js';
-import { kontoraArchive } from '../ui/archive.js';
+import { kabanMobile } from '../ui/mobile.js';
+import { kabanSettings } from '../ui/settings.js';
+import { kabanFilter } from '../ui/filter.js';
+import { kabanArchive } from '../ui/archive.js';
 import { localScheduleText } from '../ui/format.js';
 import { deferred } from './settings_fixtures.mjs';
 
@@ -21,7 +21,7 @@ vm.runInContext(readFileSync(new URL('../static/vendor/alpinejs@3.17.6/cdn.min.j
 
 function harness({ reactive = false } = {}) {
   const state = {};
-  for (const mixin of [kontoraSettings(), kontoraFilter(), kontoraMobile(), kontoraCreate()]) {
+  for (const mixin of [kabanSettings(), kabanFilter(), kabanMobile(), kabanCreate()]) {
     Object.defineProperties(state, Object.getOwnPropertyDescriptors(mixin));
   }
   const hashes = [];
@@ -440,7 +440,7 @@ test('New confirms the imported tickets without changing the draft or source sco
     await state.handleUpload([new File(['# Ticket'], 'ticket.MD'), new File(['skip'], 'readme.txt')]);
     assert.equal(sent.url, '/api/tickets/upload');
     assert.equal(sent.options.method, 'POST');
-    assert.equal(sent.options.headers['X-Kontora-Confirm'], 'upload-tickets');
+    assert.equal(sent.options.headers['X-Kaban-Confirm'], 'upload-tickets');
     assert.deepEqual(sent.options.body.getAll('files').map(file => file.name), ['ticket.MD']);
     assert.equal(state.createUploadReceipt, 'Imported ticket: kon-imported.');
     assert.equal(state.currentView, 'new');
@@ -496,7 +496,7 @@ test('an upload that finishes after leaving New confirms the import outside the 
 });
 
 test('archive row actions keep the clicked owner, not the current selection', () => {
-  const state = kontoraArchive();
+  const state = kabanArchive();
   const calls = [];
   state.selectedTicket = { id: 'different-ticket' };
   state.archiveOpenRow = row => calls.push(['open', row.id]);

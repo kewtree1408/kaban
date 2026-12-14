@@ -18,16 +18,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/assistant"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/assistant"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // piSessionJSONL is one canned pi session file: a model banner, a tool call
 // with its result, and a closing line of prose.
 const piSessionJSONL = `{"type":"model_change","modelId":"sonnet","timestamp":"2026-08-22T10:00:00.000Z"}
-{"type":"message","timestamp":"2026-08-22T10:00:01.000Z","message":{"role":"assistant","usage":{"input":1,"output":2,"cacheWrite":0,"cacheRead":0},"content":[{"type":"toolCall","id":"c1","name":"bash","arguments":{"command":"kontora ls"}}]}}
+{"type":"message","timestamp":"2026-08-22T10:00:01.000Z","message":{"role":"assistant","usage":{"input":1,"output":2,"cacheWrite":0,"cacheRead":0},"content":[{"type":"toolCall","id":"c1","name":"bash","arguments":{"command":"kaban ls"}}]}}
 {"type":"message","timestamp":"2026-08-22T10:00:02.000Z","message":{"role":"toolResult","toolCallId":"c1","toolName":"bash","isError":false,"content":[{"type":"text","text":"kon-7d21 running\nkon-9a02 todo\n"}]}}
 {"type":"message","timestamp":"2026-08-22T10:00:03.000Z","message":{"role":"assistant","usage":{"input":1,"output":2,"cacheWrite":0,"cacheRead":0},"content":[{"type":"text","text":"Two tickets are running."}]}}
 `
@@ -336,17 +336,17 @@ func TestAssistantGate(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("a read runs without asking", func(t *testing.T) {
-		g.ask(t, thread.ID, "kontora ls")
+		g.ask(t, thread.ID, "kaban ls")
 		assert.True(t, (<-g.answers).Allow)
 		g.finish(t, thread.ID)
 	})
 
 	t.Run("a write in ask parks until it is approved", func(t *testing.T) {
-		g.ask(t, thread.ID, "kontora set-stage kon-7d21 implement")
+		g.ask(t, thread.ID, "kaban set-stage kon-7d21 implement")
 
 		gate := waitForGate(t, g.d, thread.ID)
 		assert.Equal(t, "Bash", gate.Tool)
-		assert.Equal(t, "kontora set-stage kon-7d21 implement", gate.Arg)
+		assert.Equal(t, "kaban set-stage kon-7d21 implement", gate.Arg)
 		assert.Equal(t, assistant.DecisionWrite, gate.Kind)
 
 		require.NoError(t, g.d.ResolveAssistantGate(gate.ID, true))
@@ -359,7 +359,7 @@ func TestAssistantGate(t *testing.T) {
 	})
 
 	t.Run("a skipped write is refused with a reason", func(t *testing.T) {
-		g.ask(t, thread.ID, "kontora move kon-7d21 done")
+		g.ask(t, thread.ID, "kaban move kon-7d21 done")
 		gate := waitForGate(t, g.d, thread.ID)
 		require.NoError(t, g.d.ResolveAssistantGate(gate.ID, false))
 
@@ -383,7 +383,7 @@ func TestAssistantGate(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, idle.ETag)
 
-		g.ask(t, thread.ID, "kontora pause kon-7d21")
+		g.ask(t, thread.ID, "kaban pause kon-7d21")
 		waitForGate(t, g.d, thread.ID)
 
 		parked, err := g.d.AssistantActivity(web.AssistantActivityQuery{ID: thread.ID, IfNoneMatch: idle.ETag})
@@ -415,31 +415,31 @@ func TestAssistantAutonomyModes(t *testing.T) {
 		wantWhy   string
 	}
 	tests := []testCase{
-		{name: "read refuses a write", autonomy: config.AutonomyRead, command: "kontora run kon-7d21", wantWhy: "read-only"},
-		{name: "read refuses a delete", autonomy: config.AutonomyRead, command: "kontora delete kon-7d21", wantWhy: "read-only"},
-		{name: "read allows a read", autonomy: config.AutonomyRead, command: "kontora view kon-7d21", wantAllow: true},
-		{name: "read allows installed reference", autonomy: config.AutonomyRead, command: `kontora skills show config "Top-level fields"`, wantAllow: true},
-		{name: "read allows running settings", autonomy: config.AutonomyRead, command: "kontora config get max_concurrent_agents", wantAllow: true},
-		{name: "auto allows a write", autonomy: config.AutonomyAuto, command: "kontora run kon-7d21", wantAllow: true},
-		{name: "auto still holds a delete", autonomy: config.AutonomyAuto, command: "kontora delete kon-7d21", wantPark: true, wantAllow: true},
-		{name: "auto holds redirected deletion", autonomy: config.AutonomyAuto, command: "kontora delete kon-7d21 -f > /tmp/out", wantKind: assistant.DecisionDelete, wantPark: true, wantAllow: true},
-		{name: "auto holds quoted deletion", autonomy: config.AutonomyAuto, command: `"kontora" 'delete' kon-7d21 -f`, wantKind: assistant.DecisionDelete, wantPark: true, wantAllow: true},
-		{name: "auto holds deletion in a mixed chain", autonomy: config.AutonomyAuto, command: "kontora ls; kontora delete kon-7d21 -f 2>&1 | kontora note kon-2", wantKind: assistant.DecisionDelete, wantPark: true, wantAllow: true},
-		{name: "auto holds a wrapper", autonomy: config.AutonomyAuto, command: "env kontora delete kon-7d21 -f", wantPark: true, wantAllow: true},
-		{name: "auto holds dynamic command construction", autonomy: config.AutonomyAuto, command: `kontora "$verb" kon-7d21 -f`, wantKind: assistant.DecisionUnknown, wantPark: true, wantAllow: true},
-		{name: "auto can skip redirected deletion", autonomy: config.AutonomyAuto, command: "kontora delete kon-7d21 -f >> /tmp/out", wantPark: true, wantWhy: "skipped this deletion"},
+		{name: "read refuses a write", autonomy: config.AutonomyRead, command: "kaban run kon-7d21", wantWhy: "read-only"},
+		{name: "read refuses a delete", autonomy: config.AutonomyRead, command: "kaban delete kon-7d21", wantWhy: "read-only"},
+		{name: "read allows a read", autonomy: config.AutonomyRead, command: "kaban view kon-7d21", wantAllow: true},
+		{name: "read allows installed reference", autonomy: config.AutonomyRead, command: `kaban skills show config "Top-level fields"`, wantAllow: true},
+		{name: "read allows running settings", autonomy: config.AutonomyRead, command: "kaban config get max_concurrent_agents", wantAllow: true},
+		{name: "auto allows a write", autonomy: config.AutonomyAuto, command: "kaban run kon-7d21", wantAllow: true},
+		{name: "auto still holds a delete", autonomy: config.AutonomyAuto, command: "kaban delete kon-7d21", wantPark: true, wantAllow: true},
+		{name: "auto holds redirected deletion", autonomy: config.AutonomyAuto, command: "kaban delete kon-7d21 -f > /tmp/out", wantKind: assistant.DecisionDelete, wantPark: true, wantAllow: true},
+		{name: "auto holds quoted deletion", autonomy: config.AutonomyAuto, command: `"kaban" 'delete' kon-7d21 -f`, wantKind: assistant.DecisionDelete, wantPark: true, wantAllow: true},
+		{name: "auto holds deletion in a mixed chain", autonomy: config.AutonomyAuto, command: "kaban ls; kaban delete kon-7d21 -f 2>&1 | kaban note kon-2", wantKind: assistant.DecisionDelete, wantPark: true, wantAllow: true},
+		{name: "auto holds a wrapper", autonomy: config.AutonomyAuto, command: "env kaban delete kon-7d21 -f", wantPark: true, wantAllow: true},
+		{name: "auto holds dynamic command construction", autonomy: config.AutonomyAuto, command: `kaban "$verb" kon-7d21 -f`, wantKind: assistant.DecisionUnknown, wantPark: true, wantAllow: true},
+		{name: "auto can skip redirected deletion", autonomy: config.AutonomyAuto, command: "kaban delete kon-7d21 -f >> /tmp/out", wantPark: true, wantWhy: "skipped this deletion"},
 		{name: "auto holds unknown tools", autonomy: config.AutonomyAuto, tool: "SomeMcpTool", wantKind: assistant.DecisionUnknown, wantPark: true, wantAllow: true},
 		{name: "ask holds unknown tools", autonomy: config.AutonomyAsk, tool: "SomeMcpTool", wantPark: true, wantAllow: true},
 		{name: "read refuses unknown tools", autonomy: config.AutonomyRead, tool: "SomeMcpTool", wantWhy: "read-only"},
 		{name: "auto allows known edit tools", autonomy: config.AutonomyAuto, tool: "Edit", wantAllow: true},
-		{name: "auto can skip unknown commands", autonomy: config.AutonomyAuto, command: "sh -c 'kontora delete kon-7d21 -f'", wantPark: true, wantWhy: "Do not retry"},
-		{name: "read refuses unknown commands", autonomy: config.AutonomyRead, command: "env kontora ls", wantWhy: "read-only"},
-		{name: "ask holds a write", autonomy: config.AutonomyAsk, command: "kontora note kon-7d21 hi", wantPark: true, wantAllow: true},
+		{name: "auto can skip unknown commands", autonomy: config.AutonomyAuto, command: "sh -c 'kaban delete kon-7d21 -f'", wantPark: true, wantWhy: "Do not retry"},
+		{name: "read refuses unknown commands", autonomy: config.AutonomyRead, command: "env kaban ls", wantWhy: "read-only"},
+		{name: "ask holds a write", autonomy: config.AutonomyAsk, command: "kaban note kon-7d21 hi", wantPark: true, wantAllow: true},
 	}
 	for _, boundary := range []struct{ name, command string }{
-		{"comment backslash newline", "kontora version # \\\nkontora delete kon-7d21 -f"},
-		{"carriage return before comment marker", "kontora version \r#; kontora delete kon-7d21 -f"},
-		{"backslash CRLF", "kontora version \\\r\nkontora delete kon-7d21 -f"},
+		{"comment backslash newline", "kaban version # \\\nkaban delete kon-7d21 -f"},
+		{"carriage return before comment marker", "kaban version \r#; kaban delete kon-7d21 -f"},
+		{"backslash CRLF", "kaban version \\\r\nkaban delete kon-7d21 -f"},
 	} {
 		for _, autonomy := range []string{config.AutonomyAuto, config.AutonomyAsk, config.AutonomyRead} {
 			why := ""
@@ -629,10 +629,10 @@ func TestBugHuntAssistantConnectionUsesDaemonSettings(t *testing.T) {
 
 func TestBugHuntAssistantPiDoesNotInheritNonce(t *testing.T) {
 	t.Setenv(assistantNonceEnv, "fixture-value")
-	t.Setenv("KONTORA_ASSISTANT_TEST_INHERITED", "kept")
+	t.Setenv("KABAN_ASSISTANT_TEST_INHERITED", "kept")
 	_, err := defaultTurnSpawner(t.Context(), TurnParams{
 		Binary: "/bin/sh",
-		Args:   []string{"-c", `test -z "${KONTORA_ASSISTANT_NONCE+x}" && test "$KONTORA_ASSISTANT_TEST_INHERITED" = kept`},
+		Args:   []string{"-c", `test -z "${KABAN_ASSISTANT_NONCE+x}" && test "$KABAN_ASSISTANT_TEST_INHERITED" = kept`},
 		Dir:    t.TempDir(),
 		Kind:   config.AgentKindPi,
 	})
@@ -646,7 +646,7 @@ func TestAssistantTurnRecordsWhatTheGateAnswered(t *testing.T) {
 	thread, err := g.d.CreateAssistantThread(web.CreateAssistantThreadRequest{Autonomy: config.AutonomyRead})
 	require.NoError(t, err)
 
-	g.ask(t, thread.ID, "kontora run kon-7d21")
+	g.ask(t, thread.ID, "kaban run kon-7d21")
 	assert.False(t, (<-g.answers).Allow)
 	g.finish(t, thread.ID)
 
@@ -656,7 +656,7 @@ func TestAssistantTurnRecordsWhatTheGateAnswered(t *testing.T) {
 	require.Len(t, turns[0].Gates, 1)
 	assert.Equal(t, assistant.GateRecord{
 		Tool:    "Bash",
-		Arg:     "kontora run kon-7d21",
+		Arg:     "kaban run kon-7d21",
 		Kind:    assistant.DecisionWrite,
 		Verdict: assistant.VerdictDeny,
 	}, turns[0].Gates[0])
@@ -1134,7 +1134,7 @@ func TestAssistantGateFile(t *testing.T) {
 	t.Run("the pi extension carries the values rather than reading the environment", func(t *testing.T) {
 		js := renderAssistantExtension(env, "deadbeef")
 		assert.NotContains(t, js, "process.env")
-		assert.NotContains(t, js, "__KONTORA_")
+		assert.NotContains(t, js, "__KABAN_")
 		assert.Contains(t, js, `"http://127.0.0.1:8080"`)
 		assert.Contains(t, js, `"abc123"`)
 		assert.Contains(t, js, `"deadbeef"`)
@@ -1145,7 +1145,7 @@ func TestAssistantGateFile(t *testing.T) {
 
 	t.Run("a missing value renders as an empty literal, and the gate refuses", func(t *testing.T) {
 		js := renderAssistantExtension(nil, "")
-		assert.NotContains(t, js, "__KONTORA_")
+		assert.NotContains(t, js, "__KABAN_")
 		assert.Contains(t, js, `const NONCE = "";`)
 	})
 
@@ -1190,9 +1190,9 @@ func TestAssistantGateFile(t *testing.T) {
 
 func TestShellQuote(t *testing.T) {
 	tests := []struct{ in, want string }{
-		{"/usr/local/bin/kontora", "'/usr/local/bin/kontora'"},
-		{"/Users/a b/kontora", "'/Users/a b/kontora'"},
-		{"/it's/kontora", `'/it'\''s/kontora'`},
+		{"/usr/local/bin/kaban", "'/usr/local/bin/kaban'"},
+		{"/Users/a b/kaban", "'/Users/a b/kaban'"},
+		{"/it's/kaban", `'/it'\''s/kaban'`},
 	}
 	for _, tt := range tests {
 		assert.Equal(t, tt.want, shellQuote(tt.in))
@@ -1207,7 +1207,7 @@ func TestAssistantTurnPromptCarriesBoardAndPage(t *testing.T) {
 	cfg.AutoPickUp = new(false)
 	cfg.Statuses = []string{"needs_qa"}
 	cfg.Projects = map[string]config.Project{"demo": {Path: "~/projects/demo"}}
-	h.writeTicket("kon-1.md", "---\nid: kon-1\nkontora: true\nstatus: human_review\npath: /tmp\n---\n# waiting on a person\n")
+	h.writeTicket("kon-1.md", "---\nid: kon-1\nkaban: true\nstatus: human_review\npath: /tmp\n---\n# waiting on a person\n")
 
 	stub := &stubTurns{turns: make(chan spawnedTurn, 2)}
 	d := h.newDaemon(cfg, WithTurnSpawner(stub.spawn))
@@ -1241,7 +1241,7 @@ func TestAssistantTurnPromptCarriesBoardAndPage(t *testing.T) {
 		"Now: 1 human_review",
 		"Open ticket: kon-1 (human_review)",
 		"Board filter: project demo",
-		"kontora skills list",
+		"kaban skills list",
 	} {
 		assert.Contains(t, prompt, want)
 	}

@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/process"
 )
 
 // A case's expected file contents cannot name the per-case temp directory up
@@ -27,7 +27,7 @@ const (
 
 func TestAutomationContext(t *testing.T) {
 	var out bytes.Buffer
-	err := Run(context.Background(), []Spec{{Run: `printf '%s|%s|%s|%s' "$KONTORA_AUTOMATION_ID" "$KONTORA_RUN_NUMBER" "$KONTORA_TICKET_ID" "$KONTORA_STAGE"`}}, Context{
+	err := Run(context.Background(), []Spec{{Run: `printf '%s|%s|%s|%s' "$KABAN_AUTOMATION_ID" "$KABAN_RUN_NUMBER" "$KABAN_TICKET_ID" "$KABAN_STAGE"`}}, Context{
 		Worktree: t.TempDir(), AutomationID: "auto-test", RunNumber: 7, RequireTermination: true,
 	}, &out, nil)
 	require.NoError(t, err)
@@ -77,7 +77,7 @@ func TestRun(t *testing.T) {
 		name string
 		// specs run against a fresh temp directory used as the worktree.
 		specs []Spec
-		// exitCode, when set, is the KONTORA_EXIT_CODE a post-run event carries.
+		// exitCode, when set, is the KABAN_EXIT_CODE a post-run event carries.
 		exitCode   *int
 		runOutcome string
 		// cancelAfter cancels the context that long after Run starts; zero
@@ -102,18 +102,18 @@ func TestRun(t *testing.T) {
 		{
 			name: "the context and the inherited environment reach the command",
 			specs: []Spec{{
-				Run: `printf '%s\n' "$KONTORA_EVENT" "$KONTORA_TICKET_ID" "$KONTORA_TICKET_FILE" ` +
-					`"$KONTORA_WORKTREE" "$KONTORA_REPO_PATH" "$KONTORA_BRANCH" "$KONTORA_STAGE" ` +
-					`"$KONTORA_AGENT" "$KONTORA_PROJECT" "$PARENT_SENTINEL" > ctx.txt`,
+				Run: `printf '%s\n' "$KABAN_EVENT" "$KABAN_TICKET_ID" "$KABAN_TICKET_FILE" ` +
+					`"$KABAN_WORKTREE" "$KABAN_REPO_PATH" "$KABAN_BRANCH" "$KABAN_STAGE" ` +
+					`"$KABAN_AGENT" "$KABAN_PROJECT" "$PARENT_SENTINEL" > ctx.txt`,
 			}},
 			wantFiles: map[string]string{"ctx.txt": strings.Join([]string{
 				"worktree_created", "tst-001", "/tickets/tst-001.md", dirPlaceholder,
-				"/repos/kontora", "kontora/tst-001", "step1", "agent1", "kontora", "present",
+				"/repos/kaban", "kaban/tst-001", "step1", "agent1", "kaban", "present",
 			}, "\n") + "\n"},
 		},
 		{
 			name:     "a post-run event carries the exit code",
-			specs:    []Spec{{Run: `echo "${KONTORA_EXIT_CODE-unset}" > code.txt`}},
+			specs:    []Spec{{Run: `echo "${KABAN_EXIT_CODE-unset}" > code.txt`}},
 			exitCode: new(3),
 			wantFiles: map[string]string{
 				"code.txt": "3\n",
@@ -121,40 +121,40 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name:      "an event without an exit code leaves the variable unset",
-			specs:     []Spec{{Run: `echo "${KONTORA_EXIT_CODE-unset}" > code.txt`}},
+			specs:     []Spec{{Run: `echo "${KABAN_EXIT_CODE-unset}" > code.txt`}},
 			wantFiles: map[string]string{"code.txt": "unset\n"},
 		},
 		{
 			name:       "a complete outcome does not replace a nonzero exit code",
-			specs:      []Spec{{Run: `printf '%s\n' "$KONTORA_RUN_OUTCOME" "$KONTORA_EXIT_CODE" > outcome.txt`}},
+			specs:      []Spec{{Run: `printf '%s\n' "$KABAN_RUN_OUTCOME" "$KABAN_EXIT_CODE" > outcome.txt`}},
 			runOutcome: "complete",
 			exitCode:   new(3),
 			wantFiles:  map[string]string{"outcome.txt": "complete\n3\n"},
 		},
 		{
 			name:       "a blocked outcome preserves exit zero",
-			specs:      []Spec{{Run: `printf '%s\n' "$KONTORA_RUN_OUTCOME" "$KONTORA_EXIT_CODE" > outcome.txt`}},
+			specs:      []Spec{{Run: `printf '%s\n' "$KABAN_RUN_OUTCOME" "$KABAN_EXIT_CODE" > outcome.txt`}},
 			runOutcome: "blocked",
 			exitCode:   new(0),
 			wantFiles:  map[string]string{"outcome.txt": "blocked\n0\n"},
 		},
 		{
 			name:       "a protocol error preserves exit zero",
-			specs:      []Spec{{Run: `printf '%s\n' "$KONTORA_RUN_OUTCOME" "$KONTORA_EXIT_CODE" > outcome.txt`}},
+			specs:      []Spec{{Run: `printf '%s\n' "$KABAN_RUN_OUTCOME" "$KABAN_EXIT_CODE" > outcome.txt`}},
 			runOutcome: "protocol_error",
 			exitCode:   new(0),
 			wantFiles:  map[string]string{"outcome.txt": "protocol_error\n0\n"},
 		},
 		{
 			name:       "a failed outcome preserves exit zero",
-			specs:      []Spec{{Run: `printf '%s\n' "$KONTORA_RUN_OUTCOME" "$KONTORA_EXIT_CODE" > outcome.txt`}},
+			specs:      []Spec{{Run: `printf '%s\n' "$KABAN_RUN_OUTCOME" "$KABAN_EXIT_CODE" > outcome.txt`}},
 			runOutcome: "failed",
 			exitCode:   new(0),
 			wantFiles:  map[string]string{"outcome.txt": "failed\n0\n"},
 		},
 		{
 			name:      "a legacy context exposes an empty outcome without an exit code",
-			specs:     []Spec{{Run: `printf '%s\n' "${KONTORA_RUN_OUTCOME-unset}" "${KONTORA_EXIT_CODE-unset}" > outcome.txt`}},
+			specs:     []Spec{{Run: `printf '%s\n' "${KABAN_RUN_OUTCOME-unset}" "${KABAN_EXIT_CODE-unset}" > outcome.txt`}},
 			wantFiles: map[string]string{"outcome.txt": "\nunset\n"},
 		},
 		{
@@ -233,11 +233,11 @@ func TestRun(t *testing.T) {
 				TicketID:   "tst-001",
 				TicketFile: "/tickets/tst-001.md",
 				Worktree:   dir,
-				RepoPath:   "/repos/kontora",
-				Branch:     "kontora/tst-001",
+				RepoPath:   "/repos/kaban",
+				Branch:     "kaban/tst-001",
 				Stage:      "step1",
 				Agent:      "agent1",
-				Project:    "kontora",
+				Project:    "kaban",
 				ExitCode:   tt.exitCode,
 				RunOutcome: tt.runOutcome,
 			}, &out, func(_ string, err error) { warns = append(warns, err.Error()) })

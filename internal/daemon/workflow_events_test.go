@@ -13,15 +13,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
+	"github.com/kewtree1408/kaban/internal/worktree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
-	"github.com/worksonmyai/kontora/internal/worktree"
 )
 
 func workflowEventFixture(t *testing.T, kind string, terminal bool) *resultFixture {
@@ -58,7 +58,7 @@ func workflowEventFixture(t *testing.T, kind string, terminal bool) *resultFixtu
 	path := h.writeTicket("tst-release.md", h.taskMD("tst-release", "paused", "release"))
 	tkt := h.readTask("tst-release.md")
 	require.NoError(t, tkt.SetField("stage", "gate"))
-	require.NoError(t, tkt.SetField("branch", "kontora/release"))
+	require.NoError(t, tkt.SetField("branch", "kaban/release"))
 	fingerprint, err := workflowFingerprint(h.cfg, tkt, graph)
 	require.NoError(t, err)
 	w := &ticket.WorkflowWait{ID: "wait-release", Kind: kind, Phase: "pending", ExecutionID: "execution-release", NodeID: "gate", RequestedAt: time.Now(), Branch: tkt.Branch}
@@ -239,7 +239,7 @@ func TestWorkflowHandoffAcrossDeclaredWait(t *testing.T) {
 			clock := newWorkflowWaitTestClock()
 			var checkLog, repairPrompt string
 			d := h.newDaemon(h.cfg, WithWorkflowWaitClock(clock), WithRunner(func(_ context.Context, p RunnerParams) (process.Result, error) {
-				switch p.Env["KONTORA_STAGE"] {
+				switch p.Env["KABAN_STAGE"] {
 				case "repair":
 					repairPrompt = strings.Join(p.Args, "\n")
 					return workflowWaitTestResult(clock, 0), publishWorkflowWaitTestResult(p, session.Result{Outcome: "complete", Summary: "repaired"})
@@ -718,7 +718,7 @@ func TestDeploymentReceiptMultiWaitRecovery(t *testing.T) {
 	f := workflowEventFixture(t, "deployment", false)
 	second := f.tkt.Clone()
 	require.NoError(t, second.SetField("id", "tst-second"))
-	require.NoError(t, second.SetField("branch", "kontora/second"))
+	require.NoError(t, second.SetField("branch", "kaban/second"))
 	s := second.GraphState.Clone()
 	s.ExecutionID = "execution-second"
 	s.Wait.ID = "wait-second"

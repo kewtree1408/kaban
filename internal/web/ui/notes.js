@@ -4,7 +4,7 @@
 //
 // Every key here is prefixed `note*`, because ui/detail.js and ui/activity.js
 // already own the unprefixed ticket helpers and merge() throws on a repeat.
-export function kontoraNotes() {
+export function kabanNotes() {
   const requests = new Map();
   const drafts = new Map();
   const snapshots = new Map();

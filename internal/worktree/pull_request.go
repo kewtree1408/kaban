@@ -145,7 +145,7 @@ func inspectPullRequestBase(ctx context.Context, opts CreateOpts) error {
 
 func fetchPullRequestHead(ctx context.Context, opts CreateOpts) (_ string, err error) {
 	// Use a private ref so a concurrent fetch cannot replace the commit we read.
-	ref := "refs/kontora/pr-fetch/" + rand.Text()
+	ref := "refs/kaban/pr-fetch/" + rand.Text()
 	source := branchRef(opts.Branch)
 	defer func() {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

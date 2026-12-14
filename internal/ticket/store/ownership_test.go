@@ -6,10 +6,10 @@ import (
 	"sync"
 	"testing"
 
+	controlstore "github.com/kewtree1408/kaban/internal/orchestrator/store"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 	"github.com/stretchr/testify/require"
-	controlstore "github.com/worksonmyai/kontora/internal/orchestrator/store"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
 )
 
 func TestOfflineWritesSerializeWithBoardAuthority(t *testing.T) {

@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // A terminal status written while a stage runs is a human override: the daemon
@@ -23,7 +23,7 @@ import (
 // This is why the CLI refuses a lifecycle verb aimed at the ticket the calling
 // process is a stage of (rejectSelfMove). Four tickets reached done instead of
 // human_review this way before that guard existed, each because the stage agent
-// ran `kontora done` on itself after committing.
+// ran `kaban done` on itself after committing.
 //
 // The daemon behaviour is deliberately unchanged: an override from a person is
 // meant to win. The test pins the cost of one, so a change that starts recording
@@ -50,7 +50,7 @@ func TestSelfCloseDuringStageDiscardsTheRun(t *testing.T) {
 
 			runner := func(ctx context.Context, p RunnerParams) (process.Result, error) {
 				if tc.writeDone {
-					// What `kontora done` writes: SetStatus goes straight to the
+					// What `kaban done` writes: SetStatus goes straight to the
 					// file, so the watcher is what notices and cancels the run.
 					b, err := os.ReadFile(path)
 					require.NoError(t, err)

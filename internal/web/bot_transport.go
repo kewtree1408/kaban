@@ -110,14 +110,14 @@ func (s *Server) serveBotMCP(w http.ResponseWriter, r *http.Request, svc botTool
 		}
 		response["result"] = map[string]any{
 			"protocolVersion": params.ProtocolVersion,
-			"serverInfo":      map[string]string{"name": "kontora", "version": "1"},
+			"serverInfo":      map[string]string{"name": "kaban", "version": "1"},
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 		}
 	case "ping":
 		response["result"] = map[string]any{}
 	case "tools/list":
 		response["result"] = map[string]any{"tools": []any{map[string]any{
-			"name": "kontora_action", "description": svc.BotToolHelp(),
+			"name": "kaban_action", "description": svc.BotToolHelp(),
 			"inputSchema": map[string]any{
 				"type": "object", "required": []string{"name", "request_id", "arguments"}, "additionalProperties": false,
 				"properties": map[string]any{
@@ -132,7 +132,7 @@ func (s *Server) serveBotMCP(w http.ResponseWriter, r *http.Request, svc botTool
 			Name      string         `json:"name"`
 			Arguments BotToolRequest `json:"arguments"`
 		}
-		if err := json.Unmarshal(req.Params, &params); err != nil || params.Name != "kontora_action" {
+		if err := json.Unmarshal(req.Params, &params); err != nil || params.Name != "kaban_action" {
 			response["error"] = map[string]any{"code": -32602, "message": "unknown tool or invalid arguments"}
 			break
 		}

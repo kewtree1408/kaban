@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
 	"gopkg.in/yaml.v3"
 )
 
@@ -94,7 +94,7 @@ func TestBugHuntFreshAutomationStoreKeepsArtifactsAndBranches(t *testing.T) {
 			automationClose(t, old)
 			d := h.newDaemon(cfg, WithConfigPath(old.configPath), WithAutomationRoot(t.TempDir()), WithRunner(
 				func(_ context.Context, p RunnerParams) (process.Result, error) {
-					return process.Result{Termination: process.TerminationProcessGroupGone}, os.WriteFile(p.Env["KONTORA_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"new run"}`), 0600)
+					return process.Result{Termination: process.TerminationProcessGroupGone}, os.WriteFile(p.Env["KABAN_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"new run"}`), 0600)
 				},
 			))
 			t.Cleanup(d.startAutomations(h.tasksDir))

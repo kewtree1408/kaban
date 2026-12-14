@@ -9,5 +9,5 @@ notifications:
   channels:
     tg:
       type: telegram
-      secret_env: KONTORA_TELEGRAM_TOKEN
+      secret_env: KABAN_TELEGRAM_TOKEN
       chat_id: "123456789"

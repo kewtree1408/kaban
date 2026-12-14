@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/metrics"
+	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/metrics"
-	"github.com/worksonmyai/kontora/internal/process"
 )
 
 func TestScanClaudeSessionError(t *testing.T) {
@@ -214,7 +214,7 @@ func TestScanPiSessionErrorMissingFile(t *testing.T) {
 	assert.Empty(t, reason)
 }
 
-const piLoginToolResult = `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"call-1","name":"bash","arguments":{"command":"kontora config"}}]}}
+const piLoginToolResult = `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"call-1","name":"bash","arguments":{"command":"kaban config"}}]}}
 {"type":"message","message":{"role":"toolResult","toolCallId":"call-1","toolName":"bash","isError":false,"content":[{"type":"text","text":"(?i)Please run /login"}]}}`
 
 const piLoginAssistantText = `{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Please run /login"}]}}`
@@ -294,7 +294,7 @@ func TestDetectAgentError(t *testing.T) {
 		},
 		{
 			name: "Claude tool result is ignored",
-			session: `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call-1","name":"Bash","input":{"command":"kontora config"}}]}}
+			session: `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call-1","name":"Bash","input":{"command":"kaban config"}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"call-1","content":"(?i)Please run /login"}]}}`,
 			claude:   true,
 			patterns: []string{"(?i)Please run /login"},

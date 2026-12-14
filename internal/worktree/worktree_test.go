@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/testutil"
+	"github.com/kewtree1408/kaban/internal/testutil"
 )
 
 func initRepo(t *testing.T) string {
@@ -30,7 +30,7 @@ func TestBranchName(t *testing.T) {
 		taskID string
 		want   string
 	}{
-		{"kontora", "abc-123", "kontora/abc-123"},
+		{"kaban", "abc-123", "kaban/abc-123"},
 		{"custom", "abc-123", "custom/abc-123"},
 	}
 	for _, tt := range tests {
@@ -46,7 +46,7 @@ func TestSlug(t *testing.T) {
 	}{
 		{
 			name:  "strips leading tag and stopwords",
-			input: "[kontora] Move the LLM round-trips out of the agent-lock holds",
+			input: "[kaban] Move the LLM round-trips out of the agent-lock holds",
 			want:  "move-llm-round-trips-out-agent-lock-holds",
 		},
 		{
@@ -121,22 +121,22 @@ func TestCreateAndRemove(t *testing.T) {
 	wtDir := t.TempDir()
 	m := New(wtDir)
 
-	path, created, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-1", Branch: "kontora/tkt-1"})
+	path, created, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-1", Branch: "kaban/tkt-1"})
 	require.NoError(t, err)
 	assert.True(t, created)
 	_, err = os.Stat(path)
 	require.NoError(t, err, "worktree dir does not exist")
-	assertBranch(t, path, "kontora/tkt-1")
+	assertBranch(t, path, "kaban/tkt-1")
 
-	path2, created2, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-1", Branch: "kontora/tkt-1"})
+	path2, created2, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-1", Branch: "kaban/tkt-1"})
 	require.NoError(t, err, "idempotent Create")
 	assert.False(t, created2)
 	assert.Equal(t, path, path2)
 
-	require.NoError(t, m.Remove(repoDir, "kontora/tkt-1"))
+	require.NoError(t, m.Remove(repoDir, "kaban/tkt-1"))
 	_, err = os.Stat(path)
 	assert.True(t, os.IsNotExist(err), "worktree dir still exists after remove")
-	assertBranchExists(t, repoDir, "kontora/tkt-1")
+	assertBranchExists(t, repoDir, "kaban/tkt-1")
 }
 
 func TestCreateOccupiedDestination(t *testing.T) {
@@ -223,20 +223,20 @@ func TestCreateAfterRemoveReusesBranch(t *testing.T) {
 	wtDir := t.TempDir()
 	m := New(wtDir)
 
-	path, created, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-1", Branch: "kontora/tkt-1"})
+	path, created, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-1", Branch: "kaban/tkt-1"})
 	require.NoError(t, err)
 	assert.True(t, created)
 
-	require.NoError(t, m.Remove(repoDir, "kontora/tkt-1"))
+	require.NoError(t, m.Remove(repoDir, "kaban/tkt-1"))
 	_, err = os.Stat(path)
 	require.True(t, os.IsNotExist(err), "worktree dir should be gone after remove")
 
 	// Re-create: branch still exists, should reuse it.
-	path2, created2, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-1", Branch: "kontora/tkt-1"})
+	path2, created2, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-1", Branch: "kaban/tkt-1"})
 	require.NoError(t, err)
 	assert.True(t, created2)
 	assert.Equal(t, path, path2)
-	assertBranch(t, path2, "kontora/tkt-1")
+	assertBranch(t, path2, "kaban/tkt-1")
 }
 
 func TestRemoveNonexistent(t *testing.T) {
@@ -244,7 +244,7 @@ func TestRemoveNonexistent(t *testing.T) {
 	wtDir := t.TempDir()
 	m := New(wtDir)
 
-	require.NoError(t, m.Remove(repoDir, "kontora/no-such-tkt"))
+	require.NoError(t, m.Remove(repoDir, "kaban/no-such-tkt"))
 }
 
 func TestTwoWorktreesSameRepo(t *testing.T) {
@@ -252,15 +252,15 @@ func TestTwoWorktreesSameRepo(t *testing.T) {
 	wtDir := t.TempDir()
 	m := New(wtDir)
 
-	p1, _, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-1", Branch: "kontora/tkt-1"})
+	p1, _, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-1", Branch: "kaban/tkt-1"})
 	require.NoError(t, err)
-	p2, _, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-2", Branch: "kontora/tkt-2"})
+	p2, _, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-2", Branch: "kaban/tkt-2"})
 	require.NoError(t, err)
 
 	assert.NotEqual(t, p1, p2)
 
-	assertBranch(t, p1, "kontora/tkt-1")
-	assertBranch(t, p2, "kontora/tkt-2")
+	assertBranch(t, p1, "kaban/tkt-1")
+	assertBranch(t, p2, "kaban/tkt-2")
 }
 
 func TestCreateWithCustomBranch(t *testing.T) {
@@ -417,19 +417,19 @@ func TestRemoveDirtyWorktree(t *testing.T) {
 	wtDir := t.TempDir()
 	m := New(wtDir)
 
-	path, _, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-dirty", Branch: "kontora/tkt-dirty"})
+	path, _, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-dirty", Branch: "kaban/tkt-dirty"})
 	require.NoError(t, err)
 
 	// Create an untracked file to make the worktree dirty.
 	require.NoError(t, os.WriteFile(filepath.Join(path, "dirty.txt"), []byte("wip"), 0o644))
 
-	err = m.Remove(repoDir, "kontora/tkt-dirty")
+	err = m.Remove(repoDir, "kaban/tkt-dirty")
 	assert.ErrorIs(t, err, ErrDirtyWorktree)
 
 	// Worktree and branch should still exist.
 	_, statErr := os.Stat(path)
 	assert.NoError(t, statErr, "worktree dir should still exist")
-	assertBranchExists(t, repoDir, "kontora/tkt-dirty")
+	assertBranchExists(t, repoDir, "kaban/tkt-dirty")
 }
 
 func TestRemoveDirtyWorktreeStaged(t *testing.T) {
@@ -437,7 +437,7 @@ func TestRemoveDirtyWorktreeStaged(t *testing.T) {
 	wtDir := t.TempDir()
 	m := New(wtDir)
 
-	path, _, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-staged", Branch: "kontora/tkt-staged"})
+	path, _, err := m.Create(CreateOpts{RepoPath: repoDir, RepoName: "myrepo", TaskID: "tkt-staged", Branch: "kaban/tkt-staged"})
 	require.NoError(t, err)
 
 	// Create and stage a file without committing.
@@ -447,7 +447,7 @@ func TestRemoveDirtyWorktreeStaged(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "git add: %s", out)
 
-	err = m.Remove(repoDir, "kontora/tkt-staged")
+	err = m.Remove(repoDir, "kaban/tkt-staged")
 	assert.ErrorIs(t, err, ErrDirtyWorktree)
 }
 
@@ -622,10 +622,10 @@ func TestCreateAutoDetectBranch(t *testing.T) {
 	wtDir := t.TempDir()
 	m := New(wtDir)
 
-	path, created, err := m.Create(CreateOpts{RepoPath: dir, RepoName: "myrepo", TaskID: "tkt-1", Branch: "kontora/tkt-1"})
+	path, created, err := m.Create(CreateOpts{RepoPath: dir, RepoName: "myrepo", TaskID: "tkt-1", Branch: "kaban/tkt-1"})
 	require.NoError(t, err)
 	assert.True(t, created)
-	assertBranch(t, path, "kontora/tkt-1")
+	assertBranch(t, path, "kaban/tkt-1")
 }
 
 func TestCreateCustomBranch(t *testing.T) {

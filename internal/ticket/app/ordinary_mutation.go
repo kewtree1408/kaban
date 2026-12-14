@@ -3,7 +3,7 @@ package app
 import (
 	"fmt"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // scopedRepository adapts a transaction reader/writer to a call-local Service.

@@ -164,8 +164,8 @@ function harness() {
   vm.runInContext(vmSource('ui/board.js') + '\n' + vmSource('ui/epics.js'), ctx);
   vm.runInContext(source('ui/activity_command.js').replaceAll('export function ', 'function '), ctx);
   vm.runInContext(source('ui/activity.js').replace(/^import .*;\n/gm, '').replaceAll('export function ', 'function ').replaceAll('export const ', 'const '), ctx);
-  const state = ctx.kontoraBoard();
-  Object.assign(state, ctx.kontoraEpics(), ctx.kontoraActivity(), {
+  const state = ctx.kabanBoard();
+  Object.assign(state, ctx.kabanEpics(), ctx.kabanActivity(), {
     ticketKey(ticket) { return ticket?.source && ticket.source !== 'primary' ? encodeURIComponent(ticket.source) + '/' + encodeURIComponent(ticket.id) : ticket?.id; },
     selectedTicket: null, _ticketDetailSeq: 0, detailLoading: false,
     isMobile: false, _rendered: {}, _dirtyCols: {}, _boardInit: true,
@@ -444,7 +444,7 @@ test('cancel source or destination reconciles surviving board DOM from canonical
     function card(id) { const n = new h.Element(); n.dataset.ticketId = id; return n; }
     const moving = card('moving'), stay = card('stay');
     from.appendChild(moving); to.appendChild(stay);
-    const original = h.ctx.kontoraBoard();
+    const original = h.ctx.kabanBoard();
     Object.assign(h.state, {
       renderColumn: original.renderColumn,
       _board: { open: [{ id: 'moving' }], done: [{ id: 'stay' }] },

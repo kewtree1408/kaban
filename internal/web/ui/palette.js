@@ -11,7 +11,7 @@ const PALETTE_FOCUS_FRAMES = 10;
 
 // The command palette keeps a bounded search or recents result, independently
 // of the rows loaded by the current board page.
-export function kontoraPalette() {
+export function kabanPalette() {
   return {
     _paletteLookupRows: null,
     _paletteLookupTotal: 0,
@@ -75,7 +75,7 @@ export function kontoraPalette() {
       } else {
         moves = this.ticketMoves(t);
       }
-      return moves.map(command => !t.kontora && command.id === 'start'
+      return moves.map(command => !t.kaban && command.id === 'start'
         ? { ...command, label: 'Set up and run…' } : command);
     },
 
@@ -121,7 +121,7 @@ export function kontoraPalette() {
       };
     },
 
-    // Row line 2: id, machine, stage position, agent, and whether kontora manages it.
+    // Row line 2: id, machine, stage position, agent, and whether kaban manages it.
     _paletteTicketSub(t) {
       var bits = [t.id];
       if (this.isSecondary(t)) bits.push(this.sourceName(t));
@@ -133,7 +133,7 @@ export function kontoraPalette() {
       else if (stages.length) bits.push(stages.length + ' stages');
       else if (t.stage && !graph) bits.push(t.stage);
       if (t.agent) bits.push(t.agent);
-      if (!t.kontora) bits.push('unmanaged');
+      if (!t.kaban) bits.push('unmanaged');
       return bits.join('  ·  ');
     },
 
@@ -809,7 +809,7 @@ export function kontoraPalette() {
     _pushRecentTicket(id) {
       if (!id) return;
       this.recentTickets = [id].concat(this.recentTickets.filter(x => x !== id)).slice(0, 3);
-      try { localStorage.setItem('kontora-recent-tickets', JSON.stringify(this.recentTickets)); } catch (e) {}
+      try { localStorage.setItem('kaban-recent-tickets', JSON.stringify(this.recentTickets)); } catch (e) {}
     },
   };
 }

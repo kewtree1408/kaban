@@ -21,13 +21,13 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/metrics"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/stats"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/metrics"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/stats"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 // histogramPoint returns the single data point of a histogram metric.
@@ -99,18 +99,18 @@ func TestMetricsPipelineRun(t *testing.T) {
 
 			got := collect()
 
-			runs, ok := got["kontora.stage.runs"]
-			require.True(t, ok, "kontora.stage.runs must be exported")
+			runs, ok := got["kaban.stage.runs"]
+			require.True(t, ok, "kaban.stage.runs must be exported")
 			assert.Equal(t, tt.wantOutcomes, sumByAttr(t, runs, "outcome"))
 			assert.Equal(t, map[string]int64{tt.pipeline: total(tt.wantOutcomes)},
 				sumByAttr(t, runs, "pipeline"))
 
-			trans, ok := got["kontora.stage.transitions"]
-			require.True(t, ok, "kontora.stage.transitions must be exported")
+			trans, ok := got["kaban.stage.transitions"]
+			require.True(t, ok, "kaban.stage.transitions must be exported")
 			assert.Equal(t, tt.wantActions, sumByAttr(t, trans, "action"))
 
-			dur, ok := got["kontora.stage.duration"]
-			require.True(t, ok, "kontora.stage.duration must be exported")
+			dur, ok := got["kaban.stage.duration"]
+			require.True(t, ok, "kaban.stage.duration must be exported")
 			hist, ok := dur.Data.(metricdata.Histogram[float64])
 			require.True(t, ok)
 			var samples uint64
@@ -164,15 +164,15 @@ func TestMetricsSchedulerGaugesAndQueueWait(t *testing.T) {
 	require.NoError(t, <-errCh)
 
 	got := collect()
-	assert.Equal(t, int64(cfg.MaxConcurrentAgents+cfg.MaxConcurrentEpicSupervisors), gaugeValue(t, got, "kontora.scheduler.capacity"),
+	assert.Equal(t, int64(cfg.MaxConcurrentAgents+cfg.MaxConcurrentEpicSupervisors), gaugeValue(t, got, "kaban.scheduler.capacity"),
 		"capacity includes independent worker and supervisor pools")
-	assert.Equal(t, int64(0), gaugeValue(t, got, "kontora.scheduler.active"),
+	assert.Equal(t, int64(0), gaugeValue(t, got, "kaban.scheduler.active"),
 		"every slot is released once the runs finish")
-	assert.Equal(t, int64(0), gaugeValue(t, got, "kontora.queue.depth"),
+	assert.Equal(t, int64(0), gaugeValue(t, got, "kaban.queue.depth"),
 		"the queue drains back to empty")
 
-	wait, ok := got["kontora.queue.wait"]
-	require.True(t, ok, "kontora.queue.wait must be exported")
+	wait, ok := got["kaban.queue.wait"]
+	require.True(t, ok, "kaban.queue.wait must be exported")
 	dp := histogramPoint(t, wait)
 	assert.GreaterOrEqual(t, dp.Count, uint64(tickets),
 		"every ticket the scheduler took contributes one wait sample")
@@ -222,8 +222,8 @@ func TestStartMetricsExportsToTheConfiguredCollector(t *testing.T) {
 
 	select {
 	case body := <-bodies:
-		assert.Contains(t, string(body), "kontora.stage.runs", "the swapped-in recorder must be the exporting one")
-		assert.Contains(t, string(body), "kontora.queue.depth", "the gauges must be registered against it")
+		assert.Contains(t, string(body), "kaban.stage.runs", "the swapped-in recorder must be the exporting one")
+		assert.Contains(t, string(body), "kaban.queue.depth", "the gauges must be registered against it")
 		assert.Contains(t, string(body), "test-instance", "service.instance.id comes from instance_name")
 	case <-time.After(10 * time.Second):
 		t.Fatal("the daemon exported nothing")
@@ -264,7 +264,7 @@ func TestMetricsQueueWaitIncludesTheSlotWait(t *testing.T) {
 	cancel()
 	require.NoError(t, <-errCh)
 
-	dp := histogramPoint(t, collect()["kontora.queue.wait"])
+	dp := histogramPoint(t, collect()["kaban.queue.wait"])
 	longest, ok := dp.Max.Value()
 	require.True(t, ok, "the histogram must carry a maximum")
 	assert.GreaterOrEqual(t, longest, 0.75*runTime.Seconds(),
@@ -298,9 +298,9 @@ func TestMetricsGaugeCallbacksUseDaemonLock(t *testing.T) {
 
 	select {
 	case got := <-done:
-		assert.Equal(t, int64(3), gaugeValue(t, got, "kontora.scheduler.active"))
-		assert.Equal(t, int64(5), gaugeValue(t, got, "kontora.scheduler.capacity"))
-		assert.Equal(t, int64(3), gaugeValue(t, got, "kontora.queue.depth"))
+		assert.Equal(t, int64(3), gaugeValue(t, got, "kaban.scheduler.active"))
+		assert.Equal(t, int64(5), gaugeValue(t, got, "kaban.scheduler.capacity"))
+		assert.Equal(t, int64(3), gaugeValue(t, got, "kaban.queue.depth"))
 	case <-time.After(5 * time.Second):
 		t.Fatal("collection did not resume after releasing d.mu")
 	}
@@ -485,7 +485,7 @@ func TestMetricsAnnotationRun(t *testing.T) {
 	d := h.newAnnotationDaemon(runner, WithMeterProvider(mp))
 
 	_, stop := startAnnotationDaemon(t, h, d, id,
-		h.annotationTicketMD(id, "open", "branch: kontora/"+id+"\n"))
+		h.annotationTicketMD(id, "open", "branch: kaban/"+id+"\n"))
 
 	require.NoError(t, d.StartPlannotatorAnnotate(id))
 	require.Eventually(t, func() bool { return h.callCount.Load() == 1 },
@@ -499,14 +499,14 @@ func TestMetricsAnnotationRun(t *testing.T) {
 
 	m := collect()
 
-	tokens, ok := m["kontora.agent.tokens"]
-	require.True(t, ok, "kontora.agent.tokens must be exported")
+	tokens, ok := m["kaban.agent.tokens"]
+	require.True(t, ok, "kaban.agent.tokens must be exported")
 	assert.Equal(t, map[string]int64{"input": 40, "output": 7, "cache_create": 0, "cache_read": 0},
 		sumByAttr(t, tokens, "kind"),
 		"only what this invocation added to the session, not the session's totals")
 
-	runs, ok := m["kontora.stage.runs"]
-	require.True(t, ok, "kontora.stage.runs must be exported")
+	runs, ok := m["kaban.stage.runs"]
+	require.True(t, ok, "kaban.stage.runs must be exported")
 	assert.Equal(t, map[string]int64{"agent1": 1}, sumByAttr(t, runs, "agent"))
 	assert.Equal(t, map[string]int64{"two-stage": 1}, sumByAttr(t, runs, "pipeline"))
 	assert.Equal(t, map[string]int64{"true": 1}, sumByAttr(t, runs, "annotation"),
@@ -555,7 +555,7 @@ func TestMetricsPiAnnotationRun(t *testing.T) {
 	d := h.newAnnotationDaemon(runner, WithMeterProvider(mp))
 
 	_, stop := startAnnotationDaemon(t, h, d, id,
-		h.annotationTicketMD(id, "open", "branch: kontora/"+id+"\n"))
+		h.annotationTicketMD(id, "open", "branch: kaban/"+id+"\n"))
 
 	require.NoError(t, d.StartPlannotatorAnnotate(id))
 	require.Eventually(t, func() bool { return h.callCount.Load() == 1 },
@@ -567,8 +567,8 @@ func TestMetricsPiAnnotationRun(t *testing.T) {
 	require.True(t, got.History[0].SessionReused, "the run must have resumed the stage's session")
 	stop()
 
-	tokens, ok := collect()["kontora.agent.tokens"]
-	require.True(t, ok, "kontora.agent.tokens must be exported")
+	tokens, ok := collect()["kaban.agent.tokens"]
+	require.True(t, ok, "kaban.agent.tokens must be exported")
 	assert.Equal(t, map[string]int64{"input": 40, "output": 7, "cache_create": 2, "cache_read": 3},
 		sumByAttr(t, tokens, "kind"),
 		"only what this invocation added to the session, not the session's totals")
@@ -607,8 +607,8 @@ func TestMetricsCrashRecoveryResumeReportsTheWholeSession(t *testing.T) {
 
 	rd.run(t, ticket.StatusDone)
 
-	tokens, ok := collectMetrics(t, reader)["kontora.agent.tokens"]
-	require.True(t, ok, "kontora.agent.tokens must be exported")
+	tokens, ok := collectMetrics(t, reader)["kaban.agent.tokens"]
+	require.True(t, ok, "kaban.agent.tokens must be exported")
 	assert.Equal(t, map[string]int64{"input": 140, "output": 27, "cache_create": 0, "cache_read": 0},
 		sumByAttr(t, tokens, "kind"),
 		"the interrupted invocation's spend was never reported, so this run reports it")
@@ -678,13 +678,13 @@ func TestMetricsAgentErrorsRecordTheDetectionLayer(t *testing.T) {
 				require.NoError(t, <-errCh)
 
 				got := collect()
-				agentErrs, ok := got["kontora.agent.errors"]
-				require.True(t, ok, "kontora.agent.errors must be exported")
+				agentErrs, ok := got["kaban.agent.errors"]
+				require.True(t, ok, "kaban.agent.errors must be exported")
 				assert.Equal(t, map[string]int64{tt.wantKind: 1}, sumByAttr(t, agentErrs, "kind"))
 				assert.Equal(t, map[string]int64{"agent1": 1}, sumByAttr(t, agentErrs, "agent"))
 				assert.Equal(t, map[string]int64{"step1": 1}, sumByAttr(t, agentErrs, "stage"))
 
-				assert.Equal(t, map[string]int64{"failure": 1}, sumByAttr(t, got["kontora.stage.runs"], "outcome"),
+				assert.Equal(t, map[string]int64{"failure": 1}, sumByAttr(t, got["kaban.stage.runs"], "outcome"),
 					"a run paused by a detected error is a failed run")
 			})
 		}
@@ -730,8 +730,8 @@ func TestMetricsInterruptedStageRunIsCancelled(t *testing.T) {
 
 	got := collect()
 	assert.Equal(t, map[string]int64{metrics.OutcomeCancelled: 1},
-		sumByAttr(t, got["kontora.stage.runs"], "outcome"))
-	assert.NotContains(t, got, "kontora.agent.errors")
+		sumByAttr(t, got["kaban.stage.runs"], "outcome"))
+	assert.NotContains(t, got, "kaban.agent.errors")
 }
 
 // TestMetricsReworkOutcomes covers the built-in rework stage's own record,
@@ -765,12 +765,12 @@ func TestMetricsReworkOutcomes(t *testing.T) {
 				process.Result{ExitCode: tt.exitCode}, tt.runnerErr, 30*time.Second)
 
 			got := collect()
-			runs, ok := got["kontora.stage.runs"]
-			require.True(t, ok, "kontora.stage.runs must be exported")
+			runs, ok := got["kaban.stage.runs"]
+			require.True(t, ok, "kaban.stage.runs must be exported")
 			assert.Equal(t, map[string]int64{tt.want: 1}, sumByAttr(t, runs, "outcome"))
 			assert.Equal(t, map[string]int64{config.ReworkStageName: 1}, sumByAttr(t, runs, "stage"))
 			assert.Equal(t, map[string]int64{"false": 1}, sumByAttr(t, runs, "annotation"))
-			assert.Equal(t, uint64(1), histogramPoint(t, got["kontora.stage.duration"]).Count)
+			assert.Equal(t, uint64(1), histogramPoint(t, got["kaban.stage.duration"]).Count)
 		})
 	}
 }
@@ -814,7 +814,7 @@ func TestMetricsReworkStopsBeforeItsAgent(t *testing.T) {
 			mp, collect := h.manualMetrics()
 			d := h.newAnnotationDaemon(DirectRunner, append(opts, WithMeterProvider(mp))...)
 
-			filePath := h.writeTicket(tt.id+".md", h.reviewTaskMD(tt.id, "human_review", "kontora/"+tt.id))
+			filePath := h.writeTicket(tt.id+".md", h.reviewTaskMD(tt.id, "human_review", "kaban/"+tt.id))
 			tk, err := ticket.ParseFile(filePath)
 			require.NoError(t, err)
 
@@ -831,7 +831,7 @@ func TestMetricsReworkStopsBeforeItsAgent(t *testing.T) {
 			assert.Equal(t, ticket.StatusPaused, paused.Status)
 
 			got := collect()
-			runs, ok := got["kontora.stage.runs"]
+			runs, ok := got["kaban.stage.runs"]
 			require.True(t, ok, "a rework stage that never reached its agent must still be counted")
 			assert.Equal(t, map[string]int64{config.ReworkStageName: 1}, sumByAttr(t, runs, "stage"))
 			assert.Equal(t, map[string]int64{"failure": 1}, sumByAttr(t, runs, "outcome"))
@@ -884,8 +884,8 @@ func TestMetricsTokensSkipPartialUsage(t *testing.T) {
 	d.recordTokens(ctx, "implement", "pi", logfmt.Usage{}, false)
 
 	got := collect()
-	tokens, ok := got["kontora.agent.tokens"]
-	require.True(t, ok, "kontora.agent.tokens must be exported")
+	tokens, ok := got["kaban.agent.tokens"]
+	require.True(t, ok, "kaban.agent.tokens must be exported")
 	assert.Equal(t, map[string]int64{
 		"input": 100, "output": 20, "cache_create": 5, "cache_read": 30,
 	}, sumByAttr(t, tokens, "kind"))

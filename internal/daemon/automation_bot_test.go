@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/bot"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/bot"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/web"
 	"gopkg.in/yaml.v3"
 )
 
@@ -57,15 +57,15 @@ func TestAutomationBotRunUsesFrozenContextAndScopedEnv(t *testing.T) {
 
 	var token string
 	d.runner = func(ctx context.Context, p RunnerParams) (process.Result, error) {
-		token = p.Env["KONTORA_BOT_TOKEN"]
+		token = p.Env["KABAN_BOT_TOKEN"]
 		require.NotEmpty(t, token)
 		require.True(t, d.CheckBotToken(token))
-		require.Equal(t, "http://127.0.0.1:8943", p.Env["KONTORA_BOT_URL"])
-		require.Equal(t, run.InvocationID, p.Env["KONTORA_INVOCATION_ID"])
-		require.Empty(t, p.Env["KONTORA_CONFIG"])
+		require.Equal(t, "http://127.0.0.1:8943", p.Env["KABAN_BOT_URL"])
+		require.Equal(t, run.InvocationID, p.Env["KABAN_INVOCATION_ID"])
+		require.Empty(t, p.Env["KABAN_CONFIG"])
 		require.Empty(t, p.Env["LEGACY_TOKEN_ALIAS"])
 		prompt := readAutomationPromptForTest(t, run)
-		for _, part := range []string{"private original brief", "private original memory", "read-only", "kontora bot-tool", "question.submit"} {
+		for _, part := range []string{"private original brief", "private original memory", "read-only", "kaban bot-tool", "question.submit"} {
 			require.Contains(t, prompt, part)
 			require.NotContains(t, strings.Join(p.Args, " "), part)
 		}
@@ -78,7 +78,7 @@ func TestAutomationBotRunUsesFrozenContextAndScopedEnv(t *testing.T) {
 		require.ErrorIs(t, err, web.ErrBotActionDenied)
 		_, err = d.UseBotTool(ctx, token, web.BotToolRequest{Name: "question.submit", RequestID: "question", Arguments: `{"text":"What next?"}`})
 		require.NoError(t, err)
-		return process.Result{Termination: process.TerminationProcessGroupGone}, os.WriteFile(p.Env["KONTORA_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"finished"}`), 0600)
+		return process.Result{Termination: process.TerminationProcessGroupGone}, os.WriteFile(p.Env["KABAN_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"finished"}`), 0600)
 	}
 	require.True(t, automationTakeJob(t, d).run(t.Context()))
 	require.NotEmpty(t, token)

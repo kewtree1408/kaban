@@ -145,8 +145,8 @@ func TestAddNote(t *testing.T) {
 		{
 			name:    "existing notes section appends",
 			body:    "# Title\n\n## Notes\n\n**2026-03-06T11:00:00Z**\n\nold note\n",
-			opts:    AddNoteOptions{Text: "new note", Author: "kontora", At: ts},
-			wantSub: "old note\n\n**2026-03-06T12:00:00Z · kontora · ",
+			opts:    AddNoteOptions{Text: "new note", Author: "kaban", At: ts},
+			wantSub: "old note\n\n**2026-03-06T12:00:00Z · kaban · ",
 		},
 		{
 			name:    "existing open backtick fence",

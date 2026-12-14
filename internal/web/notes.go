@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 // NoteFile is one row of GET /api/notes/recent: a Markdown file under a

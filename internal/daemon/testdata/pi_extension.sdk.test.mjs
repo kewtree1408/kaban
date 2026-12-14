@@ -1,5 +1,5 @@
 // Run separately with a Pi SDK installed under a temporary npm prefix:
-// KONTORA_PI_SDK_DIR=/path/to/node_modules/@earendil-works/pi-coding-agent \
+// KABAN_PI_SDK_DIR=/path/to/node_modules/@earendil-works/pi-coding-agent \
 //   node --test internal/daemon/testdata/pi_extension.sdk.test.mjs
 // No provider transport is used.
 
@@ -10,8 +10,8 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
-assert.ok(process.env.KONTORA_PI_SDK_DIR, "Set KONTORA_PI_SDK_DIR to the isolated npm installation");
-const sdkDir = path.resolve(process.env.KONTORA_PI_SDK_DIR);
+assert.ok(process.env.KABAN_PI_SDK_DIR, "Set KABAN_PI_SDK_DIR to the isolated npm installation");
+const sdkDir = path.resolve(process.env.KABAN_PI_SDK_DIR);
 const sdkImport = (file) => import(pathToFileURL(path.join(sdkDir, file)).href);
 function sdkDependency(name) {
   // npm may install Pi's dependencies alongside the SDK or underneath it.
@@ -28,7 +28,7 @@ const { convertToLlm } = await sdkImport("dist/core/messages.js");
 const { InteractiveMode } = await sdkImport("dist/modes/interactive/interactive-mode.js");
 const { AssistantMessageEventStream } = await sdkDependency("@earendil-works/pi-ai");
 const sdkVersion = JSON.parse(readFileSync(path.join(sdkDir, "package.json"), "utf8")).version;
-const raw = readFileSync(process.env.KONTORA_PI_SDK_TEST_SOURCE || new URL("../pi_extension.js", import.meta.url), "utf8");
+const raw = readFileSync(process.env.KABAN_PI_SDK_TEST_SOURCE || new URL("../pi_extension.js", import.meta.url), "utf8");
 const factory = new Function(raw.replaceAll("__CHECKPOINT_THRESHOLD__", "1")
   .replaceAll("__CHECKPOINT_ENABLED__", "true").replaceAll("__WAIT_MARKER_PATH__", '""')
   .replace("export default function", "return function"))();
@@ -37,15 +37,15 @@ const usage = { input: 200, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens
 const checkpointArgs = { completed_phase: "one", next_phase: "two" };
 
 function fixture(t, automation = false, graph = false, wait = false) {
-  const cwd = mkdtempSync(path.join(tmpdir(), "kontora-pi-sdk-"));
+  const cwd = mkdtempSync(path.join(tmpdir(), "kaban-pi-sdk-"));
   const resultFile = path.join(cwd, "result artifact 雪.json");
-  const env = { KONTORA_RESULT_VERSION: wait ? "3" : graph ? "2" : "1", KONTORA_INVOCATION_ID: "sdk-invocation",
-    KONTORA_RESULT_TICKET: automation ? "" : "sdk-ticket", KONTORA_RESULT_STAGE: automation ? "" : "review", KONTORA_RESULT_FILE: resultFile,
-    KONTORA_RESULT_AUTOMATION: automation ? "sdk-automation" : "", KONTORA_RESULT_RUN_NUMBER: automation ? "7" : "",
-    KONTORA_RESULT_VERDICTS: graph ? '["approve","changes"]' : "",
-    KONTORA_WORKFLOW_EXECUTION_ID: graph ? "workflow-1" : "", KONTORA_NODE_VISIT_ID: graph ? "visit-2" : "",
-    KONTORA_DEFINITION_FINGERPRINT: graph ? "abc123" : "",
-    KONTORA_WAKE_MAX: wait ? "3" : "", KONTORA_CHECK_TIMEOUT: wait ? "1m" : "" };
+  const env = { KABAN_RESULT_VERSION: wait ? "3" : graph ? "2" : "1", KABAN_INVOCATION_ID: "sdk-invocation",
+    KABAN_RESULT_TICKET: automation ? "" : "sdk-ticket", KABAN_RESULT_STAGE: automation ? "" : "review", KABAN_RESULT_FILE: resultFile,
+    KABAN_RESULT_AUTOMATION: automation ? "sdk-automation" : "", KABAN_RESULT_RUN_NUMBER: automation ? "7" : "",
+    KABAN_RESULT_VERDICTS: graph ? '["approve","changes"]' : "",
+    KABAN_WORKFLOW_EXECUTION_ID: graph ? "workflow-1" : "", KABAN_NODE_VISIT_ID: graph ? "visit-2" : "",
+    KABAN_DEFINITION_FINGERPRINT: graph ? "abc123" : "",
+    KABAN_WAKE_MAX: wait ? "3" : "", KABAN_CHECK_TIMEOUT: wait ? "1m" : "" };
   const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
   Object.assign(process.env, env);
   const originalFetch = globalThis.fetch;
@@ -131,7 +131,7 @@ for (const [callback, publish] of [["complete", true], ["error", true], ["comple
       assert.equal(existsSync(resultFile), false, "no model request after terminal publication");
       trace.push(`request ${requests}`);
       return streamMessage(requests === 1
-        ? assistant(model, [{ type: "toolCall", id: "cp", name: "kontora_phase_complete", arguments: checkpointArgs }], "toolUse")
+        ? assistant(model, [{ type: "toolCall", id: "cp", name: "kaban_phase_complete", arguments: checkpointArgs }], "toolUse")
         : assistant(model, [{ type: "text", text: "Done." }]));
     };
     await session.bindExtensions({ mode: "tui", shutdownHandler: () => { shutdowns++; trace.push("shutdown"); },
@@ -170,7 +170,7 @@ for (const callback of ["onComplete", "onError"]) {
             writeFileSync(resultFile, JSON.stringify(payload), { flag: "wx" });
             trace.push("terminal publication");
             return { code: 0, killed: false, truncated: false, stderr: "",
-              stdout: JSON.stringify({ accepted: true, invocation_id: env.KONTORA_INVOCATION_ID, outcome }) };
+              stdout: JSON.stringify({ accepted: true, invocation_id: env.KABAN_INVOCATION_ID, outcome }) };
           };
           factory(observed);
           api.registerTool({ name: "publish_file", label: "Publish file", description: "Offline file result",
@@ -233,15 +233,15 @@ for (const callback of ["onComplete", "onError"]) {
           trace.push(`request ${requests}`);
           assert.equal(options.signal.aborted, false, "ordinary response must not start aborted");
           if (requests === 1) return streamMessage(assistant(model,
-            [{ type: "toolCall", id: "cp", name: "kontora_phase_complete", arguments: checkpointArgs }], "toolUse"));
+            [{ type: "toolCall", id: "cp", name: "kaban_phase_complete", arguments: checkpointArgs }], "toolUse"));
           if (requests === 2) {
             compaction[callback](new Error("Offline compaction failure"));
-            for (let i = 0; i < 2; i++) pi.sendMessage({ customType: "kontora-continuation",
+            for (let i = 0; i < 2; i++) pi.sendMessage({ customType: "kaban-continuation",
               content: `Previously dispatched checkpoint ${i}`, display: false }, { triggerTurn: true, deliverAs: "followUp" });
             assert.equal(session.agent.hasQueuedMessages(), true, "SDK must own the queued continuations");
             trace.push("follow-ups queued");
             return streamMessage(assistant(model, [{ type: "toolCall", id: "result",
-              name: transport === "tool" ? "kontora_result" : "publish_file",
+              name: transport === "tool" ? "kaban_result" : "publish_file",
               arguments: transport === "tool" ? { outcome, summary: "Done", next_step: "Provide access" } : {} }], "toolUse"));
           }
           if (requests > 3) return streamMessage(assistant(model,
@@ -269,7 +269,7 @@ for (const callback of ["onComplete", "onError"]) {
           const blocked = session.messages.find((message) => message.role === "toolResult" && message.toolName === "sentinel");
           assert.ok(blocked, "the installed SDK must finalize the attempted tool call");
           assert.equal(blocked.isError, true);
-          assert.match(blocked.content[0].text, /terminal Kontora result/);
+          assert.match(blocked.content[0].text, /terminal Kaban result/);
         }
         assert.equal(requests, 3, "no provider request from a queued continuation after the terminal response");
         assert.equal(session.agent.hasQueuedMessages(), false);
@@ -298,7 +298,7 @@ for (const callback of ["onComplete", "onError"]) {
       const graph = transport === "graph tool" || version3;
       const { cwd, resultFile, env } = fixture(t, automation, graph, version3);
       const mode = automation || graph ? "tool" : transport.split(" ")[0];
-      const terminalTool = waiting ? "kontora_wait" : "kontora_result";
+      const terminalTool = waiting ? "kaban_wait" : "kaban_result";
       const malicious = transport.endsWith("malicious");
       const handlers = {}, tools = {}, sent = [];
       let compaction, agent, requests = 0, sentinelExecutions = 0, finalResponses = 0, shutdowns = 0;
@@ -327,12 +327,12 @@ for (const callback of ["onComplete", "onError"]) {
           writeFileSync(resultFile, JSON.stringify(payload), { flag: "wx" });
           trace.push("terminal publication");
           return { code: 0, killed: false, truncated: false, stderr: "",
-            stdout: JSON.stringify({ accepted: true, invocation_id: env.KONTORA_INVOCATION_ID, outcome: payload.outcome,
+            stdout: JSON.stringify({ accepted: true, invocation_id: env.KABAN_INVOCATION_ID, outcome: payload.outcome,
               ...(graph && !waiting ? { verdict: payload.verdict } : {}) }) };
         },
       };
       factory(api);
-      if (graph) assert.deepEqual(tools.kontora_result.parameters.properties.verdict.enum, ["approve", "changes"]);
+      if (graph) assert.deepEqual(tools.kaban_result.parameters.properties.verdict.enum, ["approve", "changes"]);
       const fire = async (event) => {
         for (const handler of handlers[event.type] ?? []) await handler(event, ctx);
       };
@@ -371,7 +371,7 @@ for (const callback of ["onComplete", "onError"]) {
       } });
       t.after(() => agent.abort());
       agent.subscribe(fire);
-      await tools.kontora_phase_complete.execute("cp", checkpointArgs, undefined, undefined, ctx);
+      await tools.kaban_phase_complete.execute("cp", checkpointArgs, undefined, undefined, ctx);
       await fire({ type: "turn_end" });
       await agent.prompt("Finish the stage.");
       // AgentSession owns settlement; the installed Agent above owns request/tool ordering.
@@ -385,7 +385,7 @@ for (const callback of ["onComplete", "onError"]) {
       if (malicious) {
         const blocked = agent.state.messages.find((message) => message.role === "toolResult" && message.toolName === "sentinel");
         assert.equal(blocked.isError, true);
-        assert.match(blocked.content[0].text, /terminal Kontora result/);
+        assert.match(blocked.content[0].text, /terminal Kaban result/);
       }
     });
   }

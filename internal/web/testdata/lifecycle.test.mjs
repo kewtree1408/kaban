@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { kontoraLifecycle } from '../ui/lifecycle.js';
-import { kontoraSources } from '../ui/sources.js';
-import { kontoraDetail } from '../ui/detail.js';
-import { kontoraTickets } from '../ui/tickets.js';
-import { kontoraEpics } from '../ui/epics.js';
-import { kontoraNotify } from '../ui/notify.js';
-import { kontoraPalette } from '../ui/palette.js';
+import { kabanLifecycle } from '../ui/lifecycle.js';
+import { kabanSources } from '../ui/sources.js';
+import { kabanDetail } from '../ui/detail.js';
+import { kabanTickets } from '../ui/tickets.js';
+import { kabanEpics } from '../ui/epics.js';
+import { kabanNotify } from '../ui/notify.js';
+import { kabanPalette } from '../ui/palette.js';
 
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 async function until(predicate) {
@@ -14,8 +14,8 @@ async function until(predicate) {
   assert.ok(predicate(), 'expected asynchronous work to start');
 }
 function app(extra = {}) {
-  return Object.assign({}, kontoraSources(), kontoraTickets(), kontoraDetail(), kontoraEpics(), kontoraLifecycle(), {
-    tickets: [{ id: 'a', status: 'paused', kontora: true, stage: 'code', attempt: 2 }, { id: 'b', status: 'paused', kontora: true }],
+  return Object.assign({}, kabanSources(), kabanTickets(), kabanDetail(), kabanEpics(), kabanLifecycle(), {
+    tickets: [{ id: 'a', status: 'paused', kaban: true, stage: 'code', attempt: 2 }, { id: 'b', status: 'paused', kaban: true }],
     selectedTicket: null, selectedEpic: null, configCache: { custom_statuses: ['waiting_external'] },
     _editorSaves: {}, _editorAckVersions: Object.create(null), plannotatorInFlight: {}, editing: false,
     _ticketDetailSeq: 0, _navigationSeq: 0, _selectedTicketUpdateSeq: 0, scheduleBoardFlush() {},
@@ -99,7 +99,7 @@ test('lifecycle labels distinguish immediate runs, setup, and the retry stage', 
     [{ stage: 'approval', graph_execution: { wait: { id: 'wait-1', phase: 'pending', disarmed: true } } }, false, 'retry', 'Rearm wait'],
     [{ stage: 'work', graph_execution: { wait: { id: 'wait-1', phase: 'ready', disarmed: true } } }, false, 'retry', 'Resume visit'],
     [{ stage: '' }, false, 'retry', 'Run again'],
-    [{ kontora: false }, true, 'initialize', 'Set up and run…'],
+    [{ kaban: false }, true, 'initialize', 'Set up and run…'],
   ]) {
     const a = app({ needsInitModal: () => needsSetup });
     Object.assign(a.tickets[0], fields);
@@ -522,7 +522,7 @@ test('epic permission loss during a brief write retains later typing without ano
 
 test('notification barrier waits a targeted pending save and blocks a failed acknowledgement', async () => {
   for (const [ok, message] of [[true, null], [false, 'Notification save denied'], [false, null]]) {
-    const a = Object.assign(app(), kontoraNotify()); const pending = deferred();
+    const a = Object.assign(app(), kabanNotify()); const pending = deferred();
     a.notifyError = message;
     a._notifySaves.a = { promise: pending.promise, ok: true };
     let posts = 0; a._lifecyclePost = async () => { posts++; return { outcome: 'success' }; };
@@ -628,7 +628,7 @@ test('Queue requests pickup with saved settings and does not open init or overwr
 
 test('Queue declines ineligible rows and rechecks eligibility after saving', async () => {
   for (const change of [
-    { status: 'todo' }, { kontora: false }, { kind: 'epic' }, { kind: 'epic', epic_execution: 'agent' },
+    { status: 'todo' }, { kaban: false }, { kind: 'epic' }, { kind: 'epic', epic_execution: 'agent' },
     { execution_active: true }, { scheduled_at: '2099-01-01T00:00:00Z' }, { can_control: false },
   ]) {
     const a = app({ _lifecyclePost: () => assert.fail('ineligible Queue sent a POST') });
@@ -908,7 +908,7 @@ test('batch ownership stops writes after the save barrier but cannot undo an in-
 
 test('batch returns separate acknowledged, refused and uncertain outcomes in order without replay', async t => {
   const a = app(); const calls = [];
-  a.tickets.push({ id: 'c', status: 'paused', kontora: true }, { id: 'd', status: 'paused', kontora: true });
+  a.tickets.push({ id: 'c', status: 'paused', kaban: true }, { id: 'd', status: 'paused', kaban: true });
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     calls.push([options.method || 'GET', url]);
     const id = url.split('/')[3];
@@ -1043,7 +1043,7 @@ for (const [command, before, update, feedback] of [
   ['retry', wait(true), wait(false), 'Wait re-arm requested'],
 ]) test(`command palette preserves ${feedback} acknowledgement`, async t => {
   const messages = [];
-  const a = app({ ...kontoraPalette(), showToast(message) { messages.push(message); } });
+  const a = app({ ...kabanPalette(), showToast(message) { messages.push(message); } });
   Object.assign(a.tickets[0], before);
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => ({ ...a.tickets[0], ...update }) }));
   await a._paletteRunAction(a._paletteActionRow(a.tickets[0], a.lifecycleCommand('a', command)));
@@ -1051,11 +1051,11 @@ for (const [command, before, update, feedback] of [
 });
 
 test('the palette names setup and status actions and acknowledges a status change', async () => {
-  const a = app({ ...kontoraPalette(), _moveTaskTransport: async () => ({ outcome: 'success' }) });
+  const a = app({ ...kabanPalette(), _moveTaskTransport: async () => ({ outcome: 'success' }) });
   const t = a.tickets[0];
-  t.kontora = false;
+  t.kaban = false;
   assert.equal(a.paletteMoves(t).find(command => command.id === 'start').label, 'Set up and run…');
-  t.kontora = true;
+  t.kaban = true;
   const move = a.paletteMoves(t).find(command => command.id === 'move:human_review');
   assert.equal(move.label, 'Set status to Human review');
   await a._paletteRunAction(a._paletteActionRow(t, move));
@@ -1063,7 +1063,7 @@ test('the palette names setup and status actions and acknowledges a status chang
 });
 
 test('the scheduled palette shortcut explains that a run clears the schedule on success', () => {
-  const a = app(kontoraPalette());
+  const a = app(kabanPalette());
   const ticket = a.tickets[0];
   Object.assign(ticket, { status: 'open', scheduled_at: '2099-01-01T00:00:00Z' });
   const row = a._paletteScheduleAlsoRows(ticket).find(row => row.kind === 'schedulerun');
@@ -1116,7 +1116,7 @@ test('prototype-named ticket IDs own only their own pending and Plannotator mark
     pending.resolve(true);
     assert.equal((await execution).outcome, 'success', id);
     assert.equal(a.lifecycleBusy(id), false, id);
-    a.lifecycleDraftBarrier = kontoraLifecycle().lifecycleDraftBarrier;
+    a.lifecycleDraftBarrier = kabanLifecycle().lifecycleDraftBarrier;
     assert.equal((await a.dispatchLifecycle(id, 'retry')).outcome, 'success', id);
     assert.equal(a.canRestartGraph({ ...a.tickets[0], graph_definition: {} }), true, id);
     const oldFetch = globalThis.fetch;
@@ -1312,7 +1312,7 @@ test('a scoped workflow command ignores detail-only trace but not a changed exec
 });
 
 test('a reviewed Claim acknowledgement can Queue by exact ID before its primary board row exists', async t => {
-  const claimed = { id: 'moved', source: 'primary', status: 'open', kontora: true };
+  const claimed = { id: 'moved', source: 'primary', status: 'open', kaban: true };
   const a = app();
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, { method }) => {
@@ -1328,7 +1328,7 @@ test('a reviewed Claim acknowledgement can Queue by exact ID before its primary 
 });
 
 test('an off-page primary move reconciles a lost response without selecting or inserting the ticket', async t => {
-  const ticket = { id: 'off-page', status: 'paused', kontora: true };
+  const ticket = { id: 'off-page', status: 'paused', kaban: true };
   const a = app({ selectedTicket: ticket });
   const command = a.lifecycleCommand(ticket, 'move:done');
   const calls = [];

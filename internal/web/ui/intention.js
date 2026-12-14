@@ -1,14 +1,14 @@
 // The daily intention line under the header. Personal and per machine: one
 // localStorage entry holding {date, text}, keyed by the local date, so a new
 // day starts blank without any API or sync.
-const INTENTION_KEY = 'kontora-intention';
+const INTENTION_KEY = 'kaban-intention';
 
 function intentionToday() {
   // sv-SE formats as YYYY-MM-DD in local time.
   return new Date().toLocaleDateString('sv-SE');
 }
 
-export function kontoraIntention() {
+export function kabanIntention() {
   return {
     intentionPlaceholder: 'today I want to…',
 

@@ -10,12 +10,12 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/cli/remote"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/cli/remote"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestReconnectFailedReadsRetryOnConnectedTick(t *testing.T) {
-	seed := web.TicketInfo{ID: "subject", Status: "in_progress", Body: "old body", Kontora: true}
+	seed := web.TicketInfo{ID: "subject", Status: "in_progress", Body: "old body", Kaban: true}
 	var lists, details atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		info := seed

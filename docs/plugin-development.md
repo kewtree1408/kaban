@@ -1,25 +1,25 @@
 # Plugin development
 
-A Kontora plugin is one Lua 5.1 script. It can define notification channels, polling waits, workflow actions, lifecycle event handlers, and a diagnostic callback. See [Plugins](plugins.md) for configuration and bundled examples.
+A Kaban plugin is one Lua 5.1 script. It can define notification channels, polling waits, workflow actions, lifecycle event handlers, and a diagnostic callback. See [Plugins](plugins.md) for configuration and bundled examples.
 
 ## Start a script
 
 ```sh
-kontora plugin new --wait ./my-ci.lua
-kontora plugin check ./my-ci.lua
-kontora plugin describe ./my-ci.lua
+kaban plugin new --wait ./my-ci.lua
+kaban plugin check ./my-ci.lua
+kaban plugin describe ./my-ci.lua
 ```
 
 `new` defaults to the wait template. Use `--channel` for a notification template or `--action` for an action template. The parent directory must exist. `new` refuses to overwrite an existing file. `check` loads the script, validates its descriptor, and warns about `min_poll` values below `10s`. `describe` prints the descriptor as JSON. Both commands execute the script's top level without calling handlers.
 
-For the installed binary's authoring guide and starter examples, run `kontora skills show plugins 'Develop a plugin'`.
+For the installed binary's authoring guide and starter examples, run `kaban skills show plugins 'Develop a plugin'`.
 
 ## Declare the plugin
 
-Import `require("kontora")` and return the table from exactly one call to `k.plugin { ... }`:
+Import `require("kaban")` and return the table from exactly one call to `k.plugin { ... }`:
 
 ```lua
-local k = require("kontora")
+local k = require("kaban")
 
 return k.plugin {
   name = "my-ci",
@@ -57,7 +57,7 @@ delivery, doctor, and lifecycle callbacks. Lifecycle handlers get that context
 in `e.plugin`. It does not change lifecycle data for hooks or automations.
 Upgrade the daemon and CLI before adding `api_version` to a script. Older
 binaries reject the descriptor key. `version` identifies the script release;
-`kontora_version` identifies the binary.
+`kaban_version` identifies the binary.
 
 ### Settings fields
 
@@ -70,7 +70,7 @@ Each `settings` list describes the `with` map at that level. In the JSON descrip
 | `required` | If `true`, the config must set the field even if the descriptor has a default. |
 | `default` | Value of the declared type to use when the setting is absent at call time. |
 | `enum` | Nonempty list of allowed values, for `string` only. If present, `default` must match one of them. |
-| `sensitive` | If `true`, `kontora config` masks the setting. The value is still stored in YAML. Do not put credentials in `with`. |
+| `sensitive` | If `true`, `kaban config` masks the setting. The value is still stored in YAML. Do not put credentials in `with`. |
 | `doc` | Optional description string. |
 
 ### Poll a wait mode
@@ -86,7 +86,7 @@ Each `settings` list describes the `with` map at that level. In the JSON descrip
 | `settings` | Optional field declarations for the wait node's `with` map. |
 | `probe` | Required `function(input)`. The function reads external state and returns the next action. |
 
-A probe receives plugin context in `input.plugin`: `{name, instance, kontora_version, settings}`. The name is the config key, or the declared name when calling a script by path. The input also has:
+A probe receives plugin context in `input.plugin`: `{name, instance, kaban_version, settings}`. The name is the config key, or the declared name when calling a script by path. The input also has:
 
 - `mode` (qualified), `settings` (node settings with defaults), `wait_id`, `ticket_id`, `node_id`, `execution_id` and `poll_count` (prior completed attempts).
 - `entered_at` and `deadline` as timestamp strings.
@@ -122,7 +122,7 @@ Return exactly one table. Set `port` to a declared outcome. The only other field
 Add an `on` table to the plugin declaration. For example:
 
 ```lua
-local k = require("kontora")
+local k = require("kaban")
 
 return k.plugin {
   name = "review-log",
@@ -136,11 +136,11 @@ return k.plugin {
 }
 ```
 
-| Event | When Kontora publishes it |
+| Event | When Kaban publishes it |
 |-------|---------------------------|
-| `ticket_created` | Kontora first observes a new ticket. `from` is empty and `to` is the initial status. Tickets found at startup do not emit creation events. |
-| `status_changed` | Kontora observes a change to an existing ticket's status. `from` and `to` are the previous and new status. |
-| `worktree_removed` | Kontora removes a ticket worktree. `worktree` is the path it removed. `from` and `to` are empty. |
+| `ticket_created` | Kaban first observes a new ticket. `from` is empty and `to` is the initial status. Tickets found at startup do not emit creation events. |
+| `status_changed` | Kaban observes a change to an existing ticket's status. `from` and `to` are the previous and new status. |
+| `worktree_removed` | Kaban removes a ticket worktree. `worktree` is the path it removed. `from` and `to` are empty. |
 
 Each handler receives one event table. For API version 1, `e.plugin` contains
 the plugin context, including plugin settings with defaults. Unversioned scripts
@@ -150,15 +150,15 @@ have no `e.plugin` field. The other fields are:
 - `ticket_id`, `title`, `project`, `repo_path`, `pipeline`, `stage`, `branch`, and `worktree` describe the ticket. `from` and `to` describe its status. String fields without a value are empty strings.
 - `via_plugin` is `true` when a plugin host write produced the event.
 
-Return no value or `nil` as the first result. Kontora ignores any later results. If the handler raises an error, Kontora logs the failure without retrying. Each plugin processes its events in order. Its queue holds up to 64 pending events. If the queue is full, Kontora drops the incoming event. Kontora does not save or replay events after a restart. Do not use a handler for work that must happen on every event.
+Return no value or `nil` as the first result. Kaban ignores any later results. If the handler raises an error, Kaban logs the failure without retrying. Each plugin processes its events in order. Its queue holds up to 64 pending events. If the queue is full, Kaban drops the incoming event. Kaban does not save or replay events after a restart. Do not use a handler for work that must happen on every event.
 
-Previously, Lua handlers never received events with `via_plugin: true`. Now Kontora skips only the plugin that performed the [host write](#work-with-tickets-and-automations). Matching hooks, automations, and other plugins receive those events.
+Previously, Lua handlers never received events with `via_plugin: true`. Now Kaban skips only the plugin that performed the [host write](#work-with-tickets-and-automations). Matching hooks, automations, and other plugins receive those events.
 
-A plugin host call can mark `ticket_created` when it creates a ticket, or `status_changed` when it changes the status of an observed ticket. An immediate passive epic change counts only if the write changes the derived status. If a plugin moves an externally created ticket before Kontora first observes it, the `ticket_created` event has `via_plugin: false`. A handler that skips `via_plugin: true` events can still process that creation. A note that exposes an earlier status edit does not mark that change either.
+A plugin host call can mark `ticket_created` when it creates a ticket, or `status_changed` when it changes the status of an observed ticket. An immediate passive epic change counts only if the write changes the derived status. If a plugin moves an externally created ticket before Kaban first observes it, the `ticket_created` event has `via_plugin: false`. A handler that skips `via_plugin: true` events can still process that creation. A note that exposes an earlier status edit does not mark that change either.
 
-Attribution stops when Kontora finishes the write and its immediate epic derivation. Unrelated edits and later worktree removals stay unmarked. Plugins must prevent loops between subscribers and across `k.exec`, hooks, and automation runs.
+Attribution stops when Kaban finishes the write and its immediate epic derivation. Unrelated edits and later worktree removals stay unmarked. Plugins must prevent loops between subscribers and across `k.exec`, hooks, and automation runs.
 
-`kontora plugin describe` lists the subscribed event names in `events`. Use
+`kaban plugin describe` lists the subscribed event names in `events`. Use
 [`plugin call ... event --fixture`](#test-a-callback-offline) to test one handler.
 Use a scratch daemon and ticket store to test event delivery.
 
@@ -172,11 +172,11 @@ Use a scratch daemon and ticket store to test event delivery.
 | `settings` | Optional field declarations for the channel's `with` map. |
 | `deliver` | Required `function(channel, event)`. Return no values on success, not even `nil`. Raise an error on failure. |
 
-`channel` has `plugin` (the context table), `name`, `type` (qualified), `settings` (channel settings with defaults), and `secret` when a credential is available. `event` has `kind` (`status` or `waiting`), `ticket`, `from`, `to`, `at`, `title`, `stage`, `branch`, `repo_path`, `project`, `summary`, `last_error`, `question`, and `text`. `ticket` is the ticket ID string. For a `waiting` event, `from` is absent and `to` is `"waiting"`. Other optional values can also be absent. `text` is the notification text rendered by Kontora. `at` is a timestamp string.
+`channel` has `plugin` (the context table), `name`, `type` (qualified), `settings` (channel settings with defaults), and `secret` when a credential is available. `event` has `kind` (`status` or `waiting`), `ticket`, `from`, `to`, `at`, `title`, `stage`, `branch`, `repo_path`, `project`, `summary`, `last_error`, `question`, and `text`. `ticket` is the ticket ID string. For a `waiting` event, `from` is absent and `to` is `"waiting"`. Other optional values can also be absent. `text` is the notification text rendered by Kaban. `at` is a timestamp string.
 
 ### Report diagnostics
 
-`doctor(plugin)` receives the plugin context directly. Return a list of `{level, name, detail}` rows. Use `ok`, `warn`, or `fail` for `level`. Both `plugin call` and configured `doctor` require a nonempty string `name` and an explicit string `detail`. An empty detail is valid. Configured `doctor` sets `plugin.kontora_version` to the binary version.
+`doctor(plugin)` receives the plugin context directly. Return a list of `{level, name, detail}` rows. Use `ok`, `warn`, or `fail` for `level`. Both `plugin call` and configured `doctor` require a nonempty string `name` and an explicit string `detail`. An empty detail is valid. Configured `doctor` sets `plugin.kaban_version` to the binary version.
 
 Older binaries could accept missing `name` or `detail` fields and pass an empty version to configured doctor callbacks.
 
@@ -200,7 +200,7 @@ The functions below work inside `probe`, `run`, `deliver`, `doctor`, and `on` ha
 | `k.remaining_time()` | Return the seconds left before the callback deadline, including fractions, or `nil` if there is no deadline. Leave time to return the result when timing optional work. |
 | `k.permanent(message)`, `k.retry_after(delay, message)` | Create error values to pass to `error(...)`. |
 
-The daemon writes callback messages to the [plugin log](plugins.md#reload-and-troubleshoot). `plugin call` writes them to stderr. `kontora doctor --run-plugin-doctor` reports diagnostic rows and discards callback log messages.
+The daemon writes callback messages to the [plugin log](plugins.md#reload-and-troubleshoot). `plugin call` writes them to stderr. `kaban doctor --run-plugin-doctor` reports diagnostic rows and discards callback log messages.
 
 The JSON bridge requires valid UTF-8 and limits nesting to 128 levels. Decoding rejects integers outside ±(2^53 − 1) and nonintegers that would round to an integer. Use strings for larger IDs.
 
@@ -212,17 +212,17 @@ The result has `status`, `headers`, and `body`. A body-read failure can return p
 
 ### Run a command
 
-`k.exec { cmd, dir, env, stdin, timeout, stdout_tail }` requires a nonempty `cmd` list with the executable followed by arguments. Kontora does not run a shell. It looks up bare executable names in absolute `PATH` entries. `dir` sets the working directory. `env` overrides inherited variables; Kontora removes its named web and operator token variables from the child environment. `stdin` supplies a string. A positive `timeout` can give the command an earlier deadline than the callback.
+`k.exec { cmd, dir, env, stdin, timeout, stdout_tail }` requires a nonempty `cmd` list with the executable followed by arguments. Kaban does not run a shell. It looks up bare executable names in absolute `PATH` entries. `dir` sets the working directory. `env` overrides inherited variables; Kaban removes its named web and operator token variables from the child environment. `stdin` supplies a string. A positive `timeout` can give the command an earlier deadline than the callback.
 
-The result has `code`, `stdout`, and `stderr`. Nonzero exits still return a result. Startup and timeout failures raise errors. Kontora captures the first 1 MiB per stream by default. Set `stdout_tail` to an integer N from 1 to 1048576 to keep up to the last N bytes of stdout, with invalid UTF-8 removed. Cancellation stops the command's process group.
+The result has `code`, `stdout`, and `stderr`. Nonzero exits still return a result. Startup and timeout failures raise errors. Kaban captures the first 1 MiB per stream by default. Set `stdout_tail` to an integer N from 1 to 1048576 to keep up to the last N bytes of stdout, with invalid UTF-8 removed. Cancellation stops the command's process group.
 
 ### Store state
 
-State is local to the daemon host and separate for each config key. For ordinary lowercase names, the file is `<plugins_dir>/<name>/state.json`. Kontora uses an encoded directory for names that could collide on disk. Writes use a temporary file and rename. Treat the state as storage for JSON data, not secrets.
+State is local to the daemon host and separate for each config key. For ordinary lowercase names, the file is `<plugins_dir>/<name>/state.json`. Kaban uses an encoded directory for names that could collide on disk. Writes use a temporary file and rename. Treat the state as storage for JSON data, not secrets.
 
 - `k.state.get(key)` reads a string key; a missing key returns `nil`.
 - `k.state.set(key, value)` saves a JSON value. `k.state.delete(key)` removes it.
-- `k.state.update(key, fn)` reads the current value and calls `fn(current)`. Return the new value to save it, or `nil` to leave it unchanged. Kontora may rerun `fn` if another writer changed the key. Keep the function free of side effects.
+- `k.state.update(key, fn)` reads the current value and calls `fn(current)`. Return the new value to save it, or `nil` to leave it unchanged. Kaban may rerun `fn` if another writer changed the key. Keep the function free of side effects.
 
 ### Work with tickets and automations
 
@@ -242,11 +242,11 @@ ordinary local calls, including local doctor callbacks.
 
 `note`, `move`, and `run` on `k.tickets` return no values. Host failures raise Lua errors. Use a full ticket ID for every `id` argument. A probe or action cannot move or run its own ticket.
 
-Kontora can call a probe more than once. Put ticket writes in an action or event handler. If a probe starts an automation, reuse the same `request_id` and `input` for each attempt to start the same run.
+Kaban can call a probe more than once. Put ticket writes in an action or event handler. If a probe starts an automation, reuse the same `request_id` and `input` for each attempt to start the same run.
 
 ## Test a callback offline
 
-Run one callback with `kontora plugin call TARGET METHOD --fixture FILE`.
+Run one callback with `kaban plugin call TARGET METHOD --fixture FILE`.
 `TARGET` must be a `.lua` file or an embedded plugin name. Fixture mode does
 not read config, look up aliases or credentials, connect to a daemon, make
 network requests, or start commands. State stays in memory. `os.getenv` reads
@@ -258,7 +258,7 @@ reads a ticket, starts an automation, and adds a note. The fixture supplies
 all three responses without changing a board:
 
 ```sh
-kontora plugin call ./status-note.lua event --fixture ./status-note.json
+kaban plugin call ./status-note.lua event --fixture ./status-note.json
 ```
 
 The command prints `{}` on success. A fixture is one regular JSON file up to
@@ -279,7 +279,7 @@ that method. For `deliver`, set `input.channel.type` if it declares multiple
 channel types.
 
 Use `plugin_with` for plugin settings. Use `with` for the selected probe,
-action, or channel settings. Kontora checks both against the descriptor before
+action, or channel settings. Kaban checks both against the descriptor before
 applying defaults. Supply required fields even when they have defaults.
 
 The optional `expect` list scripts host effects in call order. See [Plugin
@@ -296,10 +296,10 @@ are not fixed. Use synthetic data for requests, responses, and settings.
 
 | Command | What it verifies |
 |---------|------------------|
-| `kontora plugin check PATH` | Loads the script's top level and validates its descriptor. It does not read the configured route or call probe, delivery, or doctor handlers. |
-| `kontora plugin call NAME\|PATH METHOD` | Runs one real callback with the inputs you supply. Assert the returned port, diagnostic row, or captured request. A valid `fail` row from `plugin call … doctor` is data and does not make the command fail. |
-| `kontora doctor --config FILE` | Checks local prerequisites and the configured scripts, settings, and graphs. Plain `doctor` skips plugin callbacks. `--run-plugin-doctor` runs diagnostic callbacks in temporary plugin state. A `fail` row then makes `doctor` fail. |
-| `kontora workflow-simulate --config FILE --pipeline NAME` | Loads the config and reads descriptors from the scripts' top level. Use `--scenario FILE` for one sequence of synthetic events or `--preflight` to explore modeled routes. Neither mode runs callbacks, checks, agents, or Git. |
+| `kaban plugin check PATH` | Loads the script's top level and validates its descriptor. It does not read the configured route or call probe, delivery, or doctor handlers. |
+| `kaban plugin call NAME\|PATH METHOD` | Runs one real callback with the inputs you supply. Assert the returned port, diagnostic row, or captured request. A valid `fail` row from `plugin call … doctor` is data and does not make the command fail. |
+| `kaban doctor --config FILE` | Checks local prerequisites and the configured scripts, settings, and graphs. Plain `doctor` skips plugin callbacks. `--run-plugin-doctor` runs diagnostic callbacks in temporary plugin state. A `fail` row then makes `doctor` fail. |
+| `kaban workflow-simulate --config FILE --pipeline NAME` | Loads the config and reads descriptors from the scripts' top level. Use `--scenario FILE` for one sequence of synthetic events or `--preflight` to explore modeled routes. Neither mode runs callbacks, checks, agents, or Git. |
 
 `plugin call NAME` reads the named plugin's `with` settings. It does not look up a wait node's settings, a notification route, or a channel credential. `--plugin-with` replaces the plugin settings. `--with` replaces probe `settings` or delivery `channel.settings` from `--input`. Use JSON objects for settings, or omit them. Pass synthetic evidence, such as a frozen `commit`, through `--input`. A call applies descriptor defaults. Use configured `doctor` to validate field types and required settings.
 
@@ -309,11 +309,11 @@ Temporary state does not restrict HTTP or command execution. Use trusted scripts
 
 ### Assert a GitHub verdict with a fake `gh`
 
-Open a fresh shell with `kontora`, `jq`, and Python 3 on `PATH`. Run all three recipes in that shell. Configured `doctor` also checks for Git and tmux. No daemon is needed.
+Open a fresh shell with `kaban`, `jq`, and Python 3 on `PATH`. Run all three recipes in that shell. Configured `doctor` also checks for Git and tmux. No daemon is needed.
 
 ```sh
-unset KONTORA_CONFIG KONTORA_URL KONTORA_TICKETS_DIR TICKETS_DIR
-scratch=$(mktemp -d /tmp/kontora-plugin.XXXXXX) || exit 1
+unset KABAN_CONFIG KABAN_URL KABAN_TICKETS_DIR TICKETS_DIR
+scratch=$(mktemp -d /tmp/kaban-plugin.XXXXXX) || exit 1
 mkdir -p "$scratch/state/github" "$scratch/state/slack"
 
 cat > "$scratch/gh" <<'SH'
@@ -345,7 +345,7 @@ plugins:
     with: {api_url: "http://127.0.0.1:1/api"}
 EOF
 
-kontora plugin call github probe --config "$scratch/plugins.yaml" \
+kaban plugin call github probe --config "$scratch/plugins.yaml" \
   --state-dir "$scratch/state/github" --with '{"repo":"fixture.invalid/example/demo"}' \
   --input '{"commit":"abc123"}' > "$scratch/verdict.json"
 jq -e '.port == "fail" and .summary == "1 of 1 checks failed" and .output == "- lint (failure)"' \
@@ -384,7 +384,7 @@ with HTTPServer(('127.0.0.1', 0), SlackFixture) as server:
     worker.start()
     try:
         subprocess.run([
-            'kontora', 'plugin', 'call', 'slack', 'deliver',
+            'kaban', 'plugin', 'call', 'slack', 'deliver',
             '--config', str(scratch / 'plugins.yaml'),
             '--state-dir', str(scratch / 'state/slack'),
             '--plugin-with', json.dumps({'api_url': f'http://127.0.0.1:{server.server_port}/api'}),
@@ -407,7 +407,7 @@ PY
 
 Both pipelines use the same `github/checks` wait. The `direct` pipeline enters the wait without a check. On a fresh ticket, the daemon cannot arm a GitHub wait without a checkout. A ticket with an existing checkout can enter the wait directly. A wait that needs neither `worktree` nor `commit`, such as the `plugin new --wait` starter, can also start a fresh ticket.
 
-The `after-check` pipeline starts with a `check` node. In a real run against a Git repository, Kontora prepares a ticket checkout before it runs `git rev-parse HEAD`. The GitHub wait freezes the checkout's HEAD at entry. The check does not push a commit.
+The `after-check` pipeline starts with a `check` node. In a real run against a Git repository, Kaban prepares a ticket checkout before it runs `git rev-parse HEAD`. The GitHub wait freezes the checkout's HEAD at entry. The check does not push a commit.
 
 ```sh
 cp "$scratch/plugins.yaml" "$scratch/config.yaml"
@@ -440,15 +440,15 @@ pipelines:
       - {from: {node: ci, port: timeout}, to: inspect}
 YAML
 
-kontora doctor --config "$scratch/config.yaml"
-kontora doctor --config "$scratch/config.yaml" --run-plugin-doctor
+kaban doctor --config "$scratch/config.yaml"
+kaban doctor --config "$scratch/config.yaml" --run-plugin-doctor
 
 printf '%s\n' '[{"node":"ci","wait":"fail"}]' > "$scratch/direct.json"
 printf '%s\n' '[{"node":"checkout","exit_code":0},{"node":"ci","wait":"fail"}]' > "$scratch/after-check.json"
 for pipeline in direct after-check; do
-  kontora workflow-simulate --config "$scratch/config.yaml" --pipeline "$pipeline" \
+  kaban workflow-simulate --config "$scratch/config.yaml" --pipeline "$pipeline" \
     --scenario "$scratch/$pipeline.json"
-  kontora workflow-simulate --config "$scratch/config.yaml" --pipeline "$pipeline" --preflight
+  kaban workflow-simulate --config "$scratch/config.yaml" --pipeline "$pipeline" --preflight
 done
 ```
 
@@ -463,19 +463,19 @@ Remove the scratch directory when you finish.
 Download [`build-status.lua`](examples/plugins/build-status.lua) to your working directory. It polls a build API with a read-only `GET`. Use an absolute base URL starting with `http://` or `https://`, without a query or fragment. Use ASCII letters, digits, underscores, or hyphens in job names. The API must return a compact JSON status response under 4 MiB, including any `detail` field. Serve `{"state":"passed"}` at `/builds/linux/abc123` for this test:
 
 ```sh
-kontora plugin check ./build-status.lua
-kontora plugin call ./build-status.lua probe --plugin-with '{"api_url":"http://127.0.0.1:8080"}' --with '{"job":"linux"}' --input '{"commit":"abc123"}'
+kaban plugin check ./build-status.lua
+kaban plugin call ./build-status.lua probe --plugin-with '{"api_url":"http://127.0.0.1:8080"}' --with '{"job":"linux"}' --input '{"commit":"abc123"}'
 ```
 
-The second command prints a JSON result with `"port": "pass"`. A `404` is a temporary error that reports the HTTP status. In a repository checkout, run `go test ./cmd/kontora -run '^TestDocumentedPluginExample$'` to try the script without starting a separate HTTP server.
+The second command prints a JSON result with `"port": "pass"`. A `404` is a temporary error that reports the HTTP status. In a repository checkout, run `go test ./cmd/kaban -run '^TestDocumentedPluginExample$'` to try the script without starting a separate HTTP server.
 
 ### Test a plugin action
 
 To try an action that does not change anything:
 
 ```sh
-kontora plugin new --action ./example-action.lua
-kontora plugin call ./example-action.lua action
+kaban plugin new --action ./example-action.lua
+kaban plugin call ./example-action.lua action
 ```
 
 The starter returns `{"port":"done","summary":"example action completed"}`.
@@ -486,13 +486,13 @@ set `mode` if the script declares multiple choices for that method. For
 qualify a selector for a `.lua` file, use the script's declared `name` as the
 prefix, not its filename.
 
-See the [`plugin call` reference](cli.md#kontora-plugin) for flags and output.
+See the [`plugin call` reference](cli.md#kaban-plugin) for flags and output.
 
 ## Runtime limits and trust
 
-- Kontora runs plugins inside the daemon, with gopher-lua (Lua 5.1). There is no separate process or security sandbox. Trust plugins as you would a shell hook. Ordinary `plugin call` also gives the script host access and can make real requests or run programs.
-- The runtime opens restricted base, `string`, `table`, `math`, and `coroutine` libraries. `os` only exposes `time`, `date`, `clock`, `difftime`, and `getenv`. There is no `io`, `package`, `debug`, `dofile`, `loadfile`, or `collectgarbage`. `require` only accepts `"kontora"`.
+- Kaban runs plugins inside the daemon, with gopher-lua (Lua 5.1). There is no separate process or security sandbox. Trust plugins as you would a shell hook. Ordinary `plugin call` also gives the script host access and can make real requests or run programs.
+- The runtime opens restricted base, `string`, `table`, `math`, and `coroutine` libraries. `os` only exposes `time`, `date`, `clock`, `difftime`, and `getenv`. There is no `io`, `package`, `debug`, `dofile`, `loadfile`, or `collectgarbage`. `require` only accepts `"kaban"`.
 - Config loads can run the script's top level to read the descriptor. Load has a 1-second deadline and cannot use the host functions. Keep the descriptor deterministic: a runtime reset checks it against the original.
 - Calls run one at a time per plugin, including across reloads. Different plugins can run in parallel. Time spent waiting for a turn counts against the deadline. Probes have up to 60 seconds, subject to the workflow wait deadline. Actions use the workflow node timeout, or 60 seconds for `plugin call`. Event handlers have 30 seconds. Doctor callbacks and local delivery calls have 10 seconds. Daemon deliveries use the notification attempt timeout.
-- Globals persist between calls. Kontora discards the Lua state if an active callback is canceled, hits its deadline, or recovers from a Go panic. The next call recreates it from the loaded script. A timeout while waiting for a turn or a shorter HTTP or command timeout does not reset the state by itself. Use `k.state` for data that must survive a reset.
+- Globals persist between calls. Kaban discards the Lua state if an active callback is canceled, hits its deadline, or recovers from a Go panic. The next call recreates it from the loaded script. A timeout while waiting for a turn or a shorter HTTP or command timeout does not reset the state by itself. Use `k.state` for data that must survive a reset.
 - The runtime limits stack and registry sizes. There is no Lua heap limit. A script that exhausts memory can stop the daemon.

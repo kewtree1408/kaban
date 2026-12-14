@@ -8,14 +8,14 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/worksonmyai/kontora/internal/assistant"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
-	"github.com/worksonmyai/kontora/internal/stats"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/assistant"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/stats"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 var (
@@ -668,7 +668,7 @@ type ProjectInfo struct {
 }
 
 // AgentInfo describes one configured agent. Model and Effort are defaults
-// Kontora detects in its supported config fields and CLI flags.
+// Kaban detects in its supported config fields and CLI flags.
 type AgentInfo struct {
 	Name   string `json:"name"`
 	Model  string `json:"model"`
@@ -756,7 +756,7 @@ type TicketInfo struct {
 	Status        string            `json:"status"`
 	// ExecutionActive describes ticket lifecycle, not OS-process liveness.
 	ExecutionActive bool               `json:"execution_active"`
-	Kontora         bool               `json:"kontora"`
+	Kaban           bool               `json:"kaban"`
 	Stage           string             `json:"stage"`
 	Pipeline        string             `json:"pipeline"`
 	Template        string             `json:"template,omitempty"`
@@ -844,7 +844,7 @@ type TicketInfo struct {
 
 	// Ready reports that no dependency holds the ticket back, and Blockers names
 	// the ones that do. Both are derived on read, not stored, and only mean
-	// something for a kontora ticket in todo.
+	// something for a kaban ticket in todo.
 	Ready    bool     `json:"ready,omitempty"`
 	Blockers []string `json:"blockers,omitempty"`
 
@@ -987,8 +987,8 @@ type HistoryInfo struct {
 	InvocationID          string               `json:"invocation_id,omitempty"`
 	Stage                 string               `json:"stage"`
 	Agent                 string               `json:"agent,omitempty"`
-	// Model and Effort are what Kontora passed the agent, not what the agent
-	// reported running as. Absent means Kontora passed no flag.
+	// Model and Effort are what Kaban passed the agent, not what the agent
+	// reported running as. Absent means Kaban passed no flag.
 	Model       string     `json:"model,omitempty"`
 	Effort      string     `json:"effort,omitempty"`
 	ExitCode    int        `json:"exit_code"`
@@ -1166,7 +1166,7 @@ func TicketInfoFromView(v app.View) TicketInfo {
 		Title:           v.Title,
 		Status:          v.Status,
 		ExecutionActive: v.ExecutionActive,
-		Kontora:         v.Kontora,
+		Kaban:           v.Kaban,
 		Stage:           v.Stage,
 		Pipeline:        v.Pipeline,
 		Template:        v.Template,

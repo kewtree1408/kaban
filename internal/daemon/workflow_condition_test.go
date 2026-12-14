@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 const (
@@ -79,9 +79,9 @@ func TestWorkflowCommandConditionOutcomes(t *testing.T) {
 			t.Setenv(session.InvocationIDEnvVar, "inherited-invocation")
 			hooks := filepath.Join(t.TempDir(), "hooks")
 			h.cfg.Hooks = config.Hooks{
-				config.HookWorktreeCreated: {{Run: fmt.Sprintf(`echo "created:$KONTORA_STAGE" >> %q`, hooks)}},
-				config.HookStageStart:      {{Run: fmt.Sprintf(`echo "start:$KONTORA_STAGE" >> %q`, hooks)}},
-				config.HookStageEnd:        {{Run: fmt.Sprintf(`echo "end:$KONTORA_STAGE" >> %q`, hooks)}},
+				config.HookWorktreeCreated: {{Run: fmt.Sprintf(`echo "created:$KABAN_STAGE" >> %q`, hooks)}},
+				config.HookStageStart:      {{Run: fmt.Sprintf(`echo "start:$KABAN_STAGE" >> %q`, hooks)}},
+				config.HookStageEnd:        {{Run: fmt.Sprintf(`echo "end:$KABAN_STAGE" >> %q`, hooks)}},
 			}
 			graph := conditionTestGraph(config.WorkflowNode{ID: "produce", Type: "agent", Stage: "step1", Agent: "agent1", Verdicts: []string{"approved"}}, "complete", "failed")
 			h.cfg.Pipelines["graph"] = config.PipelineDefinition{Graph: graph}
@@ -200,10 +200,10 @@ func TestWorkflowCommandConditionOutcomes(t *testing.T) {
 			require.NotContains(t, p.Env, "AGENT_ONLY")
 			for k, v := range map[string]string{
 				config.TicketEnvVar: conditionTestID, config.StageEnvVar: "decide", config.AgentEnvVar: "",
-				"KONTORA_WORKTREE": producer.Dir, "KONTORA_REPO_PATH": h.repoDir, "KONTORA_BRANCH": got.Branch, "KONTORA_BASE_BRANCH": "main",
+				"KABAN_WORKTREE": producer.Dir, "KABAN_REPO_PATH": h.repoDir, "KABAN_BRANCH": got.Branch, "KABAN_BASE_BRANCH": "main",
 				session.WorkflowExecutionIDEnvVar: got.GraphState.ExecutionID, "CONDITION_GLOBAL": "global",
-				"KONTORA_LAST_NODE": "produce", "KONTORA_LAST_OUTCOME": "complete", "KONTORA_LAST_EXIT_CODE": "0",
-				"KONTORA_LAST_VERDICT": "approved", "KONTORA_LAST_LOG": producer.LogFile,
+				"KABAN_LAST_NODE": "produce", "KABAN_LAST_OUTCOME": "complete", "KABAN_LAST_EXIT_CODE": "0",
+				"KABAN_LAST_VERDICT": "approved", "KABAN_LAST_LOG": producer.LogFile,
 			} {
 				require.Equal(t, v, p.Env[k], k)
 			}
@@ -417,7 +417,7 @@ func TestWorkflowCommandConditionAfterWait(t *testing.T) {
 			require.Len(t, conditions, 1)
 			condition := <-conditions
 			require.Equal(t, w.Worktree, condition.Dir)
-			require.Equal(t, "produce", condition.Env["KONTORA_LAST_NODE"])
+			require.Equal(t, "produce", condition.Env["KABAN_LAST_NODE"])
 			require.GreaterOrEqual(t, len(got.GraphState.Transitions), 3)
 			waitEdge, conditionEdge := got.GraphState.Transitions[1], got.GraphState.Transitions[2]
 			require.Equal(t, "gate", waitEdge.From)

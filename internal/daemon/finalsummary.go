@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/pipeline"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/pipeline"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 )
 
 // finalSummaryTimeout bounds the summary subprocess. Stage timeouts are sized
@@ -40,12 +40,12 @@ const finalSummaryMaxWords = 200
 // delimiters carry a per-invocation nonce as well, so a run summary that
 // quotes this name — the summaries of this feature's own ticket do — cannot
 // close the block early and have the rest of itself read as instructions.
-const finalSummaryDelimName = "KONTORA_RUN_SUMMARIES"
+const finalSummaryDelimName = "KABAN_RUN_SUMMARIES"
 
 // finalSummaryTicketDelimName is the fixed part of the delimiters around the
 // ticket block. It differs from finalSummaryDelimName so the two blocks stay
 // apart; both carry the same per-invocation nonce.
-const finalSummaryTicketDelimName = "KONTORA_TICKET"
+const finalSummaryTicketDelimName = "KABAN_TICKET"
 
 // finalSummaryMaxTicket caps the ticket block. Past it the tail of the body is
 // dropped and the pass still runs, where the run block is skipped instead: the
@@ -353,7 +353,7 @@ func withFinalOutcomeInstructions(rendered string, enabled bool) string {
 	if !enabled || rendered == "" {
 		return rendered
 	}
-	return rendered + "\n\n## Final outcome\nIf you expect this run to end the pipeline successfully, use the summary handoff above to record what the whole ticket accomplished and what remains open. Use this in place of the run-only summary. Otherwise, summarize only this run. Kontora uses the recorded summary as the final outcome only if the pipeline ends successfully.\n"
+	return rendered + "\n\n## Final outcome\nIf you expect this run to end the pipeline successfully, use the summary handoff above to record what the whole ticket accomplished and what remains open. Use this in place of the run-only summary. Otherwise, summarize only this run. Kaban uses the recorded summary as the final outcome only if the pipeline ends successfully.\n"
 }
 
 // finalSummaryParams is what the summary pass needs from the run that just

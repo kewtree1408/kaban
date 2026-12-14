@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/assistant"
-	"github.com/worksonmyai/kontora/internal/bot"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/session"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/assistant"
+	"github.com/kewtree1408/kaban/internal/bot"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/session"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func (d *Daemon) botChatStore(_ *config.Config) *assistant.Store {
@@ -291,25 +291,25 @@ func (d *Daemon) prepareBotChatRuntime(cfg *config.Config, agentCfg config.Agent
 	// Blank control plane settings in both the configured and inherited env;
 	// only the scoped adapter credentials are restored below.
 	for k := range env {
-		if strings.HasPrefix(k, "KONTORA_") {
+		if strings.HasPrefix(k, "KABAN_") {
 			env[k] = ""
 		}
 	}
 	for _, pair := range os.Environ() {
-		if k, _, ok := strings.Cut(pair, "="); ok && strings.HasPrefix(k, "KONTORA_") {
+		if k, _, ok := strings.Cut(pair, "="); ok && strings.HasPrefix(k, "KABAN_") {
 			env[k] = ""
 		}
 	}
 	maps.Copy(env, scoped)
 	env[assistantURLEnv], env[assistantTokenEnv] = "", ""
 	env["TICKETS_DIR"] = ""
-	base := env["KONTORA_BOT_URL"]
+	base := env["KABAN_BOT_URL"]
 	origin, err := url.Parse(base)
 	if err != nil || origin.Scheme != "http" || origin.Hostname() == "" || origin.User != nil ||
-		(origin.Path != "" && origin.Path != "/") || origin.RawQuery != "" || origin.Fragment != "" || env["KONTORA_BOT_TOKEN"] == "" {
+		(origin.Path != "" && origin.Path != "/") || origin.RawQuery != "" || origin.Fragment != "" || env["KABAN_BOT_TOKEN"] == "" {
 		return nil, fmt.Errorf("%w: bot chat action endpoint is not configured", web.ErrBotUnavailable)
 	}
-	env["KONTORA_BOT_URL"] = strings.TrimSuffix(base, "/")
+	env["KABAN_BOT_URL"] = strings.TrimSuffix(base, "/")
 	if err := os.MkdirAll(thread.Cwd, 0o700); err != nil {
 		return nil, err
 	}
@@ -325,14 +325,14 @@ func (d *Daemon) prepareBotChatRuntime(cfg *config.Config, agentCfg config.Agent
 		env["MCP_TOOL_TIMEOUT"] = "360000" // milliseconds; outlast assistantGateTimeout
 		promptContext = spec.SystemPrompt + "\n\n" + promptContext
 	}
-	spec.BotPromptFile, err = writeTempFile("kontora-bot-context-*.txt", promptContext)
+	spec.BotPromptFile, err = writeTempFile("kaban-bot-context-*.txt", promptContext)
 	if err != nil {
 		return nil, err
 	}
 	if thread.Kind == config.AgentKindPi {
 		// Pi persists normal system-prompt sections. The extension adds the
 		// file's contents to model requests without changing its session entries.
-		env["KONTORA_BOT_CONTEXT_FILE"] = spec.BotPromptFile
+		env["KABAN_BOT_CONTEXT_FILE"] = spec.BotPromptFile
 	}
 	spec.BotToolFile, err = writeBotChatToolFile(thread.Kind, env)
 	if err != nil {
@@ -354,18 +354,18 @@ func writeBotChatToolFile(kind string, env map[string]string) (string, error) {
 		if !ok {
 			return "", fmt.Errorf("embedded Pi bot adapter is missing")
 		}
-		return writeTempFile("kontora-bot-ext-*.js", adapter+"\nexport default registerBotAdapter;\n")
+		return writeTempFile("kaban-bot-ext-*.js", adapter+"\nexport default registerBotAdapter;\n")
 	case config.AgentKindClaude:
 		data, err := json.Marshal(map[string]any{"mcpServers": map[string]any{
 			assistant.BotMCPServer: map[string]any{
-				"type": "http", "url": env["KONTORA_BOT_URL"] + "/api/bot-mcp",
-				"headers": map[string]string{"Authorization": "Bearer " + env["KONTORA_BOT_TOKEN"]},
+				"type": "http", "url": env["KABAN_BOT_URL"] + "/api/bot-mcp",
+				"headers": map[string]string{"Authorization": "Bearer " + env["KABAN_BOT_TOKEN"]},
 			},
 		}})
 		if err != nil {
 			return "", err
 		}
-		return writeTempFile("kontora-bot-mcp-*.json", string(data))
+		return writeTempFile("kaban-bot-mcp-*.json", string(data))
 	default:
 		return "", fmt.Errorf("unsupported bot runtime %q", kind)
 	}

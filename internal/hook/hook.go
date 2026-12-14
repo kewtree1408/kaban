@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/process"
+	"github.com/kewtree1408/kaban/internal/process"
 )
 
 // Spec is one command to run at a lifecycle event.
@@ -40,7 +40,7 @@ type Context struct {
 	Stage      string
 	Agent      string
 	Project    string
-	ExitCode   *int // Nil omits KONTORA_EXIT_CODE.
+	ExitCode   *int // Nil omits KABAN_EXIT_CODE.
 	// RunOutcome is the pre-hook agent outcome; later validation may reject it.
 	RunOutcome   string
 	AutomationID string
@@ -52,27 +52,27 @@ type Context struct {
 
 func (c Context) env() []string {
 	env := []string{
-		"KONTORA_EVENT=" + c.Event,
-		"KONTORA_TICKET_ID=" + c.TicketID,
-		"KONTORA_TICKET_FILE=" + c.TicketFile,
-		"KONTORA_WORKTREE=" + c.Worktree,
-		"KONTORA_REPO_PATH=" + c.RepoPath,
-		"KONTORA_BRANCH=" + c.Branch,
-		"KONTORA_STAGE=" + c.Stage,
-		"KONTORA_AGENT=" + c.Agent,
-		"KONTORA_PROJECT=" + c.Project,
-		"KONTORA_FROM_STATUS=" + c.From,
-		"KONTORA_TO_STATUS=" + c.To,
-		"KONTORA_RUN_OUTCOME=" + c.RunOutcome,
+		"KABAN_EVENT=" + c.Event,
+		"KABAN_TICKET_ID=" + c.TicketID,
+		"KABAN_TICKET_FILE=" + c.TicketFile,
+		"KABAN_WORKTREE=" + c.Worktree,
+		"KABAN_REPO_PATH=" + c.RepoPath,
+		"KABAN_BRANCH=" + c.Branch,
+		"KABAN_STAGE=" + c.Stage,
+		"KABAN_AGENT=" + c.Agent,
+		"KABAN_PROJECT=" + c.Project,
+		"KABAN_FROM_STATUS=" + c.From,
+		"KABAN_TO_STATUS=" + c.To,
+		"KABAN_RUN_OUTCOME=" + c.RunOutcome,
 	}
-	env = append(env, "KONTORA_AUTOMATION_ID="+c.AutomationID)
+	env = append(env, "KABAN_AUTOMATION_ID="+c.AutomationID)
 	runNumber := ""
 	if c.RunNumber != 0 {
 		runNumber = strconv.FormatUint(c.RunNumber, 10)
 	}
-	env = append(env, "KONTORA_RUN_NUMBER="+runNumber)
+	env = append(env, "KABAN_RUN_NUMBER="+runNumber)
 	if c.ExitCode != nil {
-		env = append(env, "KONTORA_EXIT_CODE="+strconv.Itoa(*c.ExitCode))
+		env = append(env, "KABAN_EXIT_CODE="+strconv.Itoa(*c.ExitCode))
 	}
 	return env
 }

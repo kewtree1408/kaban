@@ -83,7 +83,7 @@ func TestWatcherPathSet(t *testing.T) {
 		// The daemon lock file and the atomic-write temp files share the config
 		// directory; neither may trigger a reload.
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "lock"), []byte("1"), 0o644))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, ".kontora-config-123.tmp"), []byte("x"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".kaban-config-123.tmp"), []byte("x"), 0o644))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "other.yaml"), []byte("x"), 0o644))
 		assertNoEvent(t, w, 300*time.Millisecond)
 	})

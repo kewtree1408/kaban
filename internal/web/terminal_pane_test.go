@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 func TestPaneTerminal_HistoryAndSnapshotCrossing(t *testing.T) {
@@ -91,8 +91,8 @@ func TestPaneTerminal_WindowIsolationAndCleanup(t *testing.T) {
 	conn := p.dial(80, 24, false)
 	p.firstReset(conn, 80, 24)
 
-	viewer := p.command("list-clients", "-F", "#{client_session}", "-f", "#{m:kontora-view-*,#{client_session}}")
-	require.True(t, strings.HasPrefix(viewer, "kontora-view-"), "viewer: %q", viewer)
+	viewer := p.command("list-clients", "-F", "#{client_session}", "-f", "#{m:kaban-view-*,#{client_session}}")
+	require.True(t, strings.HasPrefix(viewer, "kaban-view-"), "viewer: %q", viewer)
 	windowID := p.command("display-message", "-p", "-t", p.target, "#{window_id}")
 	requireTmuxOutput(t, windowID, "list-windows", "-t", "="+viewer+":", "-F", "#{window_id}")
 
@@ -106,7 +106,7 @@ func TestPaneTerminal_WindowIsolationAndCleanup(t *testing.T) {
 	assert.NotContains(t, received.String(), "other-agent-private")
 	// The other agent keeps the server alive, so an empty result proves the
 	// viewer session was removed rather than merely losing its client.
-	requireTmuxOutput(t, "", "list-sessions", "-F", "#{session_name}", "-f", "#{m:kontora-view-*,#{session_name}}")
+	requireTmuxOutput(t, "", "list-sessions", "-F", "#{session_name}", "-f", "#{m:kaban-view-*,#{session_name}}")
 }
 
 func TestPaneTerminal_StalledBrowserDoesNotHoldAgent(t *testing.T) {
@@ -116,7 +116,7 @@ func TestPaneTerminal_StalledBrowserDoesNotHoldAgent(t *testing.T) {
 		"dd if=/dev/zero bs=1024 count=5120 2>/dev/null | tr '\\000' x; : > " +
 		paneShellQuote(done) + "; exec sleep 60")
 	_ = p.dial(80, 24, false) // Deliberately never read even the initial reset.
-	requireTmuxOutput(t, "1", "list-clients", "-F", "#{client_control_mode}", "-f", "#{m:kontora-view-*,#{client_session}}")
+	requireTmuxOutput(t, "1", "list-clients", "-F", "#{client_control_mode}", "-f", "#{m:kaban-view-*,#{client_session}}")
 	p.touch(gate)
 	require.Eventually(t, func() bool {
 		_, err := os.Stat(done)
@@ -144,7 +144,7 @@ func TestPaneTerminal_SecondViewerAndSizeReclaim(t *testing.T) {
 	// Another viewer leaving can emit window-close even though the shared
 	// agent window survives. It must not close this viewer's stream.
 	require.NoError(t, second.CloseNow())
-	requireTmuxOutput(t, "1", "list-clients", "-F", "#{client_control_mode}", "-f", "#{m:kontora-view-*,#{client_session}}")
+	requireTmuxOutput(t, "1", "list-clients", "-F", "#{client_control_mode}", "-f", "#{m:kaban-view-*,#{client_session}}")
 	p.touch(gate)
 	var received strings.Builder
 	p.readThrough(first, &received, "first-viewer-still-live")
@@ -172,7 +172,7 @@ func TestPaneTerminal_Input(t *testing.T) {
 			if tt.rw {
 				wantReadOnly = "0"
 			}
-			requireTmuxOutput(t, wantReadOnly, "list-clients", "-F", "#{client_readonly}", "-f", "#{m:kontora-view-*,#{client_session}}")
+			requireTmuxOutput(t, wantReadOnly, "list-clients", "-F", "#{client_readonly}", "-f", "#{m:kaban-view-*,#{client_session}}")
 			p.send(conn, clientMsg{Type: "input", Data: tt.input})
 			// A later resize/reset is a protocol barrier: the handler has read
 			// the input message before we inspect the receiving program's file.

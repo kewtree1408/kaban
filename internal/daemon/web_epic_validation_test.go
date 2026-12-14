@@ -16,10 +16,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/cli"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestDaemon_UpdateEpicExecutionSettings(t *testing.T) {
@@ -374,7 +374,7 @@ func TestDaemon_InitGroupingChildDefaults(t *testing.T) {
 				after, readErr := os.ReadFile(path)
 				require.NoError(t, readErr)
 				assert.Equal(t, before, after)
-				assert.False(t, d.tickets["child"].ticket.Kontora)
+				assert.False(t, d.tickets["child"].ticket.Kaban)
 				assert.Empty(t, d.queue)
 				return
 			}

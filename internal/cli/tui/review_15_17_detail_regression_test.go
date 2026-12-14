@@ -9,12 +9,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/cli/remote"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/cli/remote"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestReview15DeploymentDetailUsesCheckout(t *testing.T) {
@@ -26,7 +26,7 @@ func TestReview15DeploymentDetailUsesCheckout(t *testing.T) {
 			info.GraphExecution.Wait = w
 			content := newDetailModel(info, 160, 70).ticketContent()
 			require.Contains(t, content, "--rev <actual-full-deployed-commit> --event-id <unique-id>")
-			_, args, ok := strings.Cut(content, "release: kontora release ")
+			_, args, ok := strings.Cut(content, "release: kaban release ")
 			require.True(t, ok)
 			args, _, ok = strings.Cut(args, " --rev ")
 			require.True(t, ok)

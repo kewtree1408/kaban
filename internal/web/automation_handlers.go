@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/automation"
+	"github.com/kewtree1408/kaban/internal/automation"
 )
 
 const automationRequestMax = 512 << 10

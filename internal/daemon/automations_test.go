@@ -10,18 +10,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
 	"gopkg.in/yaml.v3"
 )
 
 func automationFixture(t *testing.T) (*testHarness, *Daemon, automation.Definition, time.Time) {
 	t.Helper()
 	h := newHarness(t)
-	for _, key := range []string{"KONTORA_TICKETS_DIR", "TICKETS_DIR"} {
+	for _, key := range []string{"KABAN_TICKETS_DIR", "TICKETS_DIR"} {
 		t.Setenv(key, "")
 	}
 	h.cfg.AutoPickUp = new(false)
@@ -289,10 +289,10 @@ func TestAutomationExecution(t *testing.T) {
 		name, script, outcome, reason string
 		exit                          int
 	}{
-		{"complete", `printf '%s' '{"outcome":"complete","summary":"Report ready"}' > "$KONTORA_RESULT_FILE"; echo agent-output`, "complete", "Report ready", 0},
-		{"blocked", `printf '%s' '{"outcome":"blocked","summary":"Need access","next_step":"Grant access"}' > "$KONTORA_RESULT_FILE"`, "failed", "Grant access", 0},
+		{"complete", `printf '%s' '{"outcome":"complete","summary":"Report ready"}' > "$KABAN_RESULT_FILE"; echo agent-output`, "complete", "Report ready", 0},
+		{"blocked", `printf '%s' '{"outcome":"blocked","summary":"Need access","next_step":"Grant access"}' > "$KABAN_RESULT_FILE"`, "failed", "Grant access", 0},
 		{"missing result", `true`, "failed", "result protocol", 0},
-		{"invalid result", `printf '%s' '{"outcome":"complete"}' > "$KONTORA_RESULT_FILE"`, "failed", "result protocol", 0},
+		{"invalid result", `printf '%s' '{"outcome":"complete"}' > "$KABAN_RESULT_FILE"`, "failed", "result protocol", 0},
 		{"nonzero exit", `exit 7`, "failed", "exited with code 7", 7},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -427,21 +427,21 @@ func TestAutomationPromptContext(t *testing.T) {
 	saved, err := d.automationStore.GetRun(def.ID, run.N)
 	require.NoError(t, err)
 	assert.Contains(t, prompt, fmt.Sprintf(`daily-report|3|manual|%s|Previous report|repository context|tst-input|{"ticket_id":"tst-input"}`, saved.Branch))
-	assert.Contains(t, prompt, "kontora result --input-file")
+	assert.Contains(t, prompt, "kaban result --input-file")
 	assert.Contains(t, prompt, "If the user can resolve a required decision through a live channel, ask one concrete question.")
 	assert.Contains(t, prompt, "If no live reply is possible or the obstacle remains, report blocked")
 	assert.Contains(t, prompt, def.ID)
 	repo, err := filepath.EvalSymlinks(h.repoDir)
 	require.NoError(t, err)
 	assert.Equal(t, repo, p.Dir)
-	assert.Equal(t, def.ID, p.Env["KONTORA_AUTOMATION_ID"])
-	assert.Equal(t, "3", p.Env["KONTORA_RUN_NUMBER"])
-	assert.Equal(t, def.ID, p.Env["KONTORA_RESULT_AUTOMATION"])
-	assert.Equal(t, "3", p.Env["KONTORA_RESULT_RUN_NUMBER"])
-	assert.Empty(t, p.Env["KONTORA_TICKET_ID"])
-	assert.Empty(t, p.Env["KONTORA_RESULT_TICKET"])
-	assert.Empty(t, p.Env["KONTORA_RESULT_STAGE"])
-	assert.Equal(t, run.InvocationID, p.Env["KONTORA_INVOCATION_ID"])
+	assert.Equal(t, def.ID, p.Env["KABAN_AUTOMATION_ID"])
+	assert.Equal(t, "3", p.Env["KABAN_RUN_NUMBER"])
+	assert.Equal(t, def.ID, p.Env["KABAN_RESULT_AUTOMATION"])
+	assert.Equal(t, "3", p.Env["KABAN_RESULT_RUN_NUMBER"])
+	assert.Empty(t, p.Env["KABAN_TICKET_ID"])
+	assert.Empty(t, p.Env["KABAN_RESULT_TICKET"])
+	assert.Empty(t, p.Env["KABAN_RESULT_STAGE"])
+	assert.Equal(t, run.InvocationID, p.Env["KABAN_INVOCATION_ID"])
 	automationAssertNoTickets(t, h)
 }
 
@@ -505,7 +505,7 @@ func TestAutomationDaemonLifecycle(t *testing.T) {
 	h, seed, def, _ := automationFixture(t)
 	automationClose(t, seed)
 	cfg := *h.cfg
-	cfg.Agents = map[string]config.Agent{"agent1": {Binary: "/bin/sh", Args: []string{"-c", `printf '%s' '{"outcome":"complete","summary":"Done"}' > "$KONTORA_RESULT_FILE"`}}}
+	cfg.Agents = map[string]config.Agent{"agent1": {Binary: "/bin/sh", Args: []string{"-c", `printf '%s' '{"outcome":"complete","summary":"Done"}' > "$KABAN_RESULT_FILE"`}}}
 	d := h.newDaemon(&cfg, WithConfigPath(seed.configPath))
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)

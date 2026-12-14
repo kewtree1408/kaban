@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/worksonmyai/kontora/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/logfmt"
 )
 
 // SidecarUsage is the four disjoint token categories written in a tape's

@@ -48,7 +48,7 @@ export function registerPRTemplateTests(test, withPage) {
         const confirm = page.getByRole('button', { name: 'Use new values and create', exact: true }).filter({ visible: true });
         await expect(confirm).toBeEnabled();
         await expect(page.getByText('The pull request changed after the lookup.', { exact: false })).toBeVisible();
-        await expect(page.getByRole('region', { name: 'Kontora will create' })).toContainText('release');
+        await expect(page.getByRole('region', { name: 'Kaban will create' })).toContainText('release');
         assert.equal(creates.length, 1);
         assert.equal(creates[0].inputs.pull_request.head, pr.sha);
         await confirm.click();
@@ -135,7 +135,7 @@ export function registerPRTemplateTests(test, withPage) {
       await expect(form.locator('#new-pr')).toHaveValue(pr.url);
       await expect(form.getByRole('button', { name: 'Save draft' })).toBeDisabled();
       await form.getByRole('textbox', { name: /Area to inspect/ }).fill('Only the fixture');
-      const preview = form.getByRole('region', { name: 'Kontora will create' });
+      const preview = form.getByRole('region', { name: 'Kaban will create' });
       await expect(preview.locator('pre')).not.toBeVisible();
       await preview.locator('summary').click();
       await expect(preview.locator('pre')).toHaveText('Only the fixture on ' + pr.head);

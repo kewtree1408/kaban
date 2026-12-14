@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/testutil"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/testutil"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 func epicTestCfg(path string) *config.Config {
@@ -51,13 +51,13 @@ func TestEpicActivation(t *testing.T) {
 		{name: "unconfigured project", req: InitRequest{Status: "todo", Path: testutil.InitRepo(t)}, wantErr: true, unset: true},
 		{name: "missing child pipeline", childPath: path, req: InitRequest{Status: "todo"}, wantErr: true, unset: true},
 		{name: "same repo child", childPath: path, req: InitRequest{Status: "todo"}},
-		{name: "initialized child", childPath: path, childFields: "kontora: true\nstage: code\n", wantStage: "review", req: InitRequest{Status: "todo"}},
-		{name: "child already ran", childPath: path, childFields: "kontora: true\nstage: code\nstarted_at: 2026-01-02T00:00:00Z\nhistory: [{stage: code}]\n", wantStage: "code", ran: true, req: InitRequest{Status: "todo"}},
+		{name: "initialized child", childPath: path, childFields: "kaban: true\nstage: code\n", wantStage: "review", req: InitRequest{Status: "todo"}},
+		{name: "child already ran", childPath: path, childFields: "kaban: true\nstage: code\nstarted_at: 2026-01-02T00:00:00Z\nhistory: [{stage: code}]\n", wantStage: "code", ran: true, req: InitRequest{Status: "todo"}},
 		{name: "cross repo child", childPath: other, req: InitRequest{Status: "todo"}, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := newMemRepo()
-			repo.add("epc-100", fmt.Sprintf("---\nid: epc-100\nkind: epic\nkontora: true\nstatus: open\nepic_execution: %q\npath: %q\n---\n# Epic\n", tc.mode, path))
+			repo.add("epc-100", fmt.Sprintf("---\nid: epc-100\nkind: epic\nkaban: true\nstatus: open\nepic_execution: %q\npath: %q\n---\n# Epic\n", tc.mode, path))
 			require.NoError(t, repo.tickets["epc-100"].Ticket.SetField("base_branch", tc.base))
 			if tc.childPath != "" {
 				repo.add("child", fmt.Sprintf("---\nid: child\nparent: epc-100\npath: %q\npipeline: default\nstatus: open\nbranch: child-work\n%s---\n# Child\n", tc.childPath, tc.childFields))
@@ -388,7 +388,7 @@ func TestAgentEpicOperations(t *testing.T) {
 	for _, verb := range []string{"pause", "retry", "skip"} {
 		t.Run(verb, func(t *testing.T) {
 			repo := newMemRepo()
-			repo.add("epc-100", "---\nid: epc-100\nkind: epic\nepic_execution: agent\nkontora: true\nstatus: human_review\n---\n# Epic\n")
+			repo.add("epc-100", "---\nid: epc-100\nkind: epic\nepic_execution: agent\nkaban: true\nstatus: human_review\n---\n# Epic\n")
 			repo.add("child", "---\nid: child\nparent: epc-100\nstatus: in_progress\n---\n# Child\n")
 			for _, st := range repo.tickets {
 				require.NoError(t, st.Ticket.SetField("path", path))
@@ -499,7 +499,7 @@ func TestInitResolvesGitOnlyBeforeMutationScope(t *testing.T) {
 	require.NoError(t, err)
 }
 
-const epicFM = "---\nid: epc-100\nstatus: open\nkontora: true\nkind: epic\n---\n# An epic\n"
+const epicFM = "---\nid: epc-100\nstatus: open\nkaban: true\nkind: epic\n---\n# An epic\n"
 
 // Passive epics derive status from children. The invalid operations below are
 // refused at the layer shared by the CLI, TUI and daemon.
@@ -540,7 +540,7 @@ func TestSetParent(t *testing.T) {
 			name: "a ticket is filed under an epic",
 			tickets: map[string]string{
 				"epc-100": epicFM,
-				"tsk-001": "---\nid: tsk-001\nstatus: open\nkontora: true\n---\n# A task\n",
+				"tsk-001": "---\nid: tsk-001\nstatus: open\nkaban: true\n---\n# A task\n",
 			},
 			child: "tsk-001", parent: "epc-100", wantParent: "epc-100",
 		},
@@ -548,7 +548,7 @@ func TestSetParent(t *testing.T) {
 			name: "a deleted former parent does not prevent moving",
 			tickets: map[string]string{
 				"epc-100": epicFM,
-				"tsk-001": "---\nid: tsk-001\nstatus: open\nkontora: true\nparent: epc-deleted\n---\n# A task\n",
+				"tsk-001": "---\nid: tsk-001\nstatus: open\nkaban: true\nparent: epc-deleted\n---\n# A task\n",
 			},
 			child: "tsk-001", parent: "epc-100", wantParent: "epc-100",
 		},
@@ -557,15 +557,15 @@ func TestSetParent(t *testing.T) {
 			tickets: map[string]string{
 				"epc-100": epicFM,
 				"epc-old": "---\nid: epc-old\nkind: epic\nmanaged: {}\n---\n# Managed epic\n",
-				"tsk-001": "---\nid: tsk-001\nstatus: open\nkontora: true\nparent: epc-old\n---\n# A task\n",
+				"tsk-001": "---\nid: tsk-001\nstatus: open\nkaban: true\nparent: epc-old\n---\n# A task\n",
 			},
 			child: "tsk-001", parent: "epc-100", wantErr: ticket.ErrManaged,
 		},
 		{
 			name: "the parent must be an epic",
 			tickets: map[string]string{
-				"tsk-001": "---\nid: tsk-001\nstatus: open\nkontora: true\n---\n# A task\n",
-				"tsk-002": "---\nid: tsk-002\nstatus: open\nkontora: true\n---\n# Another\n",
+				"tsk-001": "---\nid: tsk-001\nstatus: open\nkaban: true\n---\n# A task\n",
+				"tsk-002": "---\nid: tsk-002\nstatus: open\nkaban: true\n---\n# Another\n",
 			},
 			child: "tsk-001", parent: "tsk-002", wantErr: ErrNotAnEpic,
 		},
@@ -573,7 +573,7 @@ func TestSetParent(t *testing.T) {
 			name: "epics do not nest",
 			tickets: map[string]string{
 				"epc-100": epicFM,
-				"epc-200": "---\nid: epc-200\nstatus: open\nkontora: true\nkind: epic\n---\n# Another epic\n",
+				"epc-200": "---\nid: epc-200\nstatus: open\nkaban: true\nkind: epic\n---\n# Another epic\n",
 			},
 			child: "epc-200", parent: "epc-100", wantErr: ErrNotAnEpic,
 		},
@@ -587,8 +587,8 @@ func TestSetParent(t *testing.T) {
 			tickets: map[string]string{
 				// A hand-written file can put an epic under a task, which is the
 				// only way a two-step parent cycle can be reached.
-				"epc-100": "---\nid: epc-100\nstatus: open\nkontora: true\nkind: epic\nparent: tsk-001\n---\n# An epic\n",
-				"tsk-001": "---\nid: tsk-001\nstatus: open\nkontora: true\n---\n# A task\n",
+				"epc-100": "---\nid: epc-100\nstatus: open\nkaban: true\nkind: epic\nparent: tsk-001\n---\n# An epic\n",
+				"tsk-001": "---\nid: tsk-001\nstatus: open\nkaban: true\n---\n# A task\n",
 			},
 			child: "tsk-001", parent: "epc-100", wantErr: ErrRelationCycle,
 		},
@@ -632,7 +632,7 @@ func TestClearParent(t *testing.T) {
 			if tc.parent != "" {
 				repo.add("epc-100", tc.parent)
 			}
-			repo.add("tsk-001", "---\nid: tsk-001\nstatus: open\nkontora: true\nparent: epc-100\n---\n# A task\n")
+			repo.add("tsk-001", "---\nid: tsk-001\nstatus: open\nkaban: true\nparent: epc-100\n---\n# A task\n")
 			svc := New(Static(testCfg()), repo, &spyRuntime{})
 
 			_, err := svc.ClearParent("tsk-001")
@@ -656,7 +656,7 @@ func TestClearParentIf(t *testing.T) {
 	repo := newMemRepo()
 	repo.add("epc-100", epicFM)
 	repo.add("epc-200", "---\nid: epc-200\nkind: epic\n---\n# Another epic\n")
-	repo.add("tsk-001", "---\nid: tsk-001\nstatus: open\nkontora: true\nparent: epc-100\n---\n# A task\n")
+	repo.add("tsk-001", "---\nid: tsk-001\nstatus: open\nkaban: true\nparent: epc-100\n---\n# A task\n")
 	svc := New(Static(testCfg()), repo, &spyRuntime{})
 
 	_, err := svc.SetParent("tsk-001", "epc-200")
@@ -681,8 +681,8 @@ func TestSetChildOrder(t *testing.T) {
 	newRepo := func() *memRepo {
 		repo := newMemRepo()
 		repo.add("epc-100", epicFM)
-		repo.add("tsk-001", "---\nid: tsk-001\nstatus: open\nkontora: true\nparent: epc-100\n---\n# One\n")
-		repo.add("tsk-002", "---\nid: tsk-002\nstatus: open\nkontora: true\nparent: epc-100\n---\n# Two\n")
+		repo.add("tsk-001", "---\nid: tsk-001\nstatus: open\nkaban: true\nparent: epc-100\n---\n# One\n")
+		repo.add("tsk-002", "---\nid: tsk-002\nstatus: open\nkaban: true\nparent: epc-100\n---\n# Two\n")
 		return repo
 	}
 

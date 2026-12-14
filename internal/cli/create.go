@@ -11,11 +11,11 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // yamlQuote wraps a string in double quotes if it contains characters
@@ -244,7 +244,7 @@ func ticketFrontmatter(id string, opts NewOpts, created string) (string, error) 
 	if opts.Body != "" {
 		body = "\n" + opts.Body + "\n"
 	}
-	return fmt.Sprintf("---\nid: %s\nkontora: true\n%s%sstatus: %s\n%s%s%s%s%s%s%spath: %s\ncreated: %s\n---\n# %s\n%s",
+	return fmt.Sprintf("---\nid: %s\nkaban: true\n%s%sstatus: %s\n%s%s%s%s%s%s%spath: %s\ncreated: %s\n---\n# %s\n%s",
 		id,
 		line("kind", opts.Kind),
 		line("epic_execution", opts.EpicExecution),

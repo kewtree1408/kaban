@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestTransferRefusesWorkflowWaitAuthority(t *testing.T) {

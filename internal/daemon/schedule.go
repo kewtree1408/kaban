@@ -6,10 +6,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // scheduleRecheck caps how long the schedule timer sleeps while a deadline is
@@ -176,7 +176,7 @@ func (d *Daemon) scheduleSetRefusalLocked(id string, t *ticket.Ticket) error {
 	if err := app.ValidateWorkflowReentry(cfg, t); err != nil {
 		return err
 	}
-	if !t.Kontora {
+	if !t.Kaban {
 		return fmt.Errorf("%w: ticket %s is not initialized", web.ErrInvalidState, id)
 	}
 	// A schedule is a promise to move the ticket to todo, and an epic's status

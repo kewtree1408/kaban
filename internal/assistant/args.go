@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 // StreamFlag is what claude calls the partial-message stream. pi has no flag of
@@ -14,8 +14,8 @@ const (
 	StreamFlag   = "--include-partial-messages"
 	piStreamFlag = "--mode"
 
-	BotTool      = "kontora_action"
-	BotMCPServer = "kontora"
+	BotTool      = "kaban_action"
+	BotMCPServer = "kaban"
 	BotMCPTool   = "mcp__" + BotMCPServer + "__" + BotTool
 )
 

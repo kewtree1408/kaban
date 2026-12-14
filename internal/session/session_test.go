@@ -85,7 +85,7 @@ func TestClaudeFiles(t *testing.T) {
 	})
 
 	t.Run("one project", func(t *testing.T) {
-		want := plant("-Users-a-projects-kontora")
+		want := plant("-Users-a-projects-kaban")
 		matches, _, err := ClaudeFiles(dir, uuid)
 		require.NoError(t, err)
 		assert.Equal(t, []string{want}, matches)

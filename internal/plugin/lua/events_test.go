@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/event"
+	"github.com/kewtree1408/kaban/internal/event"
 )
 
 func TestEventSubscriptionDescriptor(t *testing.T) {
@@ -27,7 +27,7 @@ func TestEventSubscriptionDescriptor(t *testing.T) {
 		{name: "not a function", on: `{status_changed = true}`, wantError: `on: status_changed must be a function`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			source := fmt.Sprintf(`local k = require('kontora')
+			source := fmt.Sprintf(`local k = require('kaban')
 local function fn() end
 return k.plugin {name = 'subscriber', on = %s}`, tc.on)
 			p, desc, err := Load(t.Context(), scriptFS("events.lua", source), "events.lua", Options{})
@@ -52,7 +52,7 @@ func TestEventHandlerResult(t *testing.T) {
 		{name: "Lua error", body: `error('subscriber failed')`, wantError: `subscriber failed`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			source := fmt.Sprintf(`local k = require('kontora')
+			source := fmt.Sprintf(`local k = require('kaban')
 return k.plugin {name = 'subscriber', on = {status_changed = function(e)
   assert(e.kind == 'status_changed' and e.ticket_id == 'ticket')
   assert(e.from == 'open' and e.to == 'done')

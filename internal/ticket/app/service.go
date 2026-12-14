@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 var (
@@ -175,8 +175,8 @@ func (s *Service) setStatus(id string, status ticket.Status) (Result, error) {
 		}
 	}
 
-	if err := st.Ticket.SetField("kontora", true); err != nil {
-		return Result{}, fmt.Errorf("setting kontora: %w", err)
+	if err := st.Ticket.SetField("kaban", true); err != nil {
+		return Result{}, fmt.Errorf("setting kaban: %w", err)
 	}
 	if err := st.Ticket.SetField("status", string(status)); err != nil {
 		return Result{}, fmt.Errorf("setting status: %w", err)
@@ -253,7 +253,7 @@ func (s *Service) RetryWithSetup(id string, setup func(MutationRepository, *Stor
 }
 
 func validateRetry(t *ticket.Ticket, resolved string) error {
-	if !t.Kontora {
+	if !t.Kaban {
 		return fmt.Errorf("%w: ticket is not initialized", ErrInvalidState)
 	}
 	if err := refuseEpic(t, resolved, "retry"); err != nil {
@@ -342,7 +342,7 @@ func (s *Service) skip(id string) (Result, error) {
 	}
 
 	t := st.Ticket
-	if !t.Kontora {
+	if !t.Kaban {
 		return Result{}, fmt.Errorf("%w: ticket is not initialized", ErrInvalidState)
 	}
 	pipelineCfg, err := s.stageChangePipeline(t)
@@ -527,8 +527,8 @@ func applyInitFields(cfg *config.Config, t *ticket.Ticket, req InitRequest, pipe
 			return fmt.Errorf("setting branch: %w", err)
 		}
 	}
-	if err := t.SetField("kontora", true); err != nil {
-		return fmt.Errorf("setting kontora: %w", err)
+	if err := t.SetField("kaban", true); err != nil {
+		return fmt.Errorf("setting kaban: %w", err)
 	}
 	if err := SetNotifyFields(t, req.Notify, req.NotifyChannels); err != nil {
 		return err
@@ -577,7 +577,7 @@ func SetNotifyFields(t *ticket.Ticket, notify, channels []string) error {
 }
 
 // Init initializes a ticket for daemon processing: sets pipeline, path,
-// kontora=true, status, and stage. A ticket that is already initialized may
+// kaban=true, status, and stage. A ticket that is already initialized may
 // pass through it again while it sits in open, which rewrites those fields but
 // keeps its stage and attempt count.
 func (s *Service) Init(id string, req InitRequest) (Result, error) {
@@ -633,7 +633,7 @@ func (s *Service) init(id string, req InitRequest) (Result, error) {
 	// the dashboard queues it through the same form, so the fields the form
 	// shows are the fields the run gets. A later status means a run already
 	// owns them.
-	reinit := t.Kontora
+	reinit := t.Kaban
 	if reinit && t.Status != ticket.StatusOpen {
 		return Result{}, fmt.Errorf("%w: ticket already initialized", ErrInvalidState)
 	}

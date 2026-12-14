@@ -19,41 +19,41 @@ func TestWriteUsage(t *testing.T) {
 			name:    "fmt",
 			noFlags: true,
 			want: []string{
-				"Usage: kontora fmt\n\nFormat stream-json from stdin\n",
-				"\nReference: kontora skills show cli \"kontora fmt\"\nDocs: https://worksonmyai.github.io/kontora/cli/\n",
+				"Usage: kaban fmt\n\nFormat stream-json from stdin\n",
+				"\nReference: kaban skills show cli \"kaban fmt\"\nDocs: https://kewtree1408.github.io/kaban/cli/\n",
 			},
 			notWant: []string{"[flags]", "Flags:"},
 		},
 		{
 			name: "dep",
 			want: []string{
-				"Usage: kontora dep [flags] TICKET_ID DEPENDENCY_ID\n\nMake a ticket wait on another one\n",
+				"Usage: kaban dep [flags] TICKET_ID DEPENDENCY_ID\n\nMake a ticket wait on another one\n",
 				"\nFlags:\n  -config string\n",
-				"\nReference: kontora skills show cli \"kontora dep\"\n",
+				"\nReference: kaban skills show cli \"kaban dep\"\n",
 			},
 			notWant: []string{"Commands:"},
 		},
 		{
 			name: "new",
-			want: []string{"Usage: kontora new [flags] TITLE\n", "\nDocs: https://worksonmyai.github.io/kontora/tickets/\n"},
+			want: []string{"Usage: kaban new [flags] TITLE\n", "\nDocs: https://kewtree1408.github.io/kaban/tickets/\n"},
 		},
 		{
 			name: "release",
-			want: []string{"Usage: kontora release [flags] [TICKET_ID]\n"},
+			want: []string{"Usage: kaban release [flags] [TICKET_ID]\n"},
 		},
 		{
 			name: "config",
-			want: []string{"Usage: kontora config [flags]\n", "\nCommands:\n  edit       Edit configuration\n  get        Read one running setting\n"},
+			want: []string{"Usage: kaban config [flags]\n", "\nCommands:\n  edit       Edit configuration\n  get        Read one running setting\n"},
 		},
 		{
 			name: "config edit",
-			want: []string{"Usage: kontora config edit [flags]\n\nEdit configuration\n", "Reference: kontora skills show cli \"kontora config\"\n"},
+			want: []string{"Usage: kaban config edit [flags]\n\nEdit configuration\n", "Reference: kaban skills show cli \"kaban config\"\n"},
 		},
 		{
 			name: "config get",
 			want: []string{
-				"Usage: kontora config get [flags] KEY\n\nRead one running setting\n",
-				"\nReference: kontora skills show cli \"kontora config\"\nDocs: https://worksonmyai.github.io/kontora/configuration/\n",
+				"Usage: kaban config get [flags] KEY\n\nRead one running setting\n",
+				"\nReference: kaban skills show cli \"kaban config\"\nDocs: https://kewtree1408.github.io/kaban/configuration/\n",
 			},
 		},
 		{

@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/watcher"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/watcher"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 const awaitingData ticket.Status = "awaiting_data"
@@ -105,7 +105,7 @@ func TestCustomRunningCollectWaitAnalyze(t *testing.T) {
 	assert.Equal(t, 1, d.RunningAgents(), "same-column parked work occupies no process slot")
 
 	h.writeTicket("tst-capacity.md", h.taskMD("tst-capacity", "open", ""))
-	h.writeTicket("tst-dependent.md", strings.Replace(h.taskMD("tst-dependent", "todo", ""), "kontora: true\n", "kontora: true\ndeps: [tst-research]\n", 1))
+	h.writeTicket("tst-dependent.md", strings.Replace(h.taskMD("tst-dependent", "todo", ""), "kaban: true\n", "kaban: true\ndeps: [tst-research]\n", 1))
 	require.Eventually(t, func() bool {
 		_, err := d.GetTicket("tst-capacity")
 		return err == nil
@@ -183,7 +183,7 @@ func TestCustomRunningWatcherIdentity(t *testing.T) {
 			case "snapshot":
 				require.NoError(t, current.SetField("running_status", "other_status"))
 			case "disabled":
-				require.NoError(t, current.SetField("kontora", false))
+				require.NoError(t, current.SetField("kaban", false))
 			}
 			saveCustomTestTicket(t, current, path)
 			d.handleFileChanged(path)
@@ -604,7 +604,7 @@ func TestCustomRunningSupervisedFinalization(t *testing.T) {
 			require.NoError(t, f.tkt.SetField("status", "todo"))
 			f.write(t)
 			if failedWrite {
-				f.h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Run: `chmod 444 "$KONTORA_TICKET_FILE"`}}}
+				f.h.cfg.Hooks = config.Hooks{config.HookStageEnd: {{Run: `chmod 444 "$KABAN_TICKET_FILE"`}}}
 				t.Cleanup(func() { _ = os.Chmod(f.path, 0o644) })
 			}
 			d := f.h.newDaemon(f.h.cfg, WithRunner(func(_ context.Context, p RunnerParams) (process.Result, error) {
@@ -613,7 +613,7 @@ func TestCustomRunningSupervisedFinalization(t *testing.T) {
 				assert.Equal(t, awaitingData, rec.Status)
 				assert.Equal(t, awaitingData, rec.RunningStatus)
 				assert.Equal(t, "running", rec.Phase)
-				publishDaemonResult(t, p.Env["KONTORA_RESULT_FILE"], "complete")
+				publishDaemonResult(t, p.Env["KABAN_RESULT_FILE"], "complete")
 				now := time.Now()
 				return process.Result{StartedAt: now, ExitedAt: now, Termination: process.TerminationWindowGone}, nil
 			}))
@@ -806,7 +806,7 @@ func TestCustomRunningRecoveryUncertainTermination(t *testing.T) {
 func TestCustomRunningPassiveEpicAndParkedSibling(t *testing.T) {
 	h := newHarness(t)
 	h.writeTicket("epc-custom.md", fmt.Sprintf("---\nid: epc-custom\nkind: epic\nstatus: open\npath: %s\n---\n# Epic\n", h.repoDir))
-	path := h.writeTicket("tst-child.md", strings.Replace(h.taskMD("tst-child", "todo", ""), "kontora: true\n", "kontora: true\nparent: epc-custom\n", 1))
+	path := h.writeTicket("tst-child.md", strings.Replace(h.taskMD("tst-child", "todo", ""), "kaban: true\n", "kaban: true\nparent: epc-custom\n", 1))
 	tk := h.readTask("tst-child.md")
 	require.NoError(t, tk.SetRunningStatus(awaitingData))
 	saveCustomTestTicket(t, tk, path)

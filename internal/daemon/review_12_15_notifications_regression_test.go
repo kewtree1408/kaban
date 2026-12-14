@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/ticket"
 )
 
 func TestReview12DurableWaitNotifiesPausedSubscribers(t *testing.T) {
@@ -55,7 +55,7 @@ func TestReview15DeploymentNotificationUsesCheckout(t *testing.T) {
 			require.Contains(t, question, "--rev <full-commit> --event-id <unique-id>")
 			require.Contains(t, question, "required commit "+w.RequiredCommit)
 			require.NotContains(t, question, w.Repository)
-			_, args, ok := strings.Cut(question, "kontora release ")
+			_, args, ok := strings.Cut(question, "kaban release ")
 			require.True(t, ok)
 			args, _, ok = strings.Cut(args, " --rev ")
 			require.True(t, ok)

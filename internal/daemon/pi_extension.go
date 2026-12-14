@@ -68,7 +68,7 @@ func piTmuxArgs(binary string, args []string) []string {
 func writePiExtension(threshold int, enabled bool, waitFile string) (string, error) {
 	rendered := renderPiExtension(threshold, enabled, waitFile)
 
-	f, err := os.CreateTemp("", "kontora-pi-ext-*.js")
+	f, err := os.CreateTemp("", "kaban-pi-ext-*.js")
 	if err != nil {
 		return "", err
 	}

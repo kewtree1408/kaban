@@ -192,7 +192,7 @@ func TestAPI_Compression(t *testing.T) {
 			ID:     fmt.Sprintf("tkt-%04d", i),
 			Title:  fmt.Sprintf("Ticket number %d that needs some work doing to it", i),
 			Status: "todo",
-			Path:   "~/projects/kontora",
+			Path:   "~/projects/kaban",
 			Agent:  "claude",
 		}
 	}

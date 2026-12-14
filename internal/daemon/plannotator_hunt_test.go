@@ -11,10 +11,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func TestPlannotatorHuntProcessFailureIsNotADecision(t *testing.T) {
@@ -42,7 +42,7 @@ func TestPlannotatorHuntProcessFailureIsNotADecision(t *testing.T) {
 				return defaultPlannotatorSpawner(ctx, p)
 			}))
 			h.seedReviewWorktree(id)
-			_, stop := startAnnotationDaemon(t, h, d, id, h.reviewTaskMD(id, "human_review", "kontora/"+id))
+			_, stop := startAnnotationDaemon(t, h, d, id, h.reviewTaskMD(id, "human_review", "kaban/"+id))
 			defer stop()
 			events, unsubscribe := d.Subscribe()
 			defer unsubscribe()
@@ -75,7 +75,7 @@ func TestPlannotatorHuntReviewDoesNotOverrideStatusChange(t *testing.T) {
 			h.cfg.AutoPickUp = new(false)
 			d := h.newDaemonWithSpawner()
 			h.seedReviewWorktree(id)
-			_, stop := startAnnotationDaemon(t, h, d, id, h.reviewTaskMD(id, "human_review", "kontora/"+id))
+			_, stop := startAnnotationDaemon(t, h, d, id, h.reviewTaskMD(id, "human_review", "kaban/"+id))
 			defer stop()
 			file := filepath.Join(h.reviewsDir, id+".md")
 			require.NoError(t, os.WriteFile(file, []byte("previous feedback"), 0o644))
@@ -202,7 +202,7 @@ func TestPlannotatorHuntStandaloneReworkRetainsFeedbackUntilSuccessfulRetry(t *t
 	}, WithMeterProvider(mp))
 	h.seedReviewWorktree(id)
 	// Use the last history agent rather than the simple-run default.
-	md := h.simpleTicketMD(id, "human_review", "branch: kontora/"+id+"\nhistory:\n  - stage: default\n    agent: agent2\n    exit_code: 0\n")
+	md := h.simpleTicketMD(id, "human_review", "branch: kaban/"+id+"\nhistory:\n  - stage: default\n    agent: agent2\n    exit_code: 0\n")
 	path, stop := startAnnotationDaemon(t, h, d, id, md)
 	stopDaemon := sync.OnceFunc(stop)
 	t.Cleanup(stopDaemon)
@@ -236,6 +236,6 @@ func TestPlannotatorHuntStandaloneReworkRetainsFeedbackUntilSuccessfulRetry(t *t
 	assert.NoFileExists(t, file)
 	stopDaemon()
 	metrics := collect()
-	assert.Equal(t, map[string]int64{"failure": 1, "success": 1}, sumByAttr(t, metrics["kontora.stage.runs"], "outcome"))
-	assert.Equal(t, map[string]int64{config.ReworkStageName: 1}, sumByAttr(t, metrics["kontora.agent.errors"], "stage"))
+	assert.Equal(t, map[string]int64{"failure": 1, "success": 1}, sumByAttr(t, metrics["kaban.stage.runs"], "outcome"))
+	assert.Equal(t, map[string]int64{config.ReworkStageName: 1}, sumByAttr(t, metrics["kaban.agent.errors"], "stage"))
 }

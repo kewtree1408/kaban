@@ -1,4 +1,4 @@
-// State-machine tests for the Kontora pi extension.
+// State-machine tests for the Kaban pi extension.
 //
 // These evaluate the rendered JavaScript extension against a fake ExtensionAPI
 // without starting pi or an LLM. The Go wrapper passes both rendered variants
@@ -118,8 +118,8 @@ function createFakeContext(overrides) {
 
 // Load the rendered extension source from the Go test wrapper.
 const RESULT_ENV_KEYS = [
-  "KONTORA_RESULT_VERSION", "KONTORA_INVOCATION_ID", "KONTORA_RESULT_TICKET",
-  "KONTORA_RESULT_STAGE", "KONTORA_RESULT_FILE",
+  "KABAN_RESULT_VERSION", "KABAN_INVOCATION_ID", "KABAN_RESULT_TICKET",
+  "KABAN_RESULT_STAGE", "KABAN_RESULT_FILE",
 ];
 
 function loadExtension(source, ticketID, resultEnv = {}) {
@@ -138,10 +138,10 @@ function loadExtension(source, ticketID, resultEnv = {}) {
 
   // Use Function constructor to avoid strict-mode issues with eval.
   const factory = new Function(fullSource + "\nreturn __factory;")();
-  const env = { ...resultEnv, KONTORA_TICKET_ID: ticketID };
-  const keys = [...RESULT_ENV_KEYS, "KONTORA_RESULT_AUTOMATION", "KONTORA_RESULT_RUN_NUMBER", "KONTORA_TICKET_ID",
-    "KONTORA_RESULT_VERDICTS", "KONTORA_WORKFLOW_EXECUTION_ID", "KONTORA_NODE_VISIT_ID", "KONTORA_DEFINITION_FINGERPRINT",
-    "KONTORA_WAKE_MAX", "KONTORA_CHECK_TIMEOUT", "KONTORA_EXIT_CODE_COMPLETION"];
+  const env = { ...resultEnv, KABAN_TICKET_ID: ticketID };
+  const keys = [...RESULT_ENV_KEYS, "KABAN_RESULT_AUTOMATION", "KABAN_RESULT_RUN_NUMBER", "KABAN_TICKET_ID",
+    "KABAN_RESULT_VERDICTS", "KABAN_WORKFLOW_EXECUTION_ID", "KABAN_NODE_VISIT_ID", "KABAN_DEFINITION_FINGERPRINT",
+    "KABAN_WAKE_MAX", "KABAN_CHECK_TIMEOUT", "KABAN_EXIT_CODE_COMPLETION"];
   const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   try {
     for (const key of keys) {
@@ -186,12 +186,12 @@ function checkRendered(name, source, threshold, enabled) {
 }
 
 function loadSources() {
-  const enabled = process.env.KONTORA_PI_EXT_ENABLED;
-  const disabled = process.env.KONTORA_PI_EXT_DISABLED;
+  const enabled = process.env.KABAN_PI_EXT_ENABLED;
+  const disabled = process.env.KABAN_PI_EXT_DISABLED;
   if ((enabled && !disabled) || (!enabled && disabled)) {
     throw new Error(
-      "partial environment wiring: set both KONTORA_PI_EXT_ENABLED and " +
-        "KONTORA_PI_EXT_DISABLED, or set neither"
+      "partial environment wiring: set both KABAN_PI_EXT_ENABLED and " +
+        "KABAN_PI_EXT_DISABLED, or set neither"
     );
   }
 
@@ -209,9 +209,9 @@ function loadSources() {
 }
 
 const { enabled: ENABLED_SOURCE, disabled: DISABLED_SOURCE } = loadSources();
-if (!process.env.KONTORA_PI_EXT_ENABLED) {
-  process.env.KONTORA_PI_EXT_ENABLED = ENABLED_SOURCE;
-  process.env.KONTORA_PI_EXT_DISABLED = DISABLED_SOURCE;
+if (!process.env.KABAN_PI_EXT_ENABLED) {
+  process.env.KABAN_PI_EXT_ENABLED = ENABLED_SOURCE;
+  process.env.KABAN_PI_EXT_DISABLED = DISABLED_SOURCE;
 }
 
 const HANDOFF_TICKET = "test-abcd";
@@ -225,7 +225,7 @@ for (const [checkpoint, source] of [["enabled", ENABLED_SOURCE], ["disabled", DI
     test(`handoff registration: checkpoint ${checkpoint}, ticket ${ticketID || "absent"}`, () => {
       const api = loadExtension(source, ticketID);
       for (const { verb } of HANDOFFS) {
-        const tool = api.tools[`kontora_${verb}`];
+        const tool = api.tools[`kaban_${verb}`];
         assert.equal(Boolean(tool), Boolean(ticketID));
         if (tool) {
           assert.equal(tool.executionMode, "sequential");
@@ -245,11 +245,11 @@ for (const { verb, acknowledgement } of HANDOFFS) {
     const ctx = createFakeContext();
     const signal = new AbortController().signal;
     const text = "  `touch sentinel` $(touch sentinel) 'single' \"double\" \\ $HOME\nUnicode: 雪😀\n";
-    const result = await api.tools[`kontora_${verb}`].execute(
+    const result = await api.tools[`kaban_${verb}`].execute(
       "call", { text, ticketID: "wrong-ticket" }, signal, undefined, ctx
     );
     assert.deepEqual(api.execCalls, [{
-      command: "kontora",
+      command: "kaban",
       args: [verb, "--", HANDOFF_TICKET, text],
       options: { cwd: ctx.cwd, signal, timeout: 30_000 },
     }]);
@@ -268,7 +268,7 @@ for (const { verb, acknowledgement } of HANDOFFS) {
     test(`${verb} input: ${name}`, async () => {
       const api = loadExtension(ENABLED_SOURCE, HANDOFF_TICKET);
       api.execResult.stdout = `${HANDOFF_TICKET} ${acknowledgement}\n`;
-      const call = () => api.tools[`kontora_${verb}`].execute(
+      const call = () => api.tools[`kaban_${verb}`].execute(
         "call", { text }, undefined, undefined, createFakeContext()
       );
       if (valid) await call();
@@ -291,7 +291,7 @@ for (const { verb, acknowledgement } of HANDOFFS) {
       api.execResult = result;
       if (result === null) api.execHandler = async () => { throw new Error("spawn failed"); };
       await assert.rejects(
-        () => api.tools[`kontora_${verb}`].execute("call", { text: "payload" }, undefined, undefined, createFakeContext()),
+        () => api.tools[`kaban_${verb}`].execute("call", { text: "payload" }, undefined, undefined, createFakeContext()),
         /write outcome may be unknown.*read the ticket before resubmitting/i
       );
       assert.equal(api.execCalls.length, 1);
@@ -301,7 +301,7 @@ for (const { verb, acknowledgement } of HANDOFFS) {
   test(`${verb} accepts colored acknowledgement lines`, async () => {
     const api = loadExtension(DISABLED_SOURCE, HANDOFF_TICKET);
     api.execResult.stdout = `other output\n\x1b[36m${HANDOFF_TICKET}\x1b[0m \x1b[2m${acknowledgement}\x1b[0m\r\n`;
-    await api.tools[`kontora_${verb}`].execute("call", { text: "payload" }, undefined, undefined, createFakeContext());
+    await api.tools[`kaban_${verb}`].execute("call", { text: "payload" }, undefined, undefined, createFakeContext());
     assert.equal(api.execCalls.length, 1);
   });
 
@@ -310,7 +310,7 @@ for (const { verb, acknowledgement } of HANDOFFS) {
     const controller = new AbortController();
     controller.abort();
     await assert.rejects(
-      () => api.tools[`kontora_${verb}`].execute("call", { text: "payload" }, controller.signal, undefined, createFakeContext()),
+      () => api.tools[`kaban_${verb}`].execute("call", { text: "payload" }, controller.signal, undefined, createFakeContext()),
       /cancelled.*not submitted/i
     );
     assert.equal(api.execCalls.length, 0);
@@ -327,7 +327,7 @@ for (const { verb, acknowledgement } of HANDOFFS) {
       });
     };
     await assert.rejects(
-      () => api.tools[`kontora_${verb}`].execute("call", { text: "payload" }, controller.signal, undefined, createFakeContext()),
+      () => api.tools[`kaban_${verb}`].execute("call", { text: "payload" }, controller.signal, undefined, createFakeContext()),
       /write outcome may be unknown.*read the ticket before resubmitting/i
     );
     assert.equal(api.execCalls.length, 1);
@@ -337,25 +337,25 @@ for (const { verb, acknowledgement } of HANDOFFS) {
 // ─── Tests: invocation-bound terminal results ───────────────────────────────
 
 function resultFixture(t, source = ENABLED_SOURCE, overrides = {}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "kontora-result-test-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "kaban-result-test-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const env = {
-    KONTORA_RESULT_VERSION: "1",
-    KONTORA_INVOCATION_ID: "invocation-123",
-    KONTORA_RESULT_TICKET: "result-ticket",
-    KONTORA_RESULT_STAGE: "implement",
-    KONTORA_RESULT_FILE: path.join(dir, "result artifact 雪.json"),
+    KABAN_RESULT_VERSION: "1",
+    KABAN_INVOCATION_ID: "invocation-123",
+    KABAN_RESULT_TICKET: "result-ticket",
+    KABAN_RESULT_STAGE: "implement",
+    KABAN_RESULT_FILE: path.join(dir, "result artifact 雪.json"),
     ...overrides,
   };
   const api = loadExtension(source, "different-note-ticket", env);
   api.execResult = {
     code: 0, killed: false,
-    stdout: JSON.stringify({ accepted: true, invocation_id: env.KONTORA_INVOCATION_ID, outcome: "complete" }),
+    stdout: JSON.stringify({ accepted: true, invocation_id: env.KABAN_INVOCATION_ID, outcome: "complete" }),
   };
   const ctx = createFakeContext({ contextUsage: { tokens: 200000 } });
   const submit = (params = { outcome: "complete", summary: "Done." }, signal) =>
-    api.tools.kontora_result.execute("result-call", params, signal, undefined, ctx);
-  const checkpoint = () => api.tools.kontora_phase_complete.execute(
+    api.tools.kaban_result.execute("result-call", params, signal, undefined, ctx);
+  const checkpoint = () => api.tools.kaban_phase_complete.execute(
     "checkpoint-call", { completed_phase: "Phase 1", next_phase: "Phase 2" }, undefined, undefined, ctx
   );
   return { api, ctx, env, submit, checkpoint };
@@ -363,9 +363,9 @@ function resultFixture(t, source = ENABLED_SOURCE, overrides = {}) {
 
 for (const [name, source] of [["enabled", ENABLED_SOURCE], ["disabled", DISABLED_SOURCE], ["zero threshold", renderLocally(0, true)]]) {
   test(`result registration is independent of checkpoints: ${name}`, (t) => {
-    assert.equal(loadExtension(source, HANDOFF_TICKET).tools.kontora_result, undefined);
+    assert.equal(loadExtension(source, HANDOFF_TICKET).tools.kaban_result, undefined);
     const { api } = resultFixture(t, source);
-    const tool = api.tools.kontora_result;
+    const tool = api.tools.kaban_result;
     assert.equal(tool.executionMode, "sequential");
     assert.match(tool.description, /ask one concrete question before reporting blocked/);
     assert.match(tool.description, /decision, access, or evidence you need/);
@@ -388,24 +388,24 @@ for (const key of RESULT_ENV_KEYS) {
 
 function automationResultEnv(t) {
   const { env } = resultFixture(t, DISABLED_SOURCE);
-  delete env.KONTORA_RESULT_TICKET;
-  delete env.KONTORA_RESULT_STAGE;
-  return { ...env, KONTORA_RESULT_AUTOMATION: "auto-123", KONTORA_RESULT_RUN_NUMBER: "7" };
+  delete env.KABAN_RESULT_TICKET;
+  delete env.KABAN_RESULT_STAGE;
+  return { ...env, KABAN_RESULT_AUTOMATION: "auto-123", KABAN_RESULT_RUN_NUMBER: "7" };
 }
 
 for (const outcome of ["complete", "blocked"]) {
   test(`automation result binds its subject without a ticket: ${outcome}`, async (t) => {
     const env = automationResultEnv(t);
     const api = loadExtension(DISABLED_SOURCE, "inherited-ticket-must-not-be-used", env);
-    assert.equal(api.tools.kontora_note, undefined);
-    assert.equal(api.tools.kontora_summary, undefined);
-    assert.equal(api.tools.kontora_result.label, "Automation Result");
+    assert.equal(api.tools.kaban_note, undefined);
+    assert.equal(api.tools.kaban_summary, undefined);
+    assert.equal(api.tools.kaban_result.label, "Automation Result");
     api.execHandler = async (_command, args) => {
       assert.equal(args[3], "auto-123");
       assert.equal(JSON.parse(readFileSync(args[2], "utf8")).outcome, outcome);
-      return { code: 0, stdout: JSON.stringify({ accepted: true, invocation_id: env.KONTORA_INVOCATION_ID, outcome }) };
+      return { code: 0, stdout: JSON.stringify({ accepted: true, invocation_id: env.KABAN_INVOCATION_ID, outcome }) };
     };
-    const result = await api.tools.kontora_result.execute("call", {
+    const result = await api.tools.kaban_result.execute("call", {
       outcome, summary: "Done", next_step: "Provide access", automation_id: "untrusted", ticket_id: "fake", run_number: 999,
     }, undefined, undefined, createFakeContext());
     assert.match(result.content[0].text, /automation run result accepted/);
@@ -413,11 +413,11 @@ for (const outcome of ["complete", "blocked"]) {
 }
 
 for (const [key, value] of [
-  ["KONTORA_RESULT_AUTOMATION", ""], ["KONTORA_RESULT_AUTOMATION", "../auto"],
-  ["KONTORA_RESULT_RUN_NUMBER", ""], ["KONTORA_RESULT_RUN_NUMBER", "0"],
-  ["KONTORA_RESULT_RUN_NUMBER", "01"], ["KONTORA_RESULT_RUN_NUMBER", "-1"],
-  ["KONTORA_RESULT_RUN_NUMBER", "18446744073709551616"],
-  ["KONTORA_RESULT_TICKET", "fake"], ["KONTORA_RESULT_STAGE", "fake"],
+  ["KABAN_RESULT_AUTOMATION", ""], ["KABAN_RESULT_AUTOMATION", "../auto"],
+  ["KABAN_RESULT_RUN_NUMBER", ""], ["KABAN_RESULT_RUN_NUMBER", "0"],
+  ["KABAN_RESULT_RUN_NUMBER", "01"], ["KABAN_RESULT_RUN_NUMBER", "-1"],
+  ["KABAN_RESULT_RUN_NUMBER", "18446744073709551616"],
+  ["KABAN_RESULT_TICKET", "fake"], ["KABAN_RESULT_STAGE", "fake"],
 ]) {
   test(`invalid automation result context: ${key}=${JSON.stringify(value)}`, (t) => {
     const env = automationResultEnv(t);
@@ -430,16 +430,16 @@ for (const verdicts of [[], ["approve", "changes"]]) {
   for (const outcome of ["complete", "blocked"]) {
     test(`graph v${version} result schema, context and literal submission: ${JSON.stringify(verdicts)} ${outcome}`, async (t) => {
       const { api, ctx, env, submit } = resultFixture(t, DISABLED_SOURCE, {
-        KONTORA_RESULT_VERSION: version, KONTORA_RESULT_VERDICTS: JSON.stringify(verdicts),
-        KONTORA_WORKFLOW_EXECUTION_ID: "workflow-1", KONTORA_NODE_VISIT_ID: "visit-2",
-        ...(version === "3" ? { KONTORA_WAKE_MAX: "3", KONTORA_CHECK_TIMEOUT: "1m", KONTORA_DEFINITION_FINGERPRINT: "abc123" } : {}),
+        KABAN_RESULT_VERSION: version, KABAN_RESULT_VERDICTS: JSON.stringify(verdicts),
+        KABAN_WORKFLOW_EXECUTION_ID: "workflow-1", KABAN_NODE_VISIT_ID: "visit-2",
+        ...(version === "3" ? { KABAN_WAKE_MAX: "3", KABAN_CHECK_TIMEOUT: "1m", KABAN_DEFINITION_FINGERPRINT: "abc123" } : {}),
       });
-      const properties = api.tools.kontora_result.parameters.properties;
+      const properties = api.tools.kaban_result.parameters.properties;
       if (verdicts.length) assert.deepEqual(properties.verdict.enum, verdicts);
       else assert.equal(properties.verdict, undefined);
       const prompt = await api.fire("before_agent_start", { systemPrompt: "Original prompt" }, ctx);
       assert.match(prompt.systemPrompt, /^Original prompt/);
-      assert.match(prompt.systemPrompt, /Report this graph node with kontora_result before ending/);
+      assert.match(prompt.systemPrompt, /Report this graph node with kaban_result before ending/);
       assert.match(prompt.systemPrompt, /ask one concrete question before reporting blocked/);
       assert.match(prompt.systemPrompt, /decision, access, or evidence you need/);
       assert.match(prompt.systemPrompt, /Wait for the reply in the same invocation, within the stage deadline/);
@@ -453,8 +453,8 @@ for (const verdicts of [[], ["approve", "changes"]]) {
       if (verdicts.length && outcome === "complete") payload.verdict = "changes";
       api.execHandler = async (_command, args) => {
         assert.deepEqual(JSON.parse(readFileSync(args[2], "utf8")), payload);
-        assert.equal(args[3], env.KONTORA_RESULT_TICKET);
-        return { code: 0, stdout: JSON.stringify({ accepted: true, invocation_id: env.KONTORA_INVOCATION_ID,
+        assert.equal(args[3], env.KABAN_RESULT_TICKET);
+        return { code: 0, stdout: JSON.stringify({ accepted: true, invocation_id: env.KABAN_INVOCATION_ID,
           outcome, ...(payload.verdict ? { verdict: payload.verdict } : {}) }) };
       };
       await submit(payload);
@@ -466,14 +466,14 @@ for (const verdicts of [[], ["approve", "changes"]]) {
 }
 
 test("an exit-code graph question can return without reporting a result", async (t) => {
-  const marker = path.join(mkdtempSync(path.join(tmpdir(), "kontora-exit-question-")), "wait.json");
+  const marker = path.join(mkdtempSync(path.join(tmpdir(), "kaban-exit-question-")), "wait.json");
   t.after(() => rmSync(path.dirname(marker), { recursive: true, force: true }));
   const { api, ctx, submit, env } = resultFixture(t, renderLocally(0, false, marker), {
-    KONTORA_RESULT_VERSION: "2", KONTORA_RESULT_VERDICTS: "[]", KONTORA_EXIT_CODE_COMPLETION: "1",
+    KABAN_RESULT_VERSION: "2", KABAN_RESULT_VERDICTS: "[]", KABAN_EXIT_CODE_COMPLETION: "1",
   });
   const prompt = await api.fire("before_agent_start", { systemPrompt: "Resume prompt" }, ctx);
   assert.match(prompt.systemPrompt, /normal runner exit with status 0 can complete this node/);
-  assert.doesNotMatch(prompt.systemPrompt, /Report this graph node with kontora_result before ending/);
+  assert.doesNotMatch(prompt.systemPrompt, /Report this graph node with kaban_result before ending/);
   assert.match(prompt.systemPrompt, /ask one concrete question before reporting blocked/);
   assert.match(prompt.systemPrompt, /decision, access, or evidence you need/);
   assert.match(prompt.systemPrompt, /Wait for the reply in the same invocation, within the stage deadline/);
@@ -484,7 +484,7 @@ test("an exit-code graph question can return without reporting a result", async 
   assert.equal(existsSync(marker), false);
   assert.equal(api.execCalls.length, 0);
   api.execHandler = async () => ({ code: 0, stdout: JSON.stringify({
-    accepted: true, invocation_id: env.KONTORA_INVOCATION_ID, outcome: "blocked",
+    accepted: true, invocation_id: env.KABAN_INVOCATION_ID, outcome: "blocked",
   }) });
   await submit({ outcome: "blocked", summary: "Cannot finish", next_step: "Provide access" });
   assert.equal(api.execCalls.length, 1);
@@ -500,7 +500,7 @@ for (const [name, verdicts, payload] of [
 ]) {
   test(`graph result rejects ${name} before execution`, async (t) => {
     const { api, submit } = resultFixture(t, DISABLED_SOURCE, {
-      KONTORA_RESULT_VERSION: "2", KONTORA_RESULT_VERDICTS: JSON.stringify(verdicts),
+      KABAN_RESULT_VERSION: "2", KABAN_RESULT_VERDICTS: JSON.stringify(verdicts),
     });
     await assert.rejects(() => submit(payload), /verdict/i);
     assert.equal(api.execCalls.length, 0);
@@ -511,17 +511,17 @@ for (const raw of [undefined, "", "null", "{}", '[null]', '[1]', '[""]', '[" "]'
   test(`graph result rejects invalid declarations: ${raw}`, (t) => {
     const { env } = resultFixture(t);
     assert.throws(() => loadExtension(DISABLED_SOURCE, undefined, {
-      ...env, KONTORA_RESULT_VERSION: "2", KONTORA_RESULT_VERDICTS: raw,
-    }), /KONTORA_RESULT_VERDICTS/);
+      ...env, KABAN_RESULT_VERSION: "2", KABAN_RESULT_VERDICTS: raw,
+    }), /KABAN_RESULT_VERDICTS/);
   });
 }
 
 for (const ackVerdict of [undefined, "approve"]) {
   test(`graph result acknowledgement must match verdict: ${ackVerdict}`, async (t) => {
     const { api, env, submit } = resultFixture(t, DISABLED_SOURCE, {
-      KONTORA_RESULT_VERSION: "2", KONTORA_RESULT_VERDICTS: '["approve","changes"]',
+      KABAN_RESULT_VERSION: "2", KABAN_RESULT_VERDICTS: '["approve","changes"]',
     });
-    api.execResult.stdout = JSON.stringify({ accepted: true, invocation_id: env.KONTORA_INVOCATION_ID,
+    api.execResult.stdout = JSON.stringify({ accepted: true, invocation_id: env.KABAN_INVOCATION_ID,
       outcome: "complete", verdict: ackVerdict });
     await assert.rejects(() => submit({ outcome: "complete", summary: "Done", verdict: "changes" }), /acknowledgement does not match/);
     assert.equal(api.execCalls.length, 1);
@@ -530,12 +530,12 @@ for (const ackVerdict of [undefined, "approve"]) {
 
 function waitFixture(t, overrides = {}, source = ENABLED_SOURCE) {
   const fixture = resultFixture(t, source, {
-    KONTORA_RESULT_VERSION: "3", KONTORA_RESULT_VERDICTS: "[]",
-    KONTORA_WORKFLOW_EXECUTION_ID: "workflow-1", KONTORA_NODE_VISIT_ID: "visit-2",
-    KONTORA_DEFINITION_FINGERPRINT: "abc123", KONTORA_WAKE_MAX: "3", KONTORA_CHECK_TIMEOUT: "1m",
+    KABAN_RESULT_VERSION: "3", KABAN_RESULT_VERDICTS: "[]",
+    KABAN_WORKFLOW_EXECUTION_ID: "workflow-1", KABAN_NODE_VISIT_ID: "visit-2",
+    KABAN_DEFINITION_FINGERPRINT: "abc123", KABAN_WAKE_MAX: "3", KABAN_CHECK_TIMEOUT: "1m",
     ...overrides,
   });
-  return { ...fixture, wait: (params, signal) => fixture.api.tools.kontora_wait.execute("wait-call", params, signal, undefined, fixture.ctx) };
+  return { ...fixture, wait: (params, signal) => fixture.api.tools.kaban_wait.execute("wait-call", params, signal, undefined, fixture.ctx) };
 }
 
 for (const source of [ENABLED_SOURCE, DISABLED_SOURCE]) {
@@ -545,17 +545,17 @@ for (const source of [ENABLED_SOURCE, DISABLED_SOURCE]) {
   ]) {
     test(`wait submits literal flags and shares terminal latch: ${JSON.stringify(params)} enabled=${source === ENABLED_SOURCE}`, async (t) => {
       const { api, ctx, env, wait, submit } = waitFixture(t, {}, source);
-      assert.equal(api.tools.kontora_wait.executionMode, "sequential");
-      assert.equal(api.tools.kontora_wait.parameters.additionalProperties, false);
+      assert.equal(api.tools.kaban_wait.executionMode, "sequential");
+      assert.equal(api.tools.kaban_wait.parameters.additionalProperties, false);
       api.execHandler = async (command, args, options) => {
-        assert.equal(command, "kontora");
+        assert.equal(command, "kaban");
         assert.equal(args[0], "wait");
         const actual = Object.fromEntries(Array.from({ length: (args.length - 1) / 2 }, (_, i) => [args[i * 2 + 1].slice(2), args[i * 2 + 2]]));
         assert.deepEqual(actual, params);
-        assert.equal(args.includes(env.KONTORA_RESULT_TICKET), false);
+        assert.equal(args.includes(env.KABAN_RESULT_TICKET), false);
         assert.equal(options.cwd, ctx.cwd);
         assert.equal(options.maxBuffer, 32768);
-        return { code: 0, stdout: JSON.stringify({ accepted: true, invocation_id: env.KONTORA_INVOCATION_ID, outcome: "waiting" }) };
+        return { code: 0, stdout: JSON.stringify({ accepted: true, invocation_id: env.KABAN_INVOCATION_ID, outcome: "waiting" }) };
       };
       const result = await wait(params);
       assert.equal(result.details.outcome, "waiting");
@@ -587,7 +587,7 @@ test("wait in flight excludes a concurrent result", async (t) => {
   api.execHandler = () => new Promise((resolve) => { finish = resolve; });
   const pending = wait({ until: "2099-01-01T00:00:00Z", next: "Resume." });
   await assert.rejects(() => submit(), /terminal.*blocked/i);
-  finish({ code: 0, stdout: JSON.stringify({ accepted: true, invocation_id: env.KONTORA_INVOCATION_ID, outcome: "waiting" }) });
+  finish({ code: 0, stdout: JSON.stringify({ accepted: true, invocation_id: env.KABAN_INVOCATION_ID, outcome: "waiting" }) });
   await pending;
   assert.equal(api.execCalls.length, 1);
 });
@@ -627,7 +627,7 @@ for (const override of [
 test("uncertain wait with a published artifact still blocks tools", async (t) => {
   const { api, ctx, env, wait } = waitFixture(t);
   api.execHandler = async () => {
-    writeFileSync(env.KONTORA_RESULT_FILE, JSON.stringify({ outcome: "waiting", summary: "Waiting for timer.", next_step: "Resume.", wait: { kind: "timer", until: "2099-01-01T00:00:00Z" } }));
+    writeFileSync(env.KABAN_RESULT_FILE, JSON.stringify({ outcome: "waiting", summary: "Waiting for timer.", next_step: "Resume.", wait: { kind: "timer", until: "2099-01-01T00:00:00Z" } }));
     return { code: 0, killed: true, stdout: "" };
   };
   await assert.rejects(() => wait({ until: "2099-01-01T00:00:00Z", next: "Resume." }), /unknown/);
@@ -642,7 +642,7 @@ test("aborted wait does not execute", async (t) => {
   assert.equal(api.execCalls.length, 0);
 });
 
-for (const key of ["KONTORA_WAKE_MAX", "KONTORA_CHECK_TIMEOUT", "KONTORA_WORKFLOW_EXECUTION_ID", "KONTORA_NODE_VISIT_ID", "KONTORA_DEFINITION_FINGERPRINT"]) {
+for (const key of ["KABAN_WAKE_MAX", "KABAN_CHECK_TIMEOUT", "KABAN_WORKFLOW_EXECUTION_ID", "KABAN_NODE_VISIT_ID", "KABAN_DEFINITION_FINGERPRINT"]) {
   test(`wait requires captured capability: ${key}`, (t) => {
     assert.throws(() => waitFixture(t, { [key]: "" }), new RegExp(key));
   });
@@ -650,19 +650,19 @@ for (const key of ["KONTORA_WAKE_MAX", "KONTORA_CHECK_TIMEOUT", "KONTORA_WORKFLO
 
 for (const version of ["1", "2"]) {
   test(`wait not registered for v${version}`, (t) => {
-    const { api } = resultFixture(t, DISABLED_SOURCE, { KONTORA_RESULT_VERSION: version, KONTORA_RESULT_VERDICTS: "[]" });
-    assert.equal(api.tools.kontora_wait, undefined);
+    const { api } = resultFixture(t, DISABLED_SOURCE, { KABAN_RESULT_VERSION: version, KABAN_RESULT_VERDICTS: "[]" });
+    assert.equal(api.tools.kaban_wait, undefined);
   });
 }
 
 test("unsupported result context version errors", (t) => {
   const { env } = resultFixture(t);
-  assert.throws(() => loadExtension(DISABLED_SOURCE, undefined, { ...env, KONTORA_RESULT_VERSION: "5" }), /version/i);
+  assert.throws(() => loadExtension(DISABLED_SOURCE, undefined, { ...env, KABAN_RESULT_VERSION: "5" }), /version/i);
 });
 
 test("supervisor results refuse an automation subject", (t) => {
   const env = automationResultEnv(t);
-  assert.throws(() => loadExtension(DISABLED_SOURCE, undefined, { ...env, KONTORA_RESULT_VERSION: "4" }), /epic ticket invocation/);
+  assert.throws(() => loadExtension(DISABLED_SOURCE, undefined, { ...env, KABAN_RESULT_VERSION: "4" }), /epic ticket invocation/);
 });
 
 const supervisorEvidence = { head: "a".repeat(40), verification: "go test passed", children: [{ id: "kon-c1", commit: "b".repeat(40) }] };
@@ -675,8 +675,8 @@ for (const [name, params, error] of [
   ["waiting", { outcome: "waiting", summary: "Waiting.", next_step: "Later." }, /yield, complete or blocked/],
 ]) {
   test(`supervisor result: ${name}`, async (t) => {
-    const { api, env, submit } = resultFixture(t, DISABLED_SOURCE, { KONTORA_RESULT_VERSION: "4" });
-    const tool = api.tools.kontora_result;
+    const { api, env, submit } = resultFixture(t, DISABLED_SOURCE, { KABAN_RESULT_VERSION: "4" });
+    const tool = api.tools.kaban_result;
     assert.deepEqual(tool.parameters.properties.outcome.enum, ["yield", "complete", "blocked"]);
     assert.match(tool.description, /yield parks the epic/);
     if (error) {
@@ -686,7 +686,7 @@ for (const [name, params, error] of [
     }
     api.execHandler = async (_command, args) => {
       assert.deepEqual(JSON.parse(readFileSync(args[2], "utf8")), params);
-      return { code: 0, stdout: JSON.stringify({ accepted: true, invocation_id: env.KONTORA_INVOCATION_ID, outcome: params.outcome }) };
+      return { code: 0, stdout: JSON.stringify({ accepted: true, invocation_id: env.KABAN_INVOCATION_ID, outcome: params.outcome }) };
     };
     const result = await submit(params);
     assert.match(result.content[0].text, new RegExp("accepted: " + params.outcome));
@@ -710,19 +710,19 @@ for (const outcome of ["complete", "blocked"]) {
     };
     let inputFile;
     api.execHandler = async (command, args, options) => {
-      assert.equal(command, "kontora");
+      assert.equal(command, "kaban");
       assert.equal(args[0], "result");
       assert.equal(args[1], "--input-file");
-      assert.equal(args[3], env.KONTORA_RESULT_TICKET);
+      assert.equal(args[3], env.KABAN_RESULT_TICKET);
       assert.equal(args.length, 4);
       inputFile = args[2];
       assert.ok(path.isAbsolute(inputFile));
-      assert.notEqual(inputFile, env.KONTORA_RESULT_FILE);
+      assert.notEqual(inputFile, env.KABAN_RESULT_FILE);
       assert.equal(statSync(inputFile).mode & 0o777, 0o600);
       assert.equal(statSync(path.dirname(inputFile)).mode & 0o777, 0o700);
       assert.deepEqual(JSON.parse(readFileSync(inputFile, "utf8")), payload);
       assert.deepEqual(options, { cwd: ctx.cwd, signal, timeout: 30_000, maxBuffer: 32768 });
-      return { code: 0, killed: false, stdout: JSON.stringify({ accepted: true, invocation_id: env.KONTORA_INVOCATION_ID, outcome }) + "\n" };
+      return { code: 0, killed: false, stdout: JSON.stringify({ accepted: true, invocation_id: env.KABAN_INVOCATION_ID, outcome }) + "\n" };
     };
     const result = await submit({ ...payload, invocation_id: "wrong", ticket: "wrong", stage: "wrong", version: 99 }, signal);
     assert.equal(result.isError, undefined);
@@ -752,7 +752,7 @@ for (const [name, params] of [
 ]) {
   test(`result rejects ${name} without execution`, async (t) => {
     const { api, ctx } = resultFixture(t);
-    await assert.rejects(() => api.tools.kontora_result.execute("call", params, undefined, undefined, ctx));
+    await assert.rejects(() => api.tools.kaban_result.execute("call", params, undefined, undefined, ctx));
     assert.equal(api.execCalls.length, 0);
   });
 }
@@ -785,13 +785,13 @@ for (const [name, override] of [
     api.execHandler = async (_command, args) => {
       inputFile = args[2];
       assert.equal(existsSync(inputFile), true);
-      if (override === null) throw new Error("spawn kontora ENOENT");
+      if (override === null) throw new Error("spawn kaban ENOENT");
       return { ...api.execResult, stderr: "result rejected: invalid invocation", ...override };
     };
     await assert.rejects(submit, (error) => {
       assert.match(error.message, /outcome may be unknown.*do not retry automatically/i);
-      assert.ok(error.message.includes(JSON.stringify(env.KONTORA_RESULT_FILE)));
-      if (override === null) assert.match(error.message, /spawn kontora ENOENT/);
+      assert.ok(error.message.includes(JSON.stringify(env.KABAN_RESULT_FILE)));
+      if (override === null) assert.match(error.message, /spawn kaban ENOENT/);
       else {
         const result = { ...api.execResult, ...override };
         assert.ok(error.message.includes(`Exit status=${result.code}, killed=${!!result.killed}, truncated=${!!result.truncated}`));
@@ -843,9 +843,9 @@ for (const transport of ["tool complete", "tool blocked", "result file"]) {
       if (timing === "queued followup") ctx.compactCalls()[0].onComplete({});
       if (transport.startsWith("tool")) {
         const outcome = transport.endsWith("blocked") ? "blocked" : "complete";
-        api.execResult.stdout = JSON.stringify({ accepted: true, invocation_id: env.KONTORA_INVOCATION_ID, outcome });
+        api.execResult.stdout = JSON.stringify({ accepted: true, invocation_id: env.KABAN_INVOCATION_ID, outcome });
         await submit({ outcome, summary: "Final stage result", ...(outcome === "blocked" ? { next_step: "Provide access" } : {}) });
-      } else writeFileSync(env.KONTORA_RESULT_FILE, "{}");
+      } else writeFileSync(env.KABAN_RESULT_FILE, "{}");
       if (timing === "before checkpoint") {
         assert.match((await checkpoint()).content[0].text, /suppressed/);
         assert.equal(api.entries.length, 0);
@@ -858,7 +858,7 @@ for (const transport of ["tool complete", "tool blocked", "result file"]) {
       if (timing === "compaction error") ctx.compactCalls()[0].onError(new Error("provider timeout"));
       if (timing !== "queued followup") assert.equal(api.messages.length, 0);
       const ordinary = { role: "user", content: "original request" };
-      const terminal = { role: "toolResult", toolName: "kontora_result", content: "accepted" };
+      const terminal = { role: "toolResult", toolName: "kaban_result", content: "accepted" };
       const messages = [ordinary, ...api.messages.map(({ msg }) => ({ role: "custom", ...msg })), terminal];
       const filtered = await api.fire("context", { messages }, ctx);
       assert.deepEqual(filtered.messages, [ordinary, terminal], "filtering removes stale instructions, not the queued SDK request");
@@ -881,7 +881,7 @@ for (const callback of ["onComplete", "onError"]) {
       await api.fire("agent_settled", {}, ctx);
       assert.equal(ctx.shutdownCalled(), 0);
       if (transport === "tool") await submit();
-      else writeFileSync(env.KONTORA_RESULT_FILE, "{}");
+      else writeFileSync(env.KABAN_RESULT_FILE, "{}");
       const options = ctx.compactCalls()[0];
       options[callback](new Error("compaction failed"));
       options.onComplete({});
@@ -900,7 +900,7 @@ for (const callback of ["onComplete", "onError"]) {
       await api.fire("turn_end", {}, ctx);
       ctx.compactCalls()[0][callback](new Error("compaction failed"));
       assert.equal(api.messages.length, 0, "do not queue a model turn while busy");
-      if (terminal) writeFileSync(env.KONTORA_RESULT_FILE, "{}");
+      if (terminal) writeFileSync(env.KABAN_RESULT_FILE, "{}");
       idle = true;
       await api.fire("agent_settled", {}, ctx);
       assert.equal(api.messages.length, terminal ? 0 : 1);
@@ -919,9 +919,9 @@ for (const [checkpointMode, source] of [["enabled", ENABLED_SOURCE], ["disabled"
     test(`final-turn abort: checkpoints ${checkpointMode}, terminal=${terminal}`, { timeout: 1000 }, async (t) => {
       const { api, ctx, env, submit } = resultFixture(t, source);
       await api.fire("turn_start", {}, ctx);
-      if (terminal === "file") writeFileSync(env.KONTORA_RESULT_FILE, "{}");
+      if (terminal === "file") writeFileSync(env.KABAN_RESULT_FILE, "{}");
       if (terminal === "accepted tool") await submit();
-      const publishing = { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", name: "kontora_result" }] };
+      const publishing = { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", name: "kaban_result" }] };
       await api.fire("turn_end", { message: publishing }, ctx);
       assert.equal(ctx.abortCalled(), 0, "the publishing tool must still receive its final response");
       let expectedAborts = 0;
@@ -948,15 +948,15 @@ for (const [checkpointMode, source] of [["enabled", ENABLED_SOURCE], ["disabled"
   }
 }
 
-for (const toolName of ["bash", "kontora_result", "kontora_summary", "probe_tool"]) {
+for (const toolName of ["bash", "kaban_result", "kaban_summary", "probe_tool"]) {
   test(`terminal publication blocks further ${toolName} execution`, async (t) => {
     const { api, ctx, env } = resultFixture(t);
     assert.equal(await api.fire("tool_call", { toolName }, ctx), undefined);
-    writeFileSync(env.KONTORA_RESULT_FILE, "{}");
+    writeFileSync(env.KABAN_RESULT_FILE, "{}");
     const decision = await api.fire("tool_call", { toolName }, ctx);
     assert.equal(decision.block, true);
     assert.equal(decision.terminate, true);
-    assert.match(decision.reason, /terminal Kontora result/);
+    assert.match(decision.reason, /terminal Kaban result/);
   });
 }
 
@@ -977,7 +977,7 @@ test("publication suppresses callbacks while result execution is still awaiting 
   await checkpoint();
   await api.fire("turn_end", {}, ctx);
   api.execHandler = async () => {
-    writeFileSync(env.KONTORA_RESULT_FILE, "{}");
+    writeFileSync(env.KABAN_RESULT_FILE, "{}");
     ctx.compactCalls()[0].onError(new Error("provider timeout"));
     assert.equal(api.messages.length, 0);
     assert.equal(ctx.shutdownCalled(), 0);
@@ -992,9 +992,9 @@ test("publication suppresses callbacks while result execution is still awaiting 
 
 test("terminal result presence is latched even if the artifact is later retired", async (t) => {
   const { api, ctx, env, checkpoint } = resultFixture(t);
-  writeFileSync(env.KONTORA_RESULT_FILE, "{}");
+  writeFileSync(env.KABAN_RESULT_FILE, "{}");
   assert.match((await checkpoint()).content[0].text, /suppressed/);
-  rmSync(env.KONTORA_RESULT_FILE);
+  rmSync(env.KABAN_RESULT_FILE);
   await api.fire("agent_start", {}, ctx);
   assert.match((await checkpoint()).content[0].text, /suppressed/);
   assert.equal(api.entries.length, 0);
@@ -1013,7 +1013,7 @@ test("unreported invocations preserve checkpoint messages in context", async (t)
 
 test("disabled extension registers no checkpoint tool", () => {
   const api = loadExtension(DISABLED_SOURCE);
-  assert.equal(api.tools["kontora_phase_complete"], undefined);
+  assert.equal(api.tools["kaban_phase_complete"], undefined);
   assert.ok(api.handlers["agent_settled"], "should register agent_settled");
 });
 
@@ -1021,7 +1021,7 @@ test("disabled extension registers no checkpoint tool", () => {
 
 test("enabled extension registers checkpoint tool", () => {
   const api = loadExtension(ENABLED_SOURCE);
-  assert.ok(api.tools["kontora_phase_complete"], "should register tool");
+  assert.ok(api.tools["kaban_phase_complete"], "should register tool");
   assert.ok(api.handlers["agent_settled"], "should register agent_settled");
   assert.ok(api.handlers["turn_end"], "should register turn_end");
   assert.ok(api.handlers["session_start"], "should register session_start");
@@ -1034,7 +1034,7 @@ test("enabled extension registers checkpoint tool", () => {
 test("invalid checkpoint call is rejected", async () => {
   const api = loadExtension(ENABLED_SOURCE);
   const ctx = createFakeContext({ contextUsage: { tokens: 200000 } });
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   const result = await tool.execute(
     "tc1",
     { completed_phase: "", next_phase: "Phase 2" },
@@ -1055,7 +1055,7 @@ test("duplicate checkpoint call is rejected", async () => {
   // Fire session_start to init state
   await api.fire("session_start", { reason: "startup" }, ctx);
 
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   const result1 = await tool.execute("tc1", {
     completed_phase: "Phase 1",
     next_phase: "Phase 2",
@@ -1082,7 +1082,7 @@ test("pending checkpoint blocks second tool call", async () => {
   const ctx = createFakeContext({ contextUsage: { tokens: 200000 } });
   await api.fire("session_start", { reason: "startup" }, ctx);
 
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   await tool.execute("tc1", {
     completed_phase: "Phase 1",
     next_phase: "Phase 2",
@@ -1104,7 +1104,7 @@ test("unknown context usage skips compaction", async () => {
   const ctx = createFakeContext({ contextUsage: undefined });
   await api.fire("session_start", { reason: "startup" }, ctx);
 
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   const result = await tool.execute("tc1", {
     completed_phase: "Phase 1",
     next_phase: "Phase 2",
@@ -1126,7 +1126,7 @@ test("below-threshold usage skips compaction", async () => {
   });
   await api.fire("session_start", { reason: "startup" }, ctx);
 
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   const result = await tool.execute("tc1", {
     completed_phase: "Phase 1",
     next_phase: "Phase 2",
@@ -1146,7 +1146,7 @@ test("above-threshold triggers single-flight compaction at turn_end", async () =
   });
   await api.fire("session_start", { reason: "startup" }, ctx);
 
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   await tool.execute("tc1", {
     completed_phase: "Phase 1",
     next_phase: "Phase 2",
@@ -1176,7 +1176,7 @@ test("completion callback enqueues one continuation", async () => {
   });
   await api.fire("session_start", { reason: "startup" }, ctx);
 
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   await tool.execute("tc1", {
     completed_phase: "Phase 1",
     next_phase: "Phase 2",
@@ -1198,7 +1198,7 @@ test("completion callback enqueues one continuation", async () => {
   );
   assert.equal(
     api.messages[0].msg.customType,
-    "kontora-continuation"
+    "kaban-continuation"
   );
   assert.equal(api.messages[0].opts.triggerTurn, true);
   assert.equal(api.messages[0].opts.deliverAs, "followUp");
@@ -1226,7 +1226,7 @@ test("failure callback enqueues one continuation", async () => {
   });
   await api.fire("session_start", { reason: "startup" }, ctx);
 
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   await tool.execute("tc1", {
     completed_phase: "Phase 1",
     next_phase: "Phase 2",
@@ -1251,7 +1251,7 @@ test("agent_settled does not shut down during compaction", async () => {
   });
   await api.fire("session_start", { reason: "startup" }, ctx);
 
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   await tool.execute("tc1", {
     completed_phase: "Phase 1",
     next_phase: "Phase 2",
@@ -1279,7 +1279,7 @@ test("branch reconstruction rejects consumed checkpoint", async () => {
     branch: [
       {
         type: "custom",
-        customType: "kontora-phase-checkpoint",
+        customType: "kaban-phase-checkpoint",
         data: { completed_phase: "Phase 1", outcome: "compacted" },
       },
     ],
@@ -1288,7 +1288,7 @@ test("branch reconstruction rejects consumed checkpoint", async () => {
 
   await api.fire("session_start", { reason: "startup" }, ctx);
 
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   const result = await tool.execute("tc1", {
     completed_phase: "Phase 1",
     next_phase: "Phase 2",
@@ -1307,7 +1307,7 @@ test("shutdown invalidates late callbacks", async () => {
   });
   await api.fire("session_start", { reason: "startup" }, ctx);
 
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   await tool.execute("tc1", {
     completed_phase: "Phase 1",
     next_phase: "Phase 2",
@@ -1335,7 +1335,7 @@ test("already-compacted error continues once", async () => {
   });
   await api.fire("session_start", { reason: "startup" }, ctx);
 
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   await tool.execute("tc1", {
     completed_phase: "Phase 1",
     next_phase: "Phase 2",
@@ -1363,7 +1363,7 @@ test("continuation-pending state remains non-terminal until agent_start", async 
   });
   await api.fire("session_start", { reason: "startup" }, ctx);
 
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   await tool.execute("tc1", {
     completed_phase: "Phase 1",
     next_phase: "Phase 2",
@@ -1408,7 +1408,7 @@ test("compaction in flight blocks second checkpoint from starting", async () => 
   });
   await api.fire("session_start", { reason: "startup" }, ctx);
 
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   await tool.execute("tc1", {
     completed_phase: "Phase 1",
     next_phase: "Phase 2",
@@ -1434,7 +1434,7 @@ test("null tokens in context usage skips compaction", async () => {
   });
   await api.fire("session_start", { reason: "startup" }, ctx);
 
-  const tool = api.tools["kontora_phase_complete"];
+  const tool = api.tools["kaban_phase_complete"];
   const result = await tool.execute("tc1", {
     completed_phase: "Phase 1",
     next_phase: "Phase 2",
@@ -1453,7 +1453,7 @@ test("null tokens in context usage skips compaction", async () => {
 // the extension writes, which is what the daemon's poller reads.
 
 function withMarker(t, body) {
-  const dir = mkdtempSync(path.join(tmpdir(), "kontora-wait-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "kaban-wait-"));
   const marker = path.join(dir, "implement.waiting.json");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const api = loadExtension(renderLocally(0, false, marker));

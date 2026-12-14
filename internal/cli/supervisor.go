@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	SupervisorURLEnv   = "KONTORA_SUPERVISOR_URL"
-	SupervisorTokenEnv = "KONTORA_SUPERVISOR_TOKEN"
+	SupervisorURLEnv   = "KABAN_SUPERVISOR_URL"
+	SupervisorTokenEnv = "KABAN_SUPERVISOR_TOKEN"
 )
 
 const supervisorCommands = `Commands for an epic supervisor turn. They act only on the current epic's children.
@@ -34,7 +34,7 @@ func (s *stringList) Set(v string) error { *s = append(*s, v); return nil }
 // SupervisorTool sends one invocation-scoped supervisor operation to the daemon.
 func SupervisorTool(args []string, out io.Writer, getenv func(string) string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: kontora supervisor <command> [flags]\n\n%s", supervisorCommands)
+		return fmt.Errorf("usage: kaban supervisor <command> [flags]\n\n%s", supervisorCommands)
 	}
 	name := args[0]
 	fs := flag.NewFlagSet("supervisor", flag.ContinueOnError)
@@ -119,7 +119,7 @@ type supervisorFlags struct {
 func supervisorArguments(name string, pos []string, f supervisorFlags) (map[string]any, error) {
 	need := func(n int, usage string) error {
 		if len(pos) != n {
-			return fmt.Errorf("usage: kontora supervisor %s", usage)
+			return fmt.Errorf("usage: kaban supervisor %s", usage)
 		}
 		return nil
 	}

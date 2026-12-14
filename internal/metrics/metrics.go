@@ -22,10 +22,10 @@ import (
 )
 
 // scopeName identifies this instrumentation scope in the exported data.
-const scopeName = "github.com/worksonmyai/kontora/internal/metrics"
+const scopeName = "github.com/kewtree1408/kaban/internal/metrics"
 
 // DefaultServiceName is the service.name reported when Options leaves it empty.
-const DefaultServiceName = "kontora"
+const DefaultServiceName = "kaban"
 
 // Outcome values for a finished stage run.
 const (
@@ -49,13 +49,13 @@ const (
 	TokenKindCacheRead   = "cache_read"
 )
 
-// stageDurationBuckets are the boundaries of kontora.stage.duration, in
+// stageDurationBuckets are the boundaries of kaban.stage.duration, in
 // seconds. A stage run is an agent session: minutes to hours, not
 // milliseconds. The SDK default tops out at 10s, which would leave every real
 // run in the +Inf bucket and make percentiles meaningless.
 var stageDurationBuckets = []float64{1, 5, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400}
 
-// queueWaitBuckets are the boundaries of kontora.queue.wait, in seconds. A
+// queueWaitBuckets are the boundaries of kaban.queue.wait, in seconds. A
 // ticket leaves the queue as soon as a semaphore slot frees, so the useful
 // range starts far below a stage run's.
 var queueWaitBuckets = []float64{0.1, 1, 5, 30, 60, 300, 1800, 3600}
@@ -170,7 +170,7 @@ func NewWithProvider(mp metric.MeterProvider) (*Recorder, error) {
 		err = errors.Join(err, e)
 	}
 
-	r.stageRuns, err = m.Int64Counter("kontora.stage.runs",
+	r.stageRuns, err = m.Int64Counter("kaban.stage.runs",
 		metric.WithDescription("Stage runs, counted once per run however many agent invocations it took"),
 		metric.WithUnit("{run}"))
 	if err != nil {
@@ -178,66 +178,66 @@ func NewWithProvider(mp metric.MeterProvider) (*Recorder, error) {
 	}
 
 	var e error
-	r.stageDuration, e = m.Float64Histogram("kontora.stage.duration",
+	r.stageDuration, e = m.Float64Histogram("kaban.stage.duration",
 		metric.WithDescription("Wall time of a stage run"),
 		metric.WithUnit("s"),
 		metric.WithExplicitBucketBoundaries(stageDurationBuckets...))
 	join(e)
 
-	r.stageTransitions, e = m.Int64Counter("kontora.stage.transitions",
+	r.stageTransitions, e = m.Int64Counter("kaban.stage.transitions",
 		metric.WithDescription("Pipeline actions evaluated after an agent exit"),
 		metric.WithUnit("{transition}"))
 	join(e)
 
-	r.agentErrors, e = m.Int64Counter("kontora.agent.errors",
+	r.agentErrors, e = m.Int64Counter("kaban.agent.errors",
 		metric.WithDescription("Agent failures detected behind a clean exit code"),
 		metric.WithUnit("{error}"))
 	join(e)
 
-	r.agentTokens, e = m.Int64Counter("kontora.agent.tokens",
+	r.agentTokens, e = m.Int64Counter("kaban.agent.tokens",
 		metric.WithDescription("Tokens an agent invocation spent, by category"),
 		metric.WithUnit("{token}"))
 	join(e)
 
-	r.notifications, e = m.Int64Counter("kontora.notifications.sent",
+	r.notifications, e = m.Int64Counter("kaban.notifications.sent",
 		metric.WithDescription("Ticket status notifications, by channel and outcome"),
 		metric.WithUnit("{notification}"))
 	join(e)
 
-	r.lifecycleEvents, e = m.Int64Counter("kontora.lifecycle.events",
+	r.lifecycleEvents, e = m.Int64Counter("kaban.lifecycle.events",
 		metric.WithDescription("Lifecycle event deliveries by consumer and result"), metric.WithUnit("{event}"))
 	join(e)
 
-	r.pluginCalls, e = m.Int64Counter("kontora.plugin.calls",
+	r.pluginCalls, e = m.Int64Counter("kaban.plugin.calls",
 		metric.WithDescription("Plugin calls by method and result"), metric.WithUnit("{call}"))
 	join(e)
 
-	r.pluginDuration, e = m.Float64Histogram("kontora.plugin.call.duration",
+	r.pluginDuration, e = m.Float64Histogram("kaban.plugin.call.duration",
 		metric.WithDescription("Elapsed time per plugin call attempt, including queueing, execution, or rejection before execution."), metric.WithUnit("s"),
 		metric.WithExplicitBucketBoundaries(0.001, 0.01, 0.1, 0.5, 1, 5, 10, 30, 60))
 	join(e)
 
-	r.pluginReloads, e = m.Int64Counter("kontora.plugin.reloads",
+	r.pluginReloads, e = m.Int64Counter("kaban.plugin.reloads",
 		metric.WithDescription("Plugin runtime installs and reload failures counted per plugin."), metric.WithUnit("{reload}"))
 	join(e)
 
-	r.queueWait, e = m.Float64Histogram("kontora.queue.wait",
+	r.queueWait, e = m.Float64Histogram("kaban.queue.wait",
 		metric.WithDescription("Time from a ticket being enqueued to its run starting"),
 		metric.WithUnit("s"),
 		metric.WithExplicitBucketBoundaries(queueWaitBuckets...))
 	join(e)
 
-	r.schedulerActive, e = m.Int64ObservableGauge("kontora.scheduler.active",
+	r.schedulerActive, e = m.Int64ObservableGauge("kaban.scheduler.active",
 		metric.WithDescription("Concurrency slots currently held"),
 		metric.WithUnit("{agent}"))
 	join(e)
 
-	r.schedulerCapacity, e = m.Int64ObservableGauge("kontora.scheduler.capacity",
+	r.schedulerCapacity, e = m.Int64ObservableGauge("kaban.scheduler.capacity",
 		metric.WithDescription("Concurrency slots configured"),
 		metric.WithUnit("{agent}"))
 	join(e)
 
-	r.queueDepth, e = m.Int64ObservableGauge("kontora.queue.depth",
+	r.queueDepth, e = m.Int64ObservableGauge("kaban.queue.depth",
 		metric.WithDescription("Tickets waiting in the scheduler queue"),
 		metric.WithUnit("{ticket}"))
 	join(e)

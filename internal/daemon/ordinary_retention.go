@@ -4,8 +4,8 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 type terminalTransitionKey struct{}
@@ -32,7 +32,7 @@ func (d *Daemon) authorizeObservedTerminalCleanupLocked(log *slog.Logger, before
 // A terminal status alone does not authorize removal. Keep the transition
 // that authorized cleanup so teardown can check it after the run stops.
 func (d *Daemon) authorizeTerminalCleanupLocked(log *slog.Logger, before, after *ticket.Ticket, filePath string) {
-	if before.Status == after.Status || !isTerminalOverride(after.Status) || !after.Kontora || after.HasOwnershipMetadata() || d.claimedElsewhere(after) {
+	if before.Status == after.Status || !isTerminalOverride(after.Status) || !after.Kaban || after.HasOwnershipMetadata() || d.claimedElsewhere(after) {
 		return
 	}
 	cfg := d.config()
@@ -65,7 +65,7 @@ func (d *Daemon) authorizeTerminalCleanupLocked(log *slog.Logger, before, after 
 // revision without changing the terminal status or checkout fields.
 func (d *Daemon) readTerminalCleanupTicketLocked(expected *ticket.Ticket, filePath string) *ticket.Ticket {
 	current, err := ticket.ParseFile(filePath)
-	if err != nil || !current.Kontora || current.HasOwnershipMetadata() || d.claimedElsewhere(current) {
+	if err != nil || !current.Kaban || current.HasOwnershipMetadata() || d.claimedElsewhere(current) {
 		return nil
 	}
 	want, got := executionOf(expected), executionOf(current)

@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/process"
+	"github.com/kewtree1408/kaban/internal/process"
 )
 
 // WindowIdentity names a physical window, not a session's mutable link to it.
@@ -135,7 +135,7 @@ func KillWindowIdentity(id WindowIdentity) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := id.command(ctx, "if-shell", "-F", id.serverGuard(), "kill-window -t "+id.WindowID, "display-message -p kontora-server-identity-changed").CombinedOutput()
+	out, err := id.command(ctx, "if-shell", "-F", id.serverGuard(), "kill-window -t "+id.WindowID, "display-message -p kaban-server-identity-changed").CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "" {
 		return errors.Join(process.ErrTerminationUncertain, fmt.Errorf("killing tmux identity: %s: %v", strings.TrimSpace(string(out)), err))
 	}
@@ -164,7 +164,7 @@ func (w identityTmux) run(args ...string) error {
 	for i, arg := range args {
 		quoted[i] = shellQuote(arg)
 	}
-	out, err := w.id.command(ctx, "if-shell", "-F", w.id.serverGuard(), strings.Join(quoted, " "), "display-message -p kontora-server-identity-changed").CombinedOutput()
+	out, err := w.id.command(ctx, "if-shell", "-F", w.id.serverGuard(), strings.Join(quoted, " "), "display-message -p kaban-server-identity-changed").CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "" {
 		return errors.Join(process.ErrTerminationUncertain, fmt.Errorf("tmux identity command: %s: %v", strings.TrimSpace(string(out)), err))
 	}

@@ -56,11 +56,11 @@ func TestAutomationExactCleanup(t *testing.T) {
 			if state == "wrong run" {
 				other := owner
 				other.RunNumber++
-				require.ErrorIs(t, RemoveExact(repo, "automation/run-7", other, tip, "refs/kontora/results/auto-1/7"), ErrOwnedBranch)
+				require.ErrorIs(t, RemoveExact(repo, "automation/run-7", other, tip, "refs/kaban/results/auto-1/7"), ErrOwnedBranch)
 				require.DirExists(t, workspace.Path)
 				return
 			}
-			err = RemoveExact(repo, "automation/run-7", owner, tip, "refs/kontora/results/auto-1/7")
+			err = RemoveExact(repo, "automation/run-7", owner, tip, "refs/kaban/results/auto-1/7")
 			if state == "dirty" || state == "commit and dirty" {
 				require.ErrorIs(t, err, ErrDirtyWorktree)
 				require.FileExists(t, filepath.Join(workspace.Path, "precious"))
@@ -68,7 +68,7 @@ func TestAutomationExactCleanup(t *testing.T) {
 				require.NoError(t, err)
 				require.NoDirExists(t, workspace.Path)
 			}
-			require.NoError(t, InspectRetainedResult(repo, tip, "refs/kontora/results/auto-1/7"))
+			require.NoError(t, InspectRetainedResult(repo, tip, "refs/kaban/results/auto-1/7"))
 			require.Equal(t, tip, revParse(t, repo, "refs/heads/automation/run-7"))
 			require.ErrorIs(t, ReserveBranch(repo, "automation/run-7", owner), ErrOwnedBranch)
 		})

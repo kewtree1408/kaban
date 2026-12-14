@@ -11,13 +11,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 func TestListEpicMetadata(t *testing.T) {
 	dir := t.TempDir()
-	writeTicket(t, dir, "e1.md", "---\nid: e1\nkind: epic\nepic_execution: agent\nstatus: open\nkontora: true\nchildren: [c2, c1]\nbranch: integration\nbase_branch: main\n---\n# Epic\n")
-	writeTicket(t, dir, "e2.md", "---\nid: e2\nkind: epic\nstatus: open\nkontora: true\n---\n# Passive\n")
+	writeTicket(t, dir, "e1.md", "---\nid: e1\nkind: epic\nepic_execution: agent\nstatus: open\nkaban: true\nchildren: [c2, c1]\nbranch: integration\nbase_branch: main\n---\n# Epic\n")
+	writeTicket(t, dir, "e2.md", "---\nid: e2\nkind: epic\nstatus: open\nkaban: true\n---\n# Passive\n")
 	items, err := LocalItems(&config.Config{TicketsDir: dir, DefaultAgent: "a"})
 	require.NoError(t, err)
 	var out bytes.Buffer
@@ -62,7 +62,7 @@ func listFixture(t *testing.T, specs ...string) *config.Config {
 			}
 		}
 		// Distinct creation times keep the ready and blocked order stable.
-		content := "---\nid: " + id + "\nkontora: true\nstatus: " + status +
+		content := "---\nid: " + id + "\nkaban: true\nstatus: " + status +
 			"\npath: " + path + "\ndeps: " + dep +
 			"\ncreated: 2026-01-0" + string(rune('1'+i)) + "T00:00:00Z\n---\n# Title " + id + "\n\nbody of " + id + "\n"
 		require.NoError(t, os.WriteFile(filepath.Join(dir, id+".md"), []byte(content), 0o644))

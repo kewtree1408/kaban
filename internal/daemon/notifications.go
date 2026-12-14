@@ -12,12 +12,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/plugin/registry"
-	"github.com/worksonmyai/kontora/internal/pluginwire"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // Notifier is the seam the daemon sends ticket observations through. The real
@@ -91,9 +91,9 @@ func (d *Daemon) notifyTarget(t *ticket.Ticket) notifyTarget {
 		if w.Disarmed {
 			question += "; wait is disarmed: inspect diagnostics, then explicitly retry to rearm"
 		} else if w.Kind == "human" {
-			question += fmt.Sprintf("; release with kontora release %s --execution-id %s --wait-id %s --revision %d --request-id <unique-id> --reason <reason>", t.ID, t.GraphState.ExecutionID, w.ID, t.GraphState.Revision)
+			question += fmt.Sprintf("; release with kaban release %s --execution-id %s --wait-id %s --revision %d --request-id <unique-id> --reason <reason>", t.ID, t.GraphState.ExecutionID, w.ID, t.GraphState.Revision)
 		} else if w.Kind == "deployment" {
-			question += fmt.Sprintf("; report the actual deployed commit with kontora release --repo %s --environment %s --rev <full-commit> --event-id <unique-id>; required commit %s", shellQuote(w.Worktree), shellQuote(w.Environment), w.RequiredCommit)
+			question += fmt.Sprintf("; report the actual deployed commit with kaban release --repo %s --environment %s --rev <full-commit> --event-id <unique-id>; required commit %s", shellQuote(w.Worktree), shellQuote(w.Environment), w.RequiredCommit)
 		}
 	}
 	return notifyTarget{

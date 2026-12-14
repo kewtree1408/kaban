@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { kontoraTickets } from '../ui/tickets.js';
-import { kontoraActivity } from '../ui/activity.js';
-import { kontoraBoard } from '../ui/board.js';
-import { kontoraDetail } from '../ui/detail.js';
-import { kontoraMobile } from '../ui/mobile.js';
+import { kabanTickets } from '../ui/tickets.js';
+import { kabanActivity } from '../ui/activity.js';
+import { kabanBoard } from '../ui/board.js';
+import { kabanDetail } from '../ui/detail.js';
+import { kabanMobile } from '../ui/mobile.js';
 import { workflowWaitFacts } from '../ui/workflow_graph.js';
 import { settingsFixture, settingsState } from './settings_fixtures.mjs';
 import { parse } from '../static/vendor/yaml@2.9.1/yaml.mjs';
@@ -20,14 +20,14 @@ const history = [
   { stage: 'work', run: 2, node_visit_id: 'exec.2', workflow_execution_id: 'exec', template: 'code', visit_attempt: 1 },
 ];
 function graphTicket() {
-  return { id: 'graph', kontora: true, status: 'paused', stage: 'work', attempt: 0,
+  return { id: 'graph', kaban: true, status: 'paused', stage: 'work', attempt: 0,
     graph_definition: definition, graph_execution: { execution_id: 'exec', revision: 4, current_node: 'work', current_template: 'code', visit: 2, visit_id: 'exec.2', attempt: 0,
       selected_edges: [{ from: 'again', port: 'repeat', to: 'work' }], loops: [{ node_id: 'again', used: 1, max: 2, exhausted: false }],
       transitions: [{ from: 'again', port: 'repeat', to: 'work', revision: 3 }] }, history };
 }
 function state(ticket = graphTicket()) {
   const merged = {};
-  for (const mixin of [kontoraTickets(), kontoraActivity(), kontoraDetail(), kontoraMobile()]) Object.defineProperties(merged, Object.getOwnPropertyDescriptors(mixin));
+  for (const mixin of [kabanTickets(), kabanActivity(), kabanDetail(), kabanMobile()]) Object.defineProperties(merged, Object.getOwnPropertyDescriptors(mixin));
   return Object.assign(merged, {
     selectedTicket: ticket, now: Date.now(), outputSubject() { return this.selectedTicket; }, currentTicketCost: () => null,
     ticketStageCost: () => null, ticketCanControl: () => true, plannotatorInFlight: {}, configCache: {},
@@ -37,7 +37,7 @@ function state(ticket = graphTicket()) {
 
 test('graph topology and selected transitions never imply YAML-order progress', () => {
   const s = state();
-  assert.equal(kontoraBoard().cardStageProgress({ ...s.selectedTicket, stages: ['unused', 'work'], execution_active: true }), null);
+  assert.equal(kabanBoard().cardStageProgress({ ...s.selectedTicket, stages: ['unused', 'work'], execution_active: true }), null);
   assert.equal(s.canSetStage(), false);
   assert.equal(s.canSkipStage(), false);
   assert.equal(s.stageMaxAttempts(), 0);

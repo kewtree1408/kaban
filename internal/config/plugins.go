@@ -13,7 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const DefaultPluginsDir = "~/.kontora/plugins"
+const DefaultPluginsDir = "~/.kaban/plugins"
 
 type Plugin struct {
 	Path string          `yaml:"path,omitempty"`

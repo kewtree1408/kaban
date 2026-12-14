@@ -4,16 +4,16 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
 )
 
 func TestGraphDTOThinAndDetail(t *testing.T) {
 	cfg := &config.Config{Pipelines: map[string]config.PipelineDefinition{"graph": {Graph: &config.WorkflowGraph{Version: 2, Entry: "review", Nodes: []config.WorkflowNode{{ID: "review", Type: "agent", Stage: "review-template", Agent: "reviewer", Handoff: config.WorkflowHandoffPrevious}}}}}}
-	tk := &ticket.Ticket{Kontora: true, Pipeline: "graph", Stage: "review", GraphState: &ticket.GraphState{Version: 1, ExecutionID: "exec", Revision: 2, DefinitionFingerprint: "fp", Visit: 1, VisitID: "exec.1", Transitions: []ticket.GraphTransition{{From: "review", Port: "complete", To: "done", Revision: 2}}}, History: []ticket.HistoryEntry{{Stage: "review", Run: 4, Template: "review-template", WorkflowExecutionID: "exec", NodeVisitID: "exec.1", DefinitionFingerprint: "fp"}}}
+	tk := &ticket.Ticket{Kaban: true, Pipeline: "graph", Stage: "review", GraphState: &ticket.GraphState{Version: 1, ExecutionID: "exec", Revision: 2, DefinitionFingerprint: "fp", Visit: 1, VisitID: "exec.1", Transitions: []ticket.GraphTransition{{From: "review", Port: "complete", To: "done", Revision: 2}}}, History: []ticket.HistoryEntry{{Stage: "review", Run: 4, Template: "review-template", WorkflowExecutionID: "exec", NodeVisitID: "exec.1", DefinitionFingerprint: "fp"}}}
 	for _, detail := range []bool{false, true} {
 		info := TicketInfoFromView(app.BuildView(cfg, tk, detail))
 		data, err := json.Marshal(info)

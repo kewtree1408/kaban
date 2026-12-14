@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/config"
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 const idChars = "abcdefghijklmnopqrstuvwxyz0123456789"
@@ -47,7 +47,7 @@ func GenerateID(cfg *config.Config, repoPath string) (string, error) {
 // derivePrefix builds a ticket-ID prefix from a repository directory name: the
 // first alphanumeric of each "-" or "_" separated segment, lowercased and
 // concatenated, with no length cap. A name that yields fewer than two of them
-// falls back to firstAlnum, so a single-segment name like "kontora" gives
+// falls back to firstAlnum, so a single-segment name like "kaban" gives
 // "kon" rather than "k".
 //
 // This reproduces the scheme the tickets in the store were minted under, so an

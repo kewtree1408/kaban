@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/process"
 )
 
 func frozenAutomationFixture(t *testing.T, workspace string) (*testHarness, *Daemon, automation.Definition, *config.Config) {
@@ -67,11 +67,11 @@ func readAutomationPromptForTest(t *testing.T, run automation.Run) string {
 func TestAutomationLaunchFreezesSelectedConfiguration(t *testing.T) {
 	h, d, definition, cfg := frozenAutomationFixture(t, "repo")
 	marker := filepath.Join(t.TempDir(), "hook")
-	cfg.Environment = map[string]string{"LAUNCH_VALUE": "global", "ERASE_ME": "global", "KONTORA_RESULT_TICKET": "wrong-ticket", "KONTORA_OPERATOR_TOKEN": "wrong-credential", "KONTORA_BOT_TOKEN": "wrong-bot-token"}
+	cfg.Environment = map[string]string{"LAUNCH_VALUE": "global", "ERASE_ME": "global", "KABAN_RESULT_TICKET": "wrong-ticket", "KABAN_OPERATOR_TOKEN": "wrong-credential", "KABAN_BOT_TOKEN": "wrong-bot-token"}
 	cfg.Web.Token.Literal = "unrelated-web-secret"
 	cfg.Agents[definition.Agent] = config.Agent{Binary: "pi", Args: []string{"--model", "claude-haiku-4-5", "--thinking", "low"}, Effort: "medium", Environment: map[string]string{"LAUNCH_VALUE": "selected", "ERASE_ME": ""}, FailurePatterns: []string{}}
 	cfg.Agents["unselected"] = config.Agent{Binary: "pi", Environment: map[string]string{"SECRET": "unrelated-agent-secret"}}
-	cfg.Hooks = config.Hooks{config.HookStageStart: {{Run: `printf '%s|%s|%s|%s|%s' "$LAUNCH_VALUE" "$KONTORA_AUTOMATION_ID" "$KONTORA_TICKET_ID" "$KONTORA_RESULT_FILE" "$KONTORA_STAGE" > ` + marker}}}
+	cfg.Hooks = config.Hooks{config.HookStageStart: {{Run: `printf '%s|%s|%s|%s|%s' "$LAUNCH_VALUE" "$KABAN_AUTOMATION_ID" "$KABAN_TICKET_ID" "$KABAN_RESULT_FILE" "$KABAN_STAGE" > ` + marker}}}
 	cfg.Projects = map[string]config.Project{"frozen-project": {Path: h.repoDir, Hooks: config.Hooks{config.HookStageStart: {{Run: `printf '|project' >> ` + marker}}}}}
 	asyncEvents := []string{config.HookTicketCreated, config.HookStatusChanged, config.HookWorktreeRemoved}
 	for _, event := range asyncEvents {
@@ -79,10 +79,10 @@ func TestAutomationLaunchFreezesSelectedConfiguration(t *testing.T) {
 		cfg.Projects["frozen-project"].Hooks[event] = []config.Hook{{Run: "exit 9"}}
 	}
 	d.agentLookup = func(string) (string, error) { return "/bin/true", nil }
-	t.Setenv("KONTORA_RESULT_FILE", "/not/this/run")
-	t.Setenv("KONTORA_MANAGED_NONCE", "inherited-credential")
-	t.Setenv("KONTORA_BOT_URL", "inherited-bot-url")
-	t.Setenv("KONTORA_CHECKPOINT_FILE", "inherited-checkpoint")
+	t.Setenv("KABAN_RESULT_FILE", "/not/this/run")
+	t.Setenv("KABAN_MANAGED_NONCE", "inherited-credential")
+	t.Setenv("KABAN_BOT_URL", "inherited-bot-url")
+	t.Setenv("KABAN_CHECKPOINT_FILE", "inherited-checkpoint")
 	run := freezeTestAutomation(t, d, definition, cfg, "frozen")
 	launch, err := readAutomationLaunch(run)
 	require.NoError(t, err)
@@ -118,16 +118,16 @@ func TestAutomationLaunchFreezesSelectedConfiguration(t *testing.T) {
 	var captured RunnerParams
 	d.runner = func(_ context.Context, p RunnerParams) (process.Result, error) {
 		captured = p
-		return process.Result{Termination: process.TerminationProcessGroupGone}, os.WriteFile(p.Env["KONTORA_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"frozen launch"}`), 0600)
+		return process.Result{Termination: process.TerminationProcessGroupGone}, os.WriteFile(p.Env["KABAN_RESULT_FILE"], []byte(`{"outcome":"complete","summary":"frozen launch"}`), 0600)
 	}
 	require.True(t, executeFrozenAutomation(d, run))
 	require.Equal(t, "/bin/true", captured.Binary)
 	require.Equal(t, "selected", captured.Env["LAUNCH_VALUE"])
 	require.Equal(t, "", captured.Env["ERASE_ME"])
-	for _, key := range []string{"KONTORA_RESULT_TICKET", "KONTORA_TICKET_ID", "KONTORA_STAGE", "KONTORA_OPERATOR_TOKEN", "KONTORA_MANAGED_NONCE", "KONTORA_CHECKPOINT_FILE", "KONTORA_BOT_TOKEN", "KONTORA_BOT_URL"} {
+	for _, key := range []string{"KABAN_RESULT_TICKET", "KABAN_TICKET_ID", "KABAN_STAGE", "KABAN_OPERATOR_TOKEN", "KABAN_MANAGED_NONCE", "KABAN_CHECKPOINT_FILE", "KABAN_BOT_TOKEN", "KABAN_BOT_URL"} {
 		require.Empty(t, captured.Env[key])
 	}
-	require.Equal(t, run.InvocationID, captured.Env["KONTORA_INVOCATION_ID"])
+	require.Equal(t, run.InvocationID, captured.Env["KABAN_INVOCATION_ID"])
 	require.Contains(t, strings.Join(captured.Args, " "), "--model claude-haiku-4-5 --thinking medium")
 	require.NotEmpty(t, captured.SessionDir)
 	hookOutput, err := os.ReadFile(marker)

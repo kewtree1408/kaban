@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/logfmt"
 )
 
 func TestClassify(t *testing.T) {
@@ -30,42 +30,42 @@ func TestClassify(t *testing.T) {
 		{name: "an unrecognised tool is unknown", tool: "SomeMcpTool", want: DecisionUnknown},
 		{name: "a tool with no name is unknown", tool: "", want: DecisionUnknown},
 
-		{name: "a kontora read verb", tool: "Bash", input: cmd("kontora ls"), want: DecisionRead},
-		{name: "poll ticket attention", tool: "Bash", input: cmd("kontora ls --json --attention"), want: DecisionRead},
-		{name: "a kontora read verb with flags", tool: "Bash", input: cmd("kontora view kon-7d21 --json"), want: DecisionRead},
-		{name: "an absolute kontora path", tool: "Bash", input: cmd("/usr/local/bin/kontora activity kon-7d21"), want: DecisionUnknown},
-		{name: "search is local-only", tool: "Bash", input: cmd("kontora search label"), want: DecisionUnknown},
-		{name: "a chain of read verbs", tool: "Bash", input: cmd("kontora ls && kontora stats"), want: DecisionRead},
+		{name: "a kaban read verb", tool: "Bash", input: cmd("kaban ls"), want: DecisionRead},
+		{name: "poll ticket attention", tool: "Bash", input: cmd("kaban ls --json --attention"), want: DecisionRead},
+		{name: "a kaban read verb with flags", tool: "Bash", input: cmd("kaban view kon-7d21 --json"), want: DecisionRead},
+		{name: "an absolute kaban path", tool: "Bash", input: cmd("/usr/local/bin/kaban activity kon-7d21"), want: DecisionUnknown},
+		{name: "search is local-only", tool: "Bash", input: cmd("kaban search label"), want: DecisionUnknown},
+		{name: "a chain of read verbs", tool: "Bash", input: cmd("kaban ls && kaban stats"), want: DecisionRead},
 
-		{name: "a kontora write verb", tool: "Bash", input: cmd("kontora run kon-7d21"), want: DecisionWrite},
-		{name: "set-stage", tool: "Bash", input: cmd("kontora set-stage kon-7d21 implement"), want: DecisionWrite},
-		{name: "schedule", tool: "Bash", input: cmd("kontora schedule kon-7d21 --after 24h"), want: DecisionWrite},
-		{name: "one write in a chain taints the line", tool: "Bash", input: cmd("kontora ls && kontora move kon-7d21 done"), want: DecisionWrite},
-		{name: "delete is held apart from a write", tool: "Bash", input: cmd("kontora delete kon-7d21"), want: DecisionDelete},
-		{name: "a delete anywhere in a chain wins", tool: "Bash", input: cmd("kontora ls; kontora delete kon-7d21"), want: DecisionDelete},
-		{name: "redirection does not downgrade deletion", tool: "Bash", input: cmd("kontora delete kon-7d21 -f > /tmp/out"), want: DecisionDelete},
-		{name: "literal quoting preserves deletion", tool: "Bash", input: cmd(`"kontora" 'delete' kon-7d21 -f`), want: DecisionDelete},
+		{name: "a kaban write verb", tool: "Bash", input: cmd("kaban run kon-7d21"), want: DecisionWrite},
+		{name: "set-stage", tool: "Bash", input: cmd("kaban set-stage kon-7d21 implement"), want: DecisionWrite},
+		{name: "schedule", tool: "Bash", input: cmd("kaban schedule kon-7d21 --after 24h"), want: DecisionWrite},
+		{name: "one write in a chain taints the line", tool: "Bash", input: cmd("kaban ls && kaban move kon-7d21 done"), want: DecisionWrite},
+		{name: "delete is held apart from a write", tool: "Bash", input: cmd("kaban delete kon-7d21"), want: DecisionDelete},
+		{name: "a delete anywhere in a chain wins", tool: "Bash", input: cmd("kaban ls; kaban delete kon-7d21"), want: DecisionDelete},
+		{name: "redirection does not downgrade deletion", tool: "Bash", input: cmd("kaban delete kon-7d21 -f > /tmp/out"), want: DecisionDelete},
+		{name: "literal quoting preserves deletion", tool: "Bash", input: cmd(`"kaban" 'delete' kon-7d21 -f`), want: DecisionDelete},
 
-		{name: "a non-kontora command is unknown", tool: "Bash", input: cmd("ls -la"), want: DecisionUnknown},
-		{name: "a bare kontora with no verb is unknown", tool: "Bash", input: cmd("kontora"), want: DecisionUnknown},
-		{name: "an unknown kontora verb", tool: "Bash", input: cmd("kontora frobnicate"), want: DecisionUnknown},
+		{name: "a non-kaban command is unknown", tool: "Bash", input: cmd("ls -la"), want: DecisionUnknown},
+		{name: "a bare kaban with no verb is unknown", tool: "Bash", input: cmd("kaban"), want: DecisionUnknown},
+		{name: "an unknown kaban verb", tool: "Bash", input: cmd("kaban frobnicate"), want: DecisionUnknown},
 		{name: "an empty command is unknown", tool: "Bash", input: cmd("   "), want: DecisionUnknown},
-		{name: "a command substitution hides what runs", tool: "Bash", input: cmd("kontora view $(kontora ls)"), want: DecisionUnknown},
-		{name: "a redirection hides where the bytes go", tool: "Bash", input: cmd("kontora ls > /tmp/out"), want: DecisionWrite},
-		{name: "a pipe into another command is unknown", tool: "Bash", input: cmd("kontora ls | xargs rm"), want: DecisionUnknown},
-		{name: "a background read hides what follows it", tool: "Bash", input: cmd("kontora ls & curl example.com"), want: DecisionUnknown},
-		{name: "the reference topics", tool: "Bash", input: cmd("kontora skills list"), want: DecisionRead},
-		{name: "one reference topic", tool: "Bash", input: cmd("kontora skills show cli"), want: DecisionRead},
-		{name: "one reference section", tool: "bash", input: cmd(`kontora skills show config "Top-level fields"`), want: DecisionRead},
+		{name: "a command substitution hides what runs", tool: "Bash", input: cmd("kaban view $(kaban ls)"), want: DecisionUnknown},
+		{name: "a redirection hides where the bytes go", tool: "Bash", input: cmd("kaban ls > /tmp/out"), want: DecisionWrite},
+		{name: "a pipe into another command is unknown", tool: "Bash", input: cmd("kaban ls | xargs rm"), want: DecisionUnknown},
+		{name: "a background read hides what follows it", tool: "Bash", input: cmd("kaban ls & curl example.com"), want: DecisionUnknown},
+		{name: "the reference topics", tool: "Bash", input: cmd("kaban skills list"), want: DecisionRead},
+		{name: "one reference topic", tool: "Bash", input: cmd("kaban skills show cli"), want: DecisionRead},
+		{name: "one reference section", tool: "bash", input: cmd(`kaban skills show config "Top-level fields"`), want: DecisionRead},
 
-		{name: "the usage of a write verb", tool: "Bash", input: cmd("kontora new -h"), want: DecisionRead},
-		{name: "the long help flag", tool: "Bash", input: cmd("kontora new --help"), want: DecisionRead},
-		{name: "a help flag after a positional is not help for note", tool: "Bash", input: cmd("kontora note kon-1 -h"), want: DecisionWrite},
-		{name: "help does not excuse what follows it in a chain", tool: "Bash", input: cmd("kontora new -h && rm -rf x"), want: DecisionUnknown},
+		{name: "the usage of a write verb", tool: "Bash", input: cmd("kaban new -h"), want: DecisionRead},
+		{name: "the long help flag", tool: "Bash", input: cmd("kaban new --help"), want: DecisionRead},
+		{name: "a help flag after a positional is not help for note", tool: "Bash", input: cmd("kaban note kon-1 -h"), want: DecisionWrite},
+		{name: "help does not excuse what follows it in a chain", tool: "Bash", input: cmd("kaban new -h && rm -rf x"), want: DecisionUnknown},
 
-		{name: "config prints", tool: "Bash", input: cmd("kontora config"), want: DecisionRead},
-		{name: "config get reads a running setting", tool: "bash", input: cmd("kontora config get max_concurrent_agents"), want: DecisionRead},
-		{name: "config edit opens the daemon config", tool: "Bash", input: cmd("kontora config edit"), want: DecisionWrite},
+		{name: "config prints", tool: "Bash", input: cmd("kaban config"), want: DecisionRead},
+		{name: "config get reads a running setting", tool: "bash", input: cmd("kaban config get max_concurrent_agents"), want: DecisionRead},
+		{name: "config edit opens the daemon config", tool: "Bash", input: cmd("kaban config edit"), want: DecisionWrite},
 		{name: "bash with no command field is unknown", tool: "Bash", want: DecisionUnknown},
 	}
 	for _, tt := range tests {
@@ -513,24 +513,24 @@ func TestSystemPrompt(t *testing.T) {
 		{
 			name: "the built-in brief",
 			data: func(d PromptData) PromptData { return d },
-			want: []string{"READ-ONLY", "Every change and unclassified call is refused at the tool boundary", "/tickets", "kontora view", "kontora skills list",
-				"kontora note TICKET_ID < /absolute/path/note.md", "kontora summary TICKET_ID < /absolute/path/summary.txt",
+			want: []string{"READ-ONLY", "Every change and unclassified call is refused at the tool boundary", "/tickets", "kaban view", "kaban skills list",
+				"kaban note TICKET_ID < /absolute/path/note.md", "kaban summary TICKET_ID < /absolute/path/summary.txt",
 				"file-writing tool", "unique scratch paths outside the repository", "Do not put payload text in shell arguments",
 				"Do not create these files with `echo`, `printf`, or other payload-bearing shell commands",
 				"Never edit a ticket markdown file", "approval rules", "In read-only mode, do not create files",
-				`kontora skills show config "Top-level fields"`, "matching `kontora skills show cli` section",
-				"`kontora <verb> -h` if useful and available", "Do not ask the user to switch modes just to look up syntax",
-				`kontora skills show cli "kontora config"`, "Run `kontora config get KEY` only if that section documents it",
-				"kontora config get max_concurrent_agents", "If you cannot confirm support", "non-null JSON scalar",
+				`kaban skills show config "Top-level fields"`, "matching `kaban skills show cli` section",
+				"`kaban <verb> -h` if useful and available", "Do not ask the user to switch modes just to look up syntax",
+				`kaban skills show cli "kaban config"`, "Run `kaban config get KEY` only if that section documents it",
+				"kaban config get max_concurrent_agents", "If you cannot confirm support", "non-null JSON scalar",
 				"Do not read raw YAML", "documented default as the running value",
 				"explain the setting from the reference.\nDo this even if the running value is unavailable",
 				"Name the reference section or command"},
-			notWant: []string{"kontora_note", "kontora_summary", "your results here", "kontora search"},
+			notWant: []string{"kaban_note", "kaban_summary", "your results here", "kaban search"},
 		},
 		{
 			name:    "auto mode",
 			data:    func(d PromptData) PromptData { d.Autonomy = config.AutonomyAuto; return d },
-			want:    []string{"AUTO mode", "Known reads and writes", "Deletions and unclassified commands or tools", "held for approval", "kontora note TICKET_ID <"},
+			want:    []string{"AUTO mode", "Known reads and writes", "Deletions and unclassified commands or tools", "held for approval", "kaban note TICKET_ID <"},
 			notWant: []string{"READ-ONLY"},
 		},
 		{
@@ -542,12 +542,12 @@ func TestSystemPrompt(t *testing.T) {
 			name:     "a blank override keeps the built-in brief",
 			override: "  \n",
 			data:     func(d PromptData) PromptData { return d },
-			want:     []string{"READ-ONLY", "kontora note TICKET_ID <", "kontora summary TICKET_ID <"},
+			want:     []string{"READ-ONLY", "kaban note TICKET_ID <", "kaban summary TICKET_ID <"},
 		},
 		{
 			name: "an unknown mode falls back to the careful one",
 			data: func(d PromptData) PromptData { d.Autonomy = "nonsense"; return d },
-			want: []string{"ASK mode", "a change or unclassified call is held until the user approves", "do not retry", "kontora summary TICKET_ID <"},
+			want: []string{"ASK mode", "a change or unclassified call is held until the user approves", "do not retry", "kaban summary TICKET_ID <"},
 		},
 		{
 			name: "a configured board",
@@ -586,7 +586,7 @@ func TestSystemPrompt(t *testing.T) {
 				return d
 			},
 			want:    []string{"my own brief"},
-			notWant: []string{"READ-ONLY", "Board:", "Current page:", "kontora view", "file-writing tool", "kontora note", "kontora skills", "kontora config get"},
+			notWant: []string{"READ-ONLY", "Board:", "Current page:", "kaban view", "file-writing tool", "kaban note", "kaban skills", "kaban config get"},
 		},
 	}
 

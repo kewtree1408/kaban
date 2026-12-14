@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/worktree"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/worktree"
 )
 
 // dependencyPromptContext names human_review dependencies whose branch tip is
@@ -44,7 +44,7 @@ func (d *Daemon) dependencyPromptContext(t *ticket.Ticket, wtPath string) string
 	}
 	return "\n\n## Unmerged dependencies\n" +
 		"These dependencies are in human_review, and this worktree does not contain their commits. " +
-		"Kontora orders dependencies but does not merge them.\n" +
+		"Kaban orders dependencies but does not merge them.\n" +
 		strings.Join(lines, "\n")
 }
 

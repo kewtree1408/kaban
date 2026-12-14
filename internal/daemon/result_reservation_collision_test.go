@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/worktree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/worktree"
 )
 
 func TestResultRecoveryOverlappingBranchReservations(t *testing.T) {

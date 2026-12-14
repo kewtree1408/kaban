@@ -97,8 +97,8 @@ func TestServer_InstallMetadata(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(resp.body, &manifest))
 	assert.Equal(t, "/", manifest.ID)
-	assert.Equal(t, "Kontora", manifest.Name)
-	assert.Equal(t, "Kontora", manifest.ShortName)
+	assert.Equal(t, "Kaban", manifest.Name)
+	assert.Equal(t, "Kaban", manifest.ShortName)
 	assert.Equal(t, "/", manifest.StartURL)
 	assert.Equal(t, "/", manifest.Scope)
 	assert.Equal(t, "standalone", manifest.Display)
@@ -274,7 +274,7 @@ func TestServer_NoInlineScript(t *testing.T) {
 	}
 }
 
-// TestServer_DevStaticOverlay covers the rest of KONTORA_WEB_DIR: the JS is
+// TestServer_DevStaticOverlay covers the rest of KABAN_WEB_DIR: the JS is
 // only half of the UI, and a markup or CSS edit has to reach the same reload.
 // A name with no file in the working copy keeps serving the embedded one.
 func TestServer_DevStaticOverlay(t *testing.T) {
@@ -301,7 +301,7 @@ func TestServer_DevStaticOverlay(t *testing.T) {
 	assert.Contains(t, get("/app.css"), "--", "app.css is not in the working copy, so the embedded one serves")
 }
 
-// TestServer_DevBundleRebuilds covers the KONTORA_WEB_DIR path. The asset
+// TestServer_DevBundleRebuilds covers the KABAN_WEB_DIR path. The asset
 // table is built once at startup, so /app.js has to be compiled in the request
 // path or a browser reload would keep serving the copy from then.
 func TestServer_DevBundleRebuilds(t *testing.T) {
@@ -317,7 +317,7 @@ func TestServer_DevBundleRebuilds(t *testing.T) {
 	// happening, which is the one thing this test exists to catch.
 	const first, second = "devBundleMarker_c1f0", "devBundleMarker_9ab7"
 
-	write("globalThis.kontora = () => ({ mark: '" + first + "' });\n")
+	write("globalThis.kaban = () => ({ mark: '" + first + "' });\n")
 	t.Setenv(webDirEnv, dir)
 	srv := newTestServer(t)
 
@@ -334,7 +334,7 @@ func TestServer_DevBundleRebuilds(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status)
 	assert.Contains(t, body, first)
 
-	write("globalThis.kontora = () => ({ mark: '" + second + "' });\n")
+	write("globalThis.kaban = () => ({ mark: '" + second + "' });\n")
 	status, body = get()
 	assert.Equal(t, http.StatusOK, status)
 	assert.Contains(t, body, second)

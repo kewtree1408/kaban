@@ -14,10 +14,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/launchjournal"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/launchjournal"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func configureTestAPI(cfg *config.Config, srv *httptest.Server) {
@@ -46,7 +46,7 @@ func TestLocalLaunchFreeMutationsKeepFileSemantics(t *testing.T) {
 				configureTestAPI(cfg, srv)
 			}
 			for _, id := range []string{"tst-retry", "tst-skip", "tst-stage"} {
-				writeTicket(t, cfg.TicketsDir, id+".md", fmt.Sprintf("---\nid: %s\nstatus: paused\nkontora: true\npipeline: default\nstage: code\nattempt: 3\npath: %q\n---\n# Ticket\n", id, repo))
+				writeTicket(t, cfg.TicketsDir, id+".md", fmt.Sprintf("---\nid: %s\nstatus: paused\nkaban: true\npipeline: default\nstage: code\nattempt: 3\npath: %q\n---\n# Ticket\n", id, repo))
 			}
 			read := func(id string) *ticket.Ticket {
 				t.Helper()
@@ -116,7 +116,7 @@ func TestK1LocalMutationKeepsLaunchReservationAfterRename(t *testing.T) {
 func TestLocalMutationDoesNotTreatPastClaimAsLaunchFree(t *testing.T) {
 	cfg := loadAttachTestConfig(t, t.TempDir())
 	holdDaemonLock(t, cfg.DaemonLockPath())
-	const body = "---\nid: tst-001\nstatus: paused\nkontora: true\nstarted_at: 2026-03-16T12:00:00Z\n---\n# Ticket\n"
+	const body = "---\nid: tst-001\nstatus: paused\nkaban: true\nstarted_at: 2026-03-16T12:00:00Z\n---\n# Ticket\n"
 	writeTicket(t, cfg.TicketsDir, "tst-001.md", body)
 	cfg.Web.Enabled = new(false)
 	require.ErrorContains(t, Retry(cfg, "tst-001"), "local daemon API disabled")
@@ -132,7 +132,7 @@ func TestLiveWaitRetryUsesVerifiedDaemon(t *testing.T) {
 	const body = `---
 id: %q
 status: paused
-kontora: true
+kaban: true
 stage: ci
 graph_state:
   version: 2
@@ -216,7 +216,7 @@ func TestLocalGraphStageActionsRequireVerifiedDaemon(t *testing.T) {
 			cfg := loadAttachTestConfig(t, t.TempDir())
 			cfg.Pipelines = map[string]config.PipelineDefinition{"graph": {Graph: &config.WorkflowGraph{Version: 2}}}
 			const filename = "tst-001.md"
-			body := "---\nid: tst-001\nstatus: paused\nkontora: true\n" + tc.fields + "---\n# Ticket\n"
+			body := "---\nid: tst-001\nstatus: paused\nkaban: true\n" + tc.fields + "---\n# Ticket\n"
 			writeTicket(t, cfg.TicketsDir, filename, body)
 			var verified, posted atomic.Int32
 			board := cfg.TicketsDir
@@ -274,7 +274,7 @@ func TestLocalRetryUsesDaemonForInterruptedWorkflow(t *testing.T) {
 	cfg := loadAttachTestConfig(t, t.TempDir())
 	holdDaemonLock(t, cfg.DaemonLockPath())
 	const id = "tst-001"
-	const body = "---\nid: tst-001\nstatus: paused\nkontora: true\ninvocation_id: interrupted\n---\n# Ticket\n"
+	const body = "---\nid: tst-001\nstatus: paused\nkaban: true\ninvocation_id: interrupted\n---\n# Ticket\n"
 	writeTicket(t, cfg.TicketsDir, id+".md", body)
 	var retries atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -308,7 +308,7 @@ func TestLockConflictDoesNotClaimMismatchedDaemonOwnsBoard(t *testing.T) {
 	}))
 	defer srv.Close()
 	configureTestAPI(cfg, srv)
-	writeTicket(t, cfg.TicketsDir, "tst-001.md", "---\nid: tst-001\nstatus: paused\nkontora: true\nstarted_at: 2026-03-16T12:00:00Z\n---\n# Ticket\n")
+	writeTicket(t, cfg.TicketsDir, "tst-001.md", "---\nid: tst-001\nstatus: paused\nkaban: true\nstarted_at: 2026-03-16T12:00:00Z\n---\n# Ticket\n")
 	err := SetStage(cfg, "tst", "review")
 	require.ErrorContains(t, err, fmt.Sprintf("daemon lock %q is held; cannot use the daemon API for board %q", cfg.DaemonLockPath(), cfg.TicketsDir))
 	require.ErrorContains(t, err, "does not match requested board")

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/event"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/event"
 )
 
 func testSpec() Spec {
@@ -52,7 +52,7 @@ func TestSpecDefaultsAndValidation(t *testing.T) {
 }
 
 func TestTriggers(t *testing.T) {
-	statusChanged := Trigger{Event: string(event.StatusChanged), From: []string{"open"}, To: []string{"my_status"}, Project: "kontora"}
+	statusChanged := Trigger{Event: string(event.StatusChanged), From: []string{"open"}, To: []string{"my_status"}, Project: "kaban"}
 	created := Trigger{Event: string(event.TicketCreated)}
 	removed := Trigger{Event: string(event.WorktreeRemoved)}
 	for _, tc := range []struct {

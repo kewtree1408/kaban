@@ -27,7 +27,7 @@ export function runReviewKey(ticket) {
     ticket.agent_override ? ticket.agent : '', [...(ticket.blockers || [])].sort()]);
 }
 
-export function kontoraRunConfirm() {
+export function kabanRunConfirm() {
   let previewSequence = 0;
   let mobileOrigin = null;
   return {

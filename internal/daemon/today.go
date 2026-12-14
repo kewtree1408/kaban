@@ -9,13 +9,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/automation"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/logfmt"
-	"github.com/worksonmyai/kontora/internal/pricing"
-	"github.com/worksonmyai/kontora/internal/stats"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/automation"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/pricing"
+	"github.com/kewtree1408/kaban/internal/stats"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 var _ web.TodayService = (*Daemon)(nil)
@@ -216,7 +216,7 @@ func (d *Daemon) todayTickets(cfg *config.Config, day web.TodayInfo) ([]todayTic
 			row.shipped = true
 			row.unmerged = d.ticketMergeState(t).state == "unmerged"
 		}
-		if wait, ok := d.waiting[t.ID]; ok && running && t.Kontora {
+		if wait, ok := d.waiting[t.ID]; ok && running && t.Kaban {
 			row.question, row.waitingSince = true, wait.Since
 		} else if t.Status == ticket.StatusHumanReview {
 			// There is no durable time-of-entry field for human review.
@@ -224,7 +224,7 @@ func (d *Daemon) todayTickets(cfg *config.Config, day web.TodayInfo) ([]todayTic
 		} else if blocked := todayBlockedRun(t); !running && blocked != nil {
 			row.blocked, row.waitingSince = true, todayTime(blocked.CompletedAt)
 		}
-		if t.Status == ticket.StatusOpen && t.Kontora && t.Kind != ticket.KindEpic &&
+		if t.Status == ticket.StatusOpen && t.Kaban && t.Kind != ticket.KindEpic &&
 			!t.HasOwnershipMetadata() && !t.HasWorkflowWaitAuthority() && !running {
 			row.scheduled, _ = t.Schedule()
 		}

@@ -6,9 +6,9 @@ import (
 	"math"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/pipeline"
-	"github.com/worksonmyai/kontora/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/pipeline"
+	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
 var ErrUnknownPipeline = errors.New("unknown pipeline")
@@ -74,13 +74,13 @@ func ValidatePipelineEdit(cfg *config.Config, t *ticket.Ticket, target string) e
 	}
 	if reason := pipelineEditMismatch(cfg, t, target, definition); reason != "" {
 		guidance := "keep the existing execution on a compatible definition"
-		if t.NeverRan() && (!t.Kontora || t.Status == ticket.StatusOpen) {
+		if t.NeverRan() && (!t.Kaban || t.Status == ticket.StatusOpen) {
 			guidance = "use the dashboard initialization form to assign a fresh stage, or create a new draft"
-			if !t.Kontora && t.ScheduledAt == "" && workflowAssignmentMismatch(cfg, t, target) == "" {
-				guidance = "use kontora init --pipeline or the dashboard initialization form to initialize the draft"
+			if !t.Kaban && t.ScheduledAt == "" && workflowAssignmentMismatch(cfg, t, target) == "" {
+				guidance = "use kaban init --pipeline or the dashboard initialization form to initialize the draft"
 			}
 		}
-		return fmt.Errorf("%w: cannot change pipeline from %q to %q: %s; %s. See the workflow migration guide: kontora skills show pipelines 'Migrate a pipeline safely'", ErrInvalidState, t.Pipeline, target, reason, guidance)
+		return fmt.Errorf("%w: cannot change pipeline from %q to %q: %s; %s. See the workflow migration guide: kaban skills show pipelines 'Migrate a pipeline safely'", ErrInvalidState, t.Pipeline, target, reason, guidance)
 	}
 	return nil
 }

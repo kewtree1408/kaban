@@ -1,4 +1,4 @@
-local k = require("kontora")
+local k = require("kaban")
 
 local permanent_errors = {
   account_inactive = true,
@@ -123,7 +123,7 @@ local function deliver(channel, event)
     -- Slack accepted the post. Retrying it cannot repair a local write failure.
     local saved, err = pcall(save_threads, key, new_parent, now)
     if not saved then
-      k.log.warn("Slack accepted the post, but Kontora could not save thread state", {
+      k.log.warn("Slack accepted the post, but Kaban could not save thread state", {
         channel = message.channel, ticket = event.ticket, error = tostring(err),
       })
     end

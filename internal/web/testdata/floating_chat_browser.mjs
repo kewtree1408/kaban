@@ -165,7 +165,7 @@ export function registerFloatingChatTests(test, withPage) {
       await launcher(page).click();
       await chatButton(page, 'Scout').click();
       await expect(botThread(page)).toContainText(scoutUnread);
-      await expect.poll(() => page.evaluate(() => localStorage.getItem('kontora-chat-bot'))).toBe('scout');
+      await expect.poll(() => page.evaluate(() => localStorage.getItem('kaban-chat-bot'))).toBe('scout');
       await page.reload();
       await ready(page);
       await expect(pane(page)).toBeVisible();
@@ -196,7 +196,7 @@ export function registerFloatingChatTests(test, withPage) {
       await chatButton(page, 'Assistant').click();
       await expect(page.locator('#assistant-thread')).toContainText('The board is ready.');
       await expect(botThread(page)).toHaveCount(0);
-      assert.equal(await page.evaluate(() => localStorage.getItem('kontora-chat-bot')), '');
+      assert.equal(await page.evaluate(() => localStorage.getItem('kaban-chat-bot')), '');
     }, options);
   });
 
@@ -241,7 +241,7 @@ export function registerFloatingChatTests(test, withPage) {
         const box = el.getBoundingClientRect();
         return { right: innerWidth - box.right, bottom: innerHeight - box.bottom, width: box.width };
       });
-      const stored = () => page.evaluate(() => localStorage.getItem('kontora-chat-position'));
+      const stored = () => page.evaluate(() => localStorage.getItem('kaban-chat-position'));
       const start = await surface.locator('header').boundingBox();
       const x = start.x + 24, y = start.y + start.height / 2;
       await page.mouse.move(x, y);

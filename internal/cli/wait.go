@@ -5,7 +5,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/worksonmyai/kontora/internal/session"
+	"github.com/kewtree1408/kaban/internal/session"
 )
 
 type WaitOptions struct {

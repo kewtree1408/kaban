@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestDaemonExecutionNotifyDefaults(t *testing.T) {
@@ -49,7 +49,7 @@ func TestDaemonExecutionNotifyDefaults(t *testing.T) {
 				d := h.newDaemon(h.cfg)
 				id := "tst-default"
 				path := filepath.Join(h.tasksDir, id+".md")
-				h.writeTicket(id+".md", fmt.Sprintf("---\nid: %s\nkontora: true\npath: %q\nstatus: %s\npipeline: two-stage\nstage: %s\nlast_error: retained\n%s---\n# Test\n", id, h.repoDir, boundary.status, boundary.stage, choice.field))
+				h.writeTicket(id+".md", fmt.Sprintf("---\nid: %s\nkaban: true\npath: %q\nstatus: %s\npipeline: two-stage\nstage: %s\nlast_error: retained\n%s---\n# Test\n", id, h.repoDir, boundary.status, boundary.stage, choice.field))
 				d.tickets[id] = newTicketState(h.readTask(id+".md"), path)
 				require.NoError(t, boundary.run(d, id))
 				want := choice.want

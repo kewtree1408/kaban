@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
 )
 
 func TestSecondaryNotifyIntentSurvivesEditingAndClaim(t *testing.T) {
@@ -55,7 +55,7 @@ func TestSecondaryNotifyIntentSurvivesEditingAndClaim(t *testing.T) {
 				Revision: info.Revision, Settings: ticket.TransferSettings{Agent: new("agent2")},
 			})
 			require.NoError(t, err)
-			assert.False(t, claimed.Kontora)
+			assert.False(t, claimed.Kaban)
 			assert.Nil(t, claimed.RunPreview)
 			assert.Equal(t, choice.want, claimed.Notify)
 			tk := h.readTask("tst-notify.md")

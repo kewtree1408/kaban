@@ -3,8 +3,8 @@ package daemon
 import (
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/automation"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/automation"
 )
 
 func TestAutoHookRecoveryEvidence(t *testing.T) {

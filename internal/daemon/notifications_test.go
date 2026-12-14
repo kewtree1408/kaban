@@ -20,11 +20,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/notify"
-	"github.com/worksonmyai/kontora/internal/process"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 // notifyRecorder stands in for the dispatcher. The daemon calls it from its own
@@ -130,7 +130,7 @@ func notifyTaskMD(h *testHarness, id, status, pipeline string, notifyList, chann
 	}
 	return fmt.Sprintf(`---
 id: %s
-kontora: true
+kaban: true
 status: %s
 pipeline: %s
 path: %s
@@ -338,7 +338,7 @@ func TestNotifyRecordsAnExternalEdit(t *testing.T) {
 			require.Eventually(t, func() bool { return len(rec.all()) > 0 }, 5*time.Second, 20*time.Millisecond)
 			assert.Empty(t, rec.sends(t), "first sight must only seed")
 
-			// Local verbs such as `kontora done` arrive as external file edits.
+			// Local verbs such as `kaban done` arrive as external file edits.
 			md := notifyTaskMD(h, "n-4", "done", "one-stage", []string{"done"}, nil)
 			h.writeTicket("n-4.md", md)
 			require.Eventually(t, func() bool {
@@ -657,14 +657,14 @@ func TestNotifyWireWebhook(t *testing.T) {
 	srv, requests := notifyWireServer(t, http.StatusOK, "ok")
 	runDispatcher(t, &notify.Webhook{
 		ChannelName: "hook", URL: srv.URL + "/ingest",
-		Headers: map[string]string{"X-Team": "kontora"}, Token: "shhh",
+		Headers: map[string]string{"X-Team": "kaban"}, Token: "shhh",
 	}, 3)
 
 	require.Eventually(t, func() bool { return len(requests()) == 1 }, 3*time.Second, 10*time.Millisecond)
 	req := requests()[0]
 	assert.Equal(t, http.MethodPost, req.method)
 	assert.Equal(t, "/ingest", req.path)
-	assert.Equal(t, "kontora", req.header.Get("X-Team"))
+	assert.Equal(t, "kaban", req.header.Get("X-Team"))
 	assert.Equal(t, "Bearer shhh", req.header.Get("Authorization"))
 
 	var body map[string]any
@@ -690,7 +690,7 @@ func TestBuildNotifyChannelResolvesSecrets(t *testing.T) {
 	dir := t.TempDir()
 	secretFile := filepath.Join(dir, "webhook-url")
 	require.NoError(t, os.WriteFile(secretFile, []byte("https://mm.example.com/hooks/abc\n"), 0o600))
-	t.Setenv("KONTORA_TEST_TG_TOKEN", "123:secret")
+	t.Setenv("KABAN_TEST_TG_TOKEN", "123:secret")
 
 	tests := []struct {
 		name    string
@@ -700,7 +700,7 @@ func TestBuildNotifyChannelResolvesSecrets(t *testing.T) {
 	}{
 		{
 			name:    "telegram from the environment",
-			channel: config.NotifyChannel{Type: config.NotifyTelegram, SecretEnv: "KONTORA_TEST_TG_TOKEN", ChatID: "42"},
+			channel: config.NotifyChannel{Type: config.NotifyTelegram, SecretEnv: "KABAN_TEST_TG_TOKEN", ChatID: "42"},
 			check: func(t *testing.T, ch notify.Channel) {
 				assert.Equal(t, "123:secret", ch.(*notify.Telegram).Token)
 			},
@@ -723,8 +723,8 @@ func TestBuildNotifyChannelResolvesSecrets(t *testing.T) {
 		},
 		{
 			name:    "an unset variable drops the channel",
-			channel: config.NotifyChannel{Type: config.NotifyTelegram, SecretEnv: "KONTORA_TEST_UNSET", ChatID: "42"},
-			wantErr: "KONTORA_TEST_UNSET",
+			channel: config.NotifyChannel{Type: config.NotifyTelegram, SecretEnv: "KABAN_TEST_UNSET", ChatID: "42"},
+			wantErr: "KABAN_TEST_UNSET",
 		},
 		{
 			name:    "an unreadable file drops the channel",
@@ -809,8 +809,8 @@ func TestNotificationsDeliverEndToEnd(t *testing.T) {
 			assert.Empty(t, after.LastError)
 			assert.Equal(t, done.History, after.History)
 
-			got := collect()["kontora.notifications.sent"]
-			require.NotNil(t, got.Data, "kontora.notifications.sent must be exported")
+			got := collect()["kaban.notifications.sent"]
+			require.NotNil(t, got.Data, "kaban.notifications.sent must be exported")
 			assert.Equal(t, map[string]int64{tt.wantResult: 1}, sumByAttr(t, got, "result"))
 			assert.Equal(t, map[string]int64{"hook": 1}, sumByAttr(t, got, "channel"))
 		})
@@ -1039,7 +1039,7 @@ func TestSpawnFieldsAreNotWrittenOverALateStatusChange(t *testing.T) {
 	_, _, ok := d.prepareWorktreeForAgent(ctx, prepareWorktreeParams{
 		cfg: d.config(), log: testLogger(t), t: tkt, filePath: path,
 		ticketID: "n-15", stageName: "step1", agentName: "agent1",
-		branch: "kontora/n-15", isPipeline: true,
+		branch: "kaban/n-15", isPipeline: true,
 	})
 	assert.False(t, ok)
 
@@ -1168,7 +1168,7 @@ func TestDaemon_NotifyFieldsThroughTheAPI(t *testing.T) {
 
 			h.writeTicket("n-api.md", fmt.Sprintf(`---
 id: n-api
-kontora: true
+kaban: true
 status: open
 pipeline: one-stage
 path: %s
@@ -1355,9 +1355,9 @@ func TestWebhookRetryAfterHeaderReload(t *testing.T) {
 func TestNotificationsApplySkipsFailedSecretAndKeepsUnchangedCredential(t *testing.T) {
 	h := newHarness(t)
 	srv, requests := notifyWireServer(t, http.StatusOK, "ok")
-	const goodEnv = "KONTORA_TEST_NOTIFY_APPLY_GOOD"
-	const badEnv = "KONTORA_TEST_NOTIFY_APPLY_BAD"
-	const missingEnv = "KONTORA_TEST_NOTIFY_APPLY_MISSING"
+	const goodEnv = "KABAN_TEST_NOTIFY_APPLY_GOOD"
+	const badEnv = "KABAN_TEST_NOTIFY_APPLY_BAD"
+	const missingEnv = "KABAN_TEST_NOTIFY_APPLY_MISSING"
 	const secret = "do-not-log-this-credential"
 	t.Setenv(goodEnv, secret)
 	t.Setenv(badEnv, "old-bad-credential")

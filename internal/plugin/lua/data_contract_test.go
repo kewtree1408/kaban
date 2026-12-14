@@ -86,7 +86,7 @@ func TestDataContractJSONTables(t *testing.T) {
 
 func TestDataContractDescriptorJSONShape(t *testing.T) {
 	const path = "descriptor.lua"
-	const source = `return require('kontora').plugin {
+	const source = `return require('kaban').plugin {
 		name = 'contract', settings = {
 			{name = 'low', type = 'int', default = -9007199254740991},
 			{name = 'high', type = 'int', default = 9007199254740991},
@@ -124,7 +124,7 @@ func TestDataContractDescriptorErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const path = "descriptor.lua"
-			source := `return require('kontora').plugin {name='contract', ` + tc.fields + `}`
+			source := `return require('kaban').plugin {name='contract', ` + tc.fields + `}`
 			_, _, err := Load(t.Context(), scriptFS(path, source), path, Options{})
 			require.ErrorContains(t, err, tc.want)
 		})

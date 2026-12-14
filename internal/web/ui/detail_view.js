@@ -2,7 +2,7 @@ import { blockingInteraction, canReturnInteractionFocus, focusAvailable, mobileD
 
 const mobileDetailSelector = '.mobile-detail, .mobile-epic';
 
-export function kontoraDetailView() {
+export function kabanDetailView() {
   const views = new Map();
   const noteScrolls = new WeakMap();
   let returnFocus = null;

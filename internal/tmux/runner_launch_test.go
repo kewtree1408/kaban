@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/process"
 )
 
 func TestRunBeforeReleaseFailsClosed(t *testing.T) {
@@ -35,7 +35,7 @@ func TestRunBeforeReleaseFailsClosed(t *testing.T) {
 					SessionName: testSession, TicketID: "release-" + randomSuffix(), Dir: dir,
 					Binary: "/usr/bin/touch", Args: []string{marker}, LogFile: filepath.Join(dir, "pane.log"),
 					Interactive: interactive, IdleChannel: "idle-" + randomSuffix(),
-					Env: map[string]string{"KONTORA_BOT_TOKEN": "live-credential"},
+					Env: map[string]string{"KABAN_BOT_TOKEN": "live-credential"},
 					OnWindowCreated: func(created WindowIdentity) error {
 						id = created
 						t.Cleanup(func() { _ = KillWindowIdentity(id) })
@@ -44,7 +44,7 @@ func TestRunBeforeReleaseFailsClosed(t *testing.T) {
 					BeforeRelease: func() error {
 						called = true
 						assert.Equal(t, "1", controlTmux(t, "display-message", "-p", "-t", id.WindowID, "#{pane_pipe}"))
-						launch, err := filepath.Glob(filepath.Join(shared, "kontora-launch-*"))
+						launch, err := filepath.Glob(filepath.Join(shared, "kaban-launch-*"))
 						require.NoError(t, err)
 						require.Len(t, launch, 1)
 						info, err := os.Stat(launch[0])
@@ -59,7 +59,7 @@ func TestRunBeforeReleaseFailsClosed(t *testing.T) {
 						assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
 						raw, err := os.ReadFile(wrapper)
 						require.NoError(t, err)
-						assert.Contains(t, string(raw), "export KONTORA_BOT_TOKEN='live-credential'")
+						assert.Contains(t, string(raw), "export KABAN_BOT_TOKEN='live-credential'")
 						assert.NoFileExists(t, marker)
 						switch mode {
 						case "canceled":
@@ -91,7 +91,7 @@ func TestRunBeforeReleaseFailsClosed(t *testing.T) {
 				require.NoError(t, err)
 				assert.False(t, present)
 				assert.NoFileExists(t, marker)
-				launch, err := filepath.Glob(filepath.Join(shared, "kontora-launch-*"))
+				launch, err := filepath.Glob(filepath.Join(shared, "kaban-launch-*"))
 				require.NoError(t, err)
 				assert.Empty(t, launch)
 			})

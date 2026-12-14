@@ -7,7 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/assert"
 
-	"github.com/worksonmyai/kontora/internal/web"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func testDetailTicket() web.TicketInfo {
@@ -15,10 +15,10 @@ func testDetailTicket() web.TicketInfo {
 		ID:       "tst-001",
 		Title:    "Test Ticket",
 		Status:   "in_progress",
-		Kontora:  true,
+		Kaban:    true,
 		Pipeline: "default",
 		Path:     "~/projects/test",
-		Branch:   "kontora/tst-001",
+		Branch:   "kaban/tst-001",
 		Stage:    "implement",
 		Agent:    "claude",
 		Stages:   []string{"plan", "implement", "review"},
@@ -239,31 +239,31 @@ func TestDetailModel_ViewDoneTask(t *testing.T) {
 
 func TestDetailModel_ViewSimpleTask(t *testing.T) {
 	info := web.TicketInfo{
-		ID:      "sim-001",
-		Title:   "Simple Ticket",
-		Status:  "done",
-		Kontora: true,
-		Path:    "~/projects/test",
-		Branch:  "kontora/sim-001",
-		Stage:   "default",
-		Stages:  []string{"default"},
-		Body:    "Simple ticket body.",
+		ID:     "sim-001",
+		Title:  "Simple Ticket",
+		Status: "done",
+		Kaban:  true,
+		Path:   "~/projects/test",
+		Branch: "kaban/sim-001",
+		Stage:  "default",
+		Stages: []string{"default"},
+		Body:   "Simple ticket body.",
 	}
 	m := newDetailModel(info, 100, 30)
 	view := m.View()
 
 	assert.Contains(t, view, "branch")
-	assert.Contains(t, view, "kontora/sim-001")
+	assert.Contains(t, view, "kaban/sim-001")
 	assert.Equal(t, []logTarget{{stage: "default", label: "default"}}, m.logTargets)
 }
 
 func TestDetailModel_ViewSimpleTaskEmptyBranch(t *testing.T) {
 	info := web.TicketInfo{
-		ID:      "sim-002",
-		Title:   "Simple No Branch",
-		Status:  "todo",
-		Kontora: true,
-		Stages:  []string{"default"},
+		ID:     "sim-002",
+		Title:  "Simple No Branch",
+		Status: "todo",
+		Kaban:  true,
+		Stages: []string{"default"},
 	}
 	m := newDetailModel(info, 100, 30)
 	view := m.View()
@@ -291,7 +291,7 @@ func TestDetailModel_ViewNoLastError(t *testing.T) {
 	assert.NotContains(t, view, "⚠")
 }
 
-func TestDetailModel_ViewNonKontoraNoBranch(t *testing.T) {
+func TestDetailModel_ViewNonKabanNoBranch(t *testing.T) {
 	info := web.TicketInfo{
 		ID:     "ext-001",
 		Title:  "External Ticket",
@@ -301,5 +301,5 @@ func TestDetailModel_ViewNonKontoraNoBranch(t *testing.T) {
 	view := m.View()
 
 	assert.NotContains(t, view, "branch")
-	assert.Contains(t, view, "not a kontora ticket")
+	assert.Contains(t, view, "not a kaban ticket")
 }

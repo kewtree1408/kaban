@@ -10,11 +10,11 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/configload"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/configload"
 )
 
-// agentSetupPrompt is the brief `kontora setup --agent` prints. Embedding it
+// agentSetupPrompt is the brief `kaban setup --agent` prints. Embedding it
 // ties the instructions to the binary that prints them, so a coding agent never
 // follows a schema newer or older than the installed version.
 //

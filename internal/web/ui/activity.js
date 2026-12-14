@@ -18,7 +18,7 @@ export const TAPE_WINDOW_SIZE = 200;
 const ACTIVITY_POLL_MS = 2000;
 
 // The activity tab: the transcript tape, its poller, and the stage ribbon.
-export function kontoraActivity() {
+export function kabanActivity() {
   return {
     _activityExplicit: false,
 

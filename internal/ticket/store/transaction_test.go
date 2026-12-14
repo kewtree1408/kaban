@@ -7,15 +7,15 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 	"github.com/stretchr/testify/require"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
 )
 
 func assertBoardLocks(t *testing.T, dir string, held bool) {
 	t.Helper()
 	for _, name := range []string{"mutation.lock", "board.lock"} {
-		f, err := os.OpenFile(filepath.Join(dir, ".kontora", name), os.O_RDWR, 0o600)
+		f, err := os.OpenFile(filepath.Join(dir, ".kaban", name), os.O_RDWR, 0o600)
 		require.NoError(t, err)
 		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if held {
@@ -123,7 +123,7 @@ func TestDiskRepoWithMutationRejectsInvalidScopedSave(t *testing.T) {
 					require.NoError(t, os.WriteFile(path, []byte("---\nid: tst-001\nmanaged: "+marker+"\n---\n# Managed\n"), 0o644))
 					managed = true
 				case "board control":
-					require.NoError(t, os.WriteFile(filepath.Join(dir, ".kontora", "authority.json"), []byte("{}"), 0o600))
+					require.NoError(t, os.WriteFile(filepath.Join(dir, ".kaban", "authority.json"), []byte("{}"), 0o600))
 					managed = true
 				case "outside destination":
 					st.FilePath = filepath.Join(t.TempDir(), "tst-001.md")
@@ -178,8 +178,8 @@ func TestDiskRepoWithMutationAdmissionFailureReleasesLocks(t *testing.T) {
 			if marker == "managed ticket" {
 				writeTestTicket(t, dir, "other", "---\nid: other\nmanaged: {}\n---\n# Managed\n")
 			} else {
-				require.NoError(t, os.Mkdir(filepath.Join(dir, ".kontora"), 0o755))
-				require.NoError(t, os.WriteFile(filepath.Join(dir, ".kontora", "authority.json"), []byte("{}"), 0o600))
+				require.NoError(t, os.Mkdir(filepath.Join(dir, ".kaban"), 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, ".kaban", "authority.json"), []byte("{}"), 0o600))
 			}
 			err := NewDiskRepo(dir).WithMutation(func(app.MutationRepository) error {
 				t.Fatal("callback ran despite managed board")

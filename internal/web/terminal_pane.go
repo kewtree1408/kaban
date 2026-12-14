@@ -11,7 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/worksonmyai/kontora/internal/tmux"
+	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
 const paneHistoryDepth = 5000
@@ -276,7 +276,7 @@ func writePanePackets(ctx context.Context, conn binaryWriter, q *paneQueue) erro
 func (s *Server) handlePaneTerminal(ctx context.Context, conn *websocket.Conn, id string, target tmux.WindowIdentity, cols, rows int, rw bool) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	viewer := fmt.Sprintf("kontora-view-%x-%x", rand.Uint64(), rand.Uint64())
+	viewer := fmt.Sprintf("kaban-view-%x-%x", rand.Uint64(), rand.Uint64())
 	control, err := tmux.StartControlIdentity(ctx, target, viewer, rw)
 	if err != nil {
 		s.log.Error("pane terminal setup failed", "ticket", id, "err", err)

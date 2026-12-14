@@ -5,10 +5,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/worksonmyai/kontora/internal/config"
-	"github.com/worksonmyai/kontora/internal/ticket"
-	"github.com/worksonmyai/kontora/internal/ticket/app"
-	"github.com/worksonmyai/kontora/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
 )
 
 // SetStatus moves a ticket to status, applying the same validation the daemon's
@@ -23,7 +23,7 @@ func SetStatus(cfg *config.Config, taskID string, status string) error {
 	return nil
 }
 
-// MoveStatuses returns every status `kontora move` accepts, built-ins first and
+// MoveStatuses returns every status `kaban move` accepts, built-ins first and
 // then the config's custom ones, so the error text and the shell completions
 // list the same set.
 func MoveStatuses(cfg *config.Config) []string {

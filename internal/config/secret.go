@@ -148,11 +148,11 @@ func readWebTokenFile(path string) (string, error) {
 }
 
 // ResolveSecret reads the credential a notification channel names. It lives
-// here so the daemon, which builds the channel, and `kontora doctor`, which
+// here so the daemon, which builds the channel, and `kaban doctor`, which
 // predicts whether it will build, answer the question the same way: the two had
 // drifted, and doctor reported a file holding one newline as fine.
 //
-// Nothing stores the result: no token enters Config, which is what `kontora
+// Nothing stores the result: no token enters Config, which is what `kaban
 // config` prints and what a reload re-decodes.
 //
 // An empty result is not an error here. Config validation requires a source
