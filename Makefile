@@ -1,9 +1,14 @@
-.PHONY: all build test test-race test-pi-sdk test-scripts test-browser test-browser-install lint fmt install clean assets css model-prices
+.PHONY: all build dev test test-race test-pi-sdk test-scripts test-browser test-browser-install lint fmt install clean assets css model-prices
 
 all: build
 
 build:
 	go build $(if $(VERSION),-ldflags '-X main.version=$(VERSION)') -o kaban ./cmd/kaban
+
+# Build and run the daemon against a throwaway board in .dev/, with the web UI
+# served from this working copy. See hack/dev.sh. KABAN_DEV_PORT overrides 8081.
+dev: build
+	./hack/dev.sh
 
 # Re-download all vendored web assets and rebuild app.css. Run after bumping a
 # version in hack/vendor-assets.sh. Not a build dependency: the outputs are

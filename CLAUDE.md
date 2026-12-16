@@ -13,6 +13,7 @@ When investigating issues, do NOT fabricate answers. If search results or tool o
 ```bash
 make build          # Build binary to ./kaban
 make install        # go install ./cmd/kaban
+make dev            # Build and run the daemon against a throwaway board in .dev/; UI served from the working copy
 make test           # Run Go tests with the daemon package split across four processes
 make test-race      # Run the same suite with the race detector
 make test-scripts   # Run shell script tests
