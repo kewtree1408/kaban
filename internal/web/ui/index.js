@@ -34,6 +34,7 @@ import { kabanMobile } from './mobile.js';
 import { kabanNotes } from './notes.js';
 import { kabanNotify } from './notify.js';
 import { kabanPalette } from './palette.js';
+import { kabanPaletteFilters } from './palette_filters.js';
 import { kabanPond } from './pond.js';
 import { kabanRelations } from './relations.js';
 import { kabanRunConfirm } from './run_confirm.js';
@@ -91,6 +92,7 @@ function kaban() {
     kabanIntention(),
     kabanTerminal(),
     kabanPalette(),
+    kabanPaletteFilters(),
     kabanPond(),
     kabanMarkdown(),
     kabanNotes(),

@@ -7,6 +7,7 @@ import { kabanTickets } from '../ui/tickets.js';
 import { kabanEpics } from '../ui/epics.js';
 import { kabanNotify } from '../ui/notify.js';
 import { kabanPalette } from '../ui/palette.js';
+import { kabanPaletteFilters } from '../ui/palette_filters.js';
 
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 async function until(predicate) {
@@ -1043,7 +1044,7 @@ for (const [command, before, update, feedback] of [
   ['retry', wait(true), wait(false), 'Wait re-arm requested'],
 ]) test(`command palette preserves ${feedback} acknowledgement`, async t => {
   const messages = [];
-  const a = app({ ...kabanPalette(), showToast(message) { messages.push(message); } });
+  const a = app({ ...kabanPalette(), ...kabanPaletteFilters(), showToast(message) { messages.push(message); } });
   Object.assign(a.tickets[0], before);
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => ({ ...a.tickets[0], ...update }) }));
   await a._paletteRunAction(a._paletteActionRow(a.tickets[0], a.lifecycleCommand('a', command)));
@@ -1051,7 +1052,7 @@ for (const [command, before, update, feedback] of [
 });
 
 test('the palette names setup and status actions and acknowledges a status change', async () => {
-  const a = app({ ...kabanPalette(), _moveTaskTransport: async () => ({ outcome: 'success' }) });
+  const a = app({ ...kabanPalette(), ...kabanPaletteFilters(), _moveTaskTransport: async () => ({ outcome: 'success' }) });
   const t = a.tickets[0];
   t.kaban = false;
   assert.equal(a.paletteMoves(t).find(command => command.id === 'start').label, 'Set up and run…');
@@ -1063,7 +1064,7 @@ test('the palette names setup and status actions and acknowledges a status chang
 });
 
 test('the scheduled palette shortcut explains that a run clears the schedule on success', () => {
-  const a = app(kabanPalette());
+  const a = app({ ...kabanPalette(), ...kabanPaletteFilters() });
   const ticket = a.tickets[0];
   Object.assign(ticket, { status: 'open', scheduled_at: '2099-01-01T00:00:00Z' });
   const row = a._paletteScheduleAlsoRows(ticket).find(row => row.kind === 'schedulerun');
