@@ -280,11 +280,11 @@ export function kabanApp() {
     _projectIndexSrc: null,
 
     _builtinColumns: [
-      { key: 'open', statuses: ['open'], dropStatus: 'open', label: 'Open', color: 'bg-accent', tint: 'var(--st-open)', tip: 'Scheduled drafts can move to Queued when due. Other drafts wait for Run or Queue.', emptyText: 'nothing waiting at the pond',
+      { key: 'open', statuses: ['open'], dropStatus: 'open', label: 'Open', color: 'bg-accent', tint: 'var(--st-open)', tip: 'Scheduled drafts can move to Queued when due. Other drafts wait for Run or Queue.', emptyText: 'nothing waiting',
         emptyIcon: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M9 15h6"/><path d="M12 18v-6"/>' },
       { key: 'in_progress', statuses: ['todo', 'in_progress', 'paused'], dropStatus: 'todo', label: 'In progress', color: 'bg-ok', tint: 'var(--st-progress)', tip: 'Queued, running or paused tickets. Queued does not guarantee automatic pickup.', emptyText: 'all ducklings napping',
         emptyIcon: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>' },
-      { key: 'human_review', statuses: ['human_review'], dropStatus: 'human_review', label: 'Human review', color: 'bg-review', tint: 'var(--st-review)', tip: 'Waiting for review. Age uses the recorded finish time, or the last update or creation time if no finish was recorded.', emptyText: 'nothing waiting on you',
+      { key: 'human_review', statuses: ['human_review'], dropStatus: 'human_review', label: 'Human review', color: 'bg-review', tint: 'var(--st-review)', tip: 'Waiting for review. Age uses the recorded finish time, or the last update or creation time if no finish was recorded.', emptyText: 'nothing brought back yet',
         emptyIcon: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>' },
       { key: 'done', statuses: ['done'], dropStatus: 'done', label: 'Done', color: 'bg-ok', tint: 'var(--st-done)', tip: 'Finished tickets.', emptyText: 'no duckling has come home yet',
         emptyIcon: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>' },

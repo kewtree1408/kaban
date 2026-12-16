@@ -41,6 +41,9 @@ go.work.sum
 /dist/
 /site/
 
+# Throwaway board for `make dev` (see hack/dev.sh)
+/.dev/
+
 # Downloaded Tailwind standalone CLI (see hack/get-tailwind.sh)
 /bin/
 

@@ -3604,13 +3604,15 @@ test("_cardHTML meta line: id · project · [pipeline] · age, chips on their ow
     { name: 'pipeline differs from the project default: badge', pipeline: 'commit-no-push', badge: true },
     { name: 'badges off: never a badge', pipeline: 'commit-no-push', hidePipeline: true, badge: false },
     { name: 'config not loaded yet: treat unknown default as no badge', pipeline: 'commit-no-push', noConfig: true, badge: false },
+    { name: 'badges off, agent meta on: no badge, meta ends with the agent', pipeline: 'commit-no-push', hidePipeline: true, agent: 'codex', badge: false },
   ];
   for (const c of cases) {
     const state = loadKabanState();
     state.showPipelineBadges = !c.hidePipeline;
+    state.showAgentMeta = !!c.agent;
     state.configCache = c.noConfig ? null : { projects, default_pipeline: 'standard' };
     const ticket = { id: 'duc-xl4f', title: '[duckdb-aws] Define Redshift database selection behavior', status: 'open',
-      path: '/work/duckdb-aws', pipeline: c.pipeline, kaban: true, created_at: '2026-05-19T08:00:00Z' };
+      path: '/work/duckdb-aws', pipeline: c.pipeline, agent: c.agent, kaban: true, created_at: '2026-05-19T08:00:00Z' };
     const html = state._cardHTML(ticket, { key: 'open' });
     assert.doesNotMatch(html, /card-row1/, c.name);
     const meta = html.match(/<div class="card-meta\b[^>]*>([\s\S]*?)<\/div>\s*(?:<div|<\/div>)/)?.[1] ?? html;
@@ -3619,6 +3621,10 @@ test("_cardHTML meta line: id · project · [pipeline] · age, chips on their ow
     assert.match(meta, />duckdb-aws<\/span>/, c.name + ': project sits in the meta line');
     if (c.badge) assert.ok(meta.includes('class="card-pipe" title="Workflow">' + c.pipeline + '</span>'), c.name);
     else assert.doesNotMatch(html, /card-pipe/, c.name);
+    if (c.agent) {
+      const segments = [...meta.matchAll(/<span[^>]*>([^<]+)<\/span>/g)].map((m) => m[1]).filter((s) => s !== '·');
+      assert.equal(segments[segments.length - 1], c.agent, c.name + ': agent closes the meta line');
+    }
     assert.match(html, /data-ago="2026-05-19T08:00:00Z"/, c.name + ': age keeps its slot');
   }
 });
@@ -3653,7 +3659,6 @@ test("_cardHTML running card meta: duckling, stage, elapsed; no project, no age"
   assert.match(html, /class="card-duck"/, 'the duckling glyph marks the running card');
   assert.match(html, /" title="self-review">self-review<\/span>/);
   assert.match(html, /data-since="2026-05-19T10:00:00Z"[^>]*>12m<\/span>/, 'elapsed time keeps data-since for the 30s tick');
-  assert.doesNotMatch(html, /＞duckdb-httpfs</);
   assert.equal(html.includes('>duckdb-httpfs</span>'), false, 'no project name on a running card');
   assert.doesNotMatch(html, /data-ago=/, 'no age on a running card');
   assert.doesNotMatch(html, /data-finished=/);
@@ -3828,6 +3833,20 @@ test("_emptyStateHTML keeps the .empty-state class for Sortable's filter", () =>
   assert.match(html, /nothing here/);
   assert.doesNotMatch(html, /∅|border-dashed/, "an empty column is quiet, not a warning box");
   assert.match(state._emptyStateHTML({ key: "open", emptyText: "x" }, false, true), /∅ nothing matches these filters/);
+});
+
+test("empty columns speak the duckling metaphor", () => {
+  const state = loadKabanState();
+  const byKey = Object.fromEntries(state._builtinColumns.map((c) => [c.key, c.emptyText]));
+  assert.deepEqual(byKey, {
+    open: "nothing waiting",
+    in_progress: "all ducklings napping",
+    human_review: "nothing brought back yet",
+    done: "no duckling has come home yet",
+    cancelled: "nothing called off",
+  });
+  const inProgress = state._builtinColumns.find((c) => c.key === "in_progress");
+  assert.match(state._emptyStateHTML(inProgress), /all ducklings napping/);
 });
 
 test("a ticket seen running then in human_review gets the homecoming class once", () => {
@@ -4118,6 +4137,9 @@ test("_cardSig changes for every field _cardHTML renders", () => {
     { name: "owner becomes unknown", ticket: { claimed_by: undefined } },
     { name: "serving machine becomes the owner", config: { instance_name: 'box' } },
     { name: "serving machine becomes unknown", config: {} },
+    { name: "config not yet loaded", config: null },
+    { name: "resolved project default", config: { instance_name: 'laptop', default_pipeline: 'release' } },
+    { name: "project default via project entry", config: { instance_name: 'laptop', projects: [{ name: 'proj', path: '/x/proj', resolved_path: '/x/proj', pipeline: 'release' }] } },
     { name: "col.key", col: { key: "done" } },
     { name: "id", ticket: { id: "sig-2" } },
     { name: "title", ticket: { title: "Changed" } },
@@ -4142,7 +4164,7 @@ test("_cardSig changes for every field _cardHTML renders", () => {
     const source = state.ticketSources[0];
     const sig = state._cardSig(ticket, col);
     if (c.source) state.ticketSources[0] = { ...source, ...c.source };
-    if (c.config) state.configCache = c.config;
+    if ('config' in c) state.configCache = c.config;
     if (c.toggle) state[c.toggle] = !state[c.toggle];
     const got = state._cardSig({ ...ticket, ...(c.ticket || {}) }, c.col || col);
     if (c.toggle) state[c.toggle] = !state[c.toggle];
