@@ -80,7 +80,7 @@ func TestInvocationEnv(t *testing.T) {
 	assert.Equal(t, map[string]string{
 		"KABAN_RESULT_AUTOMATION": "", "KABAN_RESULT_RUN_NUMBER": "",
 		"KABAN_WAKE_MAX": "", "KABAN_CHECK_TIMEOUT": "", "KABAN_EXIT_CODE_COMPLETION": "",
-		"KABAN_RESULT_VERDICTS": "", "KABAN_WORKFLOW_EXECUTION_ID": "", "KABAN_NODE_VISIT_ID": "", "KABAN_DEFINITION_FINGERPRINT": "",
+		"KABAN_RESULT_VERDICTS": "", "KABAN_RESULT_ALLOW_OUTPUTS": "", "KABAN_WORKFLOW_EXECUTION_ID": "", "KABAN_NODE_VISIT_ID": "", "KABAN_DEFINITION_FINGERPRINT": "",
 		"KABAN_RESULT_VERSION": "1", "KABAN_INVOCATION_ID": "inv-123", "KABAN_RESULT_TICKET": "kon-test", "KABAN_RESULT_STAGE": "implement", "KABAN_RESULT_FILE": inv.ResultPath,
 	}, env)
 	got, err := InvocationFromEnv(func(k string) string { return env[k] })

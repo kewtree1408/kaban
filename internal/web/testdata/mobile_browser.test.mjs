@@ -19,6 +19,7 @@ import { registerFloatingChatTests } from './floating_chat_browser.mjs';
 import { registerPRTemplateTests } from './pr_templates_browser.mjs';
 import { registerTicketInputTests } from './ticket_inputs_browser.mjs';
 import { registerSupervisorTests } from './supervisor_browser.mjs';
+import { registerWorkflowPolishTests } from './workflow_polish_browser.mjs';
 import {
   fixtureSession, fixtures as createFixtures, servePocketIDFixture, unloadFixtureDocuments, boardQueryPath, archiveQueryPath, archiveCountPath, ticketLookupPath,
   source, sourcePath, sourceName, secondSource, unavailablePath, longID, tail, stamp, liveTitle, liveBranch, liveAgent,
@@ -111,6 +112,7 @@ registerFloatingChatTests(test, withPage);
 registerPRTemplateTests(test, withPage);
 registerSupervisorTests(test, withPage);
 registerTicketInputTests(test, withPage);
+registerWorkflowPolishTests(test, withPage);
 
 // Bindings are used only to locate existing controls; tests never call mutating
 // component methods or replace application state. :visible excludes x-show's inactive UI.
@@ -2697,6 +2699,162 @@ test('board filters persist in the URL, including search and a hidden bar', asyn
   }, { sidebar: true, onlyRecords: true, config: { instance_name: 'Test Mac' }, records: [local, remote] });
 });
 
+test('desktop project filter shares the sidebar, board pills, and project palette', async t => {
+  const projects = ['astra', 'kaban', 'website'].map(name => ({ name, path: `/fixtures/${name}` }));
+  const records = [
+    ticket('ast-draft', 'Astra draft', { path: projects[0].path }),
+    ticket('kon-draft', 'Kaban project draft', { path: projects[1].path }),
+    ticket('ast-epic', 'Astra epic', { path: projects[0].path, kind: 'epic', epic_mode: 'passive' }),
+    ticket('kon-epic', 'Kaban epic', { path: projects[1].path, kind: 'epic', epic_mode: 'passive' }),
+  ];
+  await withPage(t, 1280, 'light', async page => {
+    const sidebar = page.getByRole('group', { name: 'Show tickets from' });
+    const rail = page.getByRole('complementary').filter({ has: sidebar });
+    const astra = sidebar.getByRole('button', { name: 'astra 1', exact: true });
+    const kaban = sidebar.getByRole('button', { name: 'kaban 1', exact: true });
+    const website = sidebar.getByRole('button', { name: 'website 0', exact: true });
+    const clear = rail.getByRole('button', { name: 'Clear the project filter' });
+    const titles = page.locator('#board-cols .card-title');
+    const bar = boardFilterBar(page);
+    const filter = () => new URL(page.url()).searchParams.get('filters');
+    const modifier = (await page.evaluate(() => navigator.platform)).startsWith('Mac') ? 'Meta' : 'Control';
+
+    await rail.getByRole('button', { name: 'Stats', exact: true }).click();
+    await astra.click();
+    assert.equal(filter(), 'project:=astra');
+    await expect(titles).toHaveText(['Astra draft']);
+    await expect(bar.getByRole('button', { name: 'project astra' })).toBeVisible();
+    await expect(boardFilterToggle(page)).toHaveText('Filter 1', { useInnerText: true });
+    await expect(astra).toHaveAttribute('aria-pressed', 'true');
+    await expect(rail.getByText('1 of 2', { exact: true })).toBeVisible();
+    await expect(rail.getByRole('button', { name: /^Kaban epic/ })).toBeHidden();
+    await astra.click();
+    assert.equal(filter(), null);
+    await astra.click();
+    await kaban.click({ modifiers: [modifier] });
+    assert.equal(filter(), 'project:=astra project:=kaban');
+    await expect(bar.getByRole('button', { name: 'project astra +1', exact: true })).toBeVisible();
+    await expect(boardFilterToggle(page)).toHaveText('Filter 1', { useInnerText: true });
+    await kaban.press(`${modifier}+Enter`);
+    assert.equal(filter(), 'project:=astra');
+
+    await expect(website).toBeHidden();
+    await sidebar.getByRole('button', { name: '1 idle', exact: true }).click();
+    await expect(website).toBeVisible();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await ready(page);
+    await expect(website).toBeVisible();
+    await website.click();
+    assert.equal(filter(), 'project:=website');
+    await expect(website).toHaveAttribute('aria-pressed', 'true');
+    await expect(sidebar.getByRole('button', { name: 'hide idle', exact: true })).toBeHidden();
+    await expect(rail.getByText('No epics in these projects')).toBeVisible();
+    await clear.click();
+    assert.equal(filter(), null);
+
+    const input = page.getByRole('combobox', { name: 'Command palette input' });
+    const dialog = page.getByRole('dialog', { name: 'Command palette' });
+    await page.keyboard.press(`${modifier}+k`);
+    await input.fill('proj');
+    await expect(dialog.getByRole('option').first()).toContainText('Filter by project…');
+    await input.press('End');
+    await input.press('ArrowRight');
+    await expect(input).toHaveAttribute('placeholder', 'Show only a project…');
+    await expect(dialog.getByRole('option', { name: /Clear the project filter/ })).toBeHidden();
+    await input.press('Backspace');
+    await expect(input).toHaveAttribute('placeholder', 'Search tickets, or type a command…');
+    await input.fill('as');
+    await expect(dialog.getByRole('option').first()).toContainText('astra');
+    await input.press('Tab');
+    await expect(input).toHaveAttribute('placeholder', 'Show only a project…');
+    await expect(dialog.getByRole('option', { name: /astra/ })).toContainText('1 on board · 1 open');
+    await input.press(`${modifier}+Enter`);
+    await expect(input).toHaveValue('');
+    assert.equal(filter(), 'project:=astra');
+    await expect(dialog.getByRole('option', { name: /Clear the project filter/ })).toBeVisible();
+    await input.fill('kon');
+    await input.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(titles).toHaveText(['Kaban project draft']);
+    assert.equal(filter(), 'project:=kaban');
+    await page.keyboard.press(`${modifier}+k`);
+    await input.fill('project ');
+    await expect(input).toHaveAttribute('placeholder', 'Search tickets, or type a command…');
+    await input.press('Escape');
+    await expect(dialog).toBeHidden();
+  }, { sidebar: true, onlyRecords: true, config: { projects }, records });
+});
+
+test('desktop command palette applies status, agent and activity board filters by keyboard', async t => {
+  const records = [
+    ticket('kon-done', 'Unmerged change', { status: 'done', merge_state: 'unmerged', agent: 'codex', updated_at: '2026-12-06T11:00:00Z' }),
+    ticket('kon-input', 'Awaiting input', { status: 'in_progress', waiting_for_input: true, agent: 'claude', updated_at: '2026-12-05T11:00:00Z' }),
+    ticket('kon-open', 'Unfiltered draft', { status: 'open', agent: 'codex' }),
+  ];
+  await withPage(t, 1280, 'dark', async page => {
+    const dialog = page.getByRole('dialog', { name: 'Command palette' });
+    const input = dialog.getByRole('combobox');
+    const selected = dialog.getByRole('option', { selected: true });
+    const bar = boardFilterBar(page);
+    const filter = () => new URL(page.url()).searchParams.get('filters');
+    const modifier = (await page.evaluate(() => navigator.platform)).startsWith('Mac') ? 'Meta' : 'Control';
+    const open = () => page.keyboard.press(`${modifier}+k`);
+
+    await open();
+    await input.fill('filter');
+    await expect(selected).toContainText('Filter by project…');
+    for (const type of ['agent', 'machine', 'last activity', 'status']) {
+      await input.press('ArrowDown');
+      await expect(selected).toContainText(`Filter by ${type}…`);
+    }
+    await input.press('Enter');
+    await expect(input).toHaveAttribute('placeholder', 'Needs input, unmerged, retried…');
+    await expect(dialog.getByRole('option', { name: /Shipped today/ })).toHaveCount(0);
+    await input.press('ArrowDown');
+    await expect(selected).toContainText('Unmerged');
+    await input.press(`${modifier}+Enter`);
+    await expect(selected).toContainText('✓ 1');
+    await input.press('ArrowUp');
+    await expect(selected).toContainText('Needs input');
+    await input.press(`${modifier}+Enter`);
+    await input.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(bar.getByRole('button', { name: 'is unmerged' })).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'is needs input' })).toBeVisible();
+    assert.equal(filter(), 'is:unmerged is:needs-input');
+
+    await open();
+    await expect(selected).toContainText('unmerged +1');
+    if (captureDirectory) await mobileCapture(page, 1280, 'dark', 'palette-active-filters');
+    await input.press('Backspace');
+    assert.equal(filter(), null);
+    await input.press('Escape');
+    await page.getByRole('navigation').getByRole('button', { name: 'Stats', exact: true }).click();
+    await open();
+    await input.fill('codex');
+    await expect(selected).toContainText('2 on board');
+    await input.press('Enter');
+    await expect(bar.getByRole('button', { name: 'agent codex' })).toBeVisible();
+    assert.equal(filter(), 'agent:=codex');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await ready(page);
+    await expect(bar.getByRole('button', { name: 'agent codex' })).toBeVisible();
+
+    await open();
+    await input.fill('activity');
+    await expect(selected).toContainText('Filter by last activity…');
+    await input.press('Enter');
+    await input.fill('2026-12-06..2026-12-06');
+    await input.press('ArrowLeft');
+    await expect(input).toHaveValue('2026-12-06..2026-12-06');
+    await expect(selected).toContainText('from what you typed · 1 ticket');
+    await input.press('Enter');
+    await expect(dialog).toBeHidden();
+    assert.equal(filter(), 'active:2026-12-06..2026-12-06 agent:=codex');
+    await expect(page.locator('#board-cols .card-title')).toHaveText(['Unmerged change']);
+  }, { sidebar: true, onlyRecords: true, config: { agents: ['claude', 'codex'] }, records });
+});
+
 test('board filters apply custom activity ranges and restore saved views', async t => {
   const recent = ticket('kon-recent', 'Recent fixture', { updated_at: '2026-12-03T00:00:00Z' });
   const old = ticket('kon-old', 'Old fixture', { updated_at: '2026-12-02T23:59:59.999Z' });
@@ -3653,7 +3811,7 @@ for (const [width, mode] of [[1280, 'confirm'], [320, 'confirm'], [320, 'lost ac
         scope = workflowInspector(pane);
         await page.evaluate(id => { Alpine.$data(document.body).workflowRestartPreview = { key: id, node: 'fix-review', error: 'Preview again.' }; }, record.id);
         await expect(scope.getByRole('alert')).toHaveText('Preview again.');
-        await scope.getByRole('button', { name: /restart from here/ }).click();
+        await scope.getByRole('button', { name: 'Restart from fix-review', exact: true }).click();
       } else {
         const disclosure = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Workflow graph ·' }) }).filter({ visible: true });
         await disclosure.locator('summary', { hasText: 'Workflow graph ·' }).click();
@@ -3672,7 +3830,7 @@ for (const [width, mode] of [[1280, 'confirm'], [320, 'confirm'], [320, 'lost ac
       await confirmation.getByRole('button', { name: 'Cancel' }).click();
       await expect(confirmation).toHaveCount(0);
       assert.deepEqual(posts, [], 'cancel sends no restart');
-      if (width >= 1024) await scope.getByRole('button', { name: /restart from here/ }).click();
+      if (width >= 1024) await scope.getByRole('button', { name: 'Restart from fix-review', exact: true }).click();
       else await scope.getByRole('button', { name: 'Preview restart' }).click();
       await confirmation.getByRole('button', { name: 'Restart from fix-review' }).click();
       await expect.poll(() => posts.length).toBe(1);
@@ -3719,7 +3877,7 @@ for (const width of [390, 1280]) test(`workflow graph archive is read-only / ${w
     await expect(inspector.getByText('tests-visit', { exact: true })).toBeVisible();
     await pane.getByText('Current configuration', { exact: true }).click();
     await expect(pane.getByText(/tests\.pass -> new/)).toBeVisible();
-    await pane.getByText('Full trace and runs', { exact: true }).click();
+    await pane.getByText('Previous executions', { exact: true }).click();
     await pane.getByText('Previous execution: older', { exact: true }).click();
     await expect(pane.getByText('r2: tests.fail -> inspect', { exact: true })).toBeVisible();
     await expect(archive.getByRole('region', { name: 'Workflow release' })).toHaveCount(0);
@@ -12521,7 +12679,7 @@ test('Pocket ID gates the phone board and navigates to the native sign-in route'
 });
 
 test('Pocket ID checks config after a dropped stream and only gates on confirmed expiry', async t => {
-  await withPocketIDBoard(t, 1280, async (page, fixture, server) => {
+  await withPocketIDBoard(t, 1280, async (page, fixture) => {
     await expect(pocketIDSignOut(page)).toBeVisible();
     await page.clock.install();
     const streamCount = () => fixture.requests.filter(request => request === 'GET /api/events').length;
@@ -12535,17 +12693,18 @@ test('Pocket ID checks config after a dropped stream and only gates on confirmed
     await dropped;
     await page.clock.runFor(3100);
     await expect.poll(streamCount).toBe(initialStreams + 1);
-    // Expire the session after the reconnect refresh so the disconnect probe sees the 401 first.
     await page.waitForFunction(() => {
       const app = Alpine.$data(document.body);
       return app.daemonConnected && !app.ticketsRefreshing && !app.boardQueryDirty;
     });
     await expect(pocketIDDialog(page)).toBeHidden();
 
-    server.pocketID.signedIn = false;
-    const confirmed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/config' && response.status() === 401);
-    await disconnect();
-    await confirmed;
+    // Return 401 only for the probe so background reads cannot trigger sign-in first.
+    fixture.holdRead('/api/config').release({ status: 401 });
+    await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === '/api/config' && response.status() === 401),
+      disconnect(),
+    ]);
     await expect(pocketIDSignIn(page)).toBeFocused();
     await expect(pocketIDSignOut(page)).toBeHidden();
     await page.clock.runFor(3100);

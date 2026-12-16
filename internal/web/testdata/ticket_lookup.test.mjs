@@ -8,6 +8,7 @@ import { kabanEpics } from '../ui/epics.js';
 import { kabanFilter } from '../ui/filter.js';
 import { kabanMarkdown } from '../ui/markdown.js';
 import { kabanPalette } from '../ui/palette.js';
+import { kabanPaletteFilters } from '../ui/palette_filters.js';
 import { kabanRelations } from '../ui/relations.js';
 import { kabanSettings } from '../ui/settings.js';
 import { kabanSources } from '../ui/sources.js';
@@ -182,7 +183,10 @@ test('unchanged prose retries invalidated identities and cached misses after a g
 });
 
 test('palette search and recent refs stay separate from the current page', async t => {
-  const { state, requests } = lookupApp(t, kabanPalette(), {
+  const { state, requests } = lookupApp(t, kabanPalette(), kabanPaletteFilters(), kabanBoardFilters(), {
+    epics: [],
+    scopedBoard: { facets: { project: { kaban: 1 } } },
+    _scrollPaletteListTop() {},
     paletteOpen: true, paletteScope: null, paletteScopeKind: 'actions', paletteQuery: '',
     recentTickets: ['team/old', 'primary-id'], paletteSel: 0,
     parseTitleTag: ({ title }) => ({ rest: title }),
@@ -193,14 +197,15 @@ test('palette search and recent refs stay separate from the current page', async
   requests[0].reply({ tickets: [row('old', { source: 'team' })] });
   await recents;
   assert.equal(state._paletteRows[0].ticketId, 'team/old');
-  state.paletteQuery = 'off-page';
-  state.paletteRefreshLookup();
+  state.paletteQuery = 'ban';
+  state.onPaletteQueryChanged();
+  assert.equal(state._paletteRows[state.paletteSel].value, 'kaban');
   await nextFetch();
   assert.equal(requests[1].body.limit, 6);
   assert.equal(requests[1].body.scope, 'all');
-  requests[1].reply({ tickets: [row('off-page')], total: 20 });
+  requests[1].reply({ tickets: [row('ban-routing')], total: 20 });
   await setImmediate();
-  assert.equal(state._paletteRows[0].ticketId, 'off-page');
+  assert.equal(state._paletteRows[state.paletteSel].ticketId, 'ban-routing');
   assert.equal(state.paletteGroups[0].hint, '1 of 20 shown');
 });
 

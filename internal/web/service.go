@@ -12,6 +12,7 @@ import (
 	"github.com/kewtree1408/kaban/internal/config"
 	"github.com/kewtree1408/kaban/internal/logfmt"
 	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/runoutput"
 	"github.com/kewtree1408/kaban/internal/stats"
 	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/kewtree1408/kaban/internal/ticket/app"
@@ -975,6 +976,7 @@ type HistoryInfo struct {
 	NextStep              string               `json:"next_step,omitempty"`
 	Wake                  *ticket.WakeContext  `json:"wake,omitempty"`
 	Wait                  *ticket.WorkflowWait `json:"wait,omitempty"`
+	Outputs               *runoutput.Outputs   `json:"outputs,omitempty"`
 	Continuation          bool                 `json:"continuation,omitempty"`
 	WorkflowExecutionID   string               `json:"workflow_execution_id,omitempty"`
 	NodeVisitID           string               `json:"node_visit_id,omitempty"`
@@ -1215,6 +1217,7 @@ func TicketInfoFromView(v app.View) TicketInfo {
 		for i, h := range v.History {
 			info.History[i] = HistoryInfo{
 				Verdict: h.Verdict, NextStep: h.NextStep, Wake: h.Wake.Clone(), Wait: h.Wait.Clone(), Continuation: h.Continuation,
+				Outputs:               h.Outputs.Clone(),
 				WorkflowExecutionID:   h.WorkflowExecutionID,
 				NodeVisitID:           h.NodeVisitID,
 				DefinitionFingerprint: h.DefinitionFingerprint,
