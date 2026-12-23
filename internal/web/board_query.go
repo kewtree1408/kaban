@@ -6,12 +6,14 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"regexp"
 	"time"
+
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 )
 
 const boardRequestMax = 64 << 10
@@ -39,6 +41,9 @@ type BoardToken struct {
 }
 
 type BoardQueryRequest struct {
+	pluginwire.TicketFieldQuery
+	PluginSnapshot bool `json:"-"`
+
 	View        string        `json:"view"`
 	Text        string        `json:"text,omitempty"`
 	Activity    []MillisRange `json:"activity,omitempty"`
@@ -51,6 +56,7 @@ type BoardQueryRequest struct {
 	Column      string        `json:"column,omitempty"`
 	ProjectPick string        `json:"project_pick,omitempty"`
 	AgentPick   string        `json:"agent_pick,omitempty"`
+	StatePick   string        `json:"state_pick,omitempty"`
 	NeedsInput  bool          `json:"needs_input,omitempty"`
 	GroupBy     string        `json:"group_by,omitempty"`
 	Day         string        `json:"day,omitempty"`
@@ -62,6 +68,17 @@ type BoardQueryRequest struct {
 	ActivityFacets map[string]MillisRange `json:"activity_facets,omitempty"`
 }
 
+// Each phone group covers the next Count IDs. The browser sorts the groups
+// with the same locale as the board, keeping the IDs in each group in order.
+type BoardReviewIDs struct {
+	SchemaRevision string       `json:"schema_revision,omitempty"`
+	FieldError     string       `json:"-"`
+	Stale          bool         `json:"-"`
+	IDs            []string     `json:"review_ids,omitzero"`
+	Groups         []BoardGroup `json:"groups,omitempty"`
+	Paged          bool         `json:"paged,omitempty"`
+}
+
 type BoardWindow struct {
 	Column   string `json:"column"`
 	Group    string `json:"group,omitempty"`
@@ -70,11 +87,12 @@ type BoardWindow struct {
 }
 
 type BoardPage struct {
-	Column   string       `json:"column"`
-	Group    string       `json:"group,omitempty"`
-	Tickets  []TicketInfo `json:"tickets"`
-	Total    int          `json:"total"`
-	Continue string       `json:"continue,omitempty"`
+	Column       string       `json:"column"`
+	Group        string       `json:"group,omitempty"`
+	Tickets      []TicketInfo `json:"tickets"`
+	TicketGroups []string     `json:"ticket_groups,omitempty"`
+	Total        int          `json:"total"`
+	Continue     string       `json:"continue,omitempty"`
 }
 
 type BoardCount struct {
@@ -82,6 +100,8 @@ type BoardCount struct {
 	Unfiltered int        `json:"unfiltered"`
 	Unmerged   int        `json:"unmerged,omitempty"`
 	Oldest     *time.Time `json:"oldest,omitempty"`
+	// States includes matching cards on later pages.
+	States map[string]int `json:"states,omitempty"`
 }
 
 type BoardGroup struct {
@@ -98,6 +118,9 @@ type BoardProjectStatus struct {
 }
 
 type BoardQueryResponse struct {
+	SchemaRevision string `json:"schema_revision,omitempty"`
+	FieldError     string `json:"-"`
+
 	Windows      []BoardPage           `json:"windows"`
 	Columns      map[string]BoardCount `json:"columns"`
 	Statuses     []string              `json:"statuses"`
@@ -171,6 +194,19 @@ func (q BoardQueryRequest) Validate() error {
 }
 
 func (q BoardQueryRequest) validateFilters() error {
+	if q.Active() && q.Source != "" && q.Source != "primary" {
+		return fmt.Errorf("ticket fields require the primary source")
+	}
+	if q.StatePick != "" {
+		if q.View != "phone-home" {
+			return fmt.Errorf("state_pick requires the phone-home view")
+		}
+		switch q.StatePick {
+		case "running", "paused", "queued", "idle", "scheduled", "stale", "unmerged":
+		default:
+			return fmt.Errorf("unknown phone state %q", q.StatePick)
+		}
+	}
 	if len(q.Excluded) != 0 && q.View != "phone-column" {
 		return fmt.Errorf("exclusions require the phone-column view")
 	}
@@ -257,11 +293,45 @@ func (q BoardQueryRequest) LocalDay() (time.Time, *time.Location, error) {
 	if err != nil {
 		return time.Time{}, nil, fmt.Errorf("invalid time_zone")
 	}
-	day, err := time.ParseInLocation(time.DateOnly, q.Day, location)
-	if err != nil || day.Format(time.DateOnly) != q.Day {
+	date, err := time.Parse(time.DateOnly, q.Day)
+	if err != nil {
+		return time.Time{}, nil, fmt.Errorf("invalid local day")
+	}
+	day := LocalDayStart(date, location)
+	if day.Format(time.DateOnly) != q.Day {
 		return time.Time{}, nil, fmt.Errorf("invalid local day")
 	}
 	return day, location, nil
+}
+
+// LocalDayStart takes a calendar date at midnight UTC and finds the first
+// instant in loc on or after that date. Local midnight can repeat or not exist.
+func LocalDayStart(midnight time.Time, loc *time.Location) time.Time {
+	// All IANA UTC offsets are smaller than one day. Within each zone
+	// interval, local time is just the instant plus its offset.
+	for at := midnight.Add(-24 * time.Hour).In(loc); ; {
+		_, offset := at.Zone()
+		candidate := midnight.Add(-time.Duration(offset) * time.Second).In(loc)
+		if candidate.Before(at) {
+			candidate = at
+		}
+		next := ZoneEnd(at)
+		if next.IsZero() || candidate.Before(next) {
+			return candidate
+		}
+		at = next
+	}
+}
+
+// Go's POSIX timezone rules may return a synthetic year end from ZoneBounds.
+// On the last day of a leap year it can be at or before at, so advance to the
+// actual UTC year boundary rather than getting stuck on that synthetic bound.
+func ZoneEnd(at time.Time) time.Time {
+	_, end := at.ZoneBounds()
+	if !end.IsZero() && !end.After(at) {
+		return time.Date(at.UTC().Year()+1, time.January, 1, 0, 0, 0, 0, time.UTC).In(at.Location())
+	}
+	return end
 }
 
 func (q BoardQueryRequest) pageKey(w BoardWindow) [sha256.Size]byte {
@@ -276,6 +346,9 @@ func (q BoardQueryRequest) pageKey(w BoardWindow) [sha256.Size]byte {
 func (q BoardQueryRequest) PageOffset(w BoardWindow) (int, error) {
 	if w.Continue == "" {
 		return 0, nil
+	}
+	if q.Active() && q.SchemaRevision == "" {
+		return 0, fmt.Errorf("continuing a field query requires schema_revision")
 	}
 	if len(w.Continue) != base64.RawURLEncoding.EncodedLen(36) {
 		return 0, fmt.Errorf("invalid board continuation")
@@ -311,23 +384,74 @@ func (s *Server) handleBoardQuery(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotImplemented, "Board query is unavailable")
 		return
 	}
-	var req BoardQueryRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, boardRequestMax))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || dec.Decode(new(any)) != io.EOF {
+	var req struct {
+		BoardQueryRequest
+		Projection string `json:"projection"`
+	}
+	body := http.MaxBytesReader(w, r.Body, boardRequestMax)
+	if err := jsonv2.UnmarshalRead(body, &req, jsonv2.RejectUnknownMembers(true), rejectJSONNull); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid board query JSON")
+		return
+	}
+	if denyPeerBoardFields(w, r, req.BoardQueryRequest) {
 		return
 	}
 	if err := req.Validate(); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	result := svc.QueryBoard(r.Context(), req)
-	if result.Stale {
-		writeJSONError(w, http.StatusConflict, "Board results changed; restart from the first page")
+	if req.Projection != "" {
+		if req.Projection != "review_ids" || req.View == "phone-home" || req.Column != "" && req.Column != "human_review" ||
+			len(req.Windows) != 0 || req.Retry || len(req.Excluded) != 0 || req.ActivityFacets != nil {
+			writeJSONError(w, http.StatusBadRequest, "Invalid board projection or options for the Human review queue")
+			return
+		}
+		reviews, ok := svc.(interface {
+			QueryBoardReviewIDs(context.Context, BoardQueryRequest) BoardReviewIDs
+		})
+		if !ok {
+			writeJSONError(w, http.StatusNotImplemented, "Board review IDs are unavailable")
+			return
+		}
+		ids := reviews.QueryBoardReviewIDs(r.Context(), req.BoardQueryRequest)
+		if boardQueryFailed(w, ids.Stale, ids.FieldError) {
+			return
+		}
+		if req.Active() {
+			// The optional first outcome is a second disk read. It might
+			// already have a different revision that no longer matches.
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, http.StatusOK, ids)
+			return
+		}
+		s.writeBoardReviews(w, r, ids)
+		return
+	}
+	result := svc.QueryBoard(r.Context(), req.BoardQueryRequest)
+	if boardQueryFailed(w, result.Stale, result.FieldError) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func denyPeerBoardFields(w http.ResponseWriter, r *http.Request, q BoardQueryRequest) bool {
+	if q.Active() && (peerIdentity(r.Context()).Name != "" || r.PathValue("source") != "") {
+		writeJSONError(w, http.StatusForbidden, "Ticket fields require a direct connection")
+		return true
+	}
+	return false
+}
+
+func boardQueryFailed(w http.ResponseWriter, stale bool, fieldError string) bool {
+	if stale {
+		writeJSONError(w, http.StatusConflict, "Board results changed; restart from the first page")
+		return true
+	}
+	if fieldError != "" {
+		writeJSONError(w, http.StatusBadRequest, fieldError)
+		return true
+	}
+	return false
 }
 
 func (s *Server) handleBoardActivity(w http.ResponseWriter, _ *http.Request) {

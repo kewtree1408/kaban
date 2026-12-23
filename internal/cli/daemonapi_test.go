@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -67,10 +69,14 @@ func TestPrintStatsOutcomes(t *testing.T) {
 
 func TestLocalClient(t *testing.T) {
 	board, other := t.TempDir(), t.TempDir()
+	tokenFile, missing := filepath.Join(t.TempDir(), "token"), filepath.Join(t.TempDir(), "missing")
+	require.NoError(t, os.WriteFile(tokenFile, []byte("file-token\n"), 0o600))
 	for _, tc := range []struct {
 		name, host, advertised          string
+		listenHosts                     []netip.Addr
 		disabled, ipv6, closed, noToken bool
-		env, tokenFile                  string
+		noConnect                       bool
+		env, tokenFile, wantToken       string
 		status                          int
 		body, cause                     string
 		wantError                       []string
@@ -79,11 +85,20 @@ func TestLocalClient(t *testing.T) {
 		{name: "IPv4 wildcard", host: "0.0.0.0"},
 		{name: "IPv6 wildcard", host: "::", ipv6: true},
 		{name: "bracketed IPv6 wildcard", host: "[::]", ipv6: true},
+		{name: "loopback after a network address", ipv6: true,
+			listenHosts: []netip.Addr{netip.MustParseAddr("100.64.0.10"), netip.IPv6Loopback()}},
+		{name: "list without loopback", listenHosts: []netip.Addr{netip.MustParseAddr("100.64.0.10")}, noConnect: true,
+			wantError: []string{`web.listen_hosts "100.64.0.10"`, "automatic local connection requires a loopback address"}},
 		{name: "other board", host: "127.0.0.1", advertised: other, wantError: []string{"does not match requested board", board, other}},
 		{name: "unauthorized", host: "127.0.0.1", noToken: true, status: http.StatusUnauthorized, body: `{"error":"unauthorized: set KABAN_TOKEN"}`, wantError: []string{"returned HTTP 401", "Set KABAN_TOKEN to the daemon's token, or set a literal web.token in the local config, and retry"}},
 		{name: "KABAN_TOKEN without web.token", host: "127.0.0.1", noToken: true, env: "env-token"},
 		{name: "KABAN_TOKEN with file reference", host: "127.0.0.1", noToken: true, env: "env-token", tokenFile: filepath.Join(t.TempDir(), "unavailable")},
 		{name: "unauthorized with file reference", host: "127.0.0.1", noToken: true, env: "stale-token", tokenFile: filepath.Join(t.TempDir(), "unavailable"), status: http.StatusUnauthorized, wantError: []string{"returned HTTP 401", "Keep the web.token file reference. Set KABAN_TOKEN to the running daemon's token and retry"}},
+		{name: "token file", host: "127.0.0.1", noToken: true, tokenFile: tokenFile, wantToken: "file-token"},
+		{name: "KABAN_TOKEN wins over the token file", host: "127.0.0.1", noToken: true, env: "env-token", tokenFile: tokenFile},
+		{name: "outdated token file", host: "127.0.0.1", noToken: true, tokenFile: tokenFile, wantToken: "file-token", status: http.StatusUnauthorized, wantError: []string{"If the token file changed, restart the daemon"}},
+		{name: "unreadable token file", host: "127.0.0.1", noToken: true, tokenFile: missing, status: http.StatusUnauthorized, wantError: []string{"this command cannot read the token: web.token file " + strconv.Quote(missing), "no such file", "or set KABAN_TOKEN to the running daemon's token"}},
+		{name: "unreadable token file and an open daemon", host: "127.0.0.1", noToken: true, tokenFile: missing},
 		{name: "file reference still checks the board", host: "127.0.0.1", noToken: true, env: "env-token", tokenFile: filepath.Join(t.TempDir(), "unavailable"), advertised: other, wantError: []string{"does not match requested board"}},
 		{name: "web.token wins over KABAN_TOKEN", host: "127.0.0.1", env: "env-token"},
 		{name: "not found", host: "127.0.0.1", status: http.StatusNotFound, cause: "HTTP 404"},
@@ -106,6 +121,8 @@ func TestLocalClient(t *testing.T) {
 				wantAuth = "Bearer " + token
 			case tc.env != "":
 				wantAuth = "Bearer " + tc.env
+			case tc.wantToken != "":
+				wantAuth = "Bearer " + tc.wantToken
 			}
 			var connections, requests atomic.Int32
 			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -144,7 +161,7 @@ func TestLocalClient(t *testing.T) {
 				srv.Close()
 			}
 			cfg := &config.Config{TicketsDir: board, Web: config.Web{
-				Host: tc.host, Port: port, Token: config.WebTokenSource{Literal: token, File: tc.tokenFile}, Enabled: new(!tc.disabled),
+				Host: tc.host, ListenHosts: tc.listenHosts, Port: port, Token: config.WebTokenSource{Literal: token, File: tc.tokenFile}, Enabled: new(!tc.disabled),
 			}}
 			client, err := LocalClient(cfg)
 			switch {
@@ -168,7 +185,7 @@ func TestLocalClient(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, srv.URL, client.Base())
 			}
-			if tc.disabled || tc.closed {
+			if tc.disabled || tc.closed || tc.noConnect {
 				assert.Zero(t, connections.Load())
 				assert.Zero(t, requests.Load())
 				return

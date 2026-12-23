@@ -147,6 +147,7 @@ func TestAuthorityOperatorTransport(t *testing.T) {
 func TestAuthorityOperatorRoutesRejectWorkers(t *testing.T) {
 	// Workers must not bypass authority by moving or editing the backing ticket.
 	routes := []string{
+		"POST /api/bootstrap", "POST /api/board/query", "GET /api/board/activity",
 		"GET /api/tickets", "POST /api/tickets", "POST /api/tickets/upload",
 		"GET /api/stats", "GET /api/config", "GET /api/config/raw", "PUT /api/config/raw", "PUT /api/config/theme",
 		"GET /api/tickets/t", "GET /api/tickets/archived", "DELETE /api/tickets/t", "PUT /api/tickets/t",
@@ -164,7 +165,7 @@ func TestAuthorityOperatorRoutesRejectWorkers(t *testing.T) {
 		"GET /api/objectives", "GET /api/objectives/o", "POST /api/objectives", "POST /api/objectives/o/controls",
 		"POST /api/future-operator-endpoint",
 	}
-	for _, action := range []string{"pause", "retry", "run", "skip", "set-stage", "schedule", "move", "archive", "restore", "note", "summary", "init", "dep", "undep", "link", "unlink", "parent", "unparent", "plannotator-review", "plannotator-annotate"} {
+	for _, action := range []string{"pause", "retry", "run", "skip", "set-stage", "schedule", "move", "review-complete", "archive", "restore", "note", "summary", "init", "dep", "undep", "link", "unlink", "parent", "unparent", "plannotator-review", "plannotator-annotate"} {
 		routes = append(routes, "POST /api/tickets/t/"+action)
 	}
 	for _, route := range routes {

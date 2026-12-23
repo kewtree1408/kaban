@@ -339,6 +339,10 @@ export function registerIOSPwaTests(test, withPage) {
       await composer.fill('Keep offset pagination');
       await page.goBack();
       await expect(page).toHaveURL(/#\/$/);
+      await page.waitForFunction(() => {
+        const app = Alpine.$data(document.body);
+        return app._applyingRoute === null && !app._mobileListRestore && !app.boardQueryDirty;
+      });
       await reply(second).click();
       await expect(composer).toBeFocused();
       await composer.fill('Verify the address');
@@ -400,7 +404,7 @@ export function registerIOSPwaTests(test, withPage) {
           }, { next, message });
         }
         await send.click();
-        if (changed) await expect(detail.getByText(nextQuestion, { exact: true })).toBeVisible();
+        if (changed) await expect(detail.locator('.mobile-live-question')).toHaveText(nextQuestion);
         const result = changed ? 'Enter wasn’t sent. Your draft was kept. Check Terminal before opening Reply again.' : 'Sent to terminal';
         await expect(detail.getByRole('status').filter({ hasText: result })).toBeVisible();
         assert.ok(fixture.terminalInputs[0].data.includes(message));

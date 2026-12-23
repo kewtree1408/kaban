@@ -1,0 +1,132 @@
+package lua
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	glua "github.com/yuin/gopher-lua"
+)
+
+func (v *vm) registerResourceModules(k *glua.LTable, p *Plugin) {
+	for _, def := range pluginwire.ResourceDefinitions() {
+		name, method, _ := strings.Cut(def.Name, ".")
+		module, ok := k.RawGetString(name).(*glua.LTable)
+		if !ok {
+			module = v.L.NewTable()
+			k.RawSetString(name, module)
+		}
+		module.RawSetString(method, v.callOnly("k."+def.Name, func(L *glua.LState) int {
+			data, err := v.callResource(L, p.opts.Host, def.Name)
+			if err != nil {
+				return raiseResourceError(L, err)
+			}
+			value, err := v.json.decode(L.Context(), data)
+			if err != nil {
+				return raiseResourceError(L, &pluginwire.ResourceError{Code: "internal", Message: "decode daemon response: " + err.Error()})
+			}
+			L.Push(value)
+			return 1
+		}))
+	}
+}
+
+func (v *vm) callResource(state *glua.LState, host pluginwire.Host, op string) (json.RawMessage, error) {
+	if host == nil {
+		return nil, &pluginwire.ResourceError{Code: "unavailable", Message: "k." + op + " is unavailable without a running daemon"}
+	}
+	ctx := state.Context()
+	if op == "tickets.get" && state.GetTop() == 1 {
+		if id, ok := state.Get(1).(glua.LString); ok {
+			return host.GetTicket(ctx, string(id))
+		}
+	}
+	if op == "tickets.list" && state.GetTop() <= 1 && state.Get(1) == glua.LNil {
+		return host.ListTickets(ctx, json.RawMessage(`{}`))
+	}
+	t, ok := state.Get(1).(*glua.LTable)
+	if state.GetTop() != 1 || !ok || t.Metatable == v.json.array || t.Len() != 0 {
+		return nil, &pluginwire.ResourceError{Code: "invalid", Message: "k." + op + " expects exactly one object"}
+	}
+	input, err := v.json.encode(ctx, t)
+	if err == nil {
+		err = ValidateResourceRequest(op, input)
+	}
+	if err != nil {
+		return nil, &pluginwire.ResourceError{Code: "invalid", Message: err.Error()}
+	}
+	if op == "tickets.list" {
+		return host.ListTickets(ctx, input)
+	}
+	resources, ok := host.(pluginwire.ResourceHost)
+	if !ok {
+		return nil, &pluginwire.ResourceError{Code: "unavailable", Message: "host does not support k." + op}
+	}
+	return resources.Resource(ctx, op, input)
+}
+
+// Leave write validation to the host so the daemon can record the outcome.
+func ValidateResourceRequest(op string, input json.RawMessage) error {
+	// Reject integers that Lua cannot read back before the daemon saves a request.
+	value, err := unmarshalLuaJSON(input)
+	if err != nil {
+		return err
+	}
+	request, ok := value.(map[string]any)
+	if !ok {
+		return errors.New("must be a JSON object")
+	}
+	keys := []string{"id", "source", "revision", "request_id"}
+	switch op {
+	case "records.get", "records.put", "records.delete":
+		keys = append(keys, "collection")
+	case "records.query":
+		keys = append(keys, "collection", "ticket", "cursor")
+	case "tickets.patch_fields":
+		keys = append(keys, "field_revision", "schema_revision")
+	case "tickets.get", "tickets.query":
+		keys = append(keys, "schema_revision")
+	}
+	for _, key := range keys {
+		if field, ok := request[key]; ok {
+			if _, ok := field.(string); !ok {
+				return fmt.Errorf("invalid field %q", key)
+			}
+		}
+	}
+	if _, mutation := pluginwire.ResourcePermissions(op); mutation {
+		id, supplied := request["request_id"].(string)
+		if (supplied || op != "tickets.create") && strings.TrimSpace(id) == "" {
+			return errors.New("request_id must be a nonempty string")
+		}
+	}
+	return checkJSONDepth(value, jsonDepth)
+}
+
+func raiseResourceError(state *glua.LState, err error) int {
+	e, ok := errors.AsType[*pluginwire.ResourceError](err)
+	if !ok {
+		e = &pluginwire.ResourceError{Code: "internal", Message: err.Error()}
+	}
+	fields := state.NewTable()
+	fields.RawSetString("code", glua.LString(e.Code))
+	fields.RawSetString("message", glua.LString(e.Message))
+	if e.RetryAfter > 0 {
+		fields.RawSetString("retry_after", glua.LString(e.RetryAfter.String()))
+	}
+	mt := state.NewTable()
+	mt.RawSetString("__index", fields)
+	mt.RawSetString("__metatable", glua.LFalse)
+	mt.RawSetString("__tostring", state.NewFunction(func(L *glua.LState) int {
+		L.Push(glua.LString(e.Error()))
+		return 1
+	}))
+	// Keep the retry delay if Lua lets the error escape the callback or raises it again.
+	value := state.NewUserData()
+	value.Value = raisedError{message: e.Error(), retryAfter: e.RetryAfter}
+	state.SetMetatable(value, mt)
+	state.Error(value, 1)
+	return 0
+}

@@ -32,7 +32,11 @@ const (
 	ResultAutomationEnvVar      = "KABAN_RESULT_AUTOMATION"
 	ResultRunNumberEnvVar       = "KABAN_RESULT_RUN_NUMBER"
 	ResultVerdictsEnvVar        = "KABAN_RESULT_VERDICTS"
+	AllowStageFailureEnvVar     = "KABAN_ALLOW_STAGE_FAILURE"
 	AllowOutputsEnvVar          = "KABAN_RESULT_ALLOW_OUTPUTS"
+	ResultWorktreeEnvVar        = "KABAN_RESULT_WORKTREE"
+	ArtifactDirEnvVar           = "KABAN_ARTIFACT_DIR"
+	ArtifactTitleEnvVar         = "KABAN_ARTIFACT_TITLE"
 	ExitCodeCompletionEnvVar    = "KABAN_EXIT_CODE_COMPLETION"
 	WakeMaxEnvVar               = "KABAN_WAKE_MAX"
 	CheckTimeoutEnvVar          = "KABAN_CHECK_TIMEOUT"
@@ -60,15 +64,21 @@ type Result struct {
 // be a fresh, absolute artifact path for that invocation, including on retries.
 // The result payload cannot override any of this context.
 type Invocation struct {
-	Version               int           `json:"version"`
-	ID                    string        `json:"id"`
-	TicketID              string        `json:"ticket_id,omitempty"`
-	Stage                 string        `json:"stage,omitempty"`
-	AutomationID          string        `json:"automation_id,omitempty"`
-	RunNumber             uint64        `json:"run_number,omitempty"`
-	ResultPath            string        `json:"result_path"`
-	Verdicts              []string      `json:"verdicts,omitempty"`
-	AllowOutputs          bool          `json:"allow_outputs,omitempty"`
+	Version      int      `json:"version"`
+	ID           string   `json:"id"`
+	TicketID     string   `json:"ticket_id,omitempty"`
+	Stage        string   `json:"stage,omitempty"`
+	AutomationID string   `json:"automation_id,omitempty"`
+	RunNumber    uint64   `json:"run_number,omitempty"`
+	ResultPath   string   `json:"result_path"`
+	Verdicts     []string `json:"verdicts,omitempty"`
+	AllowOutputs bool     `json:"allow_outputs,omitempty"`
+	// Worktree identifies the checkout even when an artifact invocation
+	// captures from its private authoring directory instead.
+	Worktree              string        `json:"worktree,omitempty"`
+	ArtifactDir           string        `yaml:"artifact_dir,omitempty" json:"artifact_dir,omitempty"`
+	ArtifactTitle         string        `yaml:"artifact_title,omitempty" json:"artifact_title,omitempty"`
+	AllowStageFailure     bool          `json:"allow_stage_failure,omitempty"`
 	ExitCodeCompletion    bool          `json:"exit_code_completion,omitempty"`
 	WorkflowExecutionID   string        `json:"workflow_execution_id,omitempty"`
 	NodeVisitID           string        `json:"node_visit_id,omitempty"`
@@ -88,6 +98,10 @@ func (inv Invocation) SubjectID() string {
 // Env returns the context to overlay AFTER configured agent environment values.
 // Empty values clear inherited context belonging to the other subject kind.
 func (inv Invocation) Env() map[string]string {
+	allowStageFailure := ""
+	if inv.AllowStageFailure {
+		allowStageFailure = "1"
+	}
 	runNumber := ""
 	if inv.RunNumber != 0 {
 		runNumber = strconv.FormatUint(inv.RunNumber, 10)
@@ -111,12 +125,16 @@ func (inv Invocation) Env() map[string]string {
 	if inv.ExitCodeCompletion {
 		exitCodeCompletion = "1"
 	}
-	allowOutputs := ""
+	allowOutputs, worktree := "", ""
 	if inv.AllowOutputs {
-		allowOutputs = "1"
+		allowOutputs, worktree = "1", inv.Worktree
 	}
 	return map[string]string{
+		AllowStageFailureEnvVar:     allowStageFailure,
 		AllowOutputsEnvVar:          allowOutputs,
+		ResultWorktreeEnvVar:        worktree,
+		ArtifactDirEnvVar:           inv.ArtifactDir,
+		ArtifactTitleEnvVar:         inv.ArtifactTitle,
 		ExitCodeCompletionEnvVar:    exitCodeCompletion,
 		WakeMaxEnvVar:               wakeMax,
 		CheckTimeoutEnvVar:          checkTimeout,
@@ -192,19 +210,71 @@ func InvocationFromEnv(getenv func(string) string) (Invocation, error) {
 			return Invocation{}, fmt.Errorf("%s must be a nonblank UTF-8 stage name without NUL or path separators", ResultStageEnvVar)
 		}
 	}
+	if raw := getenv(AllowStageFailureEnvVar); raw != "" {
+		if raw != "1" || inv.AutomationID != "" || inv.Version == SupervisorResultVersion {
+			return Invocation{}, fmt.Errorf("%s requires 1 and a pipeline ticket invocation", AllowStageFailureEnvVar)
+		}
+		inv.AllowStageFailure = true
+	}
 	if err := inv.loadExitCodeCompletion(getenv(ExitCodeCompletionEnvVar)); err != nil {
 		return Invocation{}, err
 	}
-	if raw := getenv(AllowOutputsEnvVar); raw != "" {
-		if raw != "1" || (inv.Version != GraphResultVersion && inv.Version != WaitResultVersion) || inv.AutomationID != "" {
-			return Invocation{}, fmt.Errorf("%s requires a version 2 or 3 graph ticket invocation", AllowOutputsEnvVar)
-		}
-		inv.AllowOutputs = true
+	if err := inv.loadOutputsEnv(getenv); err != nil {
+		return Invocation{}, err
 	}
 	if err := validateResultPath(inv.ResultPath); err != nil {
 		return Invocation{}, fmt.Errorf("%s: %w", ResultFileEnvVar, err)
 	}
 	return inv, nil
+}
+
+func (inv Invocation) canReportArtifact() bool {
+	return inv.Version == GraphResultVersion && inv.AllowOutputs && !inv.ExitCodeCompletion && len(inv.Verdicts) == 0
+}
+
+func (inv Invocation) validateArtifactTitle() error {
+	title := inv.ArtifactTitle
+	if inv.ArtifactDir == "" {
+		if title != "" {
+			return fmt.Errorf("%s requires %s", ArtifactTitleEnvVar, ArtifactDirEnvVar)
+		}
+		return nil
+	}
+	if title == "" || title != strings.TrimSpace(title) || !validResultText(title) || strings.ContainsAny(title, "\r\n") {
+		return fmt.Errorf("%s must be a nonblank, trimmed single line", ArtifactTitleEnvVar)
+	}
+	return nil
+}
+
+func (inv *Invocation) loadOutputsEnv(getenv func(string) string) error {
+	worktree := getenv(ResultWorktreeEnvVar)
+	inv.ArtifactDir = getenv(ArtifactDirEnvVar)
+	inv.ArtifactTitle = getenv(ArtifactTitleEnvVar)
+	if err := inv.validateArtifactTitle(); err != nil {
+		return err
+	}
+	raw := getenv(AllowOutputsEnvVar)
+	if raw == "" {
+		if inv.ArtifactDir != "" {
+			return fmt.Errorf("%s requires %s", ArtifactDirEnvVar, AllowOutputsEnvVar)
+		}
+		if worktree != "" {
+			return fmt.Errorf("%s requires %s", ResultWorktreeEnvVar, AllowOutputsEnvVar)
+		}
+		return nil
+	}
+	if raw != "1" || (inv.Version != GraphResultVersion && inv.Version != WaitResultVersion) || inv.AutomationID != "" {
+		return fmt.Errorf("%s requires a version 2 or 3 graph ticket invocation", AllowOutputsEnvVar)
+	}
+	inv.AllowOutputs = true
+	if inv.ArtifactDir != "" && (inv.ArtifactDir != inv.ResultPath+".artifact" || !inv.canReportArtifact()) {
+		return fmt.Errorf("%s requires a version 2 artifact invocation and %s.artifact", ArtifactDirEnvVar, ResultFileEnvVar)
+	}
+	if worktree != "" && (!validResultText(worktree) || !filepath.IsAbs(worktree) || filepath.Clean(worktree) != worktree) {
+		return fmt.Errorf("%s must be a clean absolute path", ResultWorktreeEnvVar)
+	}
+	inv.Worktree = worktree
+	return nil
 }
 
 func (inv *Invocation) loadExitCodeCompletion(raw string) error {
@@ -273,8 +343,11 @@ func validateResultPath(path string) error {
 func validResultText(s string) bool { return utf8.ValidString(s) && !strings.ContainsRune(s, '\x00') }
 
 func validateResult(result Result) error {
-	if result.Outcome != "complete" && result.Outcome != "blocked" && result.Outcome != "waiting" {
-		return fmt.Errorf("outcome must be complete, blocked or waiting")
+	if result.Outcome != "complete" && result.Outcome != "blocked" && result.Outcome != "waiting" && result.Outcome != "failed" {
+		return fmt.Errorf("invalid result outcome")
+	}
+	if result.Outcome == "failed" && (result.NextStep != "" || result.Verdict != "" || result.Outputs != nil || result.Wait != nil) {
+		return fmt.Errorf("failed result accepts only outcome and summary")
 	}
 	if !validResultText(result.Summary) || strings.TrimSpace(result.Summary) == "" {
 		return fmt.Errorf("summary must be nonempty UTF-8 without NUL")
@@ -333,7 +406,7 @@ func GraphVerdictFitsResult(verdict string) bool {
 }
 
 func ValidateGraphResult(result Result, verdicts []string) error {
-	if err := validateVersionResult(result, GraphResultVersion); err != nil {
+	if err := (Invocation{Version: GraphResultVersion}).validateVersionResult(result); err != nil {
 		return err
 	}
 	return validateGraphVerdict(result, verdicts)
@@ -379,6 +452,16 @@ func resultVersion(versions []int) (int, error) {
 	return versions[0], nil
 }
 
+func checkResultBytes(data []byte) error {
+	if len(data) > MaxResultBytes {
+		return fmt.Errorf("result exceeds %d bytes", MaxResultBytes)
+	}
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return fmt.Errorf("result must be UTF-8 without NUL")
+	}
+	return nil
+}
+
 // DecodeResult rejects fields that encoding/json would otherwise ignore or normalize.
 // The optional version defaults to version 1. Version 2 adds verdicts and
 // delivery outputs; version 3 also supports durable wait requests.
@@ -387,11 +470,13 @@ func DecodeResult(data []byte, versions ...int) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if len(data) > MaxResultBytes {
-		return Result{}, fmt.Errorf("result exceeds %d bytes", MaxResultBytes)
-	}
-	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return Result{}, fmt.Errorf("result must be UTF-8 without NUL")
+	return Invocation{Version: version}.DecodeResult(data)
+}
+
+func (inv Invocation) DecodeResult(data []byte) (Result, error) {
+	version := inv.Version
+	if err := checkResultBytes(data); err != nil {
+		return Result{}, err
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	token, err := dec.Token()
@@ -449,7 +534,10 @@ func DecodeResult(data []byte, versions ...int) (Result, error) {
 	}
 	result.Outcome, result.Summary = fields["outcome"], fields["summary"]
 	result.NextStep, result.Verdict = fields["next_step"], fields["verdict"]
-	if err := validateVersionResult(result, version); err != nil {
+	if result.Outcome == "failed" && len(fields) != 2 {
+		return Result{}, fmt.Errorf("failed result accepts only outcome and summary")
+	}
+	if err := inv.validateVersionResult(result); err != nil {
 		return Result{}, err
 	}
 	return result, nil
@@ -507,10 +595,19 @@ func ReadResult(path string, versions ...int) (Result, error) {
 
 // InspectResult distinguishes initial absence from a file disappearing after inspection.
 func InspectResult(path string, versions ...int) (result Result, absent bool, err error) {
-	return inspectResult(path, os.Open, versions...)
+	version, err := resultVersion(versions)
+	if err != nil {
+		return Result{}, false, err
+	}
+	return Invocation{Version: version, ResultPath: path}.InspectResult()
 }
 
-func inspectResult(path string, open func(string) (*os.File, error), versions ...int) (Result, bool, error) {
+func (inv Invocation) InspectResult() (Result, bool, error) {
+	return inv.inspectResult(os.Open)
+}
+
+func (inv Invocation) inspectResult(open func(string) (*os.File, error)) (Result, bool, error) {
+	path := inv.ResultPath
 	if err := validateResultPath(path); err != nil {
 		return Result{}, false, err
 	}
@@ -530,8 +627,28 @@ func inspectResult(path string, open func(string) (*os.File, error), versions ..
 	if err != nil {
 		return Result{}, false, err
 	}
-	result, err := DecodeResult(data, versions...)
+	if string(data) == closedResultMarker {
+		return Result{}, false, errResultClosed
+	}
+	result, err := inv.DecodeResult(data)
 	return result, false, err
+}
+
+const closedResultMarker = "kaban: result closed without a report\n"
+
+var errResultClosed = errors.New("invocation no longer accepts a result")
+
+// CloseAbsentResult and PublishResult compete for the same path. Only one can
+// succeed. A closed path stays occupied so a late publisher cannot report.
+func CloseAbsentResult(path string) (bool, error) {
+	if err := validateResultPath(path); err != nil {
+		return false, err
+	}
+	err := linkResult(path, []byte(closedResultMarker))
+	if errors.Is(err, os.ErrExist) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // PublishResult atomically links a fully written private temporary file into
@@ -543,10 +660,23 @@ func PublishResult(path string, result Result, versions ...int) (duplicate bool,
 	if err != nil {
 		return false, err
 	}
-	if err := validateResultPath(path); err != nil {
+	inv := Invocation{Version: version, ResultPath: path}
+	if err := inv.validateVersionResult(result); err != nil {
 		return false, err
 	}
-	if err := validateVersionResult(result, version); err != nil {
+	return inv.publishResult(result)
+}
+
+func (inv Invocation) PublishResult(result Result) (bool, error) {
+	if err := ValidateInvocationResult(result, inv); err != nil {
+		return false, err
+	}
+	return inv.publishResult(result)
+}
+
+func (inv Invocation) publishResult(result Result) (bool, error) {
+	path := inv.ResultPath
+	if err := validateResultPath(path); err != nil {
 		return false, err
 	}
 	var buf bytes.Buffer
@@ -560,31 +690,14 @@ func PublishResult(path string, result Result, versions ...int) (duplicate bool,
 	if len(data) > MaxResultBytes {
 		return false, fmt.Errorf("result exceeds %d bytes", MaxResultBytes)
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return false, err
-	}
-	f, err := os.CreateTemp(dir, ".result-*")
-	if err != nil {
-		return false, err
-	}
-	defer os.Remove(f.Name())
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return false, err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return false, err
-	}
-	if err := f.Close(); err != nil {
-		return false, err
-	}
-	if err := os.Link(f.Name(), path); err != nil {
+	if err := linkResult(path, data); err != nil {
 		if !errors.Is(err, os.ErrExist) {
 			return false, fmt.Errorf("publishing result: %w", err)
 		}
-		existing, err := ReadResult(path, version)
+		existing, _, err := inv.InspectResult()
+		if errors.Is(err, errResultClosed) {
+			return false, err
+		}
 		if err != nil {
 			return false, fmt.Errorf("reading existing result: %w", err)
 		}
@@ -594,4 +707,28 @@ func PublishResult(path string, result Result, versions ...int) (duplicate bool,
 		return true, nil
 	}
 	return false, nil
+}
+
+func linkResult(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".result-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Link(f.Name(), path)
 }

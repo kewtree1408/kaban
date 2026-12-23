@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -27,6 +28,8 @@ type View struct {
 	Pipeline        string
 	Template        string
 	Inputs          ticket.InputValues
+	FollowUp        *ticket.FollowUp
+	ActionRun       *ticket.ActionRun
 	Path            string
 	Agent           string
 	AgentOverride   bool
@@ -113,6 +116,8 @@ type HistoryView struct {
 	Wake                  *ticket.WakeContext
 	Wait                  *ticket.WorkflowWait
 	Outputs               *runoutput.Outputs
+	Captures              []runoutput.Capture
+	Review                *ticket.ReviewEvidence
 	Continuation          bool
 	RunOutcome            string
 	OutcomeReason         string
@@ -128,6 +133,7 @@ type HistoryView struct {
 	Summary               string
 	Kind                  string
 	SessionReused         bool
+	Action                *ticket.ActionHistory
 }
 
 // GraphDefinitionView describes topology, not an execution order.
@@ -142,6 +148,10 @@ type GraphNodeView struct {
 	ID           string              `json:"id"`
 	Type         string              `json:"type"`
 	Template     string              `json:"template,omitempty"`
+	Title        string              `json:"title,omitempty"`
+	Style        string              `json:"style,omitempty"`
+	Runtime      string              `json:"runtime,omitempty"`
+	Format       string              `json:"format,omitempty"`
 	Agent        string              `json:"agent,omitempty"`
 	Verdicts     []string            `json:"verdicts,omitempty"`
 	Command      string              `json:"command,omitempty"`
@@ -204,6 +214,7 @@ type GraphExecutionView struct {
 	Visit                 uint64                   `json:"visit"`
 	Attempt               int                      `json:"-"`
 	LastResult            *ticket.GraphResult      `json:"last_result,omitempty"`
+	WorkResult            *ticket.GraphResult      `json:"work_result,omitempty"`
 	SelectedEdges         []ticket.GraphTransition `json:"selected_edges,omitempty"`
 	Loops                 []GraphLoopView          `json:"loops,omitempty"`
 	// Full traces are detail-only; selected edges contain one row per port.
@@ -265,6 +276,12 @@ func BuildGraphDefinitionWithCatalog(graph *config.WorkflowGraph, catalog config
 		node := GraphNodeView{ID: n.ID, Type: n.Type, Template: n.Stage, Agent: n.Agent,
 			Verdicts: slices.Clone(n.Verdicts), Command: n.Command, Max: n.Max, Status: n.Status,
 			Mode: n.Mode, Environment: n.Environment, Handoff: n.Handoff, FinalOutcome: n.FinalOutcome}
+		if n.Type == "artifact" {
+			// As with stage prompts, keep the authoring brief out of board data.
+			node.Title, node.Template = n.ArtifactTitle(), n.Template
+			node.Format = n.ArtifactFormat()
+			node.Style, node.Runtime = n.Style, cmp.Or(n.Runtime, "auto")
+		}
 		if n.Type == "action" || (n.Type == "wait" && ticket.IsPluginWaitKind(n.Mode)) {
 			node.With = projectPluginNodeSettings(n, catalog)
 		}
@@ -313,7 +330,11 @@ func projectPluginNodeSettings(node config.WorkflowNode, catalog config.Catalog)
 
 // BuildView owns a clone, so projecting a schedule cannot alter the saved evidence.
 func projectWait(w *ticket.WorkflowWait, active bool) *ticket.WorkflowWait {
-	if w != nil && ticket.IsPluginWaitKind(w.Kind) {
+	if w == nil {
+		return nil
+	}
+	w.FrozenBindings = nil
+	if ticket.IsPluginWaitKind(w.Kind) {
 		if active {
 			w.NextPoll = w.PluginNextPoll()
 		} else {
@@ -323,22 +344,36 @@ func projectWait(w *ticket.WorkflowWait, active bool) *ticket.WorkflowWait {
 	return w
 }
 
+func projectGraphHistory(edges []ticket.GraphTransition, waits []ticket.WorkflowWait) {
+	for i := range edges {
+		edges[i].PluginResult = nil
+	}
+	for i := range waits {
+		projectWait(&waits[i], false)
+	}
+}
+
 func buildGraphExecution(t *ticket.Ticket, detail bool, node config.WorkflowNode) *GraphExecutionView {
 	s := t.GraphState
 	if s == nil {
 		return nil
 	}
+	wait, wake, lastResult := s.Wait, s.Wake, s.LastResult
+	if !detail {
+		wait, wake, lastResult = wait.Clone(), wake.Clone(), lastResult.Clone()
+	}
 	v := &GraphExecutionView{Version: s.Version, ExecutionID: s.ExecutionID, Revision: s.Revision,
 		DefinitionFingerprint: s.DefinitionFingerprint, StartNode: s.StartNode, CurrentNode: t.Stage, CurrentTemplate: s.NodeTemplates[t.Stage], VisitID: s.VisitID,
-		Visit: s.Visit, LastResult: s.LastResult, omitAttempt: node.CommandCondition(),
+		Visit: s.Visit, LastResult: lastResult, WorkResult: s.WorkResult.Clone(), omitAttempt: node.CommandCondition(),
 		WaitAuthority: t.HasWorkflowWaitAuthority(), AtEnd: node.Type == "end",
-		Wait: projectWait(s.Wait, t.Status == ticket.StatusPaused), Wake: s.Wake, WakeCount: s.WakeCount, Continuation: graphVisitContinuation(t)}
+		Wait: projectWait(wait, t.Status == ticket.StatusPaused), Wake: wake, WakeCount: s.WakeCount, Continuation: graphVisitContinuation(t)}
 	if v.HasAttempt() {
 		v.Attempt = graphVisitAttempt(t)
 	}
 	selected := make(map[GraphPortView]int)
 	exhausted := make(map[string]bool)
 	for _, edge := range s.Transitions {
+		edge.PluginResult = nil
 		key := GraphPortView{Node: edge.From, Port: edge.Port}
 		if i, ok := selected[key]; ok {
 			v.SelectedEdges[i] = edge
@@ -368,21 +403,25 @@ func buildGraphExecution(t *ticket.Ticket, detail bool, node config.WorkflowNode
 		}
 	}
 	slices.SortFunc(v.Loops, func(a, b GraphLoopView) int { return strings.Compare(a.NodeID, b.NodeID) })
-	if detail {
-		for i := range s.WaitHistory {
-			projectWait(&s.WaitHistory[i], false)
+	if !detail {
+		for i := range v.SelectedEdges {
+			v.SelectedEdges[i].Outputs = v.SelectedEdges[i].Outputs.Clone()
 		}
+	}
+	if detail {
+		projectGraphHistory(s.Transitions, s.WaitHistory)
 		for i := range s.PreviousExecutions {
 			previous := &s.PreviousExecutions[i]
 			projectWait(previous.Wait, false)
-			for j := range previous.WaitHistory {
-				projectWait(&previous.WaitHistory[j], false)
-			}
+			projectGraphHistory(previous.Transitions, previous.WaitHistory)
 		}
 		v.WaitHistory = s.WaitHistory
 		v.Transitions = s.Transitions
 		v.Overrides = s.Overrides
-		v.PreviousExecutions = s.PreviousExecutions
+		v.PreviousExecutions = slices.Clone(s.PreviousExecutions)
+		for i := range v.PreviousExecutions {
+			v.PreviousExecutions[i].TicketFields = nil
+		}
 	}
 	return v
 }
@@ -420,32 +459,45 @@ func graphVisitContinuation(t *ticket.Ticket) bool {
 
 // ResolveViewAgent shares BuildView's agent rules without cloning preserved ticket YAML.
 func ResolveViewAgent(cfg *config.Config, t *ticket.Ticket) string {
-	if definition, ok := cfg.Pipelines[t.Pipeline]; ok && definition.IsGraph() {
-		resolved, err := definition.Resolve(t.Stage, t.Agent)
+	return resolveViewAgent(cfg, t.Pipeline, t.Stage, t.Agent, t.Kaban && !t.IsPassiveEpic(), func() string {
+		return lastViewAgent(t)
+	})
+}
+
+func lastViewAgent(t *ticket.Ticket) string {
+	for _, h := range slices.Backward(t.History) {
+		if h.Agent != "" {
+			return h.Agent
+		}
+	}
+	return ""
+}
+
+func resolveViewAgent(cfg *config.Config, pipeline, stage, agent string, standalone bool, lastAgent func() string) string {
+	if definition, ok := cfg.Pipelines[pipeline]; ok && definition.IsGraph() {
+		resolved, err := definition.Resolve(stage, agent)
 		if err != nil {
 			return ""
 		}
 		return resolved.Agent
 	}
-	if t.Agent != "" {
-		return t.Agent
+	if agent != "" {
+		return agent
 	}
-	if pipelineCfg, ok := cfg.Pipelines[t.Pipeline]; ok {
+	if pipelineCfg, ok := cfg.Pipelines[pipeline]; ok {
 		for _, step := range pipelineCfg.Legacy {
-			if step.Stage == t.Stage {
+			if step.Stage == stage {
 				return step.Agent
 			}
 		}
 		// Keep the built-in stage's fallback in sync with the daemon's reworkAgent.
-		if cfg.ReworkIsBuiltin && t.Stage == config.ReworkStageName {
-			for _, h := range slices.Backward(t.History) {
-				if h.Agent != "" {
-					return h.Agent
-				}
+		if cfg.ReworkIsBuiltin && stage == config.ReworkStageName {
+			if last := lastAgent(); last != "" {
+				return last
 			}
 			return cfg.DefaultAgent
 		}
-	} else if t.Kaban && t.Pipeline == "" && !t.IsPassiveEpic() {
+	} else if standalone && pipeline == "" {
 		return cfg.DefaultAgent
 	}
 	return ""
@@ -456,52 +508,78 @@ func ResolveViewAgent(cfg *config.Config, t *ticket.Ticket) string {
 // (History, LastError, LastLog, Body) are left empty; the board cards never read
 // them. The detail endpoint and SSE ticket_updated events pass detail=true.
 func BuildView(cfg *config.Config, t *ticket.Ticket, detail bool) View {
-	t = t.Clone()
-	v := View{
-		Managed:                 t.Managed,
-		OwnershipAllowsMutation: !t.HasOwnershipMetadata(),
+	return buildView(cfg, t, detail, detail)
+}
 
-		ID:              t.ID,
-		Title:           t.Title(),
-		Status:          string(t.Status),
-		ExecutionActive: t.IsRunning() && !t.IsPassiveEpic(),
-		Kaban:           t.Kaban,
-		Stage:           t.Stage,
-		Pipeline:        t.Pipeline,
-		Template:        t.Template,
-		Inputs:          t.Inputs,
-		Path:            t.Path,
-		Attempt:         t.Attempt,
-		InvocationID:    t.InvocationID,
-		CreatedAt:       t.Created,
-		StartedAt:       t.StartedAt,
-		CompletedAt:     t.CompletedAt,
-		FinishedAt:      FinishedAt(t),
-		Branch:          t.Branch,
-		BaseBranch:      t.BaseBranch,
-		ClaimedBy:       t.ClaimedBy,
-		ScheduledAt:     t.ScheduledAt,
-		Deps:            t.Deps,
-		Links:           t.Links,
-		Parent:          t.Parent,
-		Kind:            string(t.Kind),
-		EpicExecution:   t.EpicExecution,
-		Children:        t.Children,
+// BuildOverview keeps every run in order because the UI uses history positions for logs and costs.
+func BuildOverview(cfg *config.Config, t *ticket.Ticket) View {
+	return buildView(cfg, t, true, false)
+}
 
-		Notify:         t.Notify.Statuses,
-		NotifyChannels: t.NotifyChannels,
+// BoardRecord retains only list inputs. Its nested values are read-only after publication.
+type BoardRecord struct {
+	ID, Title, Status, Kind, EpicExecution string
+	Path, Pipeline, Stage, ScheduledAt     string
+	Branch, Parent                         string
+	CreatedAt, StartedAt, FinishedAt       *time.Time
+	Attempt                                int
+	Kaban, ExecutionActive, PassiveEpic    bool
+	OwnershipAllowsMutation                bool
+	agent, lastAgent                       string
+	extra                                  *boardViewExtras
+}
 
-		ArchivedFrom: string(t.ArchivedFrom),
-		ArchivedAt:   t.ArchivedAt,
-		ArchivedBy:   t.ArchivedBy,
-		ArchiveNote:  t.ArchiveNote,
+type boardViewExtras struct {
+	template, invocationID, baseBranch, claimedBy string
+	archivedFrom, archivedBy, archiveNote         string
+	archivedAt                                    *time.Time
+	inputs                                        ticket.InputValues
+	followUp                                      *ticket.FollowUp
+	actionRun                                     *ticket.ActionRun
+	graph                                         *GraphExecutionView
+	deps, links, children, notify, channels       []string
+}
+
+func boardFields(t *ticket.Ticket) BoardRecord {
+	passive := t.IsPassiveEpic()
+	return BoardRecord{ID: t.ID, Title: t.Title(), Status: string(t.Status), Kind: string(t.Kind), EpicExecution: t.EpicExecution,
+		Path: t.Path, Pipeline: t.Pipeline, Stage: t.Stage, ScheduledAt: t.ScheduledAt, Branch: t.Branch, Parent: t.Parent,
+		CreatedAt: t.Created, StartedAt: t.StartedAt, FinishedAt: FinishedAt(t), Attempt: t.Attempt,
+		Kaban: t.Kaban, ExecutionActive: t.IsRunning() && !passive, PassiveEpic: passive,
+		OwnershipAllowsMutation: !t.HasOwnershipMetadata(), agent: t.Agent}
+}
+
+func boardExtras(t *ticket.Ticket) boardViewExtras {
+	return boardViewExtras{template: t.Template, invocationID: t.InvocationID, baseBranch: t.BaseBranch, claimedBy: t.ClaimedBy,
+		archivedFrom: string(t.ArchivedFrom), archivedBy: t.ArchivedBy, archiveNote: t.ArchiveNote, archivedAt: t.ArchivedAt,
+		inputs: t.Inputs, followUp: t.FollowUp, actionRun: t.ActionRun,
+		deps: t.Deps, links: t.Links, children: t.Children, notify: t.Notify.Statuses, channels: t.NotifyChannels}
+}
+
+func (e *boardViewExtras) empty() bool {
+	return e.template == "" && e.invocationID == "" && e.baseBranch == "" && e.claimedBy == "" &&
+		e.archivedFrom == "" && e.archivedBy == "" && e.archiveNote == "" && e.archivedAt == nil &&
+		e.inputs == nil && e.followUp == nil && e.actionRun == nil && e.graph == nil &&
+		e.deps == nil && e.links == nil && e.children == nil && e.notify == nil && e.channels == nil
+}
+
+func (r *BoardRecord) baseView() View {
+	v := View{ID: r.ID, Title: r.Title, Status: r.Status, Kind: r.Kind, EpicExecution: r.EpicExecution,
+		Path: r.Path, Pipeline: r.Pipeline, Stage: r.Stage, ScheduledAt: r.ScheduledAt, Branch: r.Branch, Parent: r.Parent,
+		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, Attempt: r.Attempt,
+		Kaban: r.Kaban, ExecutionActive: r.ExecutionActive, OwnershipAllowsMutation: r.OwnershipAllowsMutation, AgentOverride: r.agent != ""}
+	if e := r.extra; e != nil {
+		v.Template, v.InvocationID, v.BaseBranch, v.ClaimedBy = e.template, e.invocationID, e.baseBranch, e.claimedBy
+		v.ArchivedFrom, v.ArchivedBy, v.ArchiveNote, v.ArchivedAt = e.archivedFrom, e.archivedBy, e.archiveNote, e.archivedAt
+		v.Inputs, v.FollowUp, v.ActionRun, v.GraphExecution = e.inputs, e.followUp, e.actionRun, e.graph
+		v.Deps, v.Links, v.Children, v.Notify, v.NotifyChannels = e.deps, e.links, e.children, e.notify, e.channels
 	}
+	return v
+}
 
-	v.Agent = ResolveViewAgent(cfg, t)
-	v.AgentOverride = t.Agent != ""
-
+func configureView(cfg *config.Config, v *View, passiveEpic bool) config.WorkflowNode {
 	var node config.WorkflowNode
-	if pipelineCfg, ok := cfg.Pipelines[t.Pipeline]; ok {
+	if pipelineCfg, ok := cfg.Pipelines[v.Pipeline]; ok {
 		stages := make([]string, len(pipelineCfg.Legacy))
 		for i, step := range pipelineCfg.Legacy {
 			stages[i] = step.Stage
@@ -510,18 +588,77 @@ func BuildView(cfg *config.Config, t *ticket.Ticket, detail bool) View {
 		if pipelineCfg.Graph != nil {
 			v.Stages = nil
 			v.GraphDefinition = BuildGraphDefinitionWithCatalog(pipelineCfg.Graph, cfg.PluginCatalog())
-			node, _ = pipelineCfg.Graph.Node(t.Stage)
+			node, _ = pipelineCfg.Graph.Node(v.Stage)
 		}
 	}
-	// A passive epic gets neither the default agent nor a stage ribbon: it has no
-	// pipeline because it is not work, not because its pipeline is implied.
-	if t.Kaban && t.Pipeline == "" && len(v.Stages) == 0 && !t.IsPassiveEpic() {
+	// A passive epic has no pipeline and gets no stage ribbon.
+	if v.Kaban && v.Pipeline == "" && len(v.Stages) == 0 && !passiveEpic {
 		v.Stages = []string{"default"}
-		if t.IsAgentEpic() {
+		if v.Kind == string(ticket.KindEpic) && v.EpicExecution == ticket.EpicExecutionAgent {
 			v.Stage = "default"
 		}
 	}
+	return node
+}
 
+func NewBoardRecord(t *ticket.Ticket) BoardRecord {
+	r := boardFields(t)
+	r.Title = strings.Clone(r.Title)
+	r.CreatedAt, r.StartedAt, r.FinishedAt = copyViewTime(r.CreatedAt), copyViewTime(r.StartedAt), copyViewTime(r.FinishedAt)
+	if t.Agent == "" && t.Stage == config.ReworkStageName {
+		r.lastAgent = lastViewAgent(t)
+	}
+	extra := boardExtras(t)
+	extra.graph = buildGraphExecution(t, false, config.WorkflowNode{})
+	if !extra.empty() {
+		extra.archivedAt = copyViewTime(extra.archivedAt)
+		extra.deps, extra.links, extra.children = slices.Clone(extra.deps), slices.Clone(extra.links), slices.Clone(extra.children)
+		extra.notify, extra.channels = slices.Clone(extra.notify), slices.Clone(extra.channels)
+		extra.inputs, extra.followUp, extra.actionRun = extra.inputs.Clone(), extra.followUp.Clone(), extra.actionRun.Clone()
+		r.extra = &extra
+	}
+	return r
+}
+
+func (r *BoardRecord) NeedsCardState() bool {
+	return r.ExecutionActive || r.Parent != "" || r.extra != nil && len(r.extra.deps) != 0
+}
+
+func copyViewTime(at *time.Time) *time.Time {
+	if at == nil {
+		return nil
+	}
+	return new(*at)
+}
+
+func (r *BoardRecord) Agent(cfg *config.Config) string {
+	return resolveViewAgent(cfg, r.Pipeline, r.Stage, r.agent, r.Kaban && !r.PassiveEpic, func() string { return r.lastAgent })
+}
+
+func (r *BoardRecord) View(cfg *config.Config) View {
+	v := r.baseView()
+	v.Agent = r.Agent(cfg)
+	node := configureView(cfg, &v, r.PassiveEpic)
+	if graph := v.GraphExecution; graph != nil {
+		projected := *graph
+		projected.AtEnd, projected.omitAttempt = node.Type == "end", node.CommandCondition()
+		if projected.omitAttempt {
+			projected.Attempt = 0
+		}
+		v.GraphExecution = &projected
+	}
+	return v
+}
+
+func buildView(cfg *config.Config, t *ticket.Ticket, detail, document bool) View {
+	t = t.Clone()
+	r := boardFields(t)
+	extra := boardExtras(t)
+	r.extra = &extra
+	v := r.baseView()
+	v.Managed, v.CompletedAt = t.Managed, t.CompletedAt
+	v.Agent = ResolveViewAgent(cfg, t)
+	node := configureView(cfg, &v, t.IsPassiveEpic())
 	v.GraphExecution = buildGraphExecution(t, detail, node)
 
 	if detail {
@@ -554,6 +691,7 @@ func BuildView(cfg *config.Config, t *ticket.Ticket, detail bool) View {
 					Wake:                  h.Wake,
 					Wait:                  projectWait(h.Wait, false),
 					Outputs:               h.Outputs.Clone(),
+					Captures:              slices.Clone(h.Captures),
 					Continuation:          h.Continuation,
 					RunOutcome:            string(h.RunOutcome),
 					OutcomeReason:         h.OutcomeReason,
@@ -564,6 +702,10 @@ func BuildView(cfg *config.Config, t *ticket.Ticket, detail bool) View {
 					Summary:               h.Summary,
 					Kind:                  h.Kind,
 					SessionReused:         h.SessionReused,
+					Action:                h.Action.Clone(),
+				}
+				if !v.History[i].Imported {
+					v.History[i].Review = h.Review.Clone()
 				}
 			}
 		}
@@ -571,6 +713,8 @@ func BuildView(cfg *config.Config, t *ticket.Ticket, detail bool) View {
 		v.LastLog = t.LastLog
 		v.Summary = t.Summary
 		v.FinalSummary = t.FinalSummary
+	}
+	if document {
 		v.Body = t.Body
 		description, tail := ticket.SplitDescription(t.Body)
 		v.Description = &description

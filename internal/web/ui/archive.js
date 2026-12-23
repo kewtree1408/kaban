@@ -1,5 +1,8 @@
+import { ARCHIVE_ACTIONS, ARCHIVE_DETAIL } from './archive_markup.js';
+import { archiveAnchor, archiveChunk, archiveChunks, archiveWindowRead, archiveWindowRows } from './archive_pages.js';
 import { filterSplitTerms, filterUnquote } from './filter.js';
 import { managementRowClickConsumed, managementRowGesture } from './mobile-management.js';
+import { searchTiming } from './search_timing.js';
 
 // Archive view: the list of archived tickets, its filters, and the read-only
 // detail overlay one row opens. Merged into the kaban() component by
@@ -26,12 +29,13 @@ const ARCHIVE_SORT_KEYS = Object.keys(ARCHIVE_SORT_LABELS);
 // columns read the other way.
 const ARCHIVE_SORT_DESC_FIRST = { archived: true, wall: true };
 
-// Fetch and render one page at a time: Alpine's row bindings are expensive
-// enough that drawing a large archive all at once can exhaust phone memory.
 const ARCHIVE_WINDOW = 100;
-const ARCHIVE_SEARCH_DELAY = 150;
+const ARCHIVE_SEARCH_MAX_DELAY = 150;
 const ARCHIVE_MOBILE_FILTERS = { status: 'Status', project: 'Project', pipeline: 'Workflow', agent: 'Agent', range: 'Any time' };
 const archiveMonth = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
+const archiveDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+const archiveAge = new Intl.RelativeTimeFormat('en');
+const ARCHIVE_AGE_UNITS = { m: 'minute', h: 'hour', d: 'day', w: 'week' };
 
 // A row whose ticket carries no archived_from — archived before that field
 // existed — still needs a value to chip, group and filter by.
@@ -188,8 +192,10 @@ function archiveOrderRows(rows, state) {
 export function kabanArchive() {
   let flight = null;
   let generation = 0;
+  const search = searchTiming(ARCHIVE_SEARCH_MAX_DELAY);
   let searchTimer;
   let watchesClock = false;
+  let workflowScroll = 0;
 
   function cancelRead() {
     clearTimeout(searchTimer);
@@ -201,6 +207,14 @@ export function kabanArchive() {
 
   return {
     archiveRows: [],
+    archiveChunk,
+    archiveChunks,
+    archiveAnchorID: '',
+    archiveVirtual(chunk) {
+      if (this.archiveRows.length <= 200) return false;
+      const anchor = this.archiveAnchorID, detail = this._archiveDetailId, picker = this.archiveMobilePicker?.id;
+      return !(anchor || detail || picker) || !chunk.some(row => row.id === anchor || row.id === detail || row.id === picker);
+    },
     archiveLoading: false,
     archiveError: null,
     _archiveQuery: '',
@@ -210,7 +224,7 @@ export function kabanArchive() {
       this._archiveQuery = value;
       // Covers typing, the browser's search clear button, and Escape, even
       // when the template changes x-model without firing an input event.
-      this.archiveResetWindow(ARCHIVE_SEARCH_DELAY);
+      this.archiveResetWindow(search.delay(value));
     },
     archiveStatus: 'all',
     archiveProject: '',
@@ -223,6 +237,8 @@ export function kabanArchive() {
     // new search, pill or sort starts from the first page.
     archiveWindow: ARCHIVE_WINDOW,
     archiveTab: 'ticket',
+    archiveDetailMarkup: ARCHIVE_DETAIL,
+    archiveActionsMarkup: ARCHIVE_ACTIONS,
     archiveDetailLoading: false,
     archiveMobileFilters: ARCHIVE_MOBILE_FILTERS,
     archiveMobilePicker: null,
@@ -269,10 +285,11 @@ export function kabanArchive() {
       this.archiveLoading = false;
       this.archiveError = null;
       this.archiveMobileClosePicker();
-      if (this._archiveDetailId && this.selectedTicket && this.selectedTicket.id === this._archiveDetailId) {
+      if (this._archiveDetailId && this.sameTicket(this.selectedTicket, { id: this._archiveDetailId })) {
         this._archiveClearDetail();
       }
       this._archiveDetailId = null;
+      this.archiveAnchorID = '';
       this.archiveRows = [];
       this.archiveWindow = ARCHIVE_WINDOW;
       this._archivePage = null;
@@ -295,7 +312,7 @@ export function kabanArchive() {
       };
     },
 
-    async archiveLoad(append = false) {
+    async archiveLoad(append = false, retry = false) {
       if (this.currentView !== 'archive' || this._appDestroyed || this.needsAuth || searchTimer !== undefined) return;
       if (flight) {
         // A reconnect, configuration read or clock tick may need a newer
@@ -305,10 +322,9 @@ export function kabanArchive() {
       }
       const state = this._archiveState();
       const criteria = JSON.stringify(state);
-      const previous = this._archivePage;
-      const canAppend = append && previous?.criteria === criteria && !previous.dirty;
-      let offset = canAppend ? previous.offset : 0;
-      const cutoff = offset ? previous.cutoff : archiveCutoff(state.range, this.now);
+      const previous = !retry && this._archivePage?.criteria === criteria ? this._archivePage : null;
+      const canAppend = append && previous && !previous.dirty && previous.offset % ARCHIVE_WINDOW === 0;
+      const cutoff = canAppend ? previous.cutoff : archiveCutoff(state.range, this.now);
       const { tokens, text } = archiveParseQuery(state.query);
       const query = {
         text, tokens: tokens.map(({ key, value, exact }) => ({ key, value, exact })),
@@ -326,54 +342,33 @@ export function kabanArchive() {
       this.archiveLoading = true;
       this.archiveError = null;
       const current = () => generation === read.generation && this.currentView === 'archive' && !this._appDestroyed;
-      const rows = offset ? [...this.archiveRows] : [];
-      const seen = new Set(rows.map(row => row.id));
-      const hidden = new Set(offset ? previous.hidden : []);
-      let latest;
-      let reconcile = false;
+      let reconcile = false, conflict = false;
+      const recordTime = search.begin();
       try {
-        await this.ticketRead(async signal => {
-          do {
-            const page = await this.readTicketJSON('/api/archive/query', signal, 'Could not load Archive.', current, {
-              method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...query, offset }),
-            });
-            if (!current() || read.restart) return;
-            const base = latest || (canAppend ? previous : null);
-            if (base && (base.total !== page.total || base.shown !== page.shown)) {
-              this._archiveInvalidatePage();
-              return;
-            }
-            latest = page;
-            for (const row of page.tickets) {
-              if (seen.has(row.id)) {
-                this._archiveInvalidatePage();
-                return;
-              }
-              seen.add(row.id);
-              if (read.hidden.has(row.id)) hidden.add(row.id);
-              else rows.push(row);
-            }
-            offset += page.tickets.length;
-            if (page.tickets.length < ARCHIVE_WINDOW) break;
-          } while (offset < this.archiveWindow && offset < latest.shown);
-        }, read.controller);
-        if (!current() || !latest || read.restart) return;
-        this.archiveRows = rows.filter(row => {
-          if (!read.hidden.has(row.id)) return true;
-          hidden.add(row.id);
-          return false;
-        });
-        const { total, shown, facets } = latest;
-        this._archivePage = { total, shown, facets, criteria, offset, cutoff, hidden };
+        const result = await this.ticketRead(signal => archiveWindowRead(this, query, previous, canAppend,
+          signal, () => current() && !read.restart), read.controller);
+        if (!current() || read.restart) return;
+        const { rows, hidden } = archiveWindowRows(this.archiveRows, result, read.hidden);
+        recordTime();
+        if (rows) {
+          const restore = canAppend ? null : archiveAnchor(this);
+          this.archiveRows = rows;
+          restore?.();
+        }
+        this._archivePage = { ...result, criteria, cutoff, hidden };
         reconcile = true;
       } catch (e) {
-        if (current() && !this.needsAuth) this.archiveError = String((e && e.message) || e);
+        if (!current() || this.needsAuth) return;
+        if (e.status === 409 && !retry) {
+          conflict = true;
+          this._archiveInvalidatePage();
+        } else this.archiveError = String((e && e.message) || e);
       } finally {
         if (flight === read) flight = null;
         if (current()) {
           this.archiveLoading = false;
           if (reconcile) this.archiveReconcileProjectFilter();
-          if (current() && !this.archiveError && (read.restart || read.refresh)) this.archiveLoad();
+          if (current() && !this.archiveError && (read.restart || read.refresh)) this.archiveLoad(false, conflict);
         }
       }
     },
@@ -431,6 +426,7 @@ export function kabanArchive() {
       if (this.currentView !== 'archive') return;
       cancelRead();
       this._archiveCriteria = criteria;
+      this.archiveAnchorID = '';
       this.archiveRows = [];
       this.archiveError = null;
       if (delay) {
@@ -444,11 +440,10 @@ export function kabanArchive() {
       }
     },
 
-    archiveCountLine() {
-      const v = this.archiveView();
-      const line = v.total + ' archived · ' + v.shown + ' shown';
-      const hidden = this.archiveHiddenCount();
-      return hidden ? line + ' · ' + (v.shown - hidden) + ' drawn' : line;
+    archiveListCount() {
+      if (this.archiveLoading) return 'Loading archive…';
+      const { total, shown } = this.archiveView();
+      return (shown === total ? '' : shown.toLocaleString() + ' of ') + total.toLocaleString() + (total === 1 ? ' ticket' : ' tickets');
     },
 
     // The pills include projects and custom statuses beyond the loaded page.
@@ -630,53 +625,67 @@ export function kabanArchive() {
       });
     },
 
-    archiveMobileFocusList(id) {
+    archiveListFocus(id) {
+      // Capture the list before closing an x-if that owns the calling button.
+      const refs = this.$refs;
+      return () => {
+        if (this.currentView !== 'archive' || this.archiveDetailOpen()) return;
+        if (this.isMobile) this.archiveMobileFocusList(id, refs);
+        else this.restoreUiFocus(this.archiveEmpty() ? refs.archiveHeading : refs.archiveList);
+      };
+    },
+
+    archiveMobileFocusList(id, refs = this.$refs) {
       if (!this.isMobile || this.currentView !== 'archive' || this.archiveDetailOpen()) return;
-      const opener = id && [...(this.$refs.archiveMobileList?.querySelectorAll('[data-archive-mobile-open]') || [])]
+      const opener = id && [...(refs.archiveMobileList?.querySelectorAll('[data-archive-mobile-open]') || [])]
         .find(button => button.dataset.archiveMobileOpen === id);
-      this.restoreUiFocus(opener || this.$refs.archiveMobileHeading);
+      if (!opener && id && this.archiveAnchorID !== id && this.archiveRows.some(row => row.id === id)) {
+        this.archiveAnchorID = id;
+        this.$nextTick(() => {
+          if (this.archiveAnchorID !== id) return;
+          this.archiveMobileFocusList(id, refs);
+          this.archiveAnchorID = '';
+        });
+        return;
+      }
+      this.restoreUiFocus(opener || refs.archiveMobileHeading);
     },
 
-    archiveMobileBackToList() {
-      const id = this._archiveDetailId;
+    archiveBackToList() {
+      const focus = this.archiveListFocus(this._archiveDetailId);
       this.archiveCloseDetail();
-      this.$nextTick(() => this.archiveMobileFocusList(id));
+      this.$nextTick(focus);
     },
 
-    async archiveMobileCopyID(id) {
-      if (!id) return;
+    async archiveCopyText(text) {
+      if (!text) return;
       // Invoke clipboard in the button's user activation, then dismiss.
       try {
-        const copied = navigator.clipboard.writeText(id);
+        const copied = navigator.clipboard.writeText(text);
         this.archiveMobileClosePicker();
         await copied;
-        this.showToast('Copied ' + id);
+        this.showToast('Copied ' + text);
       } catch {
         this.archiveMobileClosePicker();
-        this.error = 'Could not copy ' + id;
+        this.error = 'Could not copy ' + text;
       }
     },
 
     archiveMobileRestore(id) {
-      const fromDetail = this.archiveDetailOpen();
+      // The global dialog owner handles focus when a restore came from the picker.
+      const focus = this.archiveDetailOpen() ? this.archiveListFocus() : null;
       this.archiveMobileClosePicker();
       this.archiveRestore(id);
-      // The global dialog owner handles focus when a restore came from the picker.
-      if (fromDetail) this.$nextTick(() => this.archiveMobileFocusList());
+      if (focus) this.$nextTick(focus);
     },
 
     // ---- row rendering -----------------------------------------------------
 
-    // One click handler for the whole row. The three action buttons carry a
-    // data-act rather than a binding of their own, which is three Alpine
-    // bindings saved on every row the list draws.
+    // Delegate the icon buttons to avoid another listener on every row.
     archiveRowClick(row, event) {
       const act = event.target.closest('[data-act]');
-      switch (act && act.getAttribute('data-act')) {
-        case 'restore': return this.archiveRestore(row.id);
-        case 'copy': return this.archiveCopyRow(row);
-        default: return this.archiveOpenRow(row);
-      }
+      if (act?.getAttribute('data-act') === 'restore') return this.archiveRestore(row.id);
+      return this.archiveOpenRow(row);
     },
 
     // The pipeline dot's colour and its presence in one binding. A row without
@@ -717,12 +726,6 @@ export function kabanArchive() {
       return this.timeAgo(row && row.archived_at) || '—';
     },
 
-    archiveCopyRow(row) {
-      const text = [row.id, row.branch].filter(Boolean).join(' · ');
-      navigator.clipboard.writeText(text);
-      this.showToast('copied · ' + text);
-    },
-
     // ---- the read-only detail overlay --------------------------------------
 
     // The overlay is open only for a ticket this view itself opened. Clicking
@@ -732,38 +735,65 @@ export function kabanArchive() {
     archiveDetailOpen() {
       return this.currentView === 'archive'
         && !!this.selectedTicket
-        && this.selectedTicket.id === this._archiveDetailId;
+        && this.selectedTicket.id === this._archiveDetailId && !this.isSecondary(this.selectedTicket);
     },
 
-    async archiveOpenRow(row, navigation = ++this._navigationSeq) {
+    async archiveOpenRow(row, navigation = ++this._navigationSeq, lookupCurrent) {
       if (!row || !row.id || this.currentView !== 'archive' || navigation !== this._navigationSeq) return;
-      if (this.archiveDetailOpen() && this.selectedTicket.id === row.id && !this.isSecondary(this.selectedTicket)) return;
+      if (this.archiveDetailOpen() && this.selectedTicket.id === row.id) return;
       this.archiveMobileClosePicker();
       this.flushEditSave();
+      this.noteResetDrafts();
       this.editing = false;
       this.editingBody = false;
       ++this._editorGeneration;
-      var detailSeq = ++this._ticketDetailSeq;
-      var updateSeq = this._selectedTicketUpdateSeq;
-      var mine = () => this.currentView === 'archive' && this._archiveDetailId === row.id && detailSeq === this._ticketDetailSeq;
+      ++this._ticketDetailSeq;
+      // The board can retain its selection while the Archive list is open.
+      // Replacing that owner must also retire its viewer and pending capture.
+      if (this.artifactSelection) this.closeArtifact();
       this.archiveTab = 'ticket';
       this._resetActivity();
       this._resetTicketCost();
-      this.ticketChanges = null;
+      this.resetChanges();
       this._archiveDetailId = row.id;
-      // The row's fields are enough to draw the header while the body loads.
-      // path rides along so the header's [tag] prefix has its fallback before
-      // the body lands.
-      this.selectedTicket = { id: row.id, source: 'primary', title: row.title, status: 'archived', branch: row.branch, path: row.path };
+      // Use the row's metadata until the full record arrives.
+      this.selectedTicket = { id: row.id, source: 'primary', title: row.title, status: 'archived', branch: row.branch, path: row.path,
+        project: row.project, pipeline: row.pipeline, agent: row.agent, archived_at: row.archived_at,
+        archived_from: row.status === 'archived' ? row.archived_from : row.status };
       this.writeHash();
       this.fetchTicketCost(row.id);
       this.archiveDetailLoading = true;
+      return this._archiveReadDetail(row, lookupCurrent);
+    },
+
+    archiveReconnectDetail() {
+      if (!this.archiveDetailOpen()) return;
+      const row = this.selectedTicket;
+      if (!this.archiveDetailLoading && this.archiveTab === 'artifacts') {
+        // Refresh history in place. A loading placeholder would unmount the
+        // focused viewer, lose its scroll position and drop the pinned run.
+        ++this._ticketDetailSeq;
+        return this._archiveReadDetail(row);
+      }
+      this._archiveDetailId = null;
+      return this.archiveOpenRow(row);
+    },
+
+    async _archiveReadDetail(row, lookupCurrent) {
+      const detailSeq = this._ticketDetailSeq;
+      let updateSeq = this._selectedTicketUpdateSeq;
+      let missing = false;
+      const mine = () => this.archiveDetailOpen() && this.selectedTicket.id === row.id && detailSeq === this._ticketDetailSeq;
       try {
-        while (mine()) {
+        // An off-board deep link may already have read the exact ticket to find its status.
+        const reuse = lookupCurrent?.() && this.ticketDescriptionLoaded(row);
+        if (reuse) this.selectedTicket = row;
+        while (!reuse && mine()) {
           const res = await fetch(this.ticketURL({ id: row.id }));
           if (!mine()) return;
           if (res.status === 401) this.needsAuth = true;
-          if (!res.ok) throw new Error(res.status === 404 ? 'Historical ticket ' + row.id + ' is missing. It may have been deleted.' : 'Failed to load ticket details (' + res.status + ')');
+          missing = res.status === 404;
+          if (!res.ok) throw new Error(missing ? 'Historical ticket ' + row.id + ' is missing. It may have been deleted.' : 'Failed to load ticket details (' + res.status + ')');
           const full = await res.json();
           if (!mine()) return;
           if (updateSeq !== this._selectedTicketUpdateSeq) {
@@ -782,6 +812,7 @@ export function kabanArchive() {
       } catch (e) {
         if (mine()) {
           this.error = e.message;
+          if (!this.archiveDetailLoading && !missing) return;
           this.archiveCloseDetail(false);
           this.writeHash();
         }
@@ -792,8 +823,8 @@ export function kabanArchive() {
       const t = this.selectedTicket;
       if (!t || t.id !== row.id) return;
       if (t.branch) this.fetchChanges(t.id);
-      const latest = this.latestCompletedRun();
-      if (latest) this.fetchActivity(latest.stage, latest.run);
+      const latest = this.latestCompletedRun() || this.historyArtifactRuns(t).at(-1);
+      if (latest) this.archiveReadRun(latest.stage, latest.run);
     },
 
     archiveCloseDetail(writeRoute = true) {
@@ -804,6 +835,7 @@ export function kabanArchive() {
     },
 
     _archiveClearDetail() {
+      if (this.archiveTab === 'artifacts') this.closeArtifact();
       this.editing = false;
       this.editingBody = false;
       ++this._editorGeneration;
@@ -813,28 +845,80 @@ export function kabanArchive() {
       this.archiveDetailLoading = false;
       this._resetActivity();
       this._resetTicketCost();
-      this.ticketChanges = null;
+      this.resetChanges();
     },
 
-    // Meters in the archived Ticket panel, below the ribbon when present.
-    // ribbonMeters() only produces meters for the two live statuses, so the
-    // Archive renders its own without changing the board's behavior.
+    archiveSelectTab(tab) {
+      if (tab === 'artifacts' && !this.artifactGroups().length) return;
+      const content = this.$refs.archiveContent;
+      const previous = this.archiveTab;
+      if (previous === 'artifacts' && tab !== previous) this.closeArtifact();
+      if (tab === 'artifacts' && tab !== previous) {
+        workflowScroll = previous === 'workflow' ? content?.scrollTop || 0 : 0;
+      }
+      this.archiveTab = tab;
+      content?.scrollTo(0, 0);
+      // Archive replaces the contents of a single scroller on each tab change.
+      if (previous === 'artifacts' && tab === 'workflow' && workflowScroll) {
+        const detail = this._ticketDetailSeq;
+        this.$nextTick(() => {
+          if (this._ticketDetailSeq === detail && this.archiveTab === tab) content.scrollTop = workflowScroll;
+        });
+      }
+      if (tab === 'details') this.$refs.archiveRail?.scrollTo(0, 0);
+    },
+
+    archiveSelectRun(stage, run) {
+      if (this.archiveTab !== 'activity') this.archiveSelectTab('activity');
+      return this.archiveReadRun(stage, run, true);
+    },
+
+    archiveReadRun(stage, run, explicit = false) {
+      if (!this.importedRun(stage, run)) {
+        this._activityExplicit = explicit;
+        return this.fetchActivity(stage, run);
+      }
+      // Imported history is readable, but has no local transcript.
+      this._resetActivity();
+      this._activityExplicit = explicit;
+      this.activityStage = stage;
+      this.activityRun = run;
+    },
+
+    archiveDescription() {
+      const t = this.selectedTicket;
+      const text = this.descriptionText(t);
+      // Only remove an opening H1 that restates the title. Later headings and
+      // headings inside quotes or code are part of the description.
+      const atx = /^(?:[\t ]*\r?\n)* {0,3}#[\t ]+([^\r\n]+)(?:\r?\n|$)/.exec(text);
+      const setext = !atx && /^(?:[\t ]*\r?\n)* {0,3}([^\s\r\n][^\r\n]*)\r?\n {0,3}=+[\t ]*(?:\r?\n|$)/.exec(text);
+      const heading = atx || setext;
+      if (!heading) return text;
+      const label = (atx ? heading[1].replace(/[\t ]+#+[\t ]*$/, '') : heading[1]).trim();
+      if (label !== t?.title?.trim() && label !== this.splitTitleTag(t?.title).rest.trim()) return text;
+      return text.slice(heading[0].length).replace(/^(?:[\t ]*\r?\n)+/, '');
+    },
+
+    archiveDescriptionTail() {
+      const t = this.selectedTicket;
+      return t?.notes?.length ? this.descriptionAfterNotes(t) : this.descriptionTail(t);
+    },
+
     archiveMeters() {
       const t = this.selectedTicket;
       if (!t) return [];
-      const out = [];
       const cost = this.currentTicketCost();
-      const estimate = this.costLabel(cost);
-      if (estimate) out.push({ k: 'estimate', v: estimate, title: this.costTooltip(cost) });
+      return [
+        { k: 'wall', v: this.ticketWall() || '—' },
+        { k: 'runs', v: (t.history || []).length.toLocaleString() },
+        { k: 'cost', v: this.costLabel(cost) || '—', title: this.costTooltip(cost) },
+      ];
+    },
+
+    archiveStageCaption(stages) {
       const wall = this.ticketWall();
-      if (wall) out.push({ k: 'wall', v: wall });
-      const segs = this.stageRibbon();
-      if (segs.length && !this.isGraphTicket(this.selectedTicket)) {
-        out.push({ k: 'stages', v: segs.filter(s => s.state === 'done').length + ' / ' + segs.length });
-      }
-      const tokens = this.tapeTokens(this.activity && this.activity.tape);
-      if (tokens) out.push({ k: 'tokens', v: tokens });
-      return out;
+      const done = stages.filter(s => s.state === 'done').length;
+      return done + ' of ' + stages.length + (wall ? ' · ' + wall + ' total' : '');
     },
 
     // The status the overlay's chip shows. Not archiveRowStatus(): a list row
@@ -844,33 +928,41 @@ export function kabanArchive() {
       return (this.selectedTicket && this.selectedTicket.archived_from) || 'unknown';
     },
 
-    // The archived stamp as the header pill writes it.
-    archiveStamp() {
+    archiveDetailProject() {
       const t = this.selectedTicket;
-      if (!t || !t.archived_at) return 'archived';
-      const parts = ['archived', this.timeAgo(t.archived_at)];
-      if (t.archived_by) parts.push('by ' + t.archived_by);
-      return parts.filter(Boolean).join(' · ');
+      return t ? this.ticketProjectName(t) || t.project || '' : '';
     },
 
-    // Churn is empty whenever the branch was deleted after the archive, which
-    // is the common case. The rail names that rather than rendering blank.
-    archiveChurnEmptyText() {
-      const t = this.selectedTicket;
-      if (!t || !t.branch) return 'This ticket never had a branch.';
-      if (!this.ticketChanges) return 'Reading ' + t.branch + '…';
-      return t.branch + ' is gone or carries no commits, so there is nothing left to diff.';
+    archiveStamp() {
+      const at = this.selectedTicket?.archived_at;
+      if (!Number.isFinite(Date.parse(at))) return 'Archived.';
+      const ago = this.timeAgo(at);
+      const match = /^(\d+)([mhdw])$/.exec(ago);
+      return 'Archived ' + (match ? archiveAge.format(-Number(match[1]), ARCHIVE_AGE_UNITS[match[2]]) : ago) + '.';
+    },
+
+    archiveDetailDate() {
+      const at = Date.parse(this.selectedTicket?.archived_at);
+      return Number.isFinite(at) ? archiveDate.format(at) : '—';
     },
 
     // ---- archive and restore -----------------------------------------------
 
     openArchivePrompt(id, trigger) {
-      if (!id || this.archiveSubmitting || this.isSecondary(this.ticketIdentity(id)) || (this.isSecondary(this.selectedTicket) && this.selectedTicket.id === id)) return;
+      if (!id || this.archiveSubmitting || this.isFolder(this.ticketIdentity(id)) || (this.isSecondary(this.selectedTicket) && this.selectedTicket.id === id)) return;
       this.rememberDialogTrigger?.('archive', trigger || this.dialogTrigger?.('archive', id));
       this._lifecycleArchiveCommand = this.lifecycleCommand(id, { id: 'archive', confirmed: true });
       this.archivePromptId = id;
       this.archiveNoteDraft = '';
       this.archivePromptError = null;
+    },
+
+    archivePromptSubject(id = this.archivePromptId) {
+      const ticket = this.ticketIdentity(id);
+      if (!this.isServer(ticket)) return { label: id, note: 'The ticket leaves the board. Its file stays on disk, and you can restore it from Archive.' };
+      const machine = this.sourceName(ticket);
+      return { label: machine + ' · ' + ticket.id,
+        note: `The ticket leaves the board. Its file stays on ${machine}. To restore it, open the ticket link here or Archive on ${machine}.` };
     },
 
     closeArchivePrompt() {
@@ -883,7 +975,7 @@ export function kabanArchive() {
 
     async submitArchive() {
       const id = this.archivePromptId;
-      if (!id || this.archiveSubmitting || this.isSecondary(this.ticketIdentity(id))) return;
+      if (!id || this.archiveSubmitting || this.isFolder(this.ticketIdentity(id))) return;
       this.archiveSubmitting = true;
       this.archivePromptError = null;
       try {
@@ -895,7 +987,7 @@ export function kabanArchive() {
         }
         this.archiveSubmitting = false;
         this.closeArchivePrompt();
-        this.showToast(id + ' archived');
+        this.showToast(this.archivePromptSubject(id).label + ' archived');
         if (this.currentView === 'archive') this.archiveLoad();
         return result;
       } finally {
@@ -942,7 +1034,14 @@ export function kabanArchive() {
             const state = this._archiveState();
             if (archiveRowMatches(archiveKeys(row), archiveParseQuery(state.query), state, this._archivePage?.cutoff ?? archiveCutoff(state.range, this.now))) {
               const back = this.archiveRows.filter(r => r.id !== id);
-              back.splice(Math.min(idx, back.length), 0, row);
+              // A refresh while Restore was pending may have moved the ticket.
+              const latest = this._archivePage?.parts?.flatMap(part => part.tickets) || [];
+              const position = latest.findIndex(item => item.id === id);
+              if (position < 0) back.splice(Math.min(idx, back.length), 0, row);
+              else {
+                const prior = new Set(latest.slice(0, position).map(item => item.id));
+                back.splice(back.filter(item => prior.has(item.id)).length, 0, latest[position]);
+              }
               this.archiveRows = back;
               this._archivePage?.hidden.delete(id);
               // A read begun during the restore can still be hiding this row.

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/event"
 	"github.com/kewtree1408/kaban/internal/notify"
 	"github.com/kewtree1408/kaban/internal/plugin/registry"
 	"github.com/kewtree1408/kaban/internal/pluginwire"
@@ -117,20 +118,27 @@ func (d *Daemon) notifyTarget(t *ticket.Ticket) notifyTarget {
 }
 
 func (d *Daemon) observe(t *ticket.Ticket, origin notify.Origin) {
-	d.observeTicket(t, origin, ticketWrite{})
+	d.observeTicket(t, origin, ticketWrite{}, nil)
 }
 
 // observeTicket reports a ticket's state to lifecycle consumers. Track changes to
 // in-flight reviews synchronously, before sending notifications or events.
 // A ticket that names no notification status is still reported so the notifier
 // remembers the status for the next transition.
-func (d *Daemon) observeTicket(t *ticket.Ticket, origin notify.Origin, write ticketWrite) {
+func (d *Daemon) observeTicket(t *ticket.Ticket, origin notify.Origin, write ticketWrite, deltas []event.Event) {
 	d.observePlannotatorTarget(t.ID, t)
 	status := string(t.Status)
 	e := ticketLifecycleEvent(d.config(), t, config.ExpandTilde(t.Path))
+	// Keep legacy status diffing, but share the durable event ID and revision.
+	if len(deltas) > 0 && (deltas[0].Kind == event.TicketCreated || deltas[0].Kind == event.StatusChanged) {
+		e, deltas = deltas[0], deltas[1:]
+	}
 	e.To = status
 	e.TriggerChain = write.triggerChain
 	d.events.Observe(e, write.plugin)
+	for _, delta := range deltas {
+		d.events.Publish(delta)
+	}
 	if !d.notifier.Live() {
 		d.notifier.Observe(notify.Observation{Origin: notify.OriginObserved, ID: t.ID, Status: status})
 		return
@@ -323,6 +331,7 @@ func (d *Daemon) applyNotifications(cfg *config.Config, plugins map[string]regis
 		for i, ch := range channels {
 			if plugin, ok := ch.(pluginChannel); ok {
 				plugin.route = routes[plugin.Name()]
+				plugin.history = d.pluginHistory
 				channels[i] = plugin
 			}
 		}

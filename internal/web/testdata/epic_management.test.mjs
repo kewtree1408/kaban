@@ -144,19 +144,22 @@ test('Refresh ticket retries a brief snapshot overtaken by a save acknowledgemen
     _selectedTicketUpdateSeq: 0, boardEntryChanged: () => false, reconcileOutput() {},
   });
   const id = a.selectedEpic.id;
-  let stored = { ...a.selectedEpic, description: '\nOriginal brief' };
+  let stored = { ...a.selectedEpic, description: '\nOriginal brief', edit_revision: 'brief:original' };
   a._epicDetail = stored;
   a._epicLoadBrief(stored);
   a.editForm.body = 'Saved brief';
   const commit = deferred(), decode = deferred();
   let reads = 0;
   await withFetch(async (url, options) => {
-    assert.equal(url, '/api/tickets/' + id);
     if (options.method === 'PUT') {
+      assert.equal(url, '/api/tickets/' + id + '/edit');
+      const body = JSON.parse(options.body);
+      assert.deepEqual(body, { expected_edit_revision: stored.edit_revision, description: '\nSaved brief' });
       await commit.promise;
-      stored = { ...stored, ...JSON.parse(options.body) };
+      stored = { ...stored, description: body.description, edit_revision: 'brief:saved' };
       return { ok: true, json: async () => stored };
     }
+    assert.equal(url, '/api/tickets/' + id);
     const snapshot = stored;
     const first = ++reads === 1;
     return { ok: true, json: async () => {
@@ -173,6 +176,7 @@ test('Refresh ticket retries a brief snapshot overtaken by a save acknowledgemen
     assert.deepEqual(await refreshing, { ok: true });
     assert.equal(a.editForm.body, 'Saved brief');
     assert.equal(a._epicDetail.description, '\nSaved brief');
+    assert.equal(a._epicDetail.edit_revision, 'brief:saved');
     assert.equal(a._editorSaves[id].ack.description, '\nSaved brief');
     assert.equal(reads, 2);
   });
@@ -406,9 +410,12 @@ test('failed uncertainty refresh blocks later queued writes until a read succeed
 test('both shells expose shared picker and child controls with explicit confirmation copy', () => {
   const html = fs.readFileSync(new URL('../static/index.html', import.meta.url), 'utf8');
   assert.equal(html.match(/x-html="epicPickerMarkup"/g).length, 2);
-  assert.equal(html.match(/x-html="epicChildActionsMarkup"/g).length, 2);
-  for (const helper of ['childStageLine(r)', "r.agent || '—'", 'childElapsed(r)']) assert.ok(html.includes(helper));
+  assert.equal(html.match(/x-html="epicChildMenuMarkup"/g).length, 2);
+  assert.equal(html.match(/x-html="epicChildStageMarkup"/g).length, 2);
   const a = app();
+  assert.match(a.epicChildMenuMarkup, /x-html="epicChildActionsMarkup"/);
+  assert.ok(a.epicChildStageMarkup.includes('childStageLine(r)'));
+  for (const helper of ["r.agent || '—'", 'childElapsed(r)']) assert.ok(html.includes(helper));
   assert.match(a.epicChildActionsMarkup, /The ticket itself is kept/);
   assert.match(a.epicChildActionsMarkup, /epicRemoveConfirmed\(\)/);
   assert.match(a.epicChildActionsMarkup, /lifecycleDestinations\(r\)/);

@@ -104,17 +104,24 @@ type TokenUsage struct {
 type Recorder struct {
 	meter metric.Meter
 
-	stageRuns        metric.Int64Counter
-	stageDuration    metric.Float64Histogram
-	stageTransitions metric.Int64Counter
-	agentErrors      metric.Int64Counter
-	agentTokens      metric.Int64Counter
-	queueWait        metric.Float64Histogram
-	notifications    metric.Int64Counter
-	lifecycleEvents  metric.Int64Counter
-	pluginCalls      metric.Int64Counter
-	pluginDuration   metric.Float64Histogram
-	pluginReloads    metric.Int64Counter
+	stageRuns               metric.Int64Counter
+	stageDuration           metric.Float64Histogram
+	stageTransitions        metric.Int64Counter
+	agentErrors             metric.Int64Counter
+	agentTokens             metric.Int64Counter
+	queueWait               metric.Float64Histogram
+	notifications           metric.Int64Counter
+	lifecycleEvents         metric.Int64Counter
+	pluginCalls             metric.Int64Counter
+	pluginDuration          metric.Float64Histogram
+	pluginPhaseDuration     metric.Float64Histogram
+	pluginReloads           metric.Int64Counter
+	pluginWorkerResets      metric.Int64Counter
+	pluginEventsDropped     metric.Int64Counter
+	pluginQueueAge          metric.Float64Histogram
+	pluginRetries           metric.Int64Counter
+	pluginUncertainCommands metric.Int64Counter
+	pluginViewFailures      metric.Int64Counter
 
 	schedulerActive   metric.Int64ObservableGauge
 	schedulerCapacity metric.Int64ObservableGauge
@@ -217,8 +224,38 @@ func NewWithProvider(mp metric.MeterProvider) (*Recorder, error) {
 		metric.WithExplicitBucketBoundaries(0.001, 0.01, 0.1, 0.5, 1, 5, 10, 30, 60))
 	join(e)
 
+	r.pluginPhaseDuration, e = m.Float64Histogram("kaban.plugin.phase.duration",
+		metric.WithDescription("Time spent in each observed plugin phase. Nested phases overlap."), metric.WithUnit("s"),
+		metric.WithExplicitBucketBoundaries(0.001, 0.01, 0.1, 0.5, 1, 5, 10, 30, 60))
+	join(e)
+
 	r.pluginReloads, e = m.Int64Counter("kaban.plugin.reloads",
 		metric.WithDescription("Plugin runtime installs and reload failures counted per plugin."), metric.WithUnit("{reload}"))
+	join(e)
+
+	r.pluginWorkerResets, e = m.Int64Counter("kaban.plugin.worker.resets",
+		metric.WithDescription("Package workers reset after a failed call"), metric.WithUnit("{reset}"))
+	join(e)
+
+	r.pluginEventsDropped, e = m.Int64Counter("kaban.plugin.events.dropped",
+		metric.WithDescription("Best-effort events rejected by a full plugin queue"), metric.WithUnit("{event}"))
+	join(e)
+
+	r.pluginQueueAge, e = m.Float64Histogram("kaban.plugin.queue.age",
+		metric.WithDescription("Age of a durable event at each delivery attempt, including backoff"), metric.WithUnit("s"),
+		metric.WithExplicitBucketBoundaries(queueWaitBuckets...))
+	join(e)
+
+	r.pluginRetries, e = m.Int64Counter("kaban.plugin.delivery.retries",
+		metric.WithDescription("Durable delivery attempts after the first"), metric.WithUnit("{retry}"))
+	join(e)
+
+	r.pluginUncertainCommands, e = m.Int64Counter("kaban.plugin.commands.uncertain",
+		metric.WithDescription("New commands that finished without a known outcome"), metric.WithUnit("{command}"))
+	join(e)
+
+	r.pluginViewFailures, e = m.Int64Counter("kaban.plugin.view.failures",
+		metric.WithDescription("View projections that failed or returned invalid content"), metric.WithUnit("{failure}"))
 	join(e)
 
 	r.queueWait, e = m.Float64Histogram("kaban.queue.wait",
@@ -359,11 +396,52 @@ func (r *Recorder) PluginCall(ctx context.Context, plugin, method, result string
 	r.pluginDuration.Record(ctx, duration.Seconds(), attrs)
 }
 
+func (r *Recorder) PluginPhase(ctx context.Context, phase string, duration time.Duration) {
+	if r != nil {
+		r.pluginPhaseDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(attribute.String("phase", phase)))
+	}
+}
+
 func (r *Recorder) PluginReload(ctx context.Context, plugin, result string) {
 	if r == nil {
 		return
 	}
 	r.pluginReloads.Add(ctx, 1, metric.WithAttributes(attribute.String("plugin", plugin), attribute.String("result", result)))
+}
+
+func (r *Recorder) PluginWorkerReset(ctx context.Context, plugin string) {
+	if r != nil {
+		r.pluginWorkerResets.Add(ctx, 1, metric.WithAttributes(attribute.String("plugin", plugin)))
+	}
+}
+
+func (r *Recorder) PluginEventsDropped(ctx context.Context, plugin string, n int64) {
+	if r != nil {
+		r.pluginEventsDropped.Add(ctx, n, metric.WithAttributes(attribute.String("plugin", plugin)))
+	}
+}
+
+func (r *Recorder) PluginDeliveryAttempt(ctx context.Context, plugin string, age time.Duration, retry bool) {
+	if r == nil {
+		return
+	}
+	attrs := metric.WithAttributes(attribute.String("plugin", plugin))
+	r.pluginQueueAge.Record(ctx, max(0, age.Seconds()), attrs)
+	if retry {
+		r.pluginRetries.Add(ctx, 1, attrs)
+	}
+}
+
+func (r *Recorder) PluginCommandUncertain(ctx context.Context, plugin string) {
+	if r != nil {
+		r.pluginUncertainCommands.Add(ctx, 1, metric.WithAttributes(attribute.String("plugin", plugin)))
+	}
+}
+
+func (r *Recorder) PluginViewFailure(ctx context.Context, plugin string) {
+	if r != nil {
+		r.pluginViewFailures.Add(ctx, 1, metric.WithAttributes(attribute.String("plugin", plugin)))
+	}
 }
 
 // ObserveScheduler registers the three scheduler gauges against one callback.

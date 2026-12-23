@@ -22,30 +22,36 @@ const response = (tickets, fields) => ({ ok: true, status: 200, json: async () =
 const ids = state => [...state.archiveVisibleRows()].map(r => r.id);
 const query = request => JSON.parse(request.options.body);
 
-function harness({ reactive = false, events = false } = {}) {
+function harness({ reactive = false, events = false, pathname = '/' } = {}) {
   const requests = [];
-  const searchTimers = new Map();
   const listeners = new Map();
   const ctx = {
-    console, structuredClone, TextEncoder, AbortController,
-    setTimeout(fn, delay) {
-      if (delay !== 150) return setTimeout(fn, delay);
-      const timer = {};
-      searchTimers.set(timer, fn);
-      return timer;
-    },
-    clearTimeout(timer) {
-      if (!searchTimers.delete(timer)) clearTimeout(timer);
-    },
+    console, structuredClone, TextEncoder, AbortController, Date, setTimeout, clearTimeout,
     setInterval() {}, clearInterval() {},
     requestAnimationFrame() { return 1; }, cancelAnimationFrame() {},
     EventSource: class { addEventListener(type, receive) { listeners.set(type, receive); } },
     localStorage: { getItem() { return null; }, setItem() {} },
     window: { innerWidth: 1200, addEventListener() {} },
     document: { documentElement: { style: {} }, getElementById() { return null; } },
-    navigator: {}, location: { protocol: 'http:', host: 'localhost' },
+    navigator: {}, location: { protocol: 'http:', host: 'localhost', pathname },
     fetch(url, options) {
       const request = { url, options, ...deferred() };
+      if (url === '/api/archive/query') {
+        const resolve = request.resolve;
+        request.resolve = reply => {
+          if (!reply.ok) return resolve(reply);
+          const { offset } = query(request);
+          resolve({ ...reply, json: async () => {
+            const result = await reply.json();
+            if (result.pages) return result;
+            // Return one page per batch to exercise continuations even for small fixtures.
+            const { tickets, ...meta } = result;
+            return { ...meta, snapshot: `${meta.total}:${meta.shown}`,
+              pages: tickets.length ? [{ offset, revision: `page-${offset}`, tickets }] : [],
+              next_offset: offset + tickets.length < meta.shown ? offset + tickets.length : 0 };
+          } });
+        };
+      }
       requests.push(request);
       return request.promise;
     },
@@ -78,10 +84,89 @@ function harness({ reactive = false, events = false } = {}) {
   return { state, requests, applied, emit(type, payload) {
     assert.ok(listeners.has(type), `listens for ${type}`);
     listeners.get(type)({ data: JSON.stringify(payload) });
-  }, typeSearch() {
-    for (const [timer, run] of searchTimers) { searchTimers.delete(timer); run(); }
   } };
 }
+
+function pageRun(invocation) {
+  const path = 'page.html', sha256 = 'a'.repeat(64);
+  return { stage: 'report', workflow_execution_id: 'workflow', node_visit_id: invocation, invocation_id: invocation,
+    run_outcome: 'complete', exit_code: 0,
+    outputs: { documents: [{ title: 'Report', kind: 'kaban-page-v1', path, sha256 }] },
+    captures: [{ id: 'documents-0', output: 'documents', index: 0, path, sha256 }] };
+}
+
+function artifactHarness(options) {
+  const h = harness(options), { state } = h;
+  state.$refs = {};
+  state.fetchTicketCost = state.fetchActivity = () => {};
+  state.selectedTicket = row('saved', { status: 'archived', history: [pageRun('first')] });
+  state._archiveDetailId = 'saved';
+  h.first = state.artifactGroups()[0].revisions[0];
+  return h;
+}
+
+test('opening an archive row retires a retained board capture even before the archive tab changes', async () => {
+  const { state, requests, first } = artifactHarness();
+  state._archiveDetailId = null;
+  state.currentView = 'board';
+  state.selectedTicket.status = 'done';
+  state.activeTab = 'artifacts';
+  const reading = state.openArtifact(first);
+  state.currentView = 'archive';
+  const opening = state.archiveOpenRow(row('other'));
+  assert.equal(requests[0].options.signal.aborted, true);
+  assert.equal(state.artifactSelection, null);
+  requests[1].resolve({ ok: true, json: async () => row('other', { status: 'archived', history: [pageRun('second')] }) });
+  await opening;
+  state.archiveSelectTab('artifacts');
+  requests[0].resolve({ ok: true, text: async () => 'old board source' });
+  await reading;
+  assert.equal(state.artifactSourceText(first.key), null);
+  assert.equal(state.artifactStatus, '');
+  assert.equal(state.artifactSelection, null);
+});
+
+test('archive SSE reconnect refreshes revisions without unmounting or replacing the focused capture', async () => {
+  const { state, requests, first, emit } = artifactHarness({ events: true });
+  state.companionRefresh = state.automationsRefresh = state.botsRefreshActivity = state.resyncTickets = () => {};
+  const reading = state.openArtifact(first);
+  requests[0].resolve({ ok: true, text: async () => 'original' });
+  await reading;
+  state.artifactFocused = true;
+  emit('open');
+  assert.equal(state.archiveDetailLoading, false);
+  assert.equal(state.archiveTab, 'artifacts');
+  requests[1].resolve(response([row('saved')]));
+  assert.equal(requests[2].url, '/api/tickets/saved');
+  requests[2].resolve({ ok: true, json: async () => ({ ...state.selectedTicket, history: [pageRun('first'), pageRun('second')] }) });
+  await tick();
+  assert.equal(state.artifactRevisions()[0].invocation, 'second');
+  assert.equal(state.artifactSelection.key, first.key);
+  assert.equal(state.artifactFocused, true);
+  assert.equal(state.artifactSourceText(first.key), 'original');
+  assert.equal(requests.filter(r => r.url.includes('/files/')).length, 1);
+  const missing = state.archiveReconnectDetail();
+  requests.at(-1).resolve({ ok: false, status: 404 });
+  await missing;
+  assert.equal(state.archiveDetailOpen(), false);
+  assert.equal(state.artifactSelection, null);
+});
+
+test('bb embed shows literal source without framing the same-origin-only viewer', async () => {
+  const { state, requests, first } = artifactHarness({ pathname: '/embed/bb' });
+  assert.doesNotMatch(state.artifactPanelMarkup, /iframe|x-html/);
+  assert.match(state.artifactPanelMarkup, /<pre [^>]*x-text="artifactSourceText\(key\)"/);
+  assert.match(harness().state.artifactPanelMarkup, /iframe .*src="\/api\/artifact-viewer"/);
+  const source = '</pre><img src="/private"><script>location="/escaped"</script>';
+  const opening = state.openArtifact(first);
+  requests[0].resolve({ ok: true, text: async () => source });
+  await opening;
+  assert.equal(state.artifactSourceText(first.key), source);
+  assert.equal(state.artifactSourceText('stale'), null);
+  state.selectedTicket = { ...state.selectedTicket, source: 'peer' };
+  assert.equal(state.artifactSourceText(first.key), null);
+  assert.equal(state.archiveDetailOpen(), false);
+});
 
 function reopen(state) {
   state.closeArchive();
@@ -91,8 +176,9 @@ function reopen(state) {
 }
 
 for (const reactive of [false, true]) {
-  test(`archive parses search, sends pills and date cutoff, and resets stale pages (reactive=${reactive})`, async () => {
-    const { state, requests, typeSearch } = harness({ reactive });
+  test(`archive parses search, sends pills and date cutoff, and resets stale pages (reactive=${reactive})`, async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+    const { state, requests } = harness({ reactive });
     state.now = Date.UTC(2026, 6, 1, 12);
     state.archiveStatus = 'done';
     state.archiveRange = '7d';
@@ -103,7 +189,7 @@ for (const reactive of [false, true]) {
     state.archiveLoad(); // Neither may a background refresh.
     assert.equal(requests.length, 1);
     assert.equal(requests[0].options.signal.aborted, true);
-    typeSearch();
+    t.mock.timers.tick(150);
     const latest = requests[1];
     assert.equal(latest.url, '/api/archive/query');
     assert.equal(latest.options.method, 'POST');
@@ -114,7 +200,7 @@ for (const reactive of [false, true]) {
         { key: 'branch', value: 'wip/old fix', exact: false },
       ],
       status: 'done', project: '', pipeline: 'all', agent: 'all', cutoff_ms: Date.UTC(2026, 5, 24, 12),
-      sort_key: 'archived', sort_dir: 'desc', offset: 0, limit: 100,
+      sort_key: 'archived', sort_dir: 'desc', offset: 0, limit: 100, pages: 1,
     });
     assert.deepEqual([...state.archiveView().tokens].map(t => t.term), ['project:="Core API"', 'branch:wip/"old fix"']);
     requests[0].resolve({ ok: false, status: 401 });
@@ -126,12 +212,64 @@ for (const reactive of [false, true]) {
     assert.equal(state.archiveLoading, false);
     assert.deepEqual(ids(state), ['current']);
     state.archiveQuery = ''; // Desktop Escape only assigns the model.
-    typeSearch();
     assert.equal(query(requests[2]).text, '');
     requests[2].resolve(response([]));
     await tick();
   });
 }
+
+test('Archive sends an isolated paste immediately and backs off after a slow reply', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const { state, requests } = harness({ reactive: true });
+  const opening = state.openArchive();
+  requests[0].resolve(response([row('original')]));
+  await opening;
+  state.archiveQuery = 'kon-123';
+  state.archiveResetWindow();
+  assert.equal(query(requests[1]).text, 'kon-123');
+  assert.equal(query(requests[1]).revisions, undefined);
+  t.mock.timers.tick(250);
+  requests[1].resolve(response([]));
+  await tick();
+  state.archiveQuery = 'kon-1234';
+  t.mock.timers.tick(120);
+  assert.equal(requests.length, 2);
+  state.archiveQuery = 'kon-12345';
+  t.mock.timers.tick(149);
+  assert.equal(requests.length, 2);
+  t.mock.timers.tick(1);
+  assert.equal(query(requests[2]).text, 'kon-12345');
+  requests[2].resolve(response([]));
+  await tick();
+  t.mock.timers.tick(250);
+  state.archiveQuery = 'new paste';
+  assert.equal(query(requests[3]).text, 'new paste');
+  requests[3].resolve(response([]));
+  await tick();
+});
+
+test('Archive coalesces fast edits and cancels the timer on clear or navigation', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const { state, requests } = harness();
+  for (const text of ['f', 'fi', 'fix', 'fixe', 'fixed']) {
+    state.archiveQuery = text;
+    t.mock.timers.tick(15);
+  }
+  assert.equal(requests.length, 0);
+  t.mock.timers.tick(65);
+  assert.equal(query(requests[0]).text, 'fixed');
+  requests[0].resolve(response([]));
+  await tick();
+  state.archiveQuery = 'fix';
+  state.archiveQuery = '';
+  assert.equal(query(requests[1]).text, '');
+  requests[1].resolve(response([]));
+  await tick();
+  state.archiveQuery = 'x';
+  state.closeArchive();
+  t.mock.timers.tick(500);
+  assert.equal(requests.length, 2);
+});
 
 test('Show more fetches the next slice; counts and facets describe the whole query', async () => {
   const { state, requests } = harness();
@@ -140,7 +278,7 @@ test('Show more fetches the next slice; counts and facets describe the whole que
   const meta = { total: 250, shown: 125, facets };
   requests[0].resolve(response(rows(0, 100), meta));
   await first;
-  assert.equal(state.archiveCountLine(), '250 archived · 125 shown · 100 drawn');
+  assert.equal(state.archiveListCount(), '125 of 250 tickets');
   assert.equal(state.archiveHiddenCount(), 25);
   assert.deepEqual([...state.archiveOptions('project')], ['', 'Far project']);
   assert.deepEqual([...state.archiveOptions('status')], ['all', 'done', 'superseded']);
@@ -152,7 +290,7 @@ test('Show more fetches the next slice; counts and facets describe the whole que
   await more;
   assert.equal(state.archiveVisibleRows().length, 125);
   assert.equal(state.archiveHiddenCount(), 0);
-  assert.equal(state.archiveCountLine(), '250 archived · 125 shown');
+  assert.equal(state.archiveListCount(), '125 of 250 tickets');
 
   const refreshing = state.archiveLoad();
   requests[2].resolve(response(rows(0, 100), meta));
@@ -169,6 +307,54 @@ test('Show more fetches the next slice; counts and facets describe the whole que
   requests[4].resolve(response(rows(0, 100), meta));
   await tick();
   assert.equal(state.archiveVisibleRows().length, 100, 'sort starts the window over');
+});
+
+test('batch refresh reuses unchanged objects and applies same-count replacements', async () => {
+  const { state, requests } = harness({ reactive: true });
+  const meta = { total: 102, shown: 102, facets: { project: [] } };
+  const first = state.openArchive();
+  requests[0].resolve(response(rows(0, 100), meta));
+  await first;
+  const more = state.archiveShowMore();
+  assert.equal(query(requests[1]).snapshot, '102:102');
+  requests[1].resolve(response(rows(100, 2), meta));
+  await more;
+  const initial = state.archiveRows;
+  const pages = [0, 100].map(offset => ({ offset, revision: `page-${offset}`, unchanged: true }));
+  const refresh = state.archiveLoad();
+  assert.deepEqual(query(requests[2]).revisions, ['page-0', 'page-100']);
+  assert.equal(query(requests[2]).snapshot, undefined);
+  requests[2].resolve(response([], { ...meta, pages, snapshot: 'first', next_offset: 0 }));
+  await refresh;
+  assert.equal(state.archiveRows, initial);
+  const changed = state.archiveLoad();
+  requests[3].resolve(response([], { ...meta, pages: [pages[0],
+    { offset: 100, revision: 'new', tickets: [row('arc-100'), row('new')] }], snapshot: 'second', next_offset: 0 }));
+  await changed;
+  assert.equal(state.archiveRows[0], initial[0]);
+  assert.equal(state.archiveRows[100], initial[100]);
+  assert.equal(state.archiveRows.at(-1).id, 'new');
+  assert.equal(requests.length, 4);
+});
+
+test('a stale continuation starts over once and rejects a missing unchanged page', async () => {
+  const { state, requests } = harness();
+  const first = state.openArchive();
+  requests[0].resolve(response(rows(0, 100), { total: 120, shown: 120 }));
+  await first;
+  const more = state.archiveShowMore();
+  requests[1].resolve({ ok: false, status: 409, json: async () => ({ error: 'snapshot changed' }) });
+  await more;
+  assert.equal(query(requests[2]).offset, 0);
+  assert.equal(query(requests[2]).pages, 2);
+  assert.equal(query(requests[2]).snapshot, undefined);
+  assert.equal(query(requests[2]).revisions, undefined);
+  requests[2].resolve(response([], { total: 120, shown: 120, pages: [{ offset: 0, revision: 'missing', unchanged: true }],
+    snapshot: 'new', next_offset: 100 }));
+  await tick();
+  assert.match(state.archiveError, /Archive changed/);
+  assert.equal(requests.length, 3);
+  assert.deepEqual(ids(state), rows(0, 100).map(row => row.id));
 });
 
 test('a changed count rebuilds the prefix instead of mixing pages', async () => {
@@ -421,6 +607,24 @@ test('refresh and Show more never duplicate a pending restore; refusal rolls bac
   assert.equal(ids(state).filter(id => id === 'restore').length, 1);
 });
 
+test('a refused restore uses the updated position and label after a refresh', async () => {
+  const { state, requests } = harness();
+  const first = state.openArchive();
+  requests[0].resolve(response([row('restore'), row('other')]));
+  await first;
+  const restoring = state.archiveRestore('restore');
+  const refreshing = state.archiveLoad();
+  requests[2].resolve(response([row('other'), row('restore', { title: 'Current title' })]));
+  await refreshing;
+  assert.deepEqual(ids(state), ['other']);
+  requests[1].reject(new Error('refused'));
+  await restoring;
+  assert.deepEqual(ids(state), ['other', 'restore']);
+  assert.equal(state.archiveRows[1].title, 'Current title');
+  requests[3].resolve(response([row('other'), row('restore', { title: 'Current title' })]));
+  await tick();
+});
+
 test('a read started during a refused restore cannot hide the rolled-back row again', async () => {
   const { state, requests } = harness();
   const loading = state.openArchive();
@@ -437,6 +641,25 @@ test('a read started during a refused restore cannot hide the rolled-back row ag
   requests[3].resolve(response([row('restore')]));
   await tick();
   assert.deepEqual(ids(state), ['restore']);
+});
+
+test('Archive removes only the duplicate opening title from the description', () => {
+  const { state } = harness();
+  const title = '[Web] Fix the picker';
+  const cases = [
+    ['\n# [Web] Fix the picker ##\n\nDescription', 'Description'],
+    ['Fix the picker\r\n===\r\n\r\nDescription', 'Description'],
+    ['# Troubleshooting\n\n# Fix the picker', '# Troubleshooting\n\n# Fix the picker'],
+    ['```md\n# Fix the picker\n```', '```md\n# Fix the picker\n```'],
+    ['    # Fix the picker', '    # Fix the picker'],
+    ['## Fix the picker', '## Fix the picker'],
+  ];
+  for (const [description, expected] of cases) {
+    state.selectedTicket = { title, description, status: 'archived', can_edit: true };
+    assert.equal(state.archiveDescription(), expected);
+    assert.equal(state.ticketCanEdit(state.selectedTicket), false);
+    assert.equal(state.selectedTicket.description, description);
+  }
 });
 
 test('Restore works from an archived detail link outside the loaded page', async () => {

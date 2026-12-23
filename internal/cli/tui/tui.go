@@ -7,14 +7,22 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/kewtree1408/kaban/internal/cli"
+	"github.com/kewtree1408/kaban/internal/cli/remote"
 	"github.com/kewtree1408/kaban/internal/config"
 )
 
 // Run starts the interactive TUI. It auto-detects the data source
 // (daemon API or file-based) and launches a fullscreen Bubble Tea program.
 func Run(cfg *config.Config) error {
-	src := newSource(cfg)
+	return run(newSource(cfg))
+}
 
+// RunRemote uses the selected daemon without local discovery or file fallback.
+func RunRemote(client *remote.Client) error {
+	return run(&apiSource{client: client})
+}
+
+func run(src Source) error {
 	m := newModel(src)
 
 	p := tea.NewProgram(m, tea.WithAltScreen())

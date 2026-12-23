@@ -4,7 +4,9 @@ package event
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"log/slog"
+	"maps"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -14,9 +16,20 @@ import (
 type Kind string
 
 const (
-	TicketCreated   Kind = "ticket_created"
-	StatusChanged   Kind = "status_changed"
-	WorktreeRemoved Kind = "worktree_removed"
+	TicketCreated       Kind = "ticket_created"
+	StatusChanged       Kind = "status_changed"
+	TicketUpdated       Kind = "ticket_updated"
+	NoteAdded           Kind = "note_added"
+	WorktreeCreated     Kind = "worktree_created"
+	WorktreeRemoved     Kind = "worktree_removed"
+	StageStarted        Kind = "stage_started"
+	StageCompleted      Kind = "stage_completed"
+	StageFailed         Kind = "stage_failed"
+	WaitEntered         Kind = "wait_entered"
+	WaitReleased        Kind = "wait_released"
+	WorkflowCompleted   Kind = "workflow_completed"
+	OutputsPublished    Kind = "outputs_published"
+	AutomationCompleted Kind = "automation_completed"
 )
 
 type Event struct {
@@ -35,6 +48,25 @@ type Event struct {
 	At        time.Time `json:"at"`
 	ViaPlugin bool      `json:"via_plugin"`
 	Plugin    string    `json:"-"`
+
+	Version int             `json:"version,omitempty"`
+	Data    json.RawMessage `json:"data,omitempty"`
+
+	// Reference the accepted change without copying notes, reports or probe output.
+	Revision         string `json:"revision,omitempty"`
+	Status           string `json:"status,omitempty"`
+	NoteID           string `json:"note_id,omitempty"`
+	ExecutionID      string `json:"execution_id,omitempty"`
+	WorkflowRevision uint64 `json:"workflow_revision,omitempty"`
+	VisitID          string `json:"visit_id,omitempty"`
+	InvocationID     string `json:"invocation_id,omitempty"`
+	RunOutcome       string `json:"run_outcome,omitempty"`
+	WaitID           string `json:"wait_id,omitempty"`
+	WaitKind         string `json:"wait_kind,omitempty"`
+	Port             string `json:"port,omitempty"`
+	AutomationID     string `json:"automation_id,omitempty"`
+	RunID            string `json:"run_id,omitempty"`
+
 	// TriggerChain is internal routing metadata, not part of the lifecycle payload.
 	// Consumers must treat it as immutable.
 	TriggerChain []string `json:"-"`
@@ -250,6 +282,13 @@ func (b *Bus) QueueStats(name string) QueueStats {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.stats[name]
+}
+
+// QueueStatsSnapshot includes observations for consumers removed by a reload.
+func (b *Bus) QueueStatsSnapshot() map[string]QueueStats {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return maps.Clone(b.stats)
 }
 
 func (b *Bus) recordDequeue(ctx context.Context, name string, enqueued time.Time) bool {

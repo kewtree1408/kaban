@@ -16,6 +16,17 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
+func TestValidate(t *testing.T) {
+	const source = `{{file "missing.md"}} {{fileOptional "notes.md"}}
+{{plannotatorReview}} {{plannotatorAnnotations}} {{.Ticket.Title}}`
+	require.NoError(t, Validate(source))
+	_, err := Render(source, Data{}, t.TempDir())
+	require.ErrorContains(t, err, "missing.md")
+
+	require.Error(t, Validate(`{{if .Ticket.ID}}`))
+	require.ErrorContains(t, Validate(`{{unknownHelper}}`), "unknownHelper")
+}
+
 func TestRender(t *testing.T) {
 	tmpDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "PLAN.md"), []byte("the plan"), 0o644))
@@ -30,7 +41,14 @@ func TestRender(t *testing.T) {
 				"pull_request":  ticket.GitHubPRInput{Number: 42, Branch: "feature/widget", Title: "untrusted PR title"},
 				"target":        "server",
 				"template_only": "not a workflow input",
-			}, []string{"pull_request", "target"}),
+				"dry_run":       false,
+				"notes":         "  first\n  second",
+				"upstream": ticket.GitHubPRRefInput{URL: "https://github.com/example/repo/pull/7", Repo: "example/repo", Number: 7,
+					Title: "untrusted", State: "merged", HeadRepo: "someone/repo", HeadBranch: "main", HeadSHA: "4444", BaseBranch: "main"},
+				"handoff": ticket.FileInput{ID: "f1", Name: "chat.zip", Size: 3, SHA256: "abc", MediaType: "application/zip"},
+				"merge": ticket.GitBranchInput{Project: "repo", Branch: "feature/merge", Source: ticket.BranchSourceLocal,
+					SHA: "1111", OriginSHA: "2222", Base: "main", BaseSHA: "3333"},
+			}, []string{"pull_request", "target", "merge", "dry_run", "notes", "handoff", "upstream"}, map[string]string{"handoff": "/logs/abc-123/files/i1/handoff/chat.zip"}),
 		},
 	}
 
@@ -74,6 +92,26 @@ func TestRender(t *testing.T) {
 			name: "workflow inputs",
 			tmpl: `PR #{{ .Ticket.Inputs.pull_request.Number }} on {{ .Ticket.Inputs.pull_request.Branch }}: {{ .Ticket.Inputs.target }}{{ with .Ticket.Inputs.template_only }} {{ . }}{{ end }}`,
 			want: "PR #42 on feature/widget: server",
+		},
+		{
+			name: "boolean and textarea inputs",
+			tmpl: `{{ if .Ticket.Inputs.dry_run }}dry{{ else }}live{{ end }}|{{ .Ticket.Inputs.notes }}`,
+			want: "live|  first\n  second",
+		},
+		{
+			name: "pull request reference",
+			tmpl: `{{ with .Ticket.Inputs.upstream }}#{{ .Number }} {{ .State }} {{ .Fork }}:{{ .Branch }} {{ .SHA }}{{ end }}`,
+			want: "#7 merged someone/repo:main 4444",
+		},
+		{
+			name: "file input",
+			tmpl: `{{ with .Ticket.Inputs.handoff }}{{ .Path }} {{ .Name }} {{ .Size }} {{ .SHA256 }} {{ .MediaType }}{{ end }}`,
+			want: "/logs/abc-123/files/i1/handoff/chat.zip chat.zip 3 abc application/zip",
+		},
+		{
+			name: "branch input",
+			tmpl: `{{ with .Ticket.Inputs.merge }}{{ .Project }} {{ .Branch }} {{ .Source }} {{ .SHA }} {{ .OriginSHA }} {{ .Base }} {{ .BaseSHA }}{{ end }}`,
+			want: "repo feature/merge local 1111 2222 main 3333",
 		},
 		{
 			name:    "PR title unavailable in prompt",

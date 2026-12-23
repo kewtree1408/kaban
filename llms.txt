@@ -17,9 +17,30 @@ kaban skills show cli "kaban new"
 
 `kaban skills show TOPIC SECTION` prints one section. Topics include `cli`, `config`, `tickets`, `pipelines`, and `plugins`. Use `kaban help COMMAND [SUBCOMMAND]` for help without board access. Put flags before positional arguments.
 
-Run `kaban skills show plugins` for Lua notification channels, workflow waits and actions, lifecycle handlers, and the daemon host API. Run `kaban skills show config` for lifecycle hooks and automation event triggers.
-
 If the binary lacks `skills`, report its version and use command help. Web documentation can describe a newer version.
+
+## Extend Kaban
+
+Choose the smallest extension that fits. Use a graph `check` for a test command, a `condition` for a review verdict and a `wait` for a durable pause. Use a plugin action for a workflow step that returns a named outcome. A plugin command runs on user request. A view renders a snapshot without live requests. For a read-only Pi tool over accepted workflow data, see `kaban skills show plugins 'Explain evidence in Pi'`.
+
+These examples follow `main`. Check `kaban plugin -h` and `kaban skills list plugins` first. Older releases can include the `plugins` topic without API 2 support.
+
+```sh
+kaban skills show pipelines 'Legacy pipelines and graphs'
+kaban skills show pipelines 'Starter graph and offline simulation'
+kaban skills show plugins 'Choose a plugin'
+kaban skills show plugins 'Test a workflow action'
+```
+
+The last section includes Lua, a fixture, a complete graph and a scenario. Use a scratch directory outside any watched package. Do not edit the live config to test a change.
+
+1. For new plugins, read `kaban plugin schema` for the installed Lua API 2 signatures and permissions. Use `package` in YAML. Check `kaban plugin new -h` first. If supported, use `kaban plugin new --package DIR --template action`, then `kaban plugin test DIR`. A positional path generates a legacy script. A plain `.lua` path selects the legacy loader for `check`, `describe` and `call`. Use `package:./example.lua` for a single API 2 file.
+2. Test the callback with `kaban plugin test PACKAGE FILE.json`. Supply synthetic credentials and only the grants you expect the operator to approve. Do not use a live `plugin call`, `plugin run`, `plugin redeliver` or `plugin resolve-delivery` to inspect behavior.
+3. Test the graph separately with `kaban workflow-simulate --config FILE --pipeline NAME --preflight`. Use `--scenario FILE.json` instead of `--preflight` to check a path. Read `Final:` even on exit zero. The simulator loads plugin declarations but never calls handlers.
+4. Check `kaban skills show pipelines 'Plugin workflow inputs'` before connecting steps. A Lua declaration lists supported bindings. The graph node selects them. A report, verdict or wait release does not authorize publication.
+5. Before enabling a plugin, review its source, requested permissions and possible effects with the operator. Inspect the running daemon with `kaban plugin list` and `kaban plugin catalog`. Local `plugin describe` does not show the applied version.
+
+When changing Kaban itself, build the checkout with `make build` and inspect `./kaban`, not another binary on `PATH`. Update the command table, embedded `internal/cli/skills/` reference and `docs/` together. For API 2 changes, compare `./kaban plugin schema` and `./kaban plugin schema --lua` with the worker and test a fixture.
 
 ## Install and configure
 
@@ -38,7 +59,7 @@ brew tap kewtree1408/kaban https://github.com/kewtree1408/kaban
 brew install kaban
 ```
 
-From source, with Go 1.27.4 or newer:
+From source, with Go 1.27.5 or newer:
 
 ```sh
 git clone https://github.com/kewtree1408/kaban.git
@@ -87,7 +108,9 @@ Follow the current run's instructions and authority limits. The daemon controls 
 - Save each new question with the user's answer immediately. Preserve selected options and free-text details, and distinguish answers from assumptions.
 - Read `kaban skills show cli "Handoff submission"` before saving notes or summaries. Prefer `kaban_note` and `kaban_summary` when available. Use the documented stdin method for large or sensitive text; do not interpolate generated text into shell commands.
 - Confirm saves before continuing dependent work. If a submission lacks acknowledgement, read the ticket before retrying. Report unresolved failures and stop dependent work.
-- If the run requires a supervised result, read `kaban skills show cli "kaban result"`. Notes and final chat text do not replace that result.
+- Read `kaban skills show cli "kaban result"` for required reports. Graph agents report by default. Activated epic supervisors and their children always report. Notes and final chat text cannot replace a required result.
+- For a supervisor turn, follow `kaban skills show tickets 'Epic supervision'`. Use `yield` to wait for an operator decision. A chat answer cannot authorize publication.
+- Stage agents cannot run `plugin run`, `plugin redeliver` or `plugin resolve-delivery`, even against another ticket. They also cannot use `plugin install`, `disable`, `uninstall`, `export` or `import`.
 
 These are agent instructions, not automatic answer capture or enforced filesystem restrictions.
 
@@ -99,4 +122,6 @@ These are agent instructions, not automatic answer capture or enforced filesyste
 - [Remote access](https://github.com/kewtree1408/kaban/blob/main/docs/remote.md): authentication and daemon-host paths.
 - [Automations](https://github.com/kewtree1408/kaban/blob/main/docs/automations.md): recurring runs.
 - [Plugins](https://github.com/kewtree1408/kaban/blob/main/docs/plugins.md): bundled Slack and GitHub setup and reload diagnostics.
-- [Plugin development](https://github.com/kewtree1408/kaban/blob/main/docs/plugin-development.md): Lua API and a testable build status example.
+- [Plugin development](https://github.com/kewtree1408/kaban/blob/main/docs/plugin-development.md): Lua API, permissions and a command with a ticket panel.
+- [Plugin fixture operations](https://github.com/kewtree1408/kaban/blob/main/docs/plugin-fixture-operations.md): scripted host responses, state and retries.
+- [Workflow migration](https://github.com/kewtree1408/kaban/blob/main/docs/workflow-migration.md): check routes and try a new pipeline without changing existing assignments.

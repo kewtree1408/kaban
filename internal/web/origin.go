@@ -40,10 +40,9 @@ const documentCSPBase = "default-src 'self'; " +
 	"form-action 'none'; "
 
 // resolveAllowedHosts folds the configured allowlist together with the hosts
-// this daemon answers to by definition: the bind address when it names one
-// interface, and the machine's own hostname. Loopback is not listed because
-// LoopbackHost covers every spelling of it.
-func resolveAllowedHosts(bindHost string, configured []string) []string {
+// this daemon answers to by definition: specific bind addresses and the
+// machine's own hostname. LoopbackHost also accepts other loopback addresses.
+func resolveAllowedHosts(bindHosts, configured []string) []string {
 	var hosts []string
 	add := func(h string) {
 		h, _ = splitAuthority(strings.TrimSpace(h))
@@ -54,8 +53,10 @@ func resolveAllowedHosts(bindHost string, configured []string) []string {
 	for _, h := range configured {
 		add(h)
 	}
-	if !UnspecifiedHost(bindHost) {
-		add(bindHost)
+	for _, host := range bindHosts {
+		if !UnspecifiedHost(host) {
+			add(host)
+		}
 	}
 	if name, err := os.Hostname(); err == nil {
 		add(name)
@@ -254,6 +255,9 @@ func mediaTypeAccepted(path, header string) bool {
 		return true
 	case "multipart/form-data":
 		return path == uploadPath
+	case "application/octet-stream":
+		// Not a CORS-simple type, so another site needs a preflight to send it.
+		return path == attachmentUploadPath || path == peerPrefix+"attachments" || isServerAttachment(path)
 	default:
 		return false
 	}

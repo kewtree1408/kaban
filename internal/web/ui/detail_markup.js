@@ -5,6 +5,8 @@ import { DETAIL_NOTES } from './detail_markup/notes.js';
 import { DETAIL_SESSION_CONTROLS } from './detail_markup/session.js';
 import { DETAIL_RUN_EVIDENCE, DETAIL_CHANGES, DETAIL_HISTORY, DETAIL_BLOCKER, DETAIL_RUNS } from './detail_markup/results.js';
 import { DETAIL_WORKFLOW, DETAIL_WORKFLOW_RELEASE, DETAIL_WORKFLOW_TRACE } from './detail_markup/workflow.js';
+import { collectDeliverables, collectWaitDeliverables, deliverablesMarkup, formatCaptureSize } from './detail_markup/deliverables.js';
+import { DETAIL_FOLLOW_UP } from './detail_markup/follow_up.js';
 import { runSeconds } from './format.js';
 
 const botActionsLink = `:href="botsHash(receipt.bot_id, { tab: 'actions' })" @click.prevent="botsOpen(receipt.bot_id, { tab: 'actions' })"`;
@@ -61,12 +63,19 @@ export function kabanDetailMarkup() {
     detailWorkflowInputDialogMarkup: DETAIL_WORKFLOW_INPUT_DIALOG,
     detailRelationshipsMarkup: DETAIL_RELATIONSHIPS,
     detailNotesMarkup: DETAIL_NOTES,
+    detailDocumentStatusMarkup: `
+      <div class="flex items-center gap-3 p-4 text-sm text-tx-3" role="status">
+        <span x-text="ticketDocumentError || 'Loading description and notes…'"></span>
+        <button type="button" x-show="ticketDocumentError" @click="retryTicketDocument()" class="text-accent hover:underline">Retry</button>
+      </div>`,
     detailSessionControlsMarkup: DETAIL_SESSION_CONTROLS,
     detailRunEvidenceMarkup: DETAIL_RUN_EVIDENCE,
     detailChangesMarkup: DETAIL_CHANGES,
     detailHistoryMarkup: DETAIL_HISTORY,
     detailRunsMarkup: DETAIL_RUNS,
     detailBlockerMarkup: DETAIL_BLOCKER,
+    detailDeliverablesMarkup: deliverablesMarkup('ticketDeliverables()', { followUp: true }),
+    detailFollowUpMarkup: DETAIL_FOLLOW_UP,
     detailBotAttributionMarkup: DETAIL_BOT_ATTRIBUTION,
     detailBotActionsMarkup: DETAIL_BOT_ACTIONS,
     detailWorkflowMarkup: DETAIL_WORKFLOW,
@@ -87,6 +96,52 @@ export function kabanDetailMarkup() {
       return !!(source?.turn || (source?.automation_id && source.run));
     },
 
+    ticketDeliverables(ticket = this.selectedTicket) {
+      if (!ticket || ticket._graphDetailPending) return [];
+      const execution = ticket.graph_execution;
+      return [
+        ...collectWaitDeliverables(execution),
+        ...collectDeliverables(this.historyArtifactRuns(ticket), execution?.execution_id, this.deliverableRunsURL(ticket)),
+        ...[...(execution?.previous_executions || [])].reverse().flatMap(prev => collectWaitDeliverables(prev, '', true)),
+      ];
+    },
+
+    waitDeliverables: collectWaitDeliverables,
+
+    // Visits include hidden single runs and live attempts without history.
+    // Never use the ticket-wide latest revision for a restarted execution.
+    nodeArtifact(node) {
+      if (node.type !== 'artifact') return null;
+      for (let i = node.visits.length - 1; i >= 0; i--) {
+        const attempts = node.visits[i].attempts;
+        for (let j = attempts.length - 1; j >= 0; j--) {
+          const page = this.workflowRunArtifact(attempts[j].row);
+          if (page?.node === node.id) return page;
+        }
+      }
+      return null;
+    },
+
+    nodeDeliverables(node) {
+      if (this.selectedTicket?._graphDetailPending) return [];
+      const rows = node.visits.flatMap(visit => visit.attempts.map(attempt => attempt.row));
+      return [
+        ...collectWaitDeliverables(this.selectedTicket?.graph_execution, node.id),
+        ...collectDeliverables(rows, '', this.deliverableRunsURL(this.selectedTicket)),
+      ];
+    },
+
+    runDeliverables(row) {
+      return collectDeliverables([row], '', this.deliverableRunsURL(this.selectedTicket));
+    },
+
+    // Folder tickets have no route for captured files.
+    deliverableRunsURL(ticket) {
+      return ticket?.id && !this.isFolder(ticket) ? this.ticketURL(ticket, '/runs/') : '';
+    },
+
+    formatCaptureSize,
+
     detailSelectedRun() {
       if (this.outputTab() === 'session') return null;
       return this.activityHistoryRecord();
@@ -94,7 +149,7 @@ export function kabanDetailMarkup() {
 
     detailSelectedRunCost() {
       const entry = this.detailSelectedRun();
-      if (!entry || entry.imported || this.isSecondary(this.selectedTicket)) return null;
+      if (!entry || entry.imported || this.isFolder(this.selectedTicket)) return null;
       const index = (this.outputSubject()?.history || []).indexOf(entry);
       return index < 0 ? null : this.ticketRunCost(index);
     },
@@ -112,9 +167,7 @@ export function kabanDetailMarkup() {
       const t = this.selectedTicket;
       if (!t) return;
       this.runSettingsTicket = this.ticketKey(t);
-      // The settings used to sit on the Ticket tab, which started the editor
-      // on entry. The popover owns them now, so opening it does the same.
-      if (!this.editing) this.startEditing();
+      this._activateTicketPane('run-settings');
     },
 
     closeRunSettings(focusTrigger = false) {
@@ -128,13 +181,13 @@ export function kabanDetailMarkup() {
     ticketMetaBase() {
       const t = this.selectedTicket;
       if (!t?.branch) return '';
-      return (!this.isSecondary(t) && this.ticketChanges?.base) || t.base_branch || '';
+      return (!this.isFolder(t) && this.ticketChanges?.base) || t.base_branch || '';
     },
 
     // The newest commit on the branch, for the header. The daemon lists
     // commits newest first.
     ticketMetaCommit() {
-      const commits = (!this.isSecondary(this.selectedTicket) && this.ticketChanges?.commits) || [];
+      const commits = (!this.isFolder(this.selectedTicket) && this.ticketChanges?.commits) || [];
       if (!commits.length) return null;
       return { sha: commits[0].sha, subject: commits[0].subject || '', more: commits.length - 1 };
     },
@@ -144,7 +197,7 @@ export function kabanDetailMarkup() {
     railRuns() {
       const t = this.selectedTicket;
       if (!t) return [];
-      const secondary = this.isSecondary(t);
+      const folder = this.isFolder(t);
       const rows = this.historyArtifactRuns(t).map(row => {
         const h = row.history;
         const outcome = this.runOutcomeLabel(h);
@@ -154,16 +207,16 @@ export function kabanDetailMarkup() {
         const attempt = 'attempt ' + (h.node_visit_id ? (h.visit_attempt || 1) : row.run + 1) + (h.continuation ? ' · continuation' : '');
         return {
           key: row.key, stage: row.stage, run: row.run, historyIndex: row.historyIndex, imported: row.imported, live: false,
-          name: h.kind === 'annotation' ? row.stage + ' · annotation' : row.stage,
+          name: h.kind === 'annotation' ? row.stage + ' · annotation' : h.kind === 'action' ? 'action · ' + (h.template || '') : row.stage,
           meta: [attempt, settings, row.imported ? 'imported' : ''].filter(Boolean).join(' · '),
           metaTitle: [this.historyLabel(h), this.historySettings(h)].filter(Boolean).join(' · '),
           outcome, state: RUN_STATE[outcome] || 'unknown',
           time: seconds > 0 ? this.formatSeconds(seconds) : '',
-          cost: secondary || row.imported ? null : this.ticketRunCost(row.historyIndex),
+          cost: folder || row.imported ? null : this.ticketRunCost(row.historyIndex),
           verdict: (h.verdict || '').replace(/_/g, ' '),
         };
       });
-      const live = secondary ? null : this.runningRun();
+      const live = this.isFolder(t) || this.serverOffline(t) ? null : this.runningRun();
       if (live) {
         const graph = t.graph_execution;
         rows.push({
@@ -207,9 +260,9 @@ export function kabanDetailMarkup() {
     overviewRunKey() {
       const t = this.selectedTicket;
       if (!t) return '';
-      const keys = this.historyArtifactRuns(t).map(row => row.key);
+      const rows = this.historyArtifactRuns(t);
       const picked = this.overviewRun && this.overviewRun.ticket === this.ticketKey(t) ? this.overviewRun.key : '';
-      return keys.includes(picked) ? picked : (keys.at(-1) || '');
+      return picked && rows.some(row => row.key === picked) ? picked : (rows.at(-1)?.key || '');
     },
 
     overviewCard() {
@@ -232,15 +285,19 @@ export function kabanDetailMarkup() {
     pickRailRun(row) {
       const t = this.selectedTicket;
       if (!t || !row) return;
-      const secondary = this.isSecondary(t);
       if (row.live) {
         if (this.hasLiveTerminal(t)) this.switchTab('session');
         else this.openActivity(row.stage, row.run);
         return;
       }
       this.overviewRun = { ticket: this.ticketKey(t), key: row.key };
+      // An action keeps its own log, which the Overview links to.
+      if (this.historyArtifactRuns(t).find(r => r.key === row.key)?.history?.kind === 'action') {
+        if (this.activeTab !== 'summary' && this.showSummaryTab()) this.switchTab('summary');
+        return;
+      }
       const toLog = this.activeTab === 'activity' || this.activeTab === 'session' || !this.showSummaryTab();
-      if (toLog && !secondary) this.openActivity(row.stage, row.run);
+      if (toLog && !this.isFolder(t) && !this.serverOffline(t)) this.openActivity(row.stage, row.run);
       else if (this.activeTab !== 'summary' && this.showSummaryTab()) this.switchTab('summary');
     },
 

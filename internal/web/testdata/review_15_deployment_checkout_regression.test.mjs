@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
+import { kabanSources } from '../ui/sources.js';
 import { kabanTickets } from '../ui/tickets.js';
 
 for (const value of ['release candidate', "release'$HOME`exit 91`$(exit 92)\\雪\nnext"]) {
   test('deployment instructions preserve the checkout and environment: ' + value, () => {
-    const s = kabanTickets();
+    const s = { ...kabanSources(), ...kabanTickets() };
     const wait = {
       kind: 'deployment', id: 'wait', phase: 'pending',
       repository: '/repos/project/.git', worktree: '/checkouts/' + value,

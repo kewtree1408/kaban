@@ -519,6 +519,7 @@ func TestSystemPrompt(t *testing.T) {
 				"Do not create these files with `echo`, `printf`, or other payload-bearing shell commands",
 				"Never edit a ticket markdown file", "approval rules", "In read-only mode, do not create files",
 				`kaban skills show config "Top-level fields"`, "matching `kaban skills show cli` section",
+				"kaban skills show plugins 'Choose a plugin'", "kaban plugin catalog", "Local descriptors do not prove",
 				"`kaban <verb> -h` if useful and available", "Do not ask the user to switch modes just to look up syntax",
 				`kaban skills show cli "kaban config"`, "Run `kaban config get KEY` only if that section documents it",
 				"kaban config get max_concurrent_agents", "If you cannot confirm support", "non-null JSON scalar",
@@ -530,7 +531,7 @@ func TestSystemPrompt(t *testing.T) {
 		{
 			name:    "auto mode",
 			data:    func(d PromptData) PromptData { d.Autonomy = config.AutonomyAuto; return d },
-			want:    []string{"AUTO mode", "Known reads and writes", "Deletions and unclassified commands or tools", "held for approval", "kaban note TICKET_ID <"},
+			want:    []string{"AUTO mode", "Known reads and writes", "Deletions and unclassified commands or tools", "held for approval", "`kaban plugin resolve-delivery` requires human approval even with `--confirm`", "kaban note TICKET_ID <"},
 			notWant: []string{"READ-ONLY"},
 		},
 		{

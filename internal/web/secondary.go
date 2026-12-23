@@ -29,6 +29,7 @@ type SecondaryTicketService interface {
 }
 
 type TicketSourceInfo struct {
+	Kind          string `json:"kind,omitempty"`
 	ID            string `json:"id"`
 	Path          string `json:"path"`
 	Name          string `json:"name"`
@@ -83,6 +84,7 @@ func (s *Server) registerSecondaryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sources/{source}/tickets", s.handleSecondaryList)
 	mux.HandleFunc("GET /api/sources/{source}/tickets/{id}", s.handleSecondaryGet)
 	mux.HandleFunc("PUT /api/sources/{source}/tickets/{id}", s.handleSecondaryUpdate)
+	mux.HandleFunc("PUT /api/sources/{source}/tickets/{id}/edit", s.handleEditTicket)
 	mux.HandleFunc("POST /api/sources/{source}/tickets/{id}/claim", s.handleSecondaryClaim)
 	for pattern, action := range map[string]string{
 		"POST /api/sources/{source}/tickets/{id}/note":                               SecondaryAddNote,
@@ -123,6 +125,9 @@ func (s *Server) handleTicketSources(w http.ResponseWriter, _ *http.Request) {
 	var sources []TicketSourceInfo
 	if svc, ok := s.svc.(SecondaryTicketService); ok {
 		sources = svc.ListTicketSources()
+	}
+	if svc, ok := s.svc.(remoteService); ok {
+		sources = append(sources, svc.RemoteSources()...)
 	}
 	if sources == nil {
 		sources = []TicketSourceInfo{}
@@ -275,7 +280,7 @@ func (s *Server) handleSecondaryClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req SecondaryClaimRequest
-	if err := jsonv2.UnmarshalRead(r.Body, &req, jsonv2.RejectUnknownMembers(true), claimRejectNull); err != nil {
+	if err := jsonv2.UnmarshalRead(r.Body, &req, jsonv2.RejectUnknownMembers(true), rejectJSONNull); err != nil {
 		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid JSON body: %v", err))
 		return
 	}
@@ -283,7 +288,7 @@ func (s *Server) handleSecondaryClaim(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "revision is required")
 		return
 	}
-	if err := validateClaimFieldSyntax(r.Context(), &req.Settings); err != nil {
+	if err := validateTicketSettingsSyntax(r.Context(), &req.Settings); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -295,14 +300,14 @@ func (s *Server) handleSecondaryClaim(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, tkt)
 }
 
-var claimRejectNull = jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(func(dec *jsontext.Decoder, _ any) error {
+var rejectJSONNull = jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(func(dec *jsontext.Decoder, _ any) error {
 	if dec.PeekKind() == 'n' {
 		return errors.New("null is not allowed; omit unchanged fields")
 	}
 	return errors.ErrUnsupported
 }))
 
-func validateClaimFieldSyntax(ctx context.Context, settings *ticket.TransferSettings) error {
+func validateTicketSettingsSyntax(ctx context.Context, settings *ticket.TransferSettings) error {
 	for _, field := range []struct {
 		name   string
 		value  **string

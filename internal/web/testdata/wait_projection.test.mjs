@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { kabanSources } from '../ui/sources.js';
 import { kabanTickets } from '../ui/tickets.js';
 import { kabanDetail } from '../ui/detail.js';
 import { statsDerive } from '../ui/stats.js';
@@ -7,7 +8,7 @@ import { settingsFixture, settingsState } from './settings_fixtures.mjs';
 import { parse } from '../static/vendor/yaml@2.9.1/yaml.mjs';
 
 function state() {
-  return Object.assign({}, kabanTickets(), kabanDetail(), { statusLabel: s => s, costLabel: () => '', ticketRunCost: () => null });
+  return Object.assign({}, kabanSources(), kabanTickets(), kabanDetail(), { statusLabel: s => s, costLabel: () => '', ticketRunCost: () => null });
 }
 const waiting = () => ({ id: 'ticket', status: 'paused', graph_execution: {
   execution_id: 'exec', revision: 7, wake_count: 2,

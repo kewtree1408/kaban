@@ -5,6 +5,10 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { boardLastActivity } from '../ui/board_filter_time.js';
+import { kabanDetail } from '../ui/detail.js';
+import { DETAIL_FOLLOW_UP } from '../ui/detail_markup/follow_up.js';
+import { kabanMobile } from '../ui/mobile.js';
+import { kabanSources } from '../ui/sources.js';
 
 // Dependency-free DOM double: the lifecycle itself runs the SHIPPED Alpine
 // x-data directive and Sortable, not a hand-called imitation of x-init cleanup.
@@ -164,9 +168,9 @@ function harness() {
   vm.runInContext(vmSource('ui/board.js') + '\n' + vmSource('ui/epics.js'), ctx);
   vm.runInContext(source('ui/activity_command.js').replaceAll('export function ', 'function '), ctx);
   vm.runInContext(source('ui/activity.js').replace(/^import .*;\n/gm, '').replaceAll('export function ', 'function ').replaceAll('export const ', 'const '), ctx);
+  vm.runInContext(vmSource('ui/sources.js'), ctx);
   const state = ctx.kabanBoard();
-  Object.assign(state, ctx.kabanEpics(), ctx.kabanActivity(), {
-    ticketKey(ticket) { return ticket?.source && ticket.source !== 'primary' ? encodeURIComponent(ticket.source) + '/' + encodeURIComponent(ticket.id) : ticket?.id; },
+  Object.assign(state, ctx.kabanEpics(), ctx.kabanActivity(), ctx.kabanSources(), {
     selectedTicket: null, _ticketDetailSeq: 0, detailLoading: false,
     isMobile: false, _rendered: {}, _dirtyCols: {}, _boardInit: true,
     columns: [{ key: 'open', statuses: ['open'] }, { key: 'done', statuses: ['done'] }], paints: [], moves: [], orders: [], flushed: 0,
@@ -188,6 +192,45 @@ function harness() {
     runFrames() { const batch = [...frames.values()]; frames.clear(); batch.forEach((cb) => cb()); },
   };
 }
+
+for (const [source, hash] of [
+  ['primary', '#/t/same%201'],
+  ['server-studio', '#/s/server-studio/t/same%201'],
+]) test(`the follow-up link and click both open the ${source} ticket`, () => {
+  const h = harness();
+  let destination;
+  Object.assign(h.state, {
+    selectedTicket: { id: 'follow-up', source, follow_up: { ticket: 'same 1' } },
+    parseHash: kabanDetail().parseHash,
+    navigateDestination(route) { destination = route; },
+  });
+  const anchor = DETAIL_FOLLOW_UP.match(/data-follow-up-source>[\s\S]*?<a ([^>]+)>/)[1];
+  const link = new h.Element('a', {
+    ':href': anchor.match(/:href="([^"]+)"/)[1],
+    '@click.prevent': anchor.match(/@click\.prevent="([^"]+)"/)[1],
+  });
+  h.root.appendChild(link);
+  h.ctx.Alpine.initTree(link);
+  assert.equal(link.getAttribute('href'), hash);
+  link.hash = new URL(link.getAttribute('href'), 'https://board.test/').hash;
+  link.dispatchEvent({ type: 'click', preventDefault() {} });
+  assert.equal(destination.view, 'board');
+  assert.equal(destination.ticketId, 'same 1');
+  assert.equal(destination.source || 'primary', source);
+  assert.deepEqual(h.errors, []);
+});
+
+for (const [source, kind, ticketId, epicId] of [
+  ['primary', 'epic', null, 'same'],
+  ['folder', 'task', 'same', null],
+  ['server-studio', 'epic', 'same', null],
+]) test(`Assistant returns to the ${source} ${kind} without browser history`, () => {
+  const { mobileOpenAssistant, mobileAssistantBack, mobileAssistantReturnRoute } = kabanMobile();
+  const state = Object.assign(kabanSources(), { mobileOpenAssistant, mobileAssistantBack, mobileAssistantReturnRoute,
+    isMobile: true, navigateDestination: route => route, _traverseMobileParent: () => false });
+  state.mobileAssistantContext = state.mobileOpenAssistant({ id: 'same', kind, source }).assistantTicket;
+  assert.deepEqual(state.mobileAssistantBack(), { view: 'board', ticketId, epicId, source, replace: true });
+});
 
 function start(h, list, card) {
   const s = h.ctx.Sortable.get(list);
@@ -453,7 +496,7 @@ test('cancel source or destination reconciles surviving board DOM from canonical
         done: { empty: false, ids: ['stay'], sigs: { stay: 'sig' } },
       },
       isCollapsed: () => false, ticketKey: (t) => t.id,
-      _cardSig: () => 'sig', _cardNode: (t) => card(t.id),
+      _cardSig: () => 'sig', _cardNode: (t) => card(t.id), _sectionSplits: () => [],
     });
     const s = start(h, from, moving);
     to.appendChild(moving);

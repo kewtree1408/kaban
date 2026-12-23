@@ -5,10 +5,13 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -691,7 +696,7 @@ created: 2026-01-01T00:00:00Z
 	d.enqueue(tkt)
 	queued := d.queued[tkt.ID]
 	queueLen := d.queue.Len()
-	d.tickets[tkt.ID] = &ticketState{ticket: tkt, filePath: path}
+	d.installTicketLocked(tkt.ID, &ticketState{ticket: tkt, filePath: path})
 	d.mu.Unlock()
 
 	assert.False(t, queued)
@@ -1121,7 +1126,7 @@ func assertSafeHandoff(t *testing.T, got, taskID string, isPipeline bool) {
 	for _, want := range []string{
 		"## Handoff instructions",
 		"Prefer `kaban_note` and `kaban_summary` when available",
-		"`kaban view --notes " + taskID + "` prints only the notes",
+		"`kaban view --notes " + taskID + "` prints all notes and any later sections",
 		"bound to the current ticket",
 		"file-writing tool",
 		"unique scratch paths outside the repository",
@@ -1132,7 +1137,8 @@ func assertSafeHandoff(t *testing.T, got, taskID string, isPipeline bool) {
 		"a few-line summary",
 		"the outcome, decisions and their reasons, open problems, and test status",
 		"Do not restate the ticket or earlier notes",
-		"If submission fails or lacks acknowledgement, read `kaban view " + taskID + "` to check the outcome",
+		"If submission fails or lacks acknowledgement, run `kaban view --json " + taskID + "`",
+		"Check `id`, then look for the note in `body` or compare the saved `summary` with your submission",
 		"Do not retry blindly or switch transports automatically",
 		"If the save remains unresolved, report the failure and stop dependent work",
 		"Before asking clarification questions, read the current ticket with `kaban view " + taskID + "`",
@@ -1293,6 +1299,14 @@ func TestAgentInteractiveMode(t *testing.T) {
 			require.NoError(t, <-errCh)
 		})
 	}
+}
+
+func TestDockerPiSupportsSupervisedRuns(t *testing.T) {
+	cfg, err := config.Load("../../docker/kaban/config.yaml")
+	require.NoError(t, err)
+	agent := cfg.Agents["pi"]
+	require.True(t, agent.IsPi())
+	require.NoError(t, validateSupervisedAgent(agent))
 }
 
 // TestPiCheckpointExtension verifies that a pi agent with a positive
@@ -1930,37 +1944,36 @@ func TestNonCanonicalFilesIgnored(t *testing.T) {
 // file untouched (no status, history, or last_error write).
 func TestForeignClaimYield(t *testing.T) {
 	h := newHarness(t)
-	cfg := h.defaultConfig("sleep", "sleep")
-	cfg.Agents["agent1"] = config.Agent{Binary: "sleep", Args: []string{"10"}}
-	cfg.Stages["step1"] = config.Stage{Prompt: ""}
-	d := h.newDaemon(cfg)
+	started := make(chan struct{})
+	d := h.newDaemon(h.defaultConfig("echo", "echo"), WithRunner(func(ctx context.Context, _ RunnerParams) (process.Result, error) {
+		now := time.Now()
+		close(started)
+		<-ctx.Done()
+		return process.Result{StartedAt: now, ExitedAt: time.Now(), ExitCode: -1, Termination: process.TerminationProcessGroupGone}, ctx.Err()
+	}))
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	errCh := make(chan error, 1)
-	go func() { errCh <- d.Run(ctx) }()
-	time.Sleep(200 * time.Millisecond)
+	stop := startDaemon(t, d)
+	defer stop()
 
-	h.writeTicket("tst-yld.md", h.taskMD("tst-yld", "todo", "one-stage"))
-	h.waitForStatus("tst-yld.md", ticket.StatusInProgress, 5*time.Second)
-	time.Sleep(100 * time.Millisecond)
+	path := h.writeTicket("tst-yld.md", h.taskMD("tst-yld", "todo", "one-stage"))
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("agent did not start")
+	}
 
-	// A foreign claim arrives: same in_progress status, different owner.
-	foreign := strings.Replace(h.taskMD("tst-yld", "in_progress", "one-stage"),
-		"status: in_progress\n", "status: in_progress\nclaimed_by: other-host\n", 1)
-	path := h.writeTicket("tst-yld.md", foreign)
-	d.handleFileChanged(path)
+	running := h.readTask("tst-yld.md")
+	require.Equal(t, ticket.StatusInProgress, running.Status)
+	require.Equal(t, d.instanceName, running.ClaimedBy)
+	require.NoError(t, running.SetField("claimed_by", "other-host"))
+	foreign, err := running.Marshal()
+	require.NoError(t, err)
+	require.NoError(t, atomicWriteFile(path, foreign, 0o644))
 
-	// The local agent is cancelled and we write nothing.
 	waitForAgentsDone(t, d, 5*time.Second)
-	got := h.readTask("tst-yld.md")
-	assert.Equal(t, ticket.StatusInProgress, got.Status)
-	assert.Equal(t, "other-host", got.ClaimedBy)
-	assert.Empty(t, got.LastError)
-	assert.Empty(t, got.History)
-
-	cancel()
-	require.NoError(t, <-errCh)
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, foreign, got, "the daemon must not overwrite the foreign claim")
 }
 
 // TestHandleAgentExitForeignClaimGuard covers the pipeline exit guard: when the
@@ -2417,7 +2430,7 @@ path: %s
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(path, data, 0o444))
 	t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
-	d.tickets[tkt.ID] = newTicketState(tkt, path)
+	d.installTicketLocked(tkt.ID, newTicketState(tkt, path))
 	d.runTicket(context.Background(), tkt.ID)
 
 	got := h.readTask("tst-write.md")
@@ -2466,23 +2479,48 @@ func TestWorktreeCleanupPreservesCheckoutAfterReservedBranchRenamed(t *testing.T
 }
 
 func TestWorktreeCleanupOnComplete(t *testing.T) {
-	h := newHarness(t)
-	d := h.newDaemon(h.cfg)
+	for _, tc := range []struct {
+		name string
+		// other is a second file in the tickets folder.
+		other string
+		// kept is the reason cleanup keeps the worktree.
+		kept string
+	}{
+		{name: "only tickets"},
+		{name: "note without frontmatter", other: "# Meeting notes\n"},
+		{name: "ticket with unreadable frontmatter", other: "---\nid: [\n---\n", kept: "cannot check the workflow reservations"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			if tc.other != "" {
+				h.writeTicket("tst-other.md", tc.other)
+			}
+			d := h.newDaemon(h.cfg)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
 
-	errCh := runDaemonReady(ctx, t, d)
+			errCh := runDaemonReady(ctx, t, d)
 
-	h.writeTicket("tst-wt1.md", h.taskMD("tst-wt1", "todo", "one-stage"))
+			h.writeTicket("tst-wt1.md", h.taskMD("tst-wt1", "todo", "one-stage"))
 
-	h.waitForStatus("tst-wt1.md", ticket.StatusDone, 10*time.Second)
+			h.waitForStatus("tst-wt1.md", ticket.StatusDone, 10*time.Second)
 
-	// removeWorktree runs after writeTicket in runTicket, so poll briefly.
-	h.waitForWorktreeGone("tst-wt1", 5*time.Second)
+			if tc.kept == "" {
+				// removeWorktree runs after writeTicket in runTicket, so poll briefly.
+				h.waitForWorktreeGone("tst-wt1", 5*time.Second)
+			} else {
+				path := d.worktrees.Path(h.repoName, "tst-wt1")
+				err := d.workflowWorktreeHolder(h.repoDir, path)
+				require.ErrorContains(t, err, tc.kept)
+				require.ErrorContains(t, err, "tst-other.md", "the reason names the file")
+				require.DirExists(t, path)
+			}
 
-	cancel()
-	require.NoError(t, <-errCh)
+			cancel()
+			require.NoError(t, <-errCh)
+		})
+	}
 }
 
 // TestWorktreeCleanupOnClose tests that setting a ticket to done (via file edit,
@@ -2571,13 +2609,13 @@ func TestDaemon_ListTickets_HidesNonBoardStatuses(t *testing.T) {
 		return &ticketState{ticket: tk, filePath: filepath.Join(h.tasksDir, id+".md")}
 	}
 
-	d.tickets["t-todo"] = parse("t-todo", "todo")
-	d.tickets["t-done"] = parse("t-done", "done")
-	d.tickets["t-cancelled"] = parse("t-cancelled", "cancelled")
-	d.tickets["t-arch"] = parse("t-arch", "archived")
+	d.installTicketLocked("t-todo", parse("t-todo", "todo"))
+	d.installTicketLocked("t-done", parse("t-done", "done"))
+	d.installTicketLocked("t-cancelled", parse("t-cancelled", "cancelled"))
+	d.installTicketLocked("t-arch", parse("t-arch", "archived"))
 	// Foreign statuses from the external ticket CLI map to no board column.
-	d.tickets["t-closed"] = parse("t-closed", "closed")
-	d.tickets["t-tomb"] = parse("t-tomb", "tombstone")
+	d.installTicketLocked("t-closed", parse("t-closed", "closed"))
+	d.installTicketLocked("t-tomb", parse("t-tomb", "tombstone"))
 
 	ids := make([]string, 0, 3)
 	for _, ti := range d.ListTickets(web.ListTicketsOptions{}) {
@@ -2601,7 +2639,7 @@ func TestDaemon_Relations(t *testing.T) {
 		md := fmt.Sprintf("---\nid: %s\nkaban: true\nstatus: %s\n%s---\n# %s\n", id, status, fm, title)
 		tk, err := ticket.ParseBytes([]byte(md))
 		require.NoError(t, err)
-		d.tickets[id] = &ticketState{ticket: tk, filePath: filepath.Join(h.tasksDir, id+".md")}
+		d.installTicketLocked(id, &ticketState{ticket: tk, filePath: filepath.Join(h.tasksDir, id+".md")})
 	}
 
 	// rel-main waits on one archived and one absent ticket, is related to one,
@@ -2693,7 +2731,7 @@ func TestDaemon_ListTickets_OmitsDetailFields(t *testing.T) {
 		"---\n# t-detail\n"
 	tk, err := ticket.ParseBytes([]byte(md))
 	require.NoError(t, err)
-	d.tickets["t-detail"] = &ticketState{ticket: tk, filePath: filepath.Join(h.tasksDir, "t-detail.md")}
+	d.installTicketLocked("t-detail", &ticketState{ticket: tk, filePath: filepath.Join(h.tasksDir, "t-detail.md")})
 
 	list := d.ListTickets(web.ListTicketsOptions{})
 	require.Len(t, list, 1)
@@ -2719,7 +2757,7 @@ func TestDaemon_UpdatedAt_ReflectsFileModTime(t *testing.T) {
 	path := h.writeTicket("t-mtime.md", md)
 	tk, err := ticket.ParseFile(path)
 	require.NoError(t, err)
-	d.tickets["t-mtime"] = newTicketState(tk, path)
+	d.installTicketLocked("t-mtime", newTicketState(tk, path))
 
 	st, err := os.Stat(path)
 	require.NoError(t, err)
@@ -3013,6 +3051,215 @@ func TestPipelinePausesOnClaudeAPIError(t *testing.T) {
 	require.NoError(t, <-errCh)
 }
 
+func TestPipelineClaudeDroppedStream(t *testing.T) {
+	type launch struct {
+		stage   string
+		attempt int
+		dropped bool
+	}
+	for _, tc := range []struct {
+		name, onFailure string
+		wantStatus      ticket.Status
+		wantStage       string
+		wantAttempt     int
+		wantLaunches    []launch
+	}{
+		{
+			name: "retry succeeds and advances", onFailure: "retry",
+			wantStatus: ticket.StatusDone, wantStage: "step2",
+			wantLaunches: []launch{{"step1", 0, true}, {"step1", 1, false}, {"step2", 0, false}},
+		},
+		{
+			name: "retry exhausted", onFailure: "retry",
+			wantStatus: ticket.StatusPaused, wantStage: "step1", wantAttempt: 1,
+			wantLaunches: []launch{{"step1", 0, true}, {"step1", 1, true}},
+		},
+		{
+			name: "pause", onFailure: "pause",
+			wantStatus: ticket.StatusPaused, wantStage: "step1",
+			wantLaunches: []launch{{"step1", 0, true}},
+		},
+		{
+			name: "back", onFailure: "back",
+			wantStatus: ticket.StatusDone, wantStage: "step2",
+			wantLaunches: []launch{{"step1", 0, false}, {"step2", 0, true}, {"step1", 0, false}, {"step2", 0, false}},
+		},
+		{
+			name: "review", onFailure: "human_review",
+			wantStatus: ticket.StatusHumanReview, wantStage: "step1",
+			wantLaunches: []launch{{"step1", 0, true}},
+		},
+		{
+			name: "standalone pauses", wantStatus: ticket.StatusPaused,
+			wantLaunches: []launch{{simpleStageName, 0, true}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			const id = "tst-stream"
+			const filename = id + ".md"
+			claudeConfigDir := t.TempDir()
+			projectsDir := filepath.Join(claudeConfigDir, "projects", "encoded-path")
+			require.NoError(t, os.MkdirAll(projectsDir, 0o755))
+			eventLog := filepath.Join(t.TempDir(), "events.log")
+
+			cfg := h.defaultConfig("claude", "claude")
+			cfg.Environment = map[string]string{"CLAUDE_CONFIG_DIR": claudeConfigDir}
+			cfg.Hooks = config.Hooks{
+				config.HookWorktreeCreated: {appendHook("setup", eventLog, "$KABAN_EVENT")},
+				config.HookStageEnd:        {appendHook("after", eventLog, "$KABAN_EVENT $KABAN_STAGE $KABAN_EXIT_CODE")},
+			}
+			standalone := tc.onFailure == ""
+			md := simpleTaskMD(id, "todo", h.repoDir)
+			if !standalone {
+				steps := cfg.Pipelines["two-stage"].Legacy
+				if tc.onFailure == "back" {
+					steps[1].OnFailure = "back"
+				} else {
+					steps[0].OnFailure = tc.onFailure
+					if tc.onFailure == "retry" {
+						steps[0].MaxRetries = 1
+					}
+				}
+				md = h.taskMD(id, "todo", "two-stage")
+			}
+			path := h.writeTicket(filename, md)
+
+			type observedLaunch struct {
+				stage    string
+				attempt  int
+				worktree string
+			}
+			var mu sync.Mutex
+			var launches []observedLaunch
+			runner := func(_ context.Context, p RunnerParams) (process.Result, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				current, err := ticket.ParseFile(path)
+				if err != nil {
+					return process.Result{}, err
+				}
+				i := len(launches)
+				launches = append(launches, observedLaunch{p.Env[config.StageEnvVar], current.Attempt, p.Dir})
+				if i >= len(tc.wantLaunches) || p.SessionID == "" {
+					return process.Result{}, fmt.Errorf("unexpected Claude launch %d (session %q)", i, p.SessionID)
+				}
+				now := time.Now()
+				jsonl := `{"type":"assistant","message":{"content":[{"type":"text","text":"Work completed."}]}}` + "\n"
+				if tc.wantLaunches[i].dropped {
+					jsonl = claudeDroppedStream(now)
+				}
+				sessionFile := filepath.Join(projectsDir, p.SessionID+".jsonl")
+				if err := os.WriteFile(sessionFile, []byte(jsonl), 0o644); err != nil {
+					return process.Result{}, err
+				}
+				return process.Result{
+					ExitCode: 0, NormalExit: true, StartedAt: now, ExitedAt: time.Now(),
+					Termination: process.TerminationWindowGone,
+				}, nil
+			}
+
+			d, collect := h.newMetricsDaemon(cfg, WithRunner(runner), WithFinalSummarySpawner(
+				func(context.Context, FinalSummaryParams) (string, error) { return "Work completed.", nil },
+			))
+			stop := startDaemon(t, d)
+			h.waitForStatus(filename, tc.wantStatus, 30*time.Second)
+			waitForAgentsDone(t, d, 5*time.Second)
+			stop()
+
+			got := h.readTask(filename)
+			assert.Equal(t, tc.wantStatus, got.Status)
+			assert.Equal(t, tc.wantStage, got.Stage)
+			assert.Equal(t, tc.wantAttempt, got.Attempt)
+			reason := "agent error: " + claudeDroppedStreamReason
+			if tc.wantStatus == ticket.StatusDone {
+				assert.Empty(t, got.LastError)
+			} else {
+				assert.Equal(t, reason, got.LastError)
+			}
+			if standalone {
+				assert.Empty(t, got.History, "standalone provider errors still pause before recording a run")
+			} else {
+				require.Len(t, got.History, len(tc.wantLaunches))
+			}
+
+			require.Len(t, launches, len(tc.wantLaunches))
+			require.NotEmpty(t, launches[0].worktree)
+			wantHooks := []string{"worktree_created"}
+			wantOutcomes := map[string]int64{}
+			for i, want := range tc.wantLaunches {
+				assert.Equal(t, want.stage, launches[i].stage, "launch %d", i)
+				assert.Equal(t, want.attempt, launches[i].attempt, "launch %d", i)
+				assert.Equal(t, launches[0].worktree, launches[i].worktree, "launch %d must reuse the worktree", i)
+				wantHooks = append(wantHooks, "stage_end "+want.stage+" 0")
+				if want.dropped {
+					wantOutcomes["failure"]++
+				} else {
+					wantOutcomes["success"]++
+				}
+				if !standalone {
+					entry := got.History[i]
+					assert.Equal(t, want.stage, entry.Stage, "history %d", i)
+					assert.Zero(t, entry.ExitCode, "history %d retains the original exit code", i)
+					if want.dropped {
+						assert.Equal(t, ticket.RunOutcomeFailed, entry.RunOutcome, "history %d", i)
+						assert.Equal(t, reason, entry.OutcomeReason, "history %d", i)
+					} else {
+						assert.NotEqual(t, ticket.RunOutcomeFailed, entry.RunOutcome, "history %d", i)
+					}
+				}
+			}
+			assert.Equal(t, wantHooks, readLines(t, eventLog), "one stage_end hook per launch")
+			metrics := collect()
+			assert.Equal(t, wantOutcomes, sumByAttr(t, metrics["kaban.stage.runs"], "outcome"))
+			assert.Equal(t, map[string]int64{"session_api_error": wantOutcomes["failure"]},
+				sumByAttr(t, metrics["kaban.agent.errors"], "kind"))
+		})
+	}
+}
+
+func writePiLimitSession(t *testing.T, p RunnerParams, now time.Time) {
+	t.Helper()
+	require.NotEmpty(t, p.SessionDir)
+	require.NoError(t, os.MkdirAll(p.SessionDir, 0o700))
+	line := piLimit(now, `[]`)
+	require.NoError(t, os.WriteFile(filepath.Join(p.SessionDir, "session.jsonl"), []byte(line), 0o600))
+}
+
+func TestPipelinePiOutputLimit(t *testing.T) {
+	h := newHarness(t)
+	cfg := h.defaultConfig("pi", "pi")
+	steps := cfg.Pipelines["two-stage"].Legacy
+	steps[0].OnFailure, steps[0].MaxRetries = "retry", 1
+	var stages []string
+	d := h.newDaemon(cfg, WithRunner(func(_ context.Context, p RunnerParams) (process.Result, error) {
+		stages = append(stages, p.Env[config.StageEnvVar])
+		now := time.Now()
+		writePiLimitSession(t, p, now)
+		return process.Result{NormalExit: true, StartedAt: now, ExitedAt: now, Termination: process.TerminationWindowGone}, nil
+	}), WithFinalSummarySpawner(func(context.Context, FinalSummaryParams) (string, error) { return "summary", nil }))
+	h.writeTicket("tst-limit.md", h.taskMD("tst-limit", "todo", "two-stage"))
+	require.NoError(t, d.initialScan(h.tasksDir))
+	for range 2 {
+		require.Equal(t, []string{"tst-limit"}, d.queuedIDs())
+		d.mu.Lock()
+		d.removeQueuedLocked("tst-limit")
+		d.mu.Unlock()
+		d.runTicket(t.Context(), "tst-limit")
+	}
+	require.Empty(t, d.queuedIDs())
+	got := h.readTask("tst-limit.md")
+	assert.Equal(t, []string{"step1", "step1"}, stages)
+	assert.Equal(t, ticket.StatusPaused, got.Status)
+	assert.Equal(t, 1, got.Attempt)
+	require.Len(t, got.History, 2)
+	for _, entry := range got.History {
+		assert.Zero(t, entry.ExitCode)
+		assert.Equal(t, ticket.RunOutcomeFailed, entry.RunOutcome)
+		assert.Contains(t, entry.OutcomeReason, "output limit")
+	}
+}
+
 func TestPipelinePausesOnPiProviderError(t *testing.T) {
 	h := newHarness(t)
 	eventLog := filepath.Join(t.TempDir(), "events.log")
@@ -3248,28 +3495,117 @@ func TestExitTailUsesOutputAttribute(t *testing.T) {
 }
 
 func TestWebServerPortBound(t *testing.T) {
+	health := func(addr string) error {
+		client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+		resp, err := client.Get("http://" + addr + "/health")
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("health status %d", resp.StatusCode)
+		}
+		return nil
+	}
+	for _, tc := range []struct {
+		name string
+		// listenHosts leaves an address unbound for the whole run. Without it,
+		// the only configured port is blocked until a ticket has run.
+		listenHosts []netip.Addr
+		failed      string
+	}{
+		// 192.0.2.1 is reserved for documentation, so it fails like a tailnet
+		// address that is not up.
+		{name: "one address missing", listenHosts: []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("192.0.2.1")}, failed: "192.0.2.1"},
+		{name: "only port released later", failed: "127.0.0.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			cfg := h.defaultConfig("true", "true")
+			cfg.Web = config.Web{Enabled: new(true), ListenHosts: tc.listenHosts}
+			var blocker net.Listener
+			if tc.listenHosts == nil {
+				var err error
+				blocker, err = net.Listen("tcp", "127.0.0.1:0")
+				require.NoError(t, err)
+				defer blocker.Close()
+				cfg.Web.Host = "127.0.0.1"
+				cfg.Web.Port = blocker.Addr().(*net.TCPAddr).Port
+			}
+			logBuf := &syncBuffer{}
+			d := h.newDaemon(cfg, WithLogger(slog.New(slog.NewTextHandler(logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+			stop := runDaemon(t, d)
+
+			h.writeTicket("tst-wp.md", h.taskMD("tst-wp", "todo", "one-stage"))
+			h.waitForStatus("tst-wp.md", ticket.StatusDone, 10*time.Second)
+
+			if blocker != nil {
+				require.Nil(t, d.webAddr.Load())
+				require.NoError(t, blocker.Close())
+				require.Eventually(t, func() bool { return d.webAddr.Load() != nil }, 15*time.Second, 20*time.Millisecond)
+			}
+			require.NotNil(t, d.webAddr.Load())
+			addr := *d.webAddr.Load()
+			require.NoError(t, health(addr))
+
+			if blocker == nil {
+				// Stop with a 4s delay pending, long enough to tell a prompt
+				// stop from one that waits for the next retry.
+				require.Eventually(t, func() bool { return strings.Contains(logBuf.String(), "retry_in=4s") }, 15*time.Second, 20*time.Millisecond)
+				start := time.Now()
+				stop()
+				assert.Less(t, time.Since(start), 3*time.Second)
+			}
+			stop()
+			require.ErrorIs(t, health(addr), syscall.ECONNREFUSED)
+			var warnings []string
+			for line := range strings.Lines(logBuf.String()) {
+				if strings.Contains(line, "web server failed to listen") {
+					warnings = append(warnings, line)
+				}
+			}
+			require.Len(t, warnings, 1)
+			assert.Contains(t, warnings[0], "level=WARN")
+			assert.Contains(t, warnings[0], tc.failed)
+			assert.Equal(t, 1, strings.Count(logBuf.String(), "web server started"))
+		})
+	}
+}
+
+func TestWebServerStopsDuringHostLookup(t *testing.T) {
+	var hang atomic.Bool
+	lookup := make(chan struct{}, 1)
+	previous := net.DefaultResolver
+	t.Cleanup(func() { net.DefaultResolver = previous })
+	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		if !hang.Load() {
+			return nil, errors.New("no DNS yet")
+		}
+		select {
+		case lookup <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}}
+
 	h := newHarness(t)
-
-	// Bind the port before starting the daemon.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer ln.Close()
-
-	port := ln.Addr().(*net.TCPAddr).Port
 	cfg := h.defaultConfig("true", "true")
-	enabled := true
-	cfg.Web.Enabled = &enabled
-	cfg.Web.Host = "127.0.0.1"
-	cfg.Web.Port = port
-	var logBuf bytes.Buffer
-	d := h.newDaemon(cfg, WithLogger(slog.New(slog.NewTextHandler(&logBuf, nil))))
+	cfg.Web = config.Web{Enabled: new(true), Host: "kaban.test."}
+	d := h.newDaemon(cfg)
 	stop := runDaemon(t, d)
+	require.Nil(t, d.webAddr.Load())
 
-	h.writeTicket("tst-wp.md", h.taskMD("tst-wp", "todo", "one-stage"))
-	h.waitForStatus("tst-wp.md", ticket.StatusDone, 10*time.Second)
-
+	hang.Store(true)
+	select {
+	case <-lookup:
+	case <-time.After(15 * time.Second):
+		t.Fatal("no bind retry reached the resolver")
+	}
+	start := time.Now()
 	stop()
-	assert.Contains(t, logBuf.String(), "web server failed to listen, continuing without it")
+	// Without cancellation, the resolver waits at least 5s before it gives up.
+	assert.Less(t, time.Since(start), 3*time.Second)
 }
 
 func TestSimpleTaskCompletedAt(t *testing.T) {
@@ -4344,6 +4680,11 @@ created: 2026-01-01T00:00:00Z
 	require.NoError(t, <-errCh)
 }
 
+func (d *Daemon) isSelfWrite(path string) bool {
+	data, err := os.ReadFile(path)
+	return err == nil && d.isObservedSelfWrite(path, data)
+}
+
 // TestSelfWriteSuppression covers how the daemon tells its own ticket writes
 // from everyone else's. One run can write a ticket twice inside one debounce
 // interval, so the record must survive a match, and the first differing
@@ -4735,6 +5076,7 @@ func TestActivityFollowsTheRunningStage(t *testing.T) {
 }
 
 func TestMaterializeSessionEvents(t *testing.T) {
+	d := new(Daemon)
 	sessionLine := `{"type":"assistant","message":{"model":"m1","content":[{"type":"text","text":"hi"}]}}` + "\n"
 
 	t.Run("writes a tape atomically", func(t *testing.T) {
@@ -4743,7 +5085,7 @@ func TestMaterializeSessionEvents(t *testing.T) {
 		require.NoError(t, os.WriteFile(session, []byte(sessionLine), 0o644))
 
 		out := filepath.Join(dir, "logs", "step1.0.events.json")
-		returned, err := materializeSessionEvents(session, false, out, logfmt.Usage{})
+		returned, err := d.materializeSessionEvents(session, false, out, logfmt.Usage{})
 		require.NoError(t, err)
 		assert.Equal(t, "m1", returned.Model, "the parsed tape is returned for the token metrics")
 
@@ -4769,7 +5111,7 @@ func TestMaterializeSessionEvents(t *testing.T) {
 		require.NoError(t, os.WriteFile(blocker, nil, 0o644))
 
 		require.NoError(t, materializeSessionLog(session, false, logFile))
-		_, err := materializeSessionEvents(session, false, filepath.Join(blocker, "step1.0.events.json"), logfmt.Usage{})
+		_, err := d.materializeSessionEvents(session, false, filepath.Join(blocker, "step1.0.events.json"), logfmt.Usage{})
 		require.Error(t, err)
 		assert.FileExists(t, logFile)
 	})
@@ -4782,7 +5124,7 @@ func TestMaterializeSessionEvents(t *testing.T) {
 
 		out := filepath.Join(dir, "logs", "step1.1.events.json")
 		prior := logfmt.Usage{Input: 1000, Output: 200, CacheCreate: 50, CacheRead: 250}
-		returned, err := materializeSessionEvents(session, false, out, prior)
+		returned, err := d.materializeSessionEvents(session, false, out, prior)
 		require.NoError(t, err)
 
 		want := logfmt.Usage{Input: 300, Output: 30, CacheCreate: 5, CacheRead: 10}

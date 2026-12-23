@@ -11,6 +11,13 @@ import (
 )
 
 func (v *vm) registerDaemonHostModules(k *glua.LTable, p *Plugin) {
+	if p.opts.PackageFiles != nil {
+		k.RawSetString("exec", v.callOnly("k.exec", packageExec(p.opts)))
+		k.RawSetString("events", v.eventsModule(p))
+		v.registerResourceModules(k, p)
+		return
+	}
+
 	module := func(name string) func(string, func(*glua.LState, pluginwire.Host) int) {
 		t := v.L.NewTable()
 		k.RawSetString(name, t)

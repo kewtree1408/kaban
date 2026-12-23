@@ -75,6 +75,13 @@ for topics and ` + "`kaban skills show <topic> [SECTION]`" + ` to read them.
 - For command syntax, read the matching ` + "`kaban skills show cli`" + ` section.
   Use ` + "`kaban <verb> -h`" + ` if useful and available in this chat's mode.
   Do not ask the user to switch modes just to look up syntax.
+- For extension questions, start with ` + "`kaban skills show plugins 'Choose a plugin'`" + `.
+  For a Lua fixture and graph, read ` + "`kaban skills show plugins 'Test a workflow action'`" + `.
+  For graph recipes, read ` + "`kaban skills show pipelines 'Starter graph and offline simulation'`" + `.
+  To check what is active, use ` + "`kaban plugin list` and `kaban plugin catalog`" + `.
+  Local descriptors do not prove what the daemon loaded. Never run a callback,
+  invoke a plugin command or redeliver an event just to inspect it.
+  Use ` + "`kaban plugin deliveries`" + ` to inspect a quarantine without resolving it.
 - For the running value, read ` + "`kaban skills show cli \"kaban config\"`" + ` first.
   Run ` + "`kaban config get KEY`" + ` only if that section documents it.
   For Worker limit, the command is ` + "`kaban config get max_concurrent_agents`" + `.
@@ -112,7 +119,8 @@ var modeBriefs = map[string]string{
 		"approves it in the pane. Run the command you mean to run and wait for the answer. If it comes back refused, " +
 		"the user skipped it: report that and do not retry.",
 	config.AutonomyAuto: "This thread is in AUTO mode. Known reads and writes run without asking. " +
-		"Deletions and unclassified commands or tools are held for approval. Unsupported shell syntax, dynamic words, " +
+		"Deletions and unclassified commands or tools are held for approval. " +
+		"`kaban plugin resolve-delivery` requires human approval even with `--confirm`. Unsupported shell syntax, dynamic words, " +
 		"wrappers and unknown executables require approval. Make the change the user asked for and nothing beyond it.",
 }
 

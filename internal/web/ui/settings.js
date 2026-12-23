@@ -1,21 +1,19 @@
 import { clockHM } from './format.js';
+import { loadScreen, loadSettingsYAML, settingsCodecFactory } from './screens.js';
 import { NOTIFY_MODES, notifyModeFor } from './notify.js';
 
 // Settings view. Merged into the kaban() component by index.js, so `this` here
 // is the same Alpine object the board and the new-ticket form run on.
 //
-// The load-bearing constraint is that PUT /api/config/raw replaces the whole
-// file. The user's config.yaml is heavily commented and holds keys this form
-// does not model, so the document is never rebuilt from the form model: it is
-// parsed once into a yaml Document, and a save mutates only the nodes whose
-// paths changed.
+// PUT /api/config/raw replaces the whole file. To preserve comments and keys
+// the form does not model, the codec edits only changed paths in the original YAML.
 
 // Restart-only paths. reloadConfig keeps the running value for these and only
 // logs a warning (internal/daemon/reload.go, pinRestartOnly), so a save that
 // touches one must not claim the change took effect.
 const SETTINGS_RESTART_ONLY = [
-  'tickets_dir', 'secondary_tickets_dirs', 'worktrees_dir', 'logs_dir', 'instance_name',
-  'web.host', 'web.port', 'web.token', 'plannotator.reviews_dir',
+  'tickets_dir', 'secondary_tickets_dirs', 'worktrees_dir', 'logs_dir', 'attachments_dir', 'instance_name',
+  'web.host', 'web.listen_hosts', 'web.port', 'web.token', 'plannotator.reviews_dir',
 ];
 
 // Mirrors config.DefaultFailurePatterns (internal/config/defaults.go). Shown
@@ -30,18 +28,6 @@ const SETTINGS_DEFAULT_FAILURE_PATTERNS = [
   '(?i)exceeded your current quota',
   '(?i)Rate limit reached for',
 ];
-
-// config.defaultReworkPrompt (internal/config/defaults.go). applyDefaults
-// injects this stage when the file has no stages.rework key.
-const SETTINGS_REWORK_PROMPT = `Ticket: {{ .Ticket.Title }}
-
-The reviewer requested changes. Their feedback:
-
-{{ plannotatorReview }}
-
-Apply the changes and continue the work.`;
-
-const SETTINGS_REWORK_TIMEOUT = '30m';
 
 // What a stage added here starts with. The daemon has no default: a stage with
 // no timeout runs until the agent exits.
@@ -119,6 +105,7 @@ const SETTINGS_SECTIONS = [
   { key: 'agents', label: 'agents', blurb: 'The coding-agent commands Kaban can launch. Stages, projects and chats pick one by name.' },
   { key: 'stages', label: 'stages', blurb: 'Prompt templates. Stages in a workflow share one git worktree.' },
   { key: 'pipelines', label: 'workflows', blurb: 'Stages wired to agents, with a routing rule per step.' },
+  { key: 'templates', label: 'templates', blurb: 'Ticket templates for New ticket, the command palette and Continue work.' },
   { key: 'statuses', label: 'statuses', blurb: 'Extra board columns a workflow step can route to.' },
   { key: 'projects', label: 'projects', blurb: 'Defaults a new ticket picks up from the repo it points at.' },
   { key: 'web', label: 'web', blurb: 'Where the daemon listens and how clients authenticate.' },
@@ -132,7 +119,7 @@ const SETTINGS_SECTIONS = [
 // of them, in the order the rail shows them.
 const SETTINGS_NAV_GROUPS = [
   { title: 'runtime', hue: 'indigo', keys: ['general', 'environment', 'web'] },
-  { title: 'orchestration', hue: 'cyan', keys: ['agents', 'stages', 'pipelines', 'statuses', 'projects'] },
+  { title: 'orchestration', hue: 'cyan', keys: ['agents', 'stages', 'pipelines', 'templates', 'statuses', 'projects'] },
   { title: 'human in the loop', hue: 'mauve', keys: ['assistant', 'plannotator', 'notifications'] },
   { title: 'interface', hue: 'green', keys: ['display'] },
 ];
@@ -164,7 +151,7 @@ const SETTINGS_FIELD_LABELS = {
   tickets_dir: 'Tickets directory', secondary_tickets_dirs: 'Secondary ticket directories', notes_dirs: 'Notes directories',
   worktrees_dir: 'Worktrees directory', logs_dir: 'Logs directory', instance_name: 'Instance name', instance_color: 'Instance color',
   branch_prefix: 'Branch prefix', summary_model: 'Final summary model', summary_effort: 'Final summary effort',
-  host: 'Listener address', port: 'Listener port', token: 'Access token',
+  host: 'Listener address', listen_hosts: 'Listener addresses', port: 'Listener port', token: 'Access token',
   agent: 'Agent', model: 'Model', effort: 'Effort', workdir: 'Working directory',
   timeout: 'Timeout', autonomy: 'Default permission mode', prompt: 'Custom assistant prompt',
   binary: 'Binary', args: 'Arguments', reviews_dir: 'Reviews directory', failure_patterns: 'Failure patterns',
@@ -172,6 +159,7 @@ const SETTINGS_FIELD_LABELS = {
   chat_id: 'Telegram chat ID', channel: 'Mattermost channel', url: 'Webhook URL', method: 'HTTP method',
   type: 'Channel type', enabled: 'Enabled', default: 'Fallback destinations', default_statuses: 'Default notification statuses',
   attempts: 'Delivery attempts', backoff: 'Retry delay', pipeline_badges: 'Workflow badges', agent_meta: 'Agent details',
+  terminal_renderer: 'Terminal renderer',
 };
 
 const SETTINGS_FIELD_HELP = {
@@ -179,6 +167,7 @@ const SETTINGS_FIELD_HELP = {
   summary_model: "If empty, uses the agent's configured model or CLI default, not the stage's model override.",
   summary_effort: "If empty, uses the agent's configured effort or CLI default, not the stage's effort override.",
   'web.host': 'Listener address after the daemon restarts. Use loopback unless remote access is required.',
+  'web.listen_hosts': 'Configured IP addresses. Edit the list in the raw YAML.',
   'web.port': 'Listener port after the daemon restarts.',
   'web.token': 'Protects /api and /ws after the daemon restarts. Use TLS on untrusted networks.',
   'assistant.agent': 'Used for new chats. Existing chats keep their original agent. Empty disables AI turns, independently of the companion inbox.',
@@ -194,6 +183,7 @@ const SETTINGS_FIELD_HELP = {
   'display.theme': 'Saved in config.yaml for browsers connected to this daemon. System follows the device. Press c then t to cycle through the modes.',
   'display.pipeline_badges': 'Show workflow labels on ticket cards in this browser.',
   'display.agent_meta': 'Show agent details on ticket cards in this browser.',
+  'display.terminal_renderer': 'Auto uses WebGL and falls back to DOM if WebGL fails. DOM never uses WebGL. Applies the next time a terminal opens in this browser.',
   'stages.timeout': 'Maximum duration of the stage. Empty or zero leaves the stage without a timer.',
   'stages.prompt': 'Instructions for this stage. Other stages in the workflow share the same worktree.',
   'stages.model': "Overrides the agent's configured model for this stage. One value or exact per-agent overrides.",
@@ -269,7 +259,39 @@ const SETTINGS_STATUS_RE = /^[a-z][a-z0-9_]*$/;
 // and 1.5h, both of which the daemon takes.
 const SETTINGS_DURATION_RE = /^[-+]?(?:0|(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|μs|ms|s|m|h))+)$/;
 
+const SETTINGS_TEMPLATE_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
+
 export function kabanSettings() {
+  let codec;
+  let screenRead;
+  function discardScreenRead(view) {
+    if (!screenRead || (view && screenRead.view !== view)) return;
+    screenRead.controller.abort();
+    screenRead = null;
+  }
+
+  // Only the router can start a private read. Startup can load the static
+  // templates before sign-in. A view with a leave guard can still refuse the move.
+  function prepareScreenRead(app, view) {
+    if (!app.configCache || app.loading || app.selectedEpic || ['automations', 'settings'].includes(app.currentView)) return;
+    let url;
+    if (view === 'settings') {
+      if (app.settingsConfig || app.settingsLoading || app.themeSaving || app.settingsNeedsProtection()) return;
+      url = '/api/config/raw';
+    } else if (view === 'stats') {
+      url = '/api/stats?' + app.statsQuery();
+    } else if (view === 'automations') {
+      if (app.automationsLoading || app.automationsDetail || app.automationsEditing) return;
+    } else return;
+    const controller = new AbortController();
+    // The board also shows the running count. Join startup's list read without opening an editor.
+    const response = view === 'automations' ? app.automationsRefresh({ join: true, signal: controller.signal })
+      : fetch(url, { signal: controller.signal });
+    // The template may fail or the user may leave before the view awaits the response.
+    void response.catch(() => {});
+    screenRead = { view, url, controller, response, config: app.configCache };
+  }
+
   return {
     // What the assistant is told about the Settings view. The section is what
     // "this" means in a question asked from here.
@@ -303,6 +325,7 @@ export function kabanSettings() {
     settingsBaseline: null,
     settingsOpenStage: null,
     settingsErrors: [],
+    screenLoading: null,
     settingsLoading: false,
     settingsSaving: false,
     settingsThemeBaselinePending: false,
@@ -317,6 +340,9 @@ export function kabanSettings() {
     settingsLoadError: '',
     settingsNewStage: '',
     settingsNewStageOpen: false,
+    // A template is edited as the YAML under templates.<id>.
+    settingsNewTemplateID: '',
+    settingsOpenTemplate: null,
     settingsNewEnvOpen: false,
     settingsNewEnvKey: '',
     settingsNewStatus: '',
@@ -378,6 +404,8 @@ export function kabanSettings() {
     destroySettingsLifecycle() {
       if (this._settingsBeforeUnload) window.removeEventListener('beforeunload', this._settingsBeforeUnload);
       this._settingsBeforeUnload = null;
+      this.pluginFormsDestroy?.();
+      discardScreenRead();
       this._settingsCancelRead();
       ++this._settingsRevealSeq;
     },
@@ -404,28 +432,35 @@ export function kabanSettings() {
     // ---- loading -----------------------------------------------------------
 
     _settingsCancelRead() {
+      discardScreenRead('settings');
       ++this._settingsRefreshSeq;
       this._settingsReadController?.abort();
       this._settingsReadController = null;
       this.settingsLoading = false;
     },
 
-    async openSettings() {
+    async openSettings(read) {
       this.currentView = 'settings';
       void this.settingsRefreshTicketCounts();
-      if (this.settingsLoading || (this.settingsConfig && !this.settingsLoadError)) return;
-      await this._settingsRefreshForm(true);
+      if (this.settingsLoading) return;
+      if (this.settingsConfig && !this.settingsLoadError) {
+        if (!this.settingsDirty()) void this.pluginFormsLoad?.();
+        return;
+      }
+      await this._settingsRefreshForm(true, read);
     },
 
     _settingsRefreshAfterThemeWrite() {
+      discardScreenRead('settings');
       if (!this.settingsConfig && !this.settingsLoading) return;
       this.settingsThemeBaselinePending = true;
       void this._settingsRefreshForm(true);
     },
 
-    async _settingsRefreshForm(initial = false) {
+    async _settingsRefreshForm(initial = false, read) {
+      discardScreenRead('settings');
       const seq = ++this._settingsRefreshSeq;
-      if ((!initial && !this.settingsConfig && !this.settingsLoading) ||
+      if (this._appDestroyed || this.needsAuth || (!initial && !this.settingsConfig && !this.settingsLoading) ||
           this.settingsDirty() || this._settingsHasDrafts() || this.settingsSaving) {
         this.settingsLoading = false;
         return;
@@ -433,15 +468,15 @@ export function kabanSettings() {
       const config = this.settingsConfig;
       // A newer read, a save, or a discard makes this response stale. Edits can
       // also start while fetch, json, or the YAML module is still loading.
-      const canApply = () => seq === this._settingsRefreshSeq &&
+      const canApply = () => seq === this._settingsRefreshSeq && !this._appDestroyed && !this.needsAuth &&
         this.settingsConfig === config && !this.settingsDirty() && !this._settingsHasDrafts() && !this.settingsSaving;
       this._settingsReadController?.abort();
-      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const controller = read?.controller || (typeof AbortController === 'function' ? new AbortController() : null);
       this._settingsReadController = controller;
       this.settingsLoading = true;
       this.settingsLoadError = '';
       try {
-        const res = await fetch('/api/config/raw', controller ? { signal: controller.signal } : undefined);
+        const res = await (read?.response || fetch('/api/config/raw', controller ? { signal: controller.signal } : undefined));
         if (!canApply()) return;
         if (res.status === 401) { this.needsAuth = true; this.settingsState = 'auth'; return; }
         if (res.status === 501) { this.settingsState = 'unavailable'; return; }
@@ -450,8 +485,10 @@ export function kabanSettings() {
         if (!canApply()) return;
         if (typeof data.content !== 'string') throw new Error('Could not read the current configuration.');
         const text = data.content;
-        if (config && text === this._settingsRawText) this.settingsState = 'ok';
-        else await this._settingsParse(text, canApply);
+        if (config && text === this._settingsRawText) {
+          this.settingsState = 'ok';
+          void this.pluginFormsLoad?.();
+        } else await this._settingsParse(text, canApply);
         if (seq === this._settingsRefreshSeq) this.settingsThemeBaselinePending = false;
       } catch (e) {
         if (!canApply()) return;
@@ -462,18 +499,29 @@ export function kabanSettings() {
       }
     },
 
-    // Parse the raw file into a Document and derive the form model from it.
-    // Split out from openSettings so a test can drive it with fixture text.
+    _settingsCodec(factory = settingsCodecFactory) {
+      return codec ??= factory({
+        SETTINGS_GENERAL_FIELDS, SETTINGS_PROJECT_FIELDS, SETTINGS_NOTIFY_NONE,
+        settingsClone, settingsEqualYAML, settingsChangedPaths, settingsPerAgentModel, settingsPerAgentEntries,
+        settingsProjectModel, settingsProjectPlans, settingsProjectValue, settingsPluginChanges, settingsPluginPath,
+        settingsNotifChannelModel, settingsNotifChannelValue,
+      });
+    },
+
+    _settingsReadDocument(yaml, text) {
+      const { doc, config } = this._settingsCodec().parse(yaml, text, this.pluginFormsRead);
+      this._settingsDoc = doc;
+      this._settingsRawText = text;
+      this.settingsConfig = config;
+      this.settingsBaseline = settingsClone(config);
+    },
+
     async _settingsParse(text, canApply = () => true) {
       const yaml = await this._settingsLoadYAML();
       if (!canApply()) return;
-      const doc = settingsParseYAML(yaml, text);
-      if (doc.errors && doc.errors.length) throw new Error(doc.errors[0].message);
-      this._settingsDoc = doc;
-      this._settingsRawText = text;
-      this.settingsConfig = settingsDocumentModel(yaml, doc);
-      this.settingsBaseline = settingsClone(this.settingsConfig);
+      this._settingsReadDocument(yaml, text);
       this.settingsState = 'ok';
+      void this.pluginFormsLoad?.();
       this.settingsErrors = [];
       this.settingsSavedAt = '';
       this.settingsOpenStage = null;
@@ -483,12 +531,12 @@ export function kabanSettings() {
     },
 
     async _settingsLoadYAML() {
-      if (!this._settingsYAML) this._settingsYAML = await import('/vendor/yaml@2.9.1/yaml.mjs');
+      if (!this._settingsYAML) this._settingsYAML = await loadSettingsYAML();
       return this._settingsYAML;
     },
 
     _settingsHasDrafts() {
-      return [this.settingsNewStage, this.settingsNewEnvKey, this.settingsNewStatus,
+      return [this.settingsNewStage, this.settingsNewTemplateID, this.settingsNewEnvKey, this.settingsNewStatus,
         this.settingsNewChannelName, ...Object.values(this.settingsNewHeaderKey),
         ...Object.values(this.settingsNewPerAgentKey)].some(value => !!value);
     },
@@ -498,7 +546,8 @@ export function kabanSettings() {
     settingsChangedPaths() {
       if (!this.settingsConfig || !this.settingsBaseline) return [];
       return settingsChangedPaths(this.settingsConfig, this.settingsBaseline).concat(
-        settingsProjectChanges(this.settingsConfig, this.settingsBaseline).map(settingsProjectChangePath)).sort();
+        settingsProjectChanges(this.settingsConfig, this.settingsBaseline).map(settingsProjectChangePath),
+        settingsPluginChanges(this.settingsConfig).map(settingsPluginPath)).sort();
     },
 
     settingsDirty() {
@@ -518,6 +567,13 @@ export function kabanSettings() {
         lines: path === 'web.token' ? [{ kind: 'context', text: 'Access token change hidden' }]
           : settingsDiffLines(was[path] ?? '', now[path] ?? ''),
       }));
+      for (const edit of settingsPluginChanges(this.settingsConfig)) {
+        const { key, before, value, order, secret } = edit;
+        fields.push({ path: settingsPluginPath(edit), id: this.settingsFieldIdentity(key),
+          lines: secret ? [{ kind: 'context', text: 'Sensitive change hidden' }]
+            : order ? settingsDiffLines(`${before || 0} items`, `${value.length} items`)
+            : settingsDiffLines(before ?? '', value === null ? '(unset)' : typeof value === 'object' ? JSON.stringify(value) : value) });
+      }
       return fields.concat(settingsProjectChanges(this.settingsConfig, this.settingsBaseline).map(({ id, before, after, key }) => {
         return {
           path: settingsProjectChangePath({ before, after, key }),
@@ -546,6 +602,10 @@ export function kabanSettings() {
       }
       const wanted = cfg.general.default_agent;
       if (wanted && !Object.hasOwn(cfg.agents, wanted)) add(['default_agent'], `default_agent "${wanted}": not found in agents`);
+      for (const id of Object.keys(cfg.templates || {})) {
+        const problem = this.settingsTemplateIssue(id);
+        if (problem) add(['templates', id], `template "${id}": ${problem}`);
+      }
       const projectNames = new Set();
       const duplicateNames = new Set();
       for (const { name } of Object.values(cfg.projects)) {
@@ -625,6 +685,9 @@ export function kabanSettings() {
         });
       }
       this._settingsNotificationErrors(add);
+      for (const edit of settingsPluginChanges(cfg)) {
+        if (edit.issue) add(edit.key, `${settingsPluginPath(edit)}: ${edit.issue}`);
+      }
       const durations = [
         [['assistant', 'timeout'], cfg.assistant.timeout],
         [['plannotator', 'timeout'], cfg.plannotator.timeout],
@@ -852,54 +915,11 @@ export function kabanSettings() {
       }
     },
 
-    // Apply the changed paths to the parsed document and return the text a save
-    // would send. The document is re-parsed from the text on disk first: a
-    // rejected save left its values in the old document, and those paths are no
-    // longer changed paths, so nothing would overwrite them.
-    // The document is a local until it has been written: reading it back off
-    // the component hands out Alpine's reactive Proxy, and a node stored
-    // through one fails yaml's own isMap check — its type symbol is
-    // non-configurable, so the Proxy may not answer with a wrapped value.
     async _settingsWrite(submission = { raw: this._settingsRawText, config: settingsClone(this.settingsConfig), baseline: settingsClone(this.settingsBaseline) }) {
       const yaml = await this._settingsLoadYAML();
-      const doc = settingsParseYAML(yaml, submission.raw);
-      settingsAssertNumericCompatibility(yaml, doc);
-      const plans = settingsProjectPlans(submission.config, submission.baseline);
-      const changes = settingsChangedPaths(submission.config, submission.baseline);
-      if (!plans.length && !changes.length) return submission.raw;
-      try {
-        const { tokenFile } = settingsWebToken(yaml, doc);
-        const spellings = settingsYAMLSpellings(yaml, doc);
-        const raw = settingsYAMLStringView(yaml, doc, true);
-        const expected = settingsExpectedProjects(raw?.get('projects'), plans);
-        const channelEdits = changes.some(path => path.startsWith('notifications.channels.'));
-        if (channelEdits && raw?.has('notifications') && !doc.has('notifications')) {
-          throw new Error('The notifications mapping is inherited through a YAML merge');
-        }
-        const used = plans.length || channelEdits ? settingsUsedAnchors(yaml, doc) : new Set();
-        const anchors = settingsAnchorShapes(yaml, doc, used);
-        settingsApplyProjects(yaml, doc, plans);
-        settingsApply(yaml, doc, submission.config, submission.baseline, raw);
-        settingsCheckAnchorShapes(doc, anchors, settingsAnchorShapes(yaml, doc, used));
-        const content = String(doc);
-        const saved = settingsParseYAML(yaml, content);
-        if (saved.errors.length) {
-          const { line, col } = saved.options.lineCounter.linePos(saved.errors[0].pos[0]);
-          throw new Error(`The draft produces invalid YAML at line ${line}, column ${col}`);
-        }
-        settingsCheckYAMLSpellings(yaml, doc, saved, spellings);
-        // A new literal web key can hide a file reference supplied by a root merge.
-        if (settingsWebToken(yaml, saved).tokenFile !== tokenFile) {
-          throw new Error('the draft changes the web.token file reference');
-        }
-        const resolved = settingsYAMLStringView(yaml, saved, true);
-        settingsCheckProjects(expected, resolved?.get('projects') ?? new Map());
-        if (plans.length) settingsAssertProjectReferences(submission.config, resolved);
-        this._settingsDoc = doc;
-        return content;
-      } catch (e) {
-        throw new Error(`this edit cannot be written back into config.yaml (${e.message || e}). Edit the file directly and reload this page.`);
-      }
+      const { doc, content } = this._settingsCodec().write(yaml, submission);
+      if (doc) this._settingsDoc = doc;
+      return content;
     },
 
     // Take the text that was just written as the new starting point. The model
@@ -909,11 +929,8 @@ export function kabanSettings() {
     async _settingsRebase(content) {
       const projectName = this.settingsOpenProject == null ? null : this.settingsConfig?.projects[this.settingsOpenProject]?.name;
       const yaml = await this._settingsLoadYAML();
-      const doc = settingsParseYAML(yaml, content);
-      this._settingsRawText = content;
-      this._settingsDoc = doc;
-      this.settingsConfig = settingsDocumentModel(yaml, doc);
-      this.settingsBaseline = settingsClone(this.settingsConfig);
+      this._settingsReadDocument(yaml, content);
+      void this.pluginFormsLoad?.();
       this.settingsOpenProject = Object.keys(this.settingsConfig.projects).find(id => this.settingsConfig.projects[id].name === projectName) ?? null;
     },
 
@@ -922,12 +939,15 @@ export function kabanSettings() {
       this._settingsCancelRead();
       this.settingsNewStage = '';
       this.settingsNewStageOpen = false;
+      this.settingsNewTemplateID = '';
+      this.settingsOpenTemplate = null;
       this.settingsNewEnvKey = '';
       this.settingsNewEnvOpen = false;
       this.settingsNewStatus = '';
       this.settingsNewStatusOpen = false;
       this.settingsOpenProject = null;
       this.settingsConfig = settingsClone(this.settingsBaseline);
+      this.pluginFormsReset?.();
       this.settingsErrors = [];
       this.settingsDiffOpen = false;
       this.settingsSavedAt = '';
@@ -1080,6 +1100,39 @@ export function kabanSettings() {
 
     settingsToggleStage(name) {
       this.settingsOpenStage = this.settingsOpenStage === name ? null : name;
+    },
+
+    settingsTemplateIDs() {
+      return Object.keys(this.settingsConfig?.templates || {}).sort();
+    },
+
+    settingsToggleTemplate(id) {
+      this.settingsOpenTemplate = this.settingsOpenTemplate === id ? null : id;
+    },
+
+    // A new template starts with the fields config.Validate requires.
+    settingsAddTemplate() {
+      if (this.settingsSaving || !this.settingsConfig) return;
+      const id = (this.settingsNewTemplateID || '').trim();
+      if (!SETTINGS_TEMPLATE_ID.test(id) || Object.hasOwn(this.settingsConfig.templates, id)) return;
+      const pipeline = this.settingsPipelineNames?.()[0] || '';
+      this.settingsConfig.templates[id] = `name: ${JSON.stringify(id)}\npipeline: ${JSON.stringify(pipeline)}\ntitle: ${JSON.stringify(id)}\nbody: ''\n`;
+      this.settingsOpenTemplate = id;
+      this.settingsNewTemplateID = '';
+    },
+
+    settingsRemoveTemplate(id) {
+      if (this.settingsSaving || !this.settingsConfig || !Object.hasOwn(this.settingsConfig.templates, id)) return;
+      delete this.settingsConfig.templates[id];
+      if (this.settingsOpenTemplate === id) this.settingsOpenTemplate = null;
+    },
+
+    // The first problem with a template's YAML, or ''. The daemon checks the
+    // template itself when the save reaches it.
+    settingsTemplateIssue(id) {
+      const text = this.settingsConfig?.templates?.[id];
+      if (typeof text !== 'string' || !this._settingsYAML) return '';
+      return this._settingsCodec().templateProblem(this._settingsYAML, text);
     },
 
     settingsAddStage() {
@@ -1274,7 +1327,10 @@ export function kabanSettings() {
       type = settingsNotifType(type);
       if (!type.includes('/')) return SETTINGS_NOTIFY_TYPES.find(t => t.key === type);
       const plugin = this.configCache?.channel_types?.find(spec => spec.type === type);
-      if (!plugin) return undefined;
+      if (!plugin) {
+        if (!this.pluginFormsGroups?.().some(group => group.kind === 'channel' && group.id === type)) return undefined;
+        return { fields: [], optionalSecret: true, blurb: 'Edit the plugin fields in General.' };
+      }
       return {
         fields: [], optionalSecret: !plugin.secret,
         secret: plugin.secret ? 'This channel type requires a credential.' : 'A credential is optional for this channel type.',
@@ -1284,10 +1340,12 @@ export function kabanSettings() {
 
     settingsNotifPluginFieldsText(type) {
       const fields = this.settingsNotifTypeSpec(type)?.pluginFields;
-      if (!fields) return 'Field metadata is not available for this channel type.';
-      return fields.map(field => [field.name + ': ' + field.type, field.required ? 'required' : 'optional',
-        field.sensitive && 'sensitive', field.enum?.length && 'allowed: ' + field.enum.map(value => JSON.stringify(value)).join(', ')].filter(Boolean).join(' · ')).join('\n')
-        || 'This channel type has no settings fields.';
+      const generated = this.pluginFormsGroups?.().some(group => group.kind === 'channel' && group.id === type);
+      if (!fields && !generated) return 'Field metadata is not available for this channel type.';
+      const lines = (fields || []).map(field => [field.name + ': ' + field.type, field.required ? 'required' : 'optional',
+        field.sensitive && 'sensitive', field.enum?.length && 'allowed: ' + field.enum.map(value => JSON.stringify(value)).join(', ')].filter(Boolean).join(' · '));
+      if (generated) lines.push('You can also edit these fields in General under Plugin settings.');
+      return lines.join('\n') || 'This channel type has no settings fields.';
     },
 
     settingsNotifHasField(type, field) {
@@ -1311,6 +1369,10 @@ export function kabanSettings() {
     settingsNotifRemoveChannel(name) {
       if (this.settingsSaving) return;
       delete this.settingsConfig.notifications.channels[name];
+      for (const [id, edits] of Object.entries(this.settingsConfig.pluginEdits)) {
+        const key = edits[0].key;
+        if (key[0] === 'notifications' && key[2] === name) delete this.settingsConfig.pluginEdits[id];
+      }
       this.settingsConfig.notifications.default = this.settingsConfig.notifications.default.filter(c => c !== name);
       delete this.settingsNewHeaderOpen[name];
       delete this.settingsNewHeaderKey[name];
@@ -1486,7 +1548,7 @@ export function kabanSettings() {
 
     settingsSectionIcon(key) {
       const icons = { general: 'settings-2', environment: 'braces', web: 'server', agents: 'bot',
-        stages: 'file-text', pipelines: 'workflow', statuses: 'kanban', projects: 'folder',
+        stages: 'file-text', pipelines: 'workflow', templates: 'file-code', statuses: 'kanban', projects: 'folder',
         assistant: 'message-circle', plannotator: 'file-diff', notifications: 'bell', display: 'palette' };
       return '#settings-icon-' + (Object.hasOwn(icons, key) ? icons[key] : 'settings-2');
     },
@@ -1496,9 +1558,10 @@ export function kabanSettings() {
     },
 
     settingsSectionChanges(key) {
-      return this.settingsChangedPaths().filter(path => key === 'general'
-        ? SETTINGS_GENERAL_FIELDS.some(field => field.key === path) || ['auto_pick_up', 'summary_model', 'summary_effort'].includes(path)
-        : path === key || path.startsWith(key + '.')).length;
+      const paths = this.settingsChangedPaths();
+      if (key !== 'general') return paths.filter(path => path === key || path.startsWith(key + '.')).length;
+      return settingsPluginChanges(this.settingsConfig).length + paths.filter(path =>
+        SETTINGS_GENERAL_FIELDS.some(field => field.key === path) || ['auto_pick_up', 'summary_model', 'summary_effort'].includes(path)).length;
     },
 
     settingsConfigDisplayPath() {
@@ -1876,7 +1939,7 @@ export function kabanSettings() {
     },
 
     settingsWebHostPreset(mode) {
-      if (this.settingsEditsLocked() || this.settingsWebHostMode() === mode) return;
+      if (this.settingsEditsLocked() || this.settingsConfig.web.listenHosts !== null || this.settingsWebHostMode() === mode) return;
       this.settingsConfig.web.host = mode === 'loopback' ? '127.0.0.1' : '0.0.0.0';
     },
 
@@ -1893,12 +1956,7 @@ export function kabanSettings() {
       return this.settingsWebTokenConfigured() ? 'YAML token set' : 'YAML token unset';
     },
 
-    settingsWebListener() {
-      const { host: rawHost, port: rawPort } = this.settingsConfig.web;
-      const host = (rawHost === this.settingsBaseline?.web.host ? rawHost : rawHost.trim()) || '127.0.0.1';
-      const portText = rawPort.trim();
-      const port = /^[-+]?(?:0|[1-9]\d*)$/.test(portText || '0') ? Number(portText) || 8080 : NaN;
-      const portOK = Number.isInteger(port) && port > 0 && port <= 65535;
+    settingsWebAddress(host) {
       let address = '';
       let loopback = false;
       let wildcard = '';
@@ -1921,6 +1979,20 @@ export function kabanSettings() {
         loopback = /^localhost$/i.test(host) || /^127(?:\.\d+){3}$/.test(address);
         if (address === '0.0.0.0') wildcard = '127.0.0.1';
       }
+      return { address, loopback, wildcard };
+    },
+
+    settingsWebListener() {
+      const { host: rawHost, port: rawPort, listenHosts } = this.settingsConfig.web;
+      if (listenHosts !== null) return {
+        loopback: listenHosts.length > 0 && listenHosts.every(host => this.settingsWebAddress(host).loopback),
+        wildcard: false, bind: '', url: '',
+      };
+      const host = (rawHost === this.settingsBaseline?.web.host ? rawHost : rawHost.trim()) || '127.0.0.1';
+      const portText = rawPort.trim();
+      const port = /^[-+]?(?:0|[1-9]\d*)$/.test(portText || '0') ? Number(portText) || 8080 : NaN;
+      const portOK = Number.isInteger(port) && port > 0 && port <= 65535;
+      const { address, loopback, wildcard } = this.settingsWebAddress(host);
       return {
         loopback,
         wildcard: Boolean(wildcard),
@@ -1930,37 +2002,46 @@ export function kabanSettings() {
     },
 
     settingsWebExposure() {
-      const { loopback } = this.settingsWebListener();
       if (this.pocketIDAuth) return {
         tone: 'ok',
         title: 'Pocket ID session required',
         detail: 'Sign in at the configured HTTPS board address. The direct listener accepts bearer tokens only from loopback clients.',
       };
-      if (loopback) return {
-        tone: 'ok',
-        title: 'Loopback listener',
-        detail: 'The direct listener binds only on the daemon host. A reverse proxy can still provide remote access.',
-      };
-      if (this.settingsConfig.web.tokenFile !== null) return {
+      const { listenHosts, tokenFile } = this.settingsConfig.web;
+      if (listenHosts?.length === 0) return {
         tone: 'warn',
-        title: 'Non-loopback address with a token file',
+        title: 'No listener addresses to preview',
+        detail: 'Set at least one IP address in web.listen_hosts.',
+      };
+      if (this.settingsWebListener().loopback) return {
+        tone: 'ok',
+        title: listenHosts ? 'Loopback addresses only' : 'Loopback listener',
+        detail: (listenHosts ? 'All configured addresses are loopback.' : 'The direct listener binds only on the daemon host.') +
+          ' A reverse proxy can still provide remote access.',
+      };
+      const address = listenHosts ? 'Non-loopback bind' : 'Non-loopback address';
+      if (tokenFile !== null) return {
+        tone: 'warn',
+        title: `${address} with a token file`,
         detail: 'This preview cannot check the token file. If sign-in runs at a proxy, keep the direct listener off the operator network.',
       };
       if (!this.settingsWebTokenConfigured()) return {
         tone: 'err',
-        title: 'Non-loopback address without a YAML token',
+        title: `${address} without a YAML token`,
         detail: 'If this listener starts without a token from KABAN_WEB_TOKEN, clients that can reach it and pass Host/origin checks can operate the board, including starting agents. A sign-in proxy does not protect direct connections.',
       };
       return {
         tone: 'ok',
-        title: 'Non-loopback address with a YAML token',
+        title: `${address} with a YAML token`,
         detail: 'The daemon token protects API and WebSocket requests. If sign-in runs at a proxy, keep the direct listener off the operator network.',
       };
     },
 
     settingsWebSummary() {
-      const { bind } = this.settingsWebListener();
-      return `${bind || 'No URL preview'} · ${this.pocketIDAuth ? 'Pocket ID session' : this.settingsWebTokenStatus()}`;
+      const { listenHosts } = this.settingsConfig.web;
+      const listener = listenHosts === null ? this.settingsWebListener().bind || 'No URL preview'
+        : this.settingsPlural(listenHosts.length, 'configured address', 'configured addresses');
+      return `${listener} · ${this.pocketIDAuth ? 'Pocket ID session' : this.settingsWebTokenStatus()}`;
     },
 
     settingsSectionSummary(key) {
@@ -1982,6 +2063,7 @@ export function kabanSettings() {
         return [agent ? `default ${agent}` : 'no default', kinds].filter(Boolean).join(' · ');
       }
       if (key === 'stages') return plural(this.settingsStageNames().length, 'prompt template', 'prompt templates');
+      if (key === 'templates') return plural(this.settingsTemplateIDs().length, 'ticket template', 'ticket templates');
       if (key === 'pipelines') {
         const names = this.settingsPipelineNames();
         const graphs = names.filter(p => !Array.isArray(cfg.pipelines[p])).length;
@@ -2037,7 +2119,7 @@ export function kabanSettings() {
       const add = (section, key, options = {}) => {
         const field = key.at(-1);
         fields.push({ id: this.settingsFieldIdentity(key), key, section,
-          label: section === 'stages' && field === 'prompt' ? 'Prompt' : this.settingsFieldLabel(field),
+          label: section === 'stages' && field === 'prompt' ? 'Prompt' : this.settingsFieldLabel(String(field)),
           help: SETTINGS_FIELD_HELP[key.join('.')] || SETTINGS_FIELD_HELP[section + '.' + field] || '', entity: '',
           configKey: key.join('.'), readonly: false, local: false,
           duration: ['timeout', 'backoff'].includes(field), ...options });
@@ -2052,7 +2134,9 @@ export function kabanSettings() {
       for (const key of ['agent', 'model', 'effort', 'autonomy', 'prompt']) add('assistant', ['assistant', key], { label: key === 'agent' ? 'Chat agent' : this.settingsFieldLabel(key), target: 'as-' + key, reveal: { advanced: key === 'prompt' } });
       for (const key of ['enabled', 'name']) add('assistant', ['assistant', 'companion', key], { label: key === 'enabled' ? 'Companion inbox' : 'Companion name', target: 'companion-' + key });
       for (const f of SETTINGS_PLANNOTATOR_FIELDS) add('plannotator', ['plannotator', f.key], { help: f.help, target: 'pl-' + f.key });
-      for (const key of ['host', 'port']) add('web', ['web', key], { target: 'web-' + key });
+      if (cfg?.web.listenHosts != null) add('web', ['web', 'listen_hosts'], { target: 'web-listen_hosts', readonly: true });
+      else add('web', ['web', 'host'], { target: 'web-host' });
+      add('web', ['web', 'port'], { target: 'web-port' });
       const tokenFromFile = cfg?.web.tokenFile != null;
       const tokenLabel = this.pocketIDAuth ? 'Loopback bearer token' : 'Access token';
       add('web', ['web', 'token'], { target: 'web-token', readonly: tokenFromFile,
@@ -2064,8 +2148,14 @@ export function kabanSettings() {
         help: this.settingsNotificationFields.find(field => field.key === key)?.help || SETTINGS_FIELD_HELP['notifications.' + key] || '',
       });
       add('display', ['display', 'theme'], { configKey: 'web.theme' });
-      for (const key of ['pipeline_badges', 'agent_meta']) add('display', ['display', key], { local: true, configKey: '', label: this.settingsFieldLabel(key) });
+      for (const key of ['pipeline_badges', 'agent_meta', 'terminal_renderer']) add('display', ['display', key], { local: true, configKey: '', label: this.settingsFieldLabel(key),
+        ...(key === 'terminal_renderer' ? { aliases: ['WebGL', 'DOM'] } : {}) });
       if (!cfg) return fields;
+      for (const group of this.pluginFormsGroups?.() || []) {
+        for (const row of group.rows) add('general', row.key, {
+          label: row.name, help: row.help, entity: `${group.kind} ${group.label}`, aliases: ['plugin', group.id],
+        });
+      }
       for (const name of Object.keys(cfg.environment)) add('environment', ['environment', name], { label: 'Environment variable', entity: name });
       for (const name of this.settingsAgentNames()) {
         for (const key of ['binary', 'args', 'effort', 'failure_patterns']) add('agents', ['agents', name, key], { entity: name, readonly: key === 'failure_patterns', reveal: { agent: name }, target: this.settingsFieldID(['agents', name, key]) });
@@ -2332,6 +2422,7 @@ export function kabanSettings() {
       if (key === 'agents') return Object.keys(cfg.agents).length;
       if (key === 'stages') return Object.keys(cfg.stages).length;
       if (key === 'pipelines') return Object.keys(cfg.pipelines).length;
+      if (key === 'templates') return Object.keys(cfg.templates || {}).length;
       if (key === 'projects') return Object.keys(cfg.projects).length;
       if (key === 'notifications') return Object.keys(cfg.notifications.channels).length;
       if (key === 'statuses') return SETTINGS_BUILTIN_STATUSES.length + cfg.statuses.length;
@@ -2353,7 +2444,31 @@ export function kabanSettings() {
     // The one place currentView changes. Opening Settings loads it; leaving a
     // dirty Settings opens the guard instead of navigating.
     async gotoView(view, navigation = ++this._navigationSeq, destination = view) {
+      if (navigation !== this._navigationSeq || this._appDestroyed || this.needsAuth) return false;
+      if (screenRead && screenRead.view !== view) discardScreenRead();
       if (view === 'bots' && typeof destination === 'string') return this.botsOpen();
+      const screen = loadScreen(view);
+      let read;
+      if (screen) {
+        this.screenLoading = navigation;
+        try {
+          if (!screenRead) prepareScreenRead(this, view);
+          await screen;
+          if (navigation !== this._navigationSeq || this._appDestroyed || this.needsAuth) return false;
+          read = screenRead;
+          screenRead = null;
+        } catch {
+          if (navigation === this._navigationSeq && !this._appDestroyed && !this.needsAuth) this.error = 'Could not load this view. Reload the page and try again.';
+          return false;
+        } finally {
+          if (this.screenLoading === navigation) {
+            this.screenLoading = null;
+            discardScreenRead();
+          }
+        }
+      }
+      // A hash change can reach the router before startup has checked access.
+      if (view === 'settings' && this.boardScoped && this.loading && !this.configCache) return false;
       if (view !== 'settings' && !this.settingsConfirmLeave(destination)) return false;
       if (this.currentView === 'settings' && view !== 'settings') {
         ++this._settingsRevealSeq;
@@ -2368,7 +2483,7 @@ export function kabanSettings() {
       // hash through here, so this one call covers every path out of Stats.
       if (view !== 'board' && this.selectedEpic) {
         if (await this.closeEpic(false) === false) return false;
-        if (navigation !== this._navigationSeq) return false;
+        if (navigation !== this._navigationSeq || this._appDestroyed || this.needsAuth) return false;
       }
       this.mobileBeforeNavigate(view);
       if (this.currentView === 'board' && view !== 'board') {
@@ -2394,21 +2509,27 @@ export function kabanSettings() {
           if (await this.automationsBack(false, true) === false || navigation !== this._navigationSeq) return false;
         }
         this.currentView = 'automations';
-        await this.automationsOpen();
-        if (navigation !== this._navigationSeq) return false;
+        await this.automationsOpen(read?.response);
+        if (navigation !== this._navigationSeq || this._appDestroyed || this.needsAuth) return false;
         this.writeHash();
         return true;
       }
+      if (view === 'plugin') { this.currentView = 'plugin'; return true; }
       if (view === 'bots') { this.currentView = 'bots'; return true; }
       if (view === 'assistant' && this.isMobile) {
         this.currentView = 'assistant';
         return true;
       }
-      if (view === 'stats') { this.currentView = 'stats'; this.openStats(); this.writeHash(); return; }
+      if (view === 'stats') { this.currentView = 'stats'; this.openStats(read); this.writeHash(); return; }
       if (view === 'today') { this.currentView = 'today'; this.openToday(); this.writeHash(); return true; }
       if (view === 'more') { this.currentView = 'more'; void this.mobileLoadMorePage(); this.writeHash(); return; }
       if (view === 'archive') { this.currentView = 'archive'; this.openArchive(); this.writeHash(); return; }
-      if (view === 'settings') { await this.openSettings(); this.writeHash(); return; }
+      if (view === 'settings') {
+        await this.openSettings(read);
+        if (navigation !== this._navigationSeq || this._appDestroyed || this.needsAuth) return false;
+        this.writeHash();
+        return;
+      }
       if (view === 'new') return this.openCreateModal(navigation, destination);
       this.currentView = 'board';
       if (typeof destination === 'string') this.writeHash();
@@ -2425,7 +2546,7 @@ export function kabanSettings() {
         else if (this.isMobile && this.selectedTicket && this.detailTab === 'logs') {
           var ticket = this.selectedTicket;
           var stage = this.logViewStage || ticket.stage || ticket.history?.at(-1)?.stage;
-          this.fetchStageLogs(ticket.id, stage);
+          this.fetchStageLogs(this.ticketKey(ticket), stage);
         } else if (this.outputTab() === 'activity') {
           var run = this.activityStage === null ? this.activityTarget() : { stage: this.activityStage, run: this.activityRun };
           if (run) this.fetchActivity(run.stage, run.run);
@@ -2458,122 +2579,6 @@ export function kabanSettings() {
       await this._resumeSettingsDestination(target);
     },
   };
-}
-
-function settingsParseYAML(yaml, text) {
-  const doc = yaml.parseDocument(text, {
-    intAsBigInt: true,
-    merge: true,
-    lineCounter: new yaml.LineCounter(),
-    uniqueKeys: (a, b) => a === b || (yaml.isScalar(a) && yaml.isScalar(b) && a.source === b.source),
-  });
-  // The YAML serializer treats a Scalar with the string value "<<" as a merge key.
-  doc.schema.tags = doc.schema.tags.map(tag => tag.tag === 'tag:yaml.org,2002:merge'
-    ? { ...tag, identify: value => typeof value === 'symbol' && value.description === '<<' }
-    : tag);
-  return doc;
-}
-
-// Go decodes YAML scalars in string fields from their spelling, not their JS type.
-function settingsYAMLScalarText(node) {
-  if (typeof node.value === 'symbol' || node.value == null) return node.value;
-  if (typeof node.value === 'string') return node.value;
-  if (node.tag === 'tag:yaml.org,2002:binary') return new TextDecoder().decode(node.value);
-  return node.source;
-}
-
-function settingsYAMLStringView(yaml, doc, mapAsMap = false) {
-  const strings = doc.clone();
-  yaml.visit(strings, { Scalar(_key, node) { node.value = settingsYAMLScalarText(node); } });
-  return strings.toJS({ mapAsMap });
-}
-
-function settingsDocumentModel(yaml, doc) {
-  const raw = doc.toJS() || {};
-  const strings = settingsYAMLStringView(yaml, doc) || {};
-  return settingsModel(raw, strings, settingsWebToken(yaml, doc));
-}
-
-function settingsYAMLLocation(doc, node) {
-  if (!node?.range) return '';
-  const { line, col } = doc.options.lineCounter.linePos(node.range[0]);
-  return ` at line ${line}, column ${col}`;
-}
-
-function settingsIntegerValue(raw) {
-  if (raw === '') return null;
-  if (/^[-+]?0\d+$/.test(raw)) throw new Error('Edit legacy numeric spellings in the file directly, then reload Settings.');
-  return /^[-+]?\d+$/.test(raw) ? BigInt(raw) : raw;
-}
-
-function settingsAssertNumericCompatibility(yaml, doc) {
-  yaml.visit(doc, { Scalar(_key, node) {
-    if (node.type !== 'PLAIN' && node.tag !== 'tag:yaml.org,2002:int') return;
-    const source = node.source || '';
-    if (/^[-+]?0\d+$/.test(source) ||
-        (typeof node.value === 'number' && Number.isInteger(node.value) && !Number.isSafeInteger(node.value))) {
-      throw new Error('This numeric spelling cannot be safely saved in the browser. Edit the file directly, then reload Settings.');
-    }
-  } });
-}
-
-function settingsYAMLSpellings(yaml, doc) {
-  const spellings = new Map();
-  yaml.visit(doc, { Scalar(_key, node) { spellings.set(node, { value: node.value, source: node.source, tag: node.tag }); } });
-  return spellings;
-}
-
-function settingsCheckYAMLSpellings(yaml, doc, saved, spellings) {
-  const check = (prior, node) => {
-    if (yaml.isCollection(prior)) {
-      if (!yaml.isCollection(node) || prior.items.length !== node.items.length) throw new Error('Saving would change the YAML structure');
-      prior.items.forEach((item, i) => check(item, node.items[i]));
-    } else if (yaml.isPair(prior)) {
-      if (settingsYAMLIsMergeKey(yaml, prior.key) !== settingsYAMLIsMergeKey(yaml, node?.key)) {
-        throw new Error(`Saving would change a YAML merge key${settingsYAMLLocation(doc, prior.key)}`);
-      }
-      check(prior.key, node?.key);
-      check(prior.value, node?.value);
-    } else {
-      const original = spellings.get(prior);
-      // Go can decode a plain YAML number as its source text in a string field.
-      if (original && Object.is(original.value, prior.value) &&
-          (!yaml.isScalar(node) || original.source !== node.source || original.tag !== node.tag)) {
-        throw new Error(`Saving would change the spelling of an untouched YAML value${settingsYAMLLocation(doc, prior)}`);
-      }
-    }
-  };
-  check(doc.contents, saved.contents);
-}
-
-function settingsUsedAnchors(yaml, doc) {
-  const used = new Set();
-  yaml.visit(doc, { Alias(_key, node) { used.add(node.source); } });
-  return used;
-}
-
-function settingsAnchorShapes(yaml, doc, used) {
-  if (!used.size) return [];
-  const shape = node => {
-    if (yaml.isScalar(node)) return [node.tag, node.anchor, node.value];
-    if (yaml.isPair(node)) return [shape(node.key), shape(node.value)];
-    if (yaml.isCollection(node)) return [node.tag, node.anchor, node.items.map(shape)];
-    if (yaml.isAlias(node)) return [node.source];
-    return node;
-  };
-  const anchors = [];
-  yaml.visit(doc, { Value(_key, node) {
-    if (node.anchor && used.has(node.anchor)) anchors.push({ node, shape: shape(node) });
-  } });
-  return anchors;
-}
-
-function settingsCheckAnchorShapes(doc, before, after) {
-  const changed = before.find(({ shape }, i) => !settingsEqualYAML(shape, after[i]?.shape));
-  if (changed) {
-    const { node } = changed;
-    throw new Error(`The draft changes shared YAML anchor &${node.anchor}${settingsYAMLLocation(doc, node)}`);
-  }
 }
 
 function settingsEqualYAML(a, b) {
@@ -2671,126 +2676,6 @@ function settingsPerAgentFlat(v) {
   return ['per agent'].concat(keys.map(k => `  ${k}: ${by[k]}`)).join('\n');
 }
 
-// What settingsNodeFor writes: a bare string, a map, or null to delete the key.
-function settingsPerAgentValue(v) {
-  if (!v) return null;
-  const by = settingsPerAgentEntries(v);
-  if (Object.keys(by).length) return by;
-  return v.any.trim() === '' ? null : v.any.trim();
-}
-
-// Editable text stays as strings so inputs can round-trip without coercion.
-// failure_patterns keeps its three-valued nil / [] / list shape.
-function settingsModel(raw, strings, webToken) {
-  const str = v => (v === undefined || v === null ? '' : String(v));
-  const model = {
-    general: {},
-    environment: Object.create(null),
-    agents: Object.create(null),
-    stages: Object.create(null),
-    pipelines: Object.create(null),
-    projects: Object.create(null),
-    statuses: (strings.statuses || []).filter(status => status != null && status !== 'human_review'),
-    web: { host: str(raw.web?.host), port: str(raw.web?.port), ...webToken },
-    plannotator: {
-      binary: str(raw.plannotator?.binary),
-      timeout: str(raw.plannotator?.timeout),
-      reviews_dir: str(raw.plannotator?.reviews_dir),
-    },
-    assistant: {
-      agent: str(strings.assistant?.agent),
-      model: str(raw.assistant?.model),
-      effort: str(raw.assistant?.effort),
-      workdir: str(raw.assistant?.workdir),
-      timeout: str(raw.assistant?.timeout),
-      autonomy: str(raw.assistant?.autonomy),
-      prompt: str(raw.assistant?.prompt),
-      companion: {
-        enabled: raw.assistant?.companion?.enabled === true,
-        name: str(raw.assistant?.companion?.name) || 'Kotik',
-      },
-    },
-    auto_pick_up: raw.auto_pick_up === undefined || raw.auto_pick_up === null ? true : !!raw.auto_pick_up,
-    branchNamingMode: raw.branch_naming?.mode === 'off' ? 'off' : 'slug',
-    summary_model: settingsPerAgentModel(strings.summary_model),
-    summary_effort: settingsPerAgentModel(strings.summary_effort),
-    notifications: {
-      // config.applyDefaults: an absent enabled is true.
-      enabled: raw.notifications?.enabled === undefined || raw.notifications?.enabled === null
-        ? true : !!raw.notifications.enabled,
-      timeout: str(raw.notifications?.timeout),
-      attempts: str(raw.notifications?.attempts),
-      backoff: str(raw.notifications?.backoff),
-      default: (strings.notifications?.default || []).filter(name => name != null),
-      default_statuses: strings.notifications?.default_statuses == null
-        ? null : strings.notifications.default_statuses.filter(name => name != null),
-      // Object.create(null) here and on headers below: a channel named after an
-      // Object.prototype member is a key like any other, and settingsClone
-      // keeps the null prototype.
-      channels: Object.create(null),
-    },
-  };
-  for (const [name, ch] of Object.entries(strings.notifications?.channels || {})) {
-    model.notifications.channels[name] = settingsNotifChannelModel(ch);
-  }
-  for (const { key } of SETTINGS_GENERAL_FIELDS) {
-    if (key === 'secondary_tickets_dirs') model.general[key] = (raw[key] || []).map(entry => typeof entry === 'string' ? entry : entry?.path).join('\n');
-    else if (key === 'notes_dirs') model.general[key] = (raw[key] || []).map(String).join('\n');
-    else model.general[key] = str(key === 'default_agent' ? strings[key] : raw[key]);
-  }
-  for (const [k, v] of Object.entries(raw.environment || {})) model.environment[k] = str(v);
-  for (const [name, agent] of Object.entries(strings.agents || {})) {
-    model.agents[name] = {
-      binary: str(agent?.binary),
-      effort: str(agent?.effort),
-      args: (agent?.args || []).map(String).join('\n'),
-      failure_patterns: agent?.failure_patterns === undefined || agent?.failure_patterns === null
-        ? null
-        : agent.failure_patterns.map(String),
-    };
-  }
-  for (const [name, stage] of Object.entries(raw.stages || {})) {
-    model.stages[name] = {
-      prompt: str(stage?.prompt),
-      timeout: str(stage?.timeout),
-      model: settingsPerAgentModel(strings.stages?.[name]?.model ?? stage?.model),
-      effort: settingsPerAgentModel(strings.stages?.[name]?.effort ?? stage?.effort),
-      builtin: false,
-    };
-  }
-  // applyDefaults injects rework when the file declares no stages.rework, and
-  // the daemon runs it. Show it, marked, rather than hiding a live stage.
-  if (!Object.hasOwn(model.stages, 'rework')) {
-    model.stages.rework = {
-      prompt: SETTINGS_REWORK_PROMPT,
-      timeout: SETTINGS_REWORK_TIMEOUT,
-      model: settingsPerAgentModel(undefined),
-      effort: settingsPerAgentModel(undefined),
-      builtin: true,
-    };
-  }
-  for (const [name, workflow] of Object.entries(strings.pipelines || {})) {
-    const steps = Array.isArray(workflow) ? workflow : workflow?.stages;
-    if (workflow && !Array.isArray(steps)) {
-      model.pipelines[name] = settingsClone(workflow);
-      continue;
-    }
-    model.pipelines[name] = (steps || []).map(s => ({
-      stage: str(s?.stage),
-      agent: str(s?.agent),
-      running_status: str(s?.running_status),
-      on_success: str(s?.on_success),
-      on_failure: str(s?.on_failure),
-      max_retries: str(s?.max_retries) || '0',
-    }));
-  }
-  const projects = Object.entries(strings.projects || {}).sort(([a], [b]) => a.localeCompare(b));
-  for (const [name, project] of projects) {
-    model.projects[`project:${name}`] = settingsProjectModel(name, project);
-  }
-  return model;
-}
-
 function settingsProjectModel(name, raw) {
   const row = { name, hasHooks: !!raw?.hooks && Object.keys(raw.hooks).length > 0 };
   for (const { key } of SETTINGS_PROJECT_FIELDS) {
@@ -2835,197 +2720,6 @@ function settingsProjectDiffValue(row, key) {
 function settingsProjectValue(row, key) {
   const v = row[key];
   return v === '' || (key === 'notify_channels' && !v?.length) ? null : v;
-}
-
-function settingsProjectEntry(row) {
-  const entry = new Map();
-  for (const { key } of SETTINGS_PROJECT_FIELDS) {
-    const v = settingsProjectValue(row, key);
-    if (key === 'name' || v == null) continue;
-    if (key === 'branch_naming.mode') entry.set('branch_naming', new Map([['mode', v]]));
-    else entry.set(key, v);
-  }
-  return entry;
-}
-
-function settingsExpectedProjects(raw, plans) {
-  const projects = new Map(raw ?? []);
-  for (const { before } of plans) if (before) projects.delete(before.name);
-  for (const { before, after, keys } of plans) {
-    if (!after) continue;
-    const entry = before ? new Map(raw.get(before.name)) : settingsProjectEntry(after);
-    for (const key of keys) {
-      if (!key || key === 'name') continue;
-      const value = settingsProjectValue(after, key);
-      if (key === 'branch_naming.mode') {
-        const naming = new Map(entry.get('branch_naming') ?? []);
-        if (value == null) naming.delete('mode');
-        else naming.set('mode', value);
-        entry.set('branch_naming', naming);
-      } else if (value == null) entry.delete(key);
-      else entry.set(key, value);
-    }
-    projects.set(after.name, entry);
-  }
-  return projects;
-}
-
-function settingsCheckProjects(expected, actual) {
-  for (const name of new Set([...expected.keys(), ...actual.keys()])) {
-    const before = expected.get(name), after = actual.get(name);
-    if (settingsEqualYAML(before, after)) continue;
-    const at = `project ${JSON.stringify(name)}`;
-    if (Object.prototype.toString.call(before) === '[object Map]' && Object.prototype.toString.call(after) === '[object Map]') {
-      const field = [...new Set([...before.keys(), ...after.keys()])].find(key => !settingsEqualYAML(before.get(key), after.get(key)));
-      throw new Error(`The draft changes ${at} field ${field} through a YAML merge or alias`);
-    }
-    throw new Error(`The draft changes ${at} through a YAML merge or alias`);
-  }
-}
-
-function settingsAssertProjectReferences(cfg, saved) {
-  for (const project of Object.values(cfg.projects)) {
-    const row = saved.get('projects')?.get(project.name);
-    const at = `project ${JSON.stringify(project.name)}`;
-    for (const [key, group] of [['pipeline', 'pipelines'], ['epic_child_pipeline', 'pipelines'], ['agent', 'agents'], ['notify_channels', 'notifications']]) {
-      const wanted = key === 'notify_channels' ? (project[key] || []) : [project[key]].filter(Boolean);
-      if (!wanted.length) continue;
-      const actual = key === 'notify_channels' ? (row?.get(key) || []).filter(name => name != null) : [row?.get(key)];
-      if (!settingsEqualYAML(wanted, actual)) throw new Error(`The ${key} reference shown for ${at} does not match its literal YAML value`);
-      const targets = key === 'notify_channels' ? saved.get(group)?.get('channels') : saved.get(group);
-      if (wanted.some(name => (key !== 'notify_channels' || name !== SETTINGS_NOTIFY_NONE) && !targets?.has(name))) {
-        throw new Error(`The ${key} reference for ${at} has no matching literal key in ${group}`);
-      }
-    }
-  }
-}
-
-function settingsCheckProjectReplacement(yaml, doc, node, at) {
-  if (node) yaml.visit(node, { Value(_key, value) {
-    if (value.anchor) throw new Error(`${at}: edit would remove YAML anchor &${value.anchor}${settingsYAMLLocation(doc, value)}`);
-  } });
-}
-
-function settingsYAMLTarget(yaml, doc, node) {
-  return yaml.isAlias(node) ? node.resolve(doc) : node;
-}
-
-function settingsYAMLString(yaml, doc, node) {
-  node = settingsYAMLTarget(yaml, doc, node);
-  return yaml.isScalar(node) ? settingsYAMLScalarText(node) : undefined;
-}
-
-// go-yaml resolves ! << as a merge, but the browser serializer may quote it.
-function settingsYAMLIsMergeKey(yaml, key) {
-  return yaml.isScalar(key) && key.source === '<<' &&
-    (typeof key.value === 'symbol' || (key.tag === '!' && key.type === 'PLAIN'));
-}
-
-// Keep the winning pairs by Go's string key spelling, before JS can coerce keys
-// such as 1.0 and 1 to the same property. Explicit keys beat merges.
-function settingsYAMLMapping(yaml, doc, node, inheritedOnly = false, seen = new Set()) {
-  const out = new Map();
-  node = settingsYAMLTarget(yaml, doc, node);
-  if (!yaml.isMap(node) || seen.has(node)) return out;
-  seen.add(node);
-  if (!inheritedOnly) {
-    for (const pair of node.items) {
-      if (settingsYAMLIsMergeKey(yaml, pair.key)) continue;
-      const target = settingsYAMLTarget(yaml, doc, pair.key);
-      const key = typeof target?.value === 'symbol' ? target.source : settingsYAMLString(yaml, doc, target);
-      if (typeof key === 'string') out.set(key, pair);
-    }
-  }
-  for (const pair of node.items) {
-    if (!settingsYAMLIsMergeKey(yaml, pair.key)) continue;
-    const source = settingsYAMLTarget(yaml, doc, pair.value);
-    for (const merge of yaml.isSeq(source) ? source.items : [source]) {
-      for (const [key, inherited] of settingsYAMLMapping(yaml, doc, merge, false, seen)) {
-        if (!out.has(key)) out.set(key, inherited);
-      }
-    }
-  }
-  return out;
-}
-
-function settingsWebToken(yaml, doc) {
-  const web = settingsYAMLMapping(yaml, doc, doc.contents).get('web')?.value;
-  const token = settingsYAMLTarget(yaml, doc, settingsYAMLMapping(yaml, doc, web).get('token')?.value);
-  if (yaml.isMap(token) && token.items.length === 1) {
-    const [pair] = token.items;
-    if (settingsYAMLString(yaml, doc, pair.key) === 'file') {
-      return { token: '', tokenFile: settingsYAMLString(yaml, doc, pair.value) ?? null };
-    }
-  }
-  const literal = typeof token?.value === 'symbol' ? token.source : settingsYAMLString(yaml, doc, token);
-  return { token: literal ?? '', tokenFile: null };
-}
-
-function settingsApplyProjects(yaml, doc, plans) {
-  if (!plans.length) return;
-  const original = doc.get('projects', true);
-  if (yaml.isAlias(original)) throw new Error(`The projects mapping is a YAML alias${settingsYAMLLocation(doc, original)}`);
-  if (original && !yaml.isMap(original) && (!yaml.isScalar(original) || original.value !== null)) {
-    throw new Error('Projects must be a YAML mapping');
-  }
-  const projects = yaml.isMap(original) ? original : doc.createNode({});
-  if (projects !== original) {
-    settingsCheckProjectReplacement(yaml, doc, original, 'projects');
-    settingsCopyYAMLComments(original, projects);
-    doc.set('projects', projects);
-  }
-  const pairs = new Map(projects.items.map(pair => [settingsYAMLString(yaml, doc, pair.key), pair]));
-  for (const { before, after, keys } of plans) {
-    if (!before) continue;
-    const at = `project ${JSON.stringify(before.name)}`;
-    const pair = pairs.get(before.name);
-    if (!pair) throw new Error(`${at} is inherited through a YAML merge, with no matching literal key in projects`);
-    if (yaml.isAlias(pair.value)) throw new Error(`${at} is declared with a YAML alias${settingsYAMLLocation(doc, pair.value)}`);
-    if (!yaml.isMap(pair.value)) throw new Error(`${at} must be a YAML mapping`);
-    if (!after) {
-      settingsCheckProjectReplacement(yaml, doc, pair, at);
-      projects.items.splice(projects.items.indexOf(pair), 1);
-      continue;
-    }
-    for (const key of keys) {
-      if (key === 'name') {
-        if (!yaml.isScalar(pair.key)) throw new Error(`Cannot rename ${at}: its literal YAML key is an alias${settingsYAMLLocation(doc, pair.key)}`);
-        pair.key.value = after.name;
-        if (after.name === '<<') pair.key.type = 'QUOTE_DOUBLE';
-        delete pair.key.tag;
-        continue;
-      }
-      const path = key.split('.');
-      const parent = path.length > 1 ? pair.value.get(path[0], true) : null;
-      if (yaml.isAlias(parent)) throw new Error(`${at} field ${path[0]} is a YAML alias${settingsYAMLLocation(doc, parent)}`);
-      const node = pair.value.getIn(path, true);
-      const value = settingsProjectValue(after, key);
-      if (yaml.isSeq(node) && Array.isArray(value)) {
-        const items = node.items.map(item => ({ item, text: settingsYAMLString(yaml, doc, item) }));
-        node.items = value.map(text => {
-          const i = items.findIndex(x => x.text === text);
-          return i < 0 ? doc.createNode(text) : items.splice(i, 1)[0].item;
-        });
-        for (const { item } of items) settingsCheckProjectReplacement(yaml, doc, item, `${at} field ${key}`);
-      } else {
-        if (value == null) settingsCheckProjectReplacement(yaml, doc, node, `${at} field ${key}`);
-        settingsWriteValue(yaml, doc, pair.value, path, value, settingsCopyYAMLComments);
-      }
-    }
-  }
-  for (const { before, after } of plans) {
-    if (!before) {
-      const entry = Object.fromEntries(settingsProjectEntry(after));
-      if (entry.branch_naming) entry.branch_naming = Object.fromEntries(entry.branch_naming);
-      projects.set(after.name, doc.createNode(entry));
-    }
-  }
-}
-
-function settingsCopyYAMLComments(from, to) {
-  if (!from) return;
-  for (const key of ['comment', 'commentBefore', 'spaceBefore']) if (from[key] !== undefined) to[key] = from[key];
-  if (from.flow !== undefined) to.flow = from.flow;
 }
 
 // Keep each type's form values so switching back does not lose typed input.
@@ -3074,7 +2768,7 @@ function settingsNotifChannelValue(ch) {
   return out;
 }
 
-// Compare editable fields, including headers; omit read-only with.
+// The generated form tracks changes under with separately.
 function settingsNotifChannelFlat(ch) {
   if (!ch) return '';
   const value = settingsNotifChannelValue(ch);
@@ -3100,6 +2794,7 @@ function settingsFlatten(cfg) {
   out.summary_model = settingsPerAgentFlat(cfg.summary_model);
   out.summary_effort = settingsPerAgentFlat(cfg.summary_effort);
   for (const [k, v] of Object.entries(cfg.environment)) out[`environment.${k}`] = v;
+  for (const [id, text] of Object.entries(cfg.templates || {})) out[`templates.${id}`] = text;
   for (const [name, agent] of Object.entries(cfg.agents)) {
     out[`agents.${name}.binary`] = agent.binary;
     out[`agents.${name}.effort`] = agent.effort;
@@ -3172,289 +2867,13 @@ function settingsDiffLines(before, after) {
   return lines;
 }
 
-// Write the changed paths back into the parsed document. An existing scalar is
-// mutated in place so its parsed style survives — a | block prompt stays a |
-// block and keeps its trailing comment.
-function settingsApply(yaml, doc, cfg, baseline, resolved) {
-  for (const path of settingsWritePaths(doc, cfg, baseline)) {
-    if (path === 'secondary_tickets_dirs') {
-      settingsApplySecondaryFolders(yaml, doc, path, cfg.general[path], resolved?.get(path));
-      continue;
-    }
-    const { keys, value } = settingsNodeFor(path, cfg);
-    if (keys[0] === 'notifications' && keys[1] === 'channels') {
-      settingsApplyNotifChannel(yaml, doc, keys[2], value, baseline.notifications.channels[keys[2]]);
-      continue;
-    }
-    if (keys[0] === 'agents') {
-      const parent = doc.get('agents', true);
-      const name = keys[1];
-      const pair = yaml.isMap(parent) && parent.items.find(pair => settingsYAMLString(yaml, doc, pair.key) === name);
-      if (pair && (!yaml.isScalar(pair.key) || pair.key.value !== name)) {
-        throw new Error(`The displayed name ${JSON.stringify(name)} cannot be edited through its literal YAML key${settingsYAMLLocation(doc, pair.key)}`);
-      }
-    }
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      settingsOpenPath(yaml, doc, doc, keys);
-      settingsApplyMap(yaml, doc, keys, value);
-    } else settingsWriteValue(yaml, doc, doc, keys, value);
-  }
+function settingsPluginChanges(cfg) {
+  return Object.values(cfg?.pluginEdits || {}).flat();
 }
 
-function settingsApplyNotifChannel(yaml, doc, name, value, baseline) {
-  const at = `notifications.channels ${JSON.stringify(name)}`;
-  if (doc.get('notifications') == null) {
-    settingsWriteValue(yaml, doc, doc, ['notifications'], {}, settingsCopyYAMLComments);
-  }
-  const notifications = doc.get('notifications', true);
-  if (!yaml.isMap(notifications)) throw new Error('The notifications section must be a literal YAML mapping');
-
-  // Use the effective map. A new literal channels key would hide merged siblings.
-  const channelsPair = settingsYAMLMapping(yaml, doc, notifications).get('channels');
-  let channels = settingsYAMLTarget(yaml, doc, channelsPair?.value);
-  if (!channels || (yaml.isScalar(channels) && channels.value === null)) {
-    const replacement = doc.createNode({});
-    settingsCopyYAMLComments(channelsPair?.value, replacement);
-    notifications.set('channels', replacement);
-    channels = replacement;
-  }
-  if (!yaml.isMap(channels)) throw new Error('The notification channels must be a YAML mapping');
-
-  const pair = settingsYAMLMapping(yaml, doc, channels).get(name);
-  if (value === null) {
-    if (!channels.items.includes(pair) || settingsYAMLMapping(yaml, doc, channels, true).has(name)) {
-      throw new Error(`${at} cannot be removed because a YAML merge supplies it`);
-    }
-    channels.items.splice(channels.items.indexOf(pair), 1);
-    return;
-  }
-  if (!pair) { channels.set(name, doc.createNode(value)); return; }
-  const channel = settingsYAMLTarget(yaml, doc, pair.value);
-  if (!yaml.isMap(channel)) throw new Error(`${at} must be a YAML mapping`);
-
-  const literals = new Map(channel.items.map(pair => [settingsYAMLString(yaml, doc, pair.key), pair]));
-  const inherited = settingsYAMLMapping(yaml, doc, channel, true);
-  const before = baseline ? settingsNotifChannelValue(baseline) : {};
-  // Keep the channel's original with node to preserve YAML types, comments and aliases.
-  for (const key of new Set([...Object.keys(before), ...Object.keys(value)])) {
-    const draft = Object.hasOwn(value, key) ? value[key] : undefined;
-    if (JSON.stringify(before[key]) === JSON.stringify(draft)) continue;
-    const literal = literals.get(key);
-    // Deleting an override exposes the inherited value. Mask it instead.
-    const next = draft ?? (inherited.has(key) ? (key === 'headers' ? {} : '') : undefined);
-    if (next === undefined) {
-      if (literal) channel.items.splice(channel.items.indexOf(literal), 1);
-    } else if (literal) {
-      settingsWriteValue(yaml, doc, channel, [literal.key], next, settingsCopyYAMLComments);
-    } else {
-      channel.set(key, doc.createNode(next));
-    }
-  }
-}
-
-function settingsApplySecondaryFolders(yaml, doc, key, draft, entries) {
-  const list = doc.get(key, true);
-  const direct = yaml.isSeq(list);
-  const original = new Map();
-  (entries ?? []).forEach((entry, i) => {
-    const path = typeof entry === 'string' ? entry : entry?.get('path');
-    if (path == null) return;
-    if (!original.has(path)) original.set(path, []);
-    original.get(path).push(direct ? list.items[i] : entry);
-  });
-  const items = draft.split('\n').flatMap(line => {
-    // Match the displayed path first: a quoted path can intentionally have
-    // surrounding whitespace. Trim only when looking for a new path.
-    const path = original.has(line) ? line : line.trim();
-    if (!path) return [];
-    const entry = original.get(path)?.shift();
-    if (entry === undefined) return [doc.createNode(path)];
-    // An inherited or aliased list gets a literal override, not a change to
-    // the shared list that supplied its values.
-    return [direct ? entry : doc.createNode(entry)];
-  });
-  if (direct) list.items = items;
-  else {
-    const replacement = doc.createNode(items);
-    settingsCopyYAMLComments(list, replacement);
-    doc.set(key, replacement);
-  }
-}
-
-function settingsWriteValue(yaml, doc, root, keys, value, copyComments) {
-  // deleteIn throws when an intermediate key is a null scalar, not a collection.
-  if (value === null) { if (root.hasIn(keys)) root.deleteIn(keys); return; }
-  settingsOpenPath(yaml, doc, root, keys);
-  const node = root.getIn(keys, true);
-  if (yaml.isScalar(node) && typeof value !== 'object') {
-    if (typeof node.value === 'symbol' || (copyComments && node.tag !== 'tag:yaml.org,2002:str')) delete node.tag;
-    node.value = value;
-  } else if (copyComments) {
-    const replacement = doc.createNode(value);
-    copyComments(node, replacement);
-    root.setIn(keys, replacement);
-  } else root.setIn(keys, value);
-}
-
-// Write a map (a per-agent model or effort) entry by entry rather than through
-// setIn, which would replace the whole mapping node: that drops the comments
-// inside it, reorders its keys alphabetically, and — when the map carries an
-// anchor another key aliases — leaves the alias dangling, so stringify throws
-// and no save can succeed until the file is fixed by hand.
-function settingsApplyMap(yaml, doc, keys, value) {
-  const node = doc.getIn(keys, true);
-  if (!node || !yaml.isMap(node)) { doc.setIn(keys, value); return; }
-  for (const item of [...node.items]) {
-    const key = yaml.isScalar(item.key) ? String(item.key.value) : String(item.key);
-    if (!Object.hasOwn(value, key)) doc.deleteIn([...keys, key]);
-  }
-  for (const [key, v] of Object.entries(value)) {
-    const cur = doc.getIn([...keys, key], true);
-    if (cur && yaml.isScalar(cur)) cur.value = v;
-    else doc.setIn([...keys, key], v);
-  }
-}
-
-// The paths one save writes. A stage the file does not declare — the built-in
-// rework, or one added here — is written whole. Writing only the edited field
-// would create `rework:` with a prompt and no timeout, and a stage with no
-// timeout runs unbounded: internal/process starts the timer only above zero.
-// Editing only its model or effort is the same case, which is why those two
-// trigger it as well.
-function settingsWritePaths(doc, cfg, baseline) {
-  const paths = settingsChangedPaths(cfg, baseline);
-  const extra = new Set();
-  for (const path of paths) {
-    const stage = /^stages\.(.+)\.(?:prompt|timeout|model|effort)$/.exec(path);
-    if (!stage || doc.hasIn(['stages', stage[1]])) continue;
-    extra.add(`stages.${stage[1]}.prompt`);
-    extra.add(`stages.${stage[1]}.timeout`);
-  }
-  for (const path of paths) extra.delete(path);
-  return paths.concat([...extra]).sort();
-}
-
-// setIn cannot descend through a key whose value is null, and `environment:`
-// with every entry commented out parses as exactly that. Replace those with an
-// empty map, which leaves the key and its comment where they already are.
-function settingsOpenPath(yaml, doc, root, keys) {
-  for (let i = 1; i < keys.length; i++) {
-    const parent = keys.slice(0, i);
-    const node = root.getIn(parent, true);
-    if (yaml.isScalar(node) && node.value === null) {
-      const map = doc.createNode({});
-      settingsCopyYAMLComments(node, map);
-      root.setIn(parent, map);
-    }
-  }
-}
-
-// The document path and the value to write for one flattened path. Values are
-// typed here rather than at the input, so a port stays a number in YAML.
-//
-// Paths, names (except exact agent references), and durations are trimmed.
-// A pasted trailing space survives yaml quoting, so an untrimmed
-// `tickets_dir: "~/org/tickets "` reaches the daemon as a directory that does not
-// exist. Prompts and environment values are left alone: their whitespace can be deliberate.
-function settingsNodeFor(path, cfg) {
-  const parts = path.split('.');
-  if (path === 'statuses') return { keys: ['statuses'], value: cfg.statuses.slice() };
-  if (path === 'notes_dirs') {
-    const dirs = cfg.general[path].split('\n').map(line => line.trim()).filter(Boolean);
-    return { keys: ['notes_dirs'], value: dirs.length ? dirs : null };
-  }
-  if (path === 'auto_pick_up') return { keys: ['auto_pick_up'], value: cfg.auto_pick_up };
-  if (path === 'max_concurrent_agents' || path === 'max_concurrent_epic_supervisors') {
-    const raw = cfg.general[path].trim();
-    // Non-numeric text is written through unchanged so the daemon reports it
-    // rather than the client silently dropping the edit.
-    return { keys: [path], value: settingsIntegerValue(raw) };
-  }
-  // Before the general fallthrough below, which reads cfg.general[path]: these
-  // two live on the model's top level, not in general.
-  if (path === 'summary_model' || path === 'summary_effort') {
-    return { keys: [path], value: settingsPerAgentValue(cfg[path]) };
-  }
-  if (parts.length === 1) {
-    const v = path === 'default_agent' ? cfg.general[path] : cfg.general[path].trim();
-    return { keys: [path], value: v === '' ? null : v };
-  }
-  // Before the name/field split below: a channel name can carry dots, and
-  // notifications has no per-field paths for one anyway.
-  if (path.startsWith('notifications.')) return settingsNotifNodeFor(path, cfg);
-  const [group, ...rest] = parts;
-  if (group === 'environment') {
-    const key = parts.slice(1).join('.');
-    return { keys: ['environment', key], value: key in cfg.environment ? cfg.environment[key] : null };
-  }
-  if (group === 'web') {
-    const field = rest[0];
-    const v = cfg.web[field].trim();
-    if (v === '') return { keys: ['web', field], value: null };
-    return { keys: ['web', field], value: field === 'port' ? settingsIntegerValue(v) : v };
-  }
-  if (group === 'plannotator') {
-    const v = cfg.plannotator[rest[0]].trim();
-    return { keys: ['plannotator', rest[0]], value: v === '' ? null : v };
-  }
-  if (group === 'assistant') {
-    if (rest[0] === 'companion') {
-      const field = rest[1];
-      const v = cfg.assistant.companion[field];
-      return { keys: ['assistant', 'companion', field], value: field === 'enabled' ? !!v : (v.trim() || null) };
-    }
-    const field = rest[0];
-    // Prompts and exact agent references preserve whitespace.
-    const v = field === 'prompt' || field === 'agent' ? cfg.assistant[field] : cfg.assistant[field].trim();
-    return { keys: ['assistant', field], value: v === '' ? null : v };
-  }
-  const name = rest.slice(0, rest.length - 1).join('.');
-  const field = rest[rest.length - 1];
-  if (group === 'agents') {
-    if (field === 'args') {
-      const args = cfg.agents[name].args.split('\n').filter(l => l !== '');
-      return { keys: ['agents', name, 'args'], value: args.length ? args : null };
-    }
-    if (field === 'effort') {
-      const v = cfg.agents[name].effort.trim();
-      return { keys: ['agents', name, 'effort'], value: v === '' ? null : v };
-    }
-    return { keys: ['agents', name, 'binary'], value: cfg.agents[name].binary.trim() };
-  }
-  if (group === 'stages') {
-    if (field === 'model' || field === 'effort') {
-      return { keys: ['stages', name, field], value: settingsPerAgentValue(cfg.stages[name][field]) };
-    }
-    const v = field === 'timeout' ? cfg.stages[name].timeout.trim() : cfg.stages[name].prompt;
-    return { keys: ['stages', name, field], value: v === '' ? null : v };
-  }
-  throw new Error(`Unknown Settings field: ${path}`);
-}
-
-// A channel path carries its editable fields, or null to remove the entry.
-function settingsNotifNodeFor(path, cfg) {
-  const n = cfg.notifications;
-  const field = path.slice('notifications.'.length);
-  if (field === 'enabled') return { keys: ['notifications', 'enabled'], value: n.enabled };
-  if (field === 'default') {
-    return { keys: ['notifications', 'default'], value: n.default.length ? n.default.slice() : null };
-  }
-  if (field === 'default_statuses') {
-    return { keys: ['notifications', 'default_statuses'], value: n.default_statuses == null ? null : n.default_statuses.slice() };
-  }
-  if (field === 'attempts') {
-    const raw = n.attempts.trim();
-    // Non-numeric text goes through unchanged, the max_concurrent_agents rule:
-    // the daemon reports it rather than the client dropping the edit.
-    return { keys: ['notifications', 'attempts'], value: settingsIntegerValue(raw) };
-  }
-  if (field === 'timeout' || field === 'backoff') {
-    const v = n[field].trim();
-    return { keys: ['notifications', field], value: v === '' ? null : v };
-  }
-  const name = field.slice('channels.'.length);
-  const ch = n.channels[name];
-  return { keys: ['notifications', 'channels', name], value: ch ? settingsNotifChannelValue(ch) : null };
+function settingsPluginPath({ key }) {
+  return key.map((part, i) => typeof part === 'number' ? `[${part}]`
+    : /^[A-Za-z_][\w-]*$/.test(part) ? (i ? '.' : '') + part : `[${JSON.stringify(part)}]`).join('');
 }
 
 // Check editable fields locally. The daemon validates the channel's with mapping.

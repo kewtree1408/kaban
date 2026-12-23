@@ -18,6 +18,7 @@ import (
 	"github.com/kewtree1408/kaban/internal/metrics"
 	"github.com/kewtree1408/kaban/internal/notify"
 	"github.com/kewtree1408/kaban/internal/pipeline"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/kewtree1408/kaban/internal/session"
 	"github.com/kewtree1408/kaban/internal/ticket"
@@ -41,11 +42,93 @@ In summary, state what you finished, what you tried, and why you cannot continue
 In next_step, name what would let you resume.
 `
 
+func agentResultPrompt(p spawnAgentParams, epicID string) string {
+	if p.supervisorTurn != nil {
+		return ""
+	}
+	recovery := resultRecoveryPrompt(p.boundExecution != nil, epicID)
+	if p.boundExecution == nil && p.isPipeline && epicID != "" {
+		return stageFailureInstructions + recovery
+	}
+	return recovery
+}
+
 func resultRecoveryPrompt(graph bool, epicID string) string {
 	if graph || epicID != "" {
 		return resultRecoveryInstructions
 	}
 	return ""
+}
+
+const stageFailureInstructions = `Use outcome "failed" to apply the stage's failure policy even on exit 0. Include only outcome and a nonblank summary explaining the failure. Use blocked if you need intervention.
+`
+
+const unattendedEnv = "KABAN_UNATTENDED"
+
+const unattendedInstructions = `
+
+## Unattended run
+No operator is listening. Do not ask live questions, wait for replies, or poll for approval.
+Use recorded decisions and available evidence. Choose safe, reversible defaults for routine operational details.
+Stay within the assigned scope and permissions. Never assume approval, bypass safeguards, or waive required checks.
+Try permitted fixes and run all feasible checks. Record unavailable checks and their impact separately from failures.
+Finish independent work before stopping. Only request input if a missing decision, approval, access, or evidence prevents required work.
+`
+
+const unattendedBlocked = `If required work remains blocked, publish a blocked result before exiting. Do not report complete.
+In summary, state what you finished, what you tried, and why you cannot continue.
+In next_step, give the exact question or action the operator must resolve and how to resume.
+`
+
+// The merged launch environment is authoritative. Pin the default too, so a
+// tmux server's inherited environment cannot change Pi's mode behind the daemon.
+func unattendedRun(env map[string]string) bool {
+	if _, ok := env[unattendedEnv]; !ok {
+		env[unattendedEnv] = ""
+	}
+	return env[unattendedEnv] == "1"
+}
+
+// At binding time the prompt includes the resume, supervision and result
+// instructions. Only Pi's session directory follows it in the argument list.
+func configureTicketInteraction(params *RunnerParams, p spawnAgentParams, epicID string) {
+	if !unattendedRun(params.Env) {
+		return
+	}
+	end := len(params.Args)
+	if params.SessionDir != "" {
+		end -= 2
+	}
+	if end <= 0 {
+		return
+	}
+	prompt := params.Args[end-1]
+	recovery := resultRecoveryPrompt(p.boundExecution != nil, epicID)
+	if p.supervisorTurn == nil {
+		if recovery == "" && !strings.Contains(prompt, "\n## Operational Context\n") {
+			// With an empty stage prompt the last argument belongs to the command.
+			return
+		}
+		prompt = strings.TrimSuffix(prompt, recovery)
+	}
+	// Match only the daemon's own clarification text, never a section of
+	// arbitrary ticket content between two headings.
+	_, appendix, _ := strings.Cut(buildOperationalAppendix(p.ticketID, "", "", false, ""), "\n## User clarifications\n")
+	clarifications, _, _ := strings.Cut(appendix, "\nIMPORTANT:")
+	prompt = strings.ReplaceAll(prompt, "\n## User clarifications\n"+clarifications, "")
+	prompt += unattendedInstructions + "Read the current ticket and its notes before acting, including on retry. Record assumptions separately from operator answers.\n"
+	switch {
+	case p.supervisorTurn != nil:
+		prompt += "For a required operator decision, yield with a question and next_step. End the turn.\n"
+	case recovery != "":
+		prompt += "Save the required question and your recommendation in a ticket note before reporting blocked. A note alone cannot restart a run.\n" + unattendedBlocked
+		if p.boundExecution != nil {
+			prompt += "Do not use timers or probes to wait for answers. Kaban follows the blocked edge or pauses for operator retry.\n"
+		}
+	default:
+		prompt += "If required work cannot continue, record the missing input in a ticket note and follow the stage's failure instructions.\n"
+	}
+	params.Args[end-1] = prompt
 }
 
 // executionRecord survives independently of optional conversation resume records.
@@ -68,15 +151,18 @@ type executionRecord struct {
 	Run                  int                         `json:"run"`
 	PendingHistory       *ticket.HistoryEntry        `json:"pending_history,omitempty"`
 	Transition           *executionTransition        `json:"transition,omitempty"`
+	TransitionFieldPause string                      `json:"transition_field_pause,omitempty"`
 	GraphBefore          *ticket.GraphState          `json:"graph_before,omitempty"`
 	NodeKind             string                      `json:"node_kind,omitempty"`
 	Template             string                      `json:"template,omitempty"`
 	HookTermination      string                      `json:"hook_termination,omitempty"`
 	RunnerTermination    process.TerminationEvidence `json:"runner_termination,omitempty"`
 	RecoveryState        *ticket.GraphState          `json:"recovery_state,omitempty"`
+	RecoveryStatus       ticket.Status               `json:"recovery_status,omitempty"`
 	RestartRecovery      bool                        `json:"restart_recovery,omitempty"`
 	ContinuationPending  bool                        `json:"continuation_pending,omitempty"`
 	Continuation         bool                        `json:"continuation,omitempty"`
+	Inputs               string                      `json:"inputs,omitempty"` // Input fingerprint at launch; empty in older records.
 }
 
 type executionTransition struct {
@@ -88,6 +174,7 @@ type executionTransition struct {
 	Summary      string              `json:"summary"`
 	FinalSummary string              `json:"final_summary,omitempty"`
 	History      ticket.HistoryEntry `json:"history"`
+	ReviewOwner  string              `json:"review_owner,omitempty"`
 	GraphState   *ticket.GraphState  `json:"graph_state,omitempty"`
 	// SupervisorState replays a supervisor turn's saved wait and decisions.
 	SupervisorState *ticket.SupervisorState `json:"supervisor_state,omitempty"`
@@ -137,7 +224,7 @@ func loadExecution(cfg *config.Config, id string) (*executionRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	if rec.Invocation.ResultPath != expected {
+	if rec.Invocation.ResultPath != expected || (rec.NodeKind == "artifact") != (rec.Invocation.ArtifactDir != "") {
 		return nil, fmt.Errorf("invalid invocation artifact path")
 	}
 	return &rec, nil
@@ -213,7 +300,8 @@ func (d *Daemon) bindExecution(t *ticket.Ticket, p spawnAgentParams, params *Run
 	if epicID == "" && !graph {
 		return nil, nil
 	}
-	if !graph || node.Type == "agent" {
+	runsAgent := !graph || node.RunsAgent()
+	if runsAgent {
 		if err := validateSupervisedAgent(p.agentCfg); err != nil {
 			return nil, err
 		}
@@ -223,16 +311,32 @@ func (d *Daemon) bindExecution(t *ticket.Ticket, p spawnAgentParams, params *Run
 	if err != nil {
 		return nil, err
 	}
+	inv.AllowStageFailure = !supervisor && p.isPipeline
 	rec := &executionRecord{Invocation: inv, EpicID: epicID, Instance: d.instanceName,
 		Worktree: p.wtPath, Pipeline: t.Pipeline, TicketStage: t.Stage, Attempt: t.Attempt,
 		Branch: t.Branch, RepoPath: t.Path, RepoCommonDir: commonDir, Phase: "preparing", Agent: p.agentName, Run: p.run,
-		Status: t.Status, RunningStatus: t.RunningStatus}
+		Status: t.Status, RunningStatus: t.RunningStatus, Inputs: resumeInputFingerprint(t)}
 	if graph {
 		bindGraphInvocation(rec, t, p, node)
 	}
 	inv = rec.Invocation
+	if err := d.persistExecutionBinding(t, p, rec, graph); err != nil {
+		return nil, err
+	}
+	maps.Copy(params.Env, inv.Env())
+	if supervisor {
+		maps.Copy(params.Env, d.supervisorToolEnv(t.ID, inv.ID))
+	}
+	params.RequireTermination = true
+	if runsAgent {
+		params.TerminalReported = func() bool { return terminalReported(inv.ResultPath) }
+	}
+	return rec, nil
+}
+
+func (d *Daemon) persistExecutionBinding(t *ticket.Ticket, p spawnAgentParams, rec *executionRecord, graph bool) error {
 	expected := executionOf(t)
-	err = d.withTicketMutationOrigin(notify.OriginDaemon, func(repo app.MutationRepository) error {
+	return d.withTicketMutationOrigin(notify.OriginDaemon, func(repo app.MutationRepository) error {
 		st, err := repo.Get(t.ID)
 		if err != nil {
 			return err
@@ -240,10 +344,13 @@ func (d *Daemon) bindExecution(t *ticket.Ticket, p spawnAgentParams, params *Run
 		current := st.Ticket
 		claim := d.executions[t.ID]
 		if st.FilePath != p.filePath || !current.IsRunning() || d.claimedElsewhere(current) || current.HasOwnershipMetadata() ||
-			executionOf(current) != expected || (claim != nil && claim.expected != expected) || !executionGraphMatches(current, rec) {
+			executionOf(current) != expected || (claim != nil && claim.expected != expected) {
 			return errExecutionChanged
 		}
-		if err := d.validateCompletionScope(current, inv, epicID); err != nil {
+		if err := d.validateGraphBinding(current, rec); err != nil {
+			return err
+		}
+		if err := d.validateCompletionScope(current, rec.Invocation, rec.EpicID); err != nil {
 			return err
 		}
 		// The previous identity distinguishes an interrupted binding from a different invocation.
@@ -268,18 +375,20 @@ func (d *Daemon) bindExecution(t *ticket.Ticket, p spawnAgentParams, params *Run
 		}
 		return saveExecution(p.cfg, rec)
 	})
-	if err != nil {
-		return nil, err
+}
+
+func (d *Daemon) validateGraphBinding(t *ticket.Ticket, rec *executionRecord) error {
+	if !executionGraphMatches(t, rec) {
+		return errExecutionChanged
 	}
-	maps.Copy(params.Env, inv.Env())
-	if supervisor {
-		maps.Copy(params.Env, d.supervisorToolEnv(t.ID, inv.ID))
+	if rec.GraphBefore == nil {
+		return nil
 	}
-	params.RequireTermination = true
-	if !graph || node.Type == "agent" {
-		params.TerminalReported = func() bool { return terminalReported(inv.ResultPath) }
+	graph := d.config().Pipelines[t.Pipeline].Graph
+	if err := config.ValidateWorkflowFields(graph, t.GraphState); err != nil {
+		return err
 	}
-	return rec, nil
+	return pipeline.ValidateArtifactEvidence(t, graph)
 }
 
 // clearInvocationEnv removes inherited result and supervisor context.
@@ -371,7 +480,16 @@ func bindGraphInvocation(rec *executionRecord, t *ticket.Ticket, p spawnAgentPar
 		}
 	}
 	rec.Invocation.ExitCodeCompletion = node.Completion == config.WorkflowCompletionExitCode
-	rec.Invocation.AllowOutputs = node.Type == "agent"
+	rec.Invocation.AllowStageFailure = node.RunsAgent()
+	rec.Invocation.AllowOutputs = node.RunsAgent()
+	if node.Type == "artifact" {
+		rec.Template = node.Template
+		rec.Invocation.ArtifactDir = rec.Invocation.ResultPath + ".artifact"
+		rec.Invocation.ArtifactTitle = node.ArtifactTitle()
+	}
+	if rec.Invocation.AllowOutputs {
+		rec.Invocation.Worktree = rec.Worktree
+	}
 	rec.Invocation.Verdicts = slices.Clone(node.Verdicts)
 	rec.Invocation.WorkflowExecutionID = rec.GraphBefore.ExecutionID
 	rec.Invocation.NodeVisitID = rec.GraphBefore.VisitID
@@ -416,18 +534,20 @@ func classifyExecution(rec *executionRecord, run *agentRun, failure string) {
 		classifyGraphExecution(rec, run, failure)
 		return
 	}
-	report, err := session.ReadResult(rec.Invocation.ResultPath)
-	run.Reported = !errors.Is(err, os.ErrNotExist)
+	report, absent, err := rec.Invocation.InspectResult()
+	run.Reported = !absent
 	switch {
 	case err == nil && report.Outcome == "blocked":
 		run.Outcome, run.OutcomeReason = "blocked", blockedReportReason(report)
 	case failure != "":
 		run.Outcome, run.OutcomeReason = "failed", failure
+	case err == nil && report.Outcome == "failed":
+		classifyReportedFailure(run, report)
 	case run.Result.ExitCode != 0:
 		run.Outcome, run.OutcomeReason = "failed", fmt.Sprintf("agent exited with code %d", run.Result.ExitCode)
 	case err != nil:
 		run.Outcome = "protocol_error"
-		if errors.Is(err, os.ErrNotExist) {
+		if absent {
 			run.OutcomeReason = "result protocol: missing current-invocation report"
 		} else {
 			run.OutcomeReason = "result protocol: " + err.Error()
@@ -437,8 +557,21 @@ func classifyExecution(rec *executionRecord, run *agentRun, failure string) {
 	}
 }
 
+func classifyReportedFailure(run *agentRun, report session.Result) {
+	run.ReportedFailure = true
+	run.Outcome, run.OutcomeReason = "failed", report.Summary
+	if run.Result.Interruption != nil {
+		run.ForcePause = true
+		run.OutcomeReason = run.Result.Interruption.Error()
+	}
+	if run.PendingQuestion != nil {
+		run.ForcePause = true
+		run.OutcomeReason += pendingQuestionSuffix(*run.PendingQuestion)
+	}
+}
+
 func readGraphReport(inv session.Invocation) (session.Result, bool, error) {
-	report, absent, err := session.InspectResult(inv.ResultPath, inv.Version)
+	report, absent, err := inv.InspectResult()
 	if absent {
 		return session.Result{}, false, errors.New("result protocol: missing current-invocation report")
 	}
@@ -459,7 +592,7 @@ func classifyGraphExecution(rec *executionRecord, run *agentRun, failure string)
 	report, reported, err := readGraphReport(rec.Invocation)
 	run.Reported = reported
 	run.Verdict = ""
-	run.Outputs = nil
+	run.Outputs, run.Captures = nil, nil
 	if err == nil {
 		run.ResultSummary, run.NextStep = report.Summary, report.NextStep
 	}
@@ -470,6 +603,8 @@ func classifyGraphExecution(rec *executionRecord, run *agentRun, failure string)
 		run.Outcome, run.OutcomeReason = "blocked", blockedReportReason(report)
 	case failure != "":
 		run.Outcome, run.OutcomeReason = "failed", failure
+	case report.Outcome == "failed":
+		classifyReportedFailure(run, report)
 	case run.Result.ExitCode != 0:
 		run.Outcome, run.OutcomeReason = "failed", fmt.Sprintf("agent exited with code %d", run.Result.ExitCode)
 	case report.Outcome == "waiting":
@@ -479,19 +614,30 @@ func classifyGraphExecution(rec *executionRecord, run *agentRun, failure string)
 			run.Outcome, run.OutcomeReason, run.WaitRequest, run.NextStep = "waiting", report.Summary, report.Wait, report.NextStep
 		}
 	default:
+		if rec.NodeKind == "artifact" {
+			captures, err := session.VerifyArtifact(rec.Invocation, report.Outputs)
+			if err != nil {
+				run.Outcome, run.OutcomeReason = "protocol_error", "artifact capture: "+err.Error()
+				return
+			}
+			run.Captures = captures
+		} else {
+			// Ordinary captures are best effort; unmatched paths remain references.
+			run.Captures, _ = session.ReadCaptures(rec.Invocation, report.Outputs)
+		}
 		run.Outcome, run.OutcomeReason, run.Verdict = "complete", report.Summary, report.Verdict
 		run.Outputs = report.Outputs
 	}
 }
 
-func watchRunnerReport(rec *executionRecord, params *RunnerParams) func() bool {
-	if rec == nil || !rec.Invocation.ExitCodeCompletion || params.TerminalReported == nil {
+func watchRunnerReport(params *RunnerParams) func() bool {
+	if params.TerminalReported == nil {
 		return func() bool { return false }
 	}
 	var observed atomic.Bool
 	inspect := params.TerminalReported
 	params.TerminalReported = func() bool {
-		if inspect() {
+		if !observed.Load() && inspect() {
 			observed.Store(true)
 		}
 		return observed.Load()
@@ -502,7 +648,7 @@ func watchRunnerReport(rec *executionRecord, params *RunnerParams) func() bool {
 func preserveReportObservation(run *agentRun, observed bool) {
 	if observed && !run.Reported {
 		run.Reported = true
-		run.OutcomeReason = "result protocol: previously observed report is missing"
+		run.Outcome, run.OutcomeReason = "protocol_error", "result protocol: previously observed report is missing"
 	}
 }
 
@@ -535,6 +681,12 @@ func applyLiveAgentCompletion(ctx context.Context, runnerErr error, attempt *age
 	}
 }
 
+func sameWorkflowEvidence(a, b *ticket.GraphState) bool {
+	return maps.Equal(a.FrozenBindings, b.FrozenBindings) && maps.Equal(a.PluginResults, b.PluginResults) &&
+		reflect.DeepEqual(a.TicketFields, b.TicketFields) && reflect.DeepEqual(a.WorkResult, b.WorkResult) &&
+		reflect.DeepEqual(a.WorkHandoff, b.WorkHandoff)
+}
+
 func executionGraphMatches(t *ticket.Ticket, rec *executionRecord) bool {
 	before, current := rec.GraphBefore, t.GraphState
 	if before == nil || current == nil {
@@ -543,13 +695,15 @@ func executionGraphMatches(t *ticket.Ticket, rec *executionRecord) bool {
 	return current.Version == before.Version && current.ExecutionID == before.ExecutionID &&
 		current.Revision == before.Revision && current.DefinitionFingerprint == before.DefinitionFingerprint &&
 		current.VisitID == before.VisitID && current.Visit == before.Visit &&
+		sameWorkflowEvidence(current, before) &&
 		rec.Invocation.WorkflowExecutionID == before.ExecutionID && rec.Invocation.NodeVisitID == before.VisitID &&
 		rec.Invocation.DefinitionFingerprint == before.DefinitionFingerprint
 }
 
 func executionLifecycleMatches(t *ticket.Ticket, rec *executionRecord) bool {
 	return executionGraphMatches(t, rec) && t.Stage == rec.TicketStage && t.Pipeline == rec.Pipeline && t.Attempt == rec.Attempt &&
-		t.Branch == rec.Branch && t.Path == rec.RepoPath && !t.HasOwnershipMetadata()
+		t.Branch == rec.Branch && t.Path == rec.RepoPath && !t.HasOwnershipMetadata() &&
+		(rec.Inputs == "" || rec.Inputs == resumeInputFingerprint(t))
 }
 
 // Missing active-state fields identify journals written before custom-active runs.
@@ -574,6 +728,31 @@ func preparingExecutionBindingMatches(t *ticket.Ticket, rec *executionRecord) bo
 
 func preparingExecutionMatches(t *ticket.Ticket, rec *executionRecord) bool {
 	return preparingExecutionBindingMatches(t, rec) && executionActiveStateMatches(t, rec)
+}
+
+// Only a pause recorded after stop confirmation can stand in for the active
+// status during replay. Operator pauses must not authorize a saved result.
+func fieldPausedTransitionMatches(t *ticket.Ticket, rec *executionRecord) bool {
+	return rec.Phase == "transition" && rec.GraphBefore != nil && rec.Transition != nil &&
+		rec.TransitionFieldPause != "" && t.Status == ticket.StatusPaused && t.LastError == rec.TransitionFieldPause &&
+		(t.InvocationID == rec.Invocation.ID && executionLifecycleMatches(t, rec) || preparingExecutionBindingMatches(t, rec))
+}
+
+const fieldDriftReason = "workflow ticket field snapshot changed; inspect before Retry"
+
+// A damaged field snapshot cannot authorize results or Retry, but it must
+// not prevent parking the same stopped invocation. Keep all other checks.
+func fieldDriftParkingMatches(t *ticket.Ticket, rec *executionRecord) bool {
+	if t.GraphState == nil || rec.GraphBefore == nil || t.InvocationID != rec.Invocation.ID ||
+		(t.IsRunning() && !executionActiveStateMatches(t, rec)) ||
+		reflect.DeepEqual(t.GraphState.TicketFields, rec.GraphBefore.TicketFields) {
+		return false
+	}
+	before := *rec.GraphBefore
+	before.TicketFields = t.GraphState.TicketFields
+	identity := *rec
+	identity.GraphBefore = &before
+	return executionLifecycleMatches(t, &identity)
 }
 
 func committedExecutionMatches(t *ticket.Ticket, rec *executionRecord) bool {
@@ -644,6 +823,12 @@ func persistTransition(cfg *config.Config, rec *executionRecord, t *ticket.Ticke
 	}
 	rec.Transition = &executionTransition{Status: t.Status, Stage: t.Stage, Attempt: t.Attempt,
 		CompletedAt: t.CompletedAt, LastError: t.LastError, Summary: t.Summary, FinalSummary: t.FinalSummary, History: row, GraphState: t.GraphState.Clone()}
+	if row.Review != nil {
+		rec.Transition.ReviewOwner = reviewOwner(cfg, t)
+		if rec.Transition.ReviewOwner == "" {
+			return errExecutionChanged
+		}
+	}
 	if rec.Invocation.Version == session.SupervisorResultVersion {
 		rec.Transition.SupervisorState = t.SupervisorState.Clone()
 	}
@@ -657,15 +842,34 @@ func retireExecution(cfg *config.Config, rec *executionRecord) {
 	}
 }
 
-func appendRunHistory(t *ticket.Ticket, run agentRun, agent, stage string, index int) {
-	if run.Execution == nil {
-		return
+func (run agentRun) canPublishLegacyReview() bool {
+	return run.ReviewStage != "" && run.Result.ExitCode == 0 && run.Result.Interruption == nil &&
+		!run.ForcePause && (run.Outcome == "" || run.Outcome == "complete")
+}
+
+// Once a standalone stage has local evidence, record later runs even when
+// they submit nothing. Otherwise the previous report still looks current.
+func (run agentRun) recordsHistory(t *ticket.Ticket, stage string) bool {
+	if run.Execution != nil || run.Review != nil {
+		return true
 	}
-	id := run.Execution.Invocation.ID
-	for _, h := range t.History {
-		if h.InvocationID == id {
-			return
+	for i, h := range t.History {
+		if !t.IsImportedHistory(i) && h.Stage == stage && h.Review != nil {
+			return true
 		}
+	}
+	return false
+}
+
+func appendRunHistory(t *ticket.Ticket, run agentRun, agent, stage string, index int) {
+	if run.Execution != nil {
+		for _, h := range t.History {
+			if h.InvocationID == run.Execution.Invocation.ID {
+				return
+			}
+		}
+	} else if !run.recordsHistory(t, stage) {
+		return
 	}
 	_ = t.SetField("history", append(t.History, *newRunHistory(t, run, agent, stage, index)))
 }
@@ -681,10 +885,24 @@ func newRunHistory(t *ticket.Ticket, run agentRun, agent, stage string, index in
 	h := ticket.HistoryEntry{Stage: stage, Agent: agent, Run: index, Model: run.Model, Effort: run.Effort,
 		ExitCode: run.Result.ExitCode, StartedAt: &started, CompletedAt: &ended,
 		Summary: runSummary(t.Summary, run.FinalMessage), SessionKind: run.SessionKind, SessionRef: run.SessionRef, RawLogID: run.RawLogID,
-		RunOutcome: ticket.RunOutcome(run.Outcome), OutcomeReason: run.OutcomeReason, InvocationID: run.Execution.Invocation.ID}
+		Review: run.Review}
+	if run.Execution == nil {
+		// Do not invent a verified completion. A fatal hook still needs to
+		// emit stage.failed even if the runner itself exited successfully.
+		if t.Status == ticket.StatusPaused && h.ExitCode == 0 {
+			h.RunOutcome, h.OutcomeReason = ticket.RunOutcomeFailed, t.LastError
+		}
+		return &h
+	}
+	if run.Execution.NodeKind == "artifact" {
+		h.Summary = runSummary(run.ResultSummary, run.FinalMessage)
+	}
+	h.RunOutcome, h.OutcomeReason, h.InvocationID = ticket.RunOutcome(run.Outcome), run.OutcomeReason, run.Execution.Invocation.ID
 	h.Verdict, h.NextStep, h.Wait = run.Verdict, run.NextStep, run.WaitState.Clone()
 	if run.Outcome == "complete" && !run.ForcePause {
 		h.Outputs = run.Outputs.Clone()
+		h.Captures = slices.Clone(run.Captures)
+		h.PluginResult = run.AcceptedResult.Clone()
 	}
 	setGraphHistoryProvenance(&h, run.Execution)
 	return &h
@@ -702,91 +920,123 @@ func setGraphHistoryProvenance(h *ticket.HistoryEntry, rec *executionRecord) {
 	h.Continuation = rec.Continuation
 }
 
-func (d *Daemon) reconcileRetainedExecutionLocked(t *ticket.Ticket, path string) bool {
-	if _, retained := d.recoveredReservations[t.ID]; !retained {
-		return false
+// readTicketWithID binds a reread to the registered ticket, not just its path.
+func readTicketWithID(path, id string) (*ticket.Ticket, error) {
+	t, err := ticket.ParseFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if t.ID != id {
+		return nil, fmt.Errorf("%w: %s has ID %q, expected %q", errExecutionChanged, path, t.ID, id)
+	}
+	return t, nil
+}
+
+func (d *Daemon) reconcileRetainedExecutionLocked(t *ticket.Ticket, path string) (handled bool, err error) {
+	id := t.ID
+	if _, retained := d.recoveredReservations[id]; !retained {
+		return false, nil
+	}
+	current := new(*t)
+	reconciled, err := d.reconcileExecutionLocked(current, path)
+	if err != nil {
+		return true, err
 	}
 	recovered := false
-	if !d.reconcileExecutionLocked(t, path) {
-		recovered = d.recoverRetainedOrdinaryExecutionLocked(t, path)
+	if !reconciled {
+		recovered, err = d.recoverRetainedOrdinaryExecutionLocked(current, path)
+		if err != nil {
+			return true, err
+		}
 	}
-	d.tickets[t.ID] = newTicketState(t, path)
+	*t = *current
+	d.installTicketLocked(id, newTicketState(t, path))
 	if recovered {
-		d.broadcastTicketUpdate(t.ID)
+		d.broadcastTicketUpdate(id)
 	}
 	if t.Status == ticket.StatusTodo && *d.config().AutoPickUp {
 		d.enqueueAutomatic(t)
 	}
-	return true
+	return true, nil
 }
 
-func (d *Daemon) recoverRetainedOrdinaryExecutionLocked(t *ticket.Ticket, path string) bool {
+func (d *Daemon) recoverRetainedOrdinaryExecutionLocked(t *ticket.Ticket, path string) (bool, error) {
 	expected := executionOf(t)
 	if !d.confirmRecoveryTerminationLocked(t) {
-		return false
+		return false, nil
 	}
 	// Disk edits can arrive while termination confirmation blocks, even with d.mu held.
-	current, err := ticket.ParseFile(path)
+	current, err := readTicketWithID(path, expected.id)
 	if err != nil {
-		return false
+		d.ticketLog(expected.id).Warn("retained execution recovery: reread refused", "err", err)
+		return false, err
 	}
 	*t = *current
 	if d.claimedElsewhere(t) || t.HasOwnershipMetadata() {
-		return false
+		return false, nil
 	}
 	if executionOf(t) != expected {
 		if !t.IsRunning() || !t.Kaban {
-			d.releaseRecoveredExecutionLocked(t.ID)
+			d.releaseRecoveredExecutionLocked(expected.id)
 		}
-		return false
+		return false, nil
 	}
 	before := t.Clone()
 	_ = t.SetField("status", string(ticket.StatusTodo))
-	if err := d.writeTicketLocked(t, path, notify.OriginObserved); err != nil {
-		*t = *before
-		return false
+	if d.writeTicketLocked(t, path, notify.OriginObserved) == nil {
+		d.releaseRecoveredExecutionLocked(expected.id)
+		return true, nil
 	}
-	d.releaseRecoveredExecutionLocked(t.ID)
-	return true
+	*t = *before
+	return false, nil
 }
 
 // reconcileExecutionLocked is shared by startup and stale self-claim recovery.
-func (d *Daemon) reconcileExecutionLocked(t *ticket.Ticket, path string) bool {
-	cfg := d.config()
-	fresh, readErr := ticket.ParseFile(path)
-	if readErr != nil {
+// Work on the reread ticket until recovery finishes: further reads can still
+// fail, and t can point at the registered state.
+func (d *Daemon) reconcileExecutionLocked(t *ticket.Ticket, path string) (bool, error) {
+	current, err := readTicketWithID(path, t.ID)
+	if err != nil {
+		d.ticketLog(t.ID).Warn("execution recovery: reread refused", "err", err)
 		d.reserveRecoveredExecutionLocked(t)
-		return true
+		return true, err
 	}
-	*t = *fresh
-	if d.launchBlocksRecovery(t.ID) || d.recoveredReservations[t.ID].finishing {
-		return true
+	handled, err := d.reconcileRecoveryTicketLocked(current, path)
+	if err != nil {
+		d.ticketLog(t.ID).Warn("execution recovery refused", "err", err)
+		return true, err
 	}
-	if d.reconcileClaimedExecutionLocked(cfg, t) {
-		return true
+	*t = *current
+	return handled, nil
+}
+
+func (d *Daemon) reconcileRecoveryTicketLocked(t *ticket.Ticket, path string) (bool, error) {
+	cfg := d.config()
+	if d.launchBlocksRecovery(t.ID) || d.recoveredReservations[t.ID].finishing || d.reconcileClaimedExecutionLocked(cfg, t) {
+		return true, nil
 	}
 	rec, err := loadExecution(cfg, t.ID)
-	if d.reconcileGraphExecutionLocked(cfg, t, path, rec, err) {
-		return true
+	if handled, graphErr := d.reconcileGraphExecutionLocked(cfg, t, path, rec, err); handled || graphErr != nil {
+		return handled, graphErr
 	}
 	return d.reconcileOrdinaryExecutionLocked(t, path, rec, err)
 }
 
-func (d *Daemon) reconcileOrdinaryExecutionLocked(t *ticket.Ticket, path string, rec *executionRecord, err error) bool {
+func (d *Daemon) reconcileOrdinaryExecutionLocked(t *ticket.Ticket, path string, rec *executionRecord, err error) (bool, error) {
 	if (!t.IsRunning() || !t.Kaban) && errors.Is(err, os.ErrNotExist) {
 		d.reconcileLegacyOverrideLocked(t)
-		return true
+		return true, nil
 	}
 	if errors.Is(err, os.ErrNotExist) && t.InvocationID == "" {
 		epicID, scopeErr := d.supervision(t, t.AnnotationReturnStatus != "")
 		if scopeErr == nil && epicID == "" {
-			return d.journalRunner && !d.confirmRecoveryTerminationLocked(t)
+			return d.journalRunner && !d.confirmRecoveryTerminationLocked(t), nil
 		}
 		if scopeErr != nil {
 			if d.confirmRecoveryTerminationLocked(t) {
-				d.pauseRecoveryLocked(t, path, scopeErr.Error())
+				return true, d.pauseRecoveryLocked(t, path, scopeErr.Error())
 			}
-			return true
+			return true, nil
 		}
 		rec = &executionRecord{Invocation: session.Invocation{TicketID: t.ID}, EpicID: epicID, Instance: d.instanceName,
 			TicketStage: t.Stage, Pipeline: t.Pipeline, Attempt: t.Attempt, Branch: t.Branch, RepoPath: t.Path, Phase: "legacy",
@@ -795,28 +1045,28 @@ func (d *Daemon) reconcileOrdinaryExecutionLocked(t *ticket.Ticket, path string,
 	}
 	if err != nil {
 		if d.confirmRecoveryTerminationLocked(t) {
-			d.pauseRecoveryLocked(t, path, "invocation recovery: "+err.Error())
+			return true, d.pauseRecoveryLocked(t, path, "invocation recovery: "+err.Error())
 		}
-		return true
+		return true, nil
 	}
 	if rec.Instance != d.instanceName || d.claimedElsewhere(t) {
 		d.reserveRecoveredExecutionLocked(t)
-		return true
+		return true, nil
 	}
 	if t.InvocationID != "" && t.InvocationID != rec.Invocation.ID && !preparingExecutionBindingMatches(t, rec) {
 		d.reserveRecoveredExecutionLocked(t)
-		return true
+		return true, nil
 	}
 	if rec.Phase == "recovered" && t.Status == ticket.StatusTodo && t.InvocationID == rec.Invocation.ID &&
 		t.Stage == rec.TicketStage && t.Pipeline == rec.Pipeline && t.Attempt == rec.Attempt &&
 		t.Branch == rec.Branch && t.Path == rec.RepoPath {
 		d.releaseRecoveredExecutionLocked(t.ID)
-		return true
+		return true, nil
 	}
 	if !d.confirmRecoveryTerminationLocked(t) {
-		return true
+		return true, nil
 	}
-	return d.finishRecoveredExecutionLocked(t, path, rec)
+	return true, d.finishRecoveredExecutionLocked(t, path, rec)
 }
 
 // External claims prevent reconciliation, but do not prove our graph hooks stopped.
@@ -835,64 +1085,87 @@ func (d *Daemon) reconcileClaimedExecutionLocked(cfg *config.Config, t *ticket.T
 }
 
 // A false result leaves ordinary and inactive journal-less recovery to the caller.
-func (d *Daemon) reconcileGraphExecutionLocked(cfg *config.Config, t *ticket.Ticket, path string, rec *executionRecord, err error) bool {
+func (d *Daemon) reconcileGraphExecutionLocked(cfg *config.Config, t *ticket.Ticket, path string, rec *executionRecord, err error) (bool, error) {
 	if err != nil {
 		missing := errors.Is(err, os.ErrNotExist)
-		if missing && d.reconcileWorkflowConditionLocked(cfg, t, path) {
-			return true
+		if missing {
+			if handled, readErr := d.reconcileWorkflowConditionLocked(cfg, t, path); handled || readErr != nil {
+				return handled, readErr
+			}
 		}
 		if t.GraphState == nil {
-			return false
+			return false, nil
 		}
 		if missing {
-			if t.InvocationID == "" {
-				if !t.IsRunning() {
-					return false
-				}
-				if d.journalRunner && d.ticketLaunchStopped(t) {
-					if matchingRecoveryGraph(cfg, t) {
-						return false
-					}
-					d.pauseRecoveryLocked(t, path, "workflow definition changed; inspect before Retry")
-					return true
-				}
-			}
-			d.pauseMissingGraphExecutionLocked(cfg, t, path)
-		} else {
-			// An unreadable graph journal cannot prove that hook children stopped.
-			d.reserveRecoveredExecutionLocked(t)
-			d.pauseRecoveryLocked(t, path, "workflow recovery: "+err.Error()+"; inspect before Retry", true)
+			return d.reconcileMissingGraphExecutionLocked(cfg, t, path)
 		}
-		return true
+		// An unreadable graph journal cannot prove that hook children stopped.
+		d.reserveRecoveredExecutionLocked(t)
+		return true, d.pauseRecoveryLocked(t, path, "workflow recovery: "+err.Error()+"; inspect before Retry", true)
 	}
 	if rec.GraphBefore == nil {
-		return false
+		return false, nil
 	}
 	if rec.Instance != d.instanceName || d.claimedElsewhere(t) {
 		d.reserveRecoveredExecutionLocked(t)
-		return true
+		return true, nil
 	}
 	if t.InvocationID != "" && t.InvocationID != rec.Invocation.ID && !preparingExecutionBindingMatches(t, rec) {
 		d.reserveRecoveredExecutionLocked(t)
-		return true
+		return true, nil
 	}
 	if d.reconcileWorkflowAcknowledgementLocked(t, rec, func(next *ticket.Ticket) error {
 		return d.writeTicketLocked(next, path, notify.OriginRequest)
 	}) {
-		return true
+		return true, nil
 	}
 	if rec.HookTermination == "pending" {
-		d.pauseGraphRecoveryLocked(t, path, rec, "workflow recovery: hook termination is unconfirmed; inspect hook processes before Retry", true)
-		return true
+		return true, d.pauseGraphRecoveryLocked(t, path, rec, "workflow recovery: hook termination is unconfirmed; inspect hook processes before Retry", true)
 	}
-	if (!d.journalRunner && actionLaunchUnconfirmed(rec)) || !d.confirmRecoveryTerminationLocked(t) {
-		d.pauseGraphRecoveryLocked(t, path, rec, "workflow recovery: runner termination is unconfirmed; inspect before Retry", true)
-		return true
+	return true, d.recoverGraphRunnerLocked(t, path, rec)
+}
+
+func (d *Daemon) recoverGraphRunnerLocked(t *ticket.Ticket, path string, rec *executionRecord) error {
+	if openWorkflowRecoveryMatches(t, rec) && !actionLaunchUnconfirmed(rec) && d.workflowInvocationStopped(t, rec) {
+		return d.reconcileMovedOpenWorkflowLocked(t, path, rec)
+	}
+	if fieldPausedTransitionMatches(t, rec) {
+		return d.finishRecoveredExecutionLocked(t, path, rec)
+	}
+	// ticketLaunchStopped requires intact execution evidence to use a journal
+	// stop without a launch tombstone. A field-only mismatch permits parking only.
+	if d.journalRunner && launchStopConfirmed(rec.RunnerTermination) && !actionLaunchUnconfirmed(rec) && fieldDriftParkingMatches(t, rec) {
+		cleanupArtifactDir(rec)
+		return d.pauseGraphRecoveryLocked(t, path, rec, fieldDriftReason, false)
+	}
+	// A direct runner without a process or window probe cannot establish
+	// that an interrupted author has stopped writing to its workspace.
+	unknownArtifact := rec.NodeKind == "artifact" && d.windows.list == nil && !launchStopConfirmed(rec.RunnerTermination)
+	if (!d.journalRunner && (actionLaunchUnconfirmed(rec) || unknownArtifact)) || !d.confirmRecoveryTerminationLocked(t) {
+		return d.pauseGraphRecoveryLocked(t, path, rec, "workflow recovery: runner termination is unconfirmed; inspect before Retry", true)
 	}
 	return d.finishRecoveredExecutionLocked(t, path, rec)
 }
 
-func (d *Daemon) pauseMissingGraphExecutionLocked(cfg *config.Config, t *ticket.Ticket, path string) {
+func (d *Daemon) reconcileMissingGraphExecutionLocked(cfg *config.Config, t *ticket.Ticket, path string) (bool, error) {
+	if t.InvocationID == "" {
+		if !t.IsRunning() {
+			return false, nil
+		}
+		if d.journalRunner && d.ticketLaunchStopped(t) {
+			if err := config.ValidateWorkflowFields(cfg.Pipelines[t.Pipeline].Graph, t.GraphState); err != nil {
+				return true, d.pauseRecoveryLocked(t, path, err.Error())
+			}
+			if matchingRecoveryGraph(cfg, t) {
+				return false, nil
+			}
+			return true, d.pauseRecoveryLocked(t, path, "workflow definition changed; inspect before Retry")
+		}
+	}
+	return true, d.pauseMissingGraphExecutionLocked(cfg, t, path)
+}
+
+func (d *Daemon) pauseMissingGraphExecutionLocked(cfg *config.Config, t *ticket.Ticket, path string) error {
 	id := t.InvocationID
 	if id == "" {
 		id = newSessionID()
@@ -900,15 +1173,15 @@ func (d *Daemon) pauseMissingGraphExecutionLocked(cfg *config.Config, t *ticket.
 	resultPath, err := filepath.Abs(filepath.Join(expandTilde(cfg.LogsDir), t.ID, "results", id+".json"))
 	if err != nil {
 		d.reserveRecoveredExecutionLocked(t)
-		return
+		return err
 	}
 	rec := &executionRecord{Invocation: session.Invocation{Version: session.GraphResultVersion, ID: id, TicketID: t.ID,
 		Stage: t.Stage, ResultPath: resultPath, WorkflowExecutionID: t.GraphState.ExecutionID,
 		NodeVisitID: t.GraphState.VisitID, DefinitionFingerprint: t.GraphState.DefinitionFingerprint},
 		Instance: d.instanceName, Pipeline: t.Pipeline, TicketStage: t.Stage, Attempt: t.Attempt,
 		Branch: t.Branch, RepoPath: t.Path, GraphBefore: t.GraphState.Clone(), Status: t.Status, RunningStatus: t.RunningStatus,
-		HookTermination: "pending"}
-	d.pauseGraphRecoveryLocked(t, path, rec, "workflow recovery: missing journal; effects are unknown; inspect before Retry", true)
+		HookTermination: "pending", Inputs: resumeInputFingerprint(t)}
+	return d.pauseGraphRecoveryLocked(t, path, rec, "workflow recovery: missing journal; effects are unknown; inspect before Retry", true)
 }
 
 func (d *Daemon) reconcileLegacyOverrideLocked(t *ticket.Ticket) {
@@ -921,35 +1194,32 @@ func (d *Daemon) reconcileLegacyOverrideLocked(t *ticket.Ticket) {
 	d.releaseRecoveredExecutionLocked(t.ID)
 }
 
-func (d *Daemon) finishRecoveredExecutionLocked(t *ticket.Ticket, path string, rec *executionRecord) bool {
+func (d *Daemon) finishRecoveredExecutionLocked(t *ticket.Ticket, path string, rec *executionRecord) error {
 	cfg := d.config()
-	fresh, readErr := ticket.ParseFile(path)
+	fresh, readErr := readTicketWithID(path, t.ID)
 	if readErr != nil {
 		d.reserveRecoveredExecutionLocked(t)
-		return true
+		return readErr
 	}
 	*t = *fresh
 	if d.claimedElsewhere(t) || t.HasOwnershipMetadata() {
-		return true
+		return nil
 	}
+	cleanupArtifactDir(rec)
 	before := t.Clone()
 	if committedExecutionMatches(t, rec) {
 		d.completeRecoveredExecutionLocked(t, rec)
-		return true
+		return nil
 	}
-	if rec.GraphBefore != nil && rec.Phase != "transition" {
-		if err := freezeWorkflowRestartRecovery(cfg, t, rec); err != nil {
-			d.ticketLog(t.ID).Error("persist workflow restart recovery", "err", err)
-			d.reserveRecoveredExecutionLocked(t)
-			return true
+	if rec.GraphBefore != nil {
+		if ready, err := d.prepareGraphReplayLocked(cfg, t, path, rec); !ready {
+			return err
 		}
 	}
-	if rec.GraphBefore != nil && (rec.Phase != "transition" || rec.Transition == nil || rec.Transition.GraphState == nil ||
-		(!executionMatches(t, rec) && !preparingExecutionMatches(t, rec))) {
-		d.pauseGraphRecoveryLocked(t, path, rec, interruptedWorkflowRecoveryReason(t, rec), false)
-		return true
+	if rec.reviewOwnerChanged(cfg, t) {
+		return d.pauseGraphRecoveryLocked(t, path, rec, "workflow recovery: review ticket generation changed; inspect before Retry", false)
 	}
-	if !executionMatches(t, rec) && !preparingExecutionMatches(t, rec) {
+	if rec.GraphBefore == nil && !executionMatches(t, rec) && !preparingExecutionMatches(t, rec) {
 		// An older journal can precede the first ticket binding. Never apply its reports.
 		if rec.Phase == "running" && t.InvocationID == "" && executionActiveStateMatches(t, rec) && executionLifecycleMatches(t, rec) {
 			_ = t.SetField("status", string(ticket.StatusTodo))
@@ -959,22 +1229,22 @@ func (d *Daemon) finishRecoveredExecutionLocked(t *ticket.Ticket, path string, r
 			_ = t.SetField("invocation_id", "")
 		}
 		if err := d.writeTicketLocked(t, path, notify.OriginObserved); err != nil {
+			d.ticketLog(t.ID).Error("invocation recovery: write failed", "err", err)
 			*t = *before
 			d.reserveRecoveredExecutionLocked(t)
-			return true
+			return nil
 		}
 		retireExecution(cfg, rec)
 		delete(d.pendingFinalizations, rec.Invocation.ID)
 		d.releaseRecoveredExecutionLocked(t.ID)
-		return true
+		return nil
 	}
 	if rec.Phase == "transition" && rec.Transition == nil {
-		d.pauseRecoveryLocked(t, path, "invocation recovery: missing transition; inspect before Retry")
-		return true
+		return d.pauseRecoveryLocked(t, path, "invocation recovery: missing transition; inspect before Retry")
 	}
 	if !d.applyRecoveredExecutionLocked(t, rec) {
 		*t = *before
-		return true
+		return nil
 	}
 	if rec.Phase != "recovered" {
 		_ = t.SetField("invocation_id", "")
@@ -983,10 +1253,10 @@ func (d *Daemon) finishRecoveredExecutionLocked(t *ticket.Ticket, path string, r
 		d.ticketLog(t.ID).Error("invocation recovery: write failed", "err", err)
 		*t = *before
 		d.reserveRecoveredExecutionLocked(t)
-		return true
+		return nil
 	}
 	d.completeRecoveredExecutionLocked(t, rec)
-	return true
+	return nil
 }
 
 func (d *Daemon) completeRecoveredExecutionLocked(t *ticket.Ticket, rec *executionRecord) {
@@ -1119,23 +1389,70 @@ func interruptedWorkflowRecoveryReason(t *ticket.Ticket, rec *executionRecord) s
 				return h.OutcomeReason
 			}
 		}
+		if t.Status == ticket.StatusPaused && t.LastError != "" && launchStopConfirmed(rec.RunnerTermination) && executionGraphMatches(t, rec) {
+			return t.LastError
+		}
 	}
 	return "workflow recovery: interrupted node or changed execution; inspect before Retry"
 }
 
-// Keep the binding and journal until the daemon can verify that Retry is safe.
-func (d *Daemon) pauseGraphRecoveryLocked(t *ticket.Ticket, path string, rec *executionRecord, reason string, retain bool) {
-	current, err := ticket.ParseFile(path)
+func openWorkflowRecoveryMatches(t *ticket.Ticket, rec *executionRecord) bool {
+	return t.Status == ticket.StatusOpen && t.Kaban && t.InvocationID == rec.Invocation.ID &&
+		t.GraphState != nil && t.GraphState.Wait == nil && executionLifecycleMatches(t, rec)
+}
+
+func (d *Daemon) reconcileMovedOpenWorkflowLocked(t *ticket.Ticket, path string, rec *executionRecord) error {
+	current, err := readTicketWithID(path, t.ID)
 	if err != nil {
 		d.reserveRecoveredExecutionLocked(t)
-		return
+		return err
+	}
+	if d.claimedElsewhere(current) || executionOf(current) != executionOf(t) || !openWorkflowRecoveryMatches(current, rec) {
+		*t = *current
+		d.reserveRecoveredExecutionLocked(t)
+		return nil
+	}
+	*t = *current
+	cleanupArtifactDir(rec)
+	if rec.Phase != "recovery_required" {
+		// The move superseded the old binding's result, even if a report exists.
+		previous := rec.Transition
+		rec.Phase, rec.Transition = "recovery_required", nil
+		if err := saveExecution(d.config(), rec); err != nil {
+			d.ticketLog(t.ID).Error("workflow recovery: save journal", "err", err)
+			d.reserveRecoveredExecutionLocked(t)
+			return nil
+		}
+		d.releaseSupersededReview(current, rec, previous)
+	}
+	if current.LastError == "" {
+		next := current.Clone()
+		_ = next.SetField("last_error", workflowMoveStopReason(next.Status, rec.Invocation.Stage))
+		if err := d.writeTicketLocked(next, path, notify.OriginObserved); err != nil {
+			d.ticketLog(t.ID).Error("workflow recovery: write failed", "err", err)
+			d.reserveRecoveredExecutionLocked(t)
+			return nil
+		}
+		*t = *next
+	}
+	d.releaseRecoveredExecutionLocked(t.ID)
+	return nil
+}
+
+// Keep the binding and journal until the daemon can verify that Retry is safe.
+func (d *Daemon) pauseGraphRecoveryLocked(t *ticket.Ticket, path string, rec *executionRecord, reason string, retain bool) error {
+	current, err := readTicketWithID(path, t.ID)
+	if err != nil {
+		d.reserveRecoveredExecutionLocked(t)
+		return err
 	}
 	if d.claimedElsewhere(current) || current.HasOwnershipMetadata() || executionOf(current) != executionOf(t) {
 		*t = *current
 		d.reserveRecoveredExecutionLocked(t)
-		return
+		return nil
 	}
-	if !executionLifecycleMatches(current, rec) ||
+	fieldDrift := !retain && fieldDriftParkingMatches(current, rec)
+	if (!fieldDrift && !executionLifecycleMatches(current, rec)) ||
 		(current.InvocationID != "" && current.InvocationID != rec.Invocation.ID && !preparingExecutionBindingMatches(current, rec)) ||
 		(!current.IsRunning() && current.Status != ticket.StatusTodo && current.Status != ticket.StatusPaused) {
 		*t = *current
@@ -1144,7 +1461,13 @@ func (d *Daemon) pauseGraphRecoveryLocked(t *ticket.Ticket, path string, rec *ex
 		} else {
 			d.releaseRecoveredExecutionLocked(t.ID)
 		}
-		return
+		return nil
+	}
+	if fieldDrift {
+		reason = fieldDriftReason
+		if err := config.ValidateWorkflowFields(d.config().Pipelines[current.Pipeline].Graph, current.GraphState); err != nil {
+			reason = err.Error()
+		}
 	}
 	bind := current.InvocationID == "" || ((rec.Phase == "bound" || rec.Phase == "recovery_required") &&
 		rec.PreviousInvocationID != nil && current.InvocationID == *rec.PreviousInvocationID)
@@ -1156,11 +1479,14 @@ func (d *Daemon) pauseGraphRecoveryLocked(t *ticket.Ticket, path string, rec *ex
 			rec.RunnerTermination = process.TerminationUnknown
 		}
 	}
+	previous := rec.Transition
 	rec.Phase = "recovery_required"
 	if err := saveExecution(d.config(), rec); err != nil {
+		d.ticketLog(t.ID).Error("workflow recovery: save journal", "err", err)
 		d.reserveRecoveredExecutionLocked(t)
-		return
+		return nil
 	}
+	d.releaseSupersededReview(current, rec, previous)
 	*t = *current.Clone()
 	_ = t.SetField("status", string(ticket.StatusPaused))
 	_ = t.SetField("last_error", reason)
@@ -1168,40 +1494,44 @@ func (d *Daemon) pauseGraphRecoveryLocked(t *ticket.Ticket, path string, rec *ex
 		_ = t.SetField("invocation_id", rec.Invocation.ID)
 	}
 	if err := d.writeTicketLocked(t, path, notify.OriginObserved); err != nil {
+		d.ticketLog(t.ID).Error("workflow recovery: write failed", "err", err)
 		*t = *current
 		d.reserveRecoveredExecutionLocked(t)
-		return
+		return nil
 	}
 	if retain {
 		d.reserveRecoveredExecutionLocked(t)
 	} else {
 		d.releaseRecoveredExecutionLocked(t.ID)
 	}
+	return nil
 }
 
-func (d *Daemon) pauseRecoveryLocked(t *ticket.Ticket, path, reason string, retain ...bool) {
-	current, err := ticket.ParseFile(path)
+func (d *Daemon) pauseRecoveryLocked(t *ticket.Ticket, path, reason string, retain ...bool) error {
+	current, err := readTicketWithID(path, t.ID)
 	if err != nil {
 		d.reserveRecoveredExecutionLocked(t)
-		return
+		return err
 	}
 	if !current.IsRunning() || d.claimedElsewhere(current) || executionOf(current) != executionOf(t) || current.HasOwnershipMetadata() {
 		*t = *current
-		return
+		return nil
 	}
 	*t = *current.Clone()
 	_ = t.SetField("status", string(ticket.StatusPaused))
 	_ = t.SetField("last_error", reason)
 	if err := d.writeTicketLocked(t, path, notify.OriginObserved); err != nil {
+		d.ticketLog(t.ID).Error("invocation recovery: write failed", "err", err)
 		*t = *current
 		d.reserveRecoveredExecutionLocked(t)
-		return
+		return nil
 	}
 	if len(retain) != 0 && retain[0] {
 		d.reserveRecoveredExecutionLocked(t)
 	} else {
 		d.releaseRecoveredExecutionLocked(t.ID)
 	}
+	return nil
 }
 
 func (d *Daemon) confirmRecoveryTerminationLocked(t *ticket.Ticket) bool {
@@ -1291,18 +1621,21 @@ func (d *Daemon) reserveRecoveredExecutionLocked(t *ticket.Ticket, transferredTo
 	if d.recoveredReservations == nil {
 		d.recoveredReservations = make(map[string]recoveredReservation)
 	}
-	d.recoveredReservations[t.ID] = reservation
-	d.running[t.ID] = func() {
+	id := t.ID
+	d.recoveredReservations[id] = reservation
+	d.running[id] = func() {
 		d.background.Go(func() {
 			d.mu.Lock()
 			defer d.mu.Unlock()
-			if _, retained := d.recoveredReservations[t.ID]; !retained {
+			if _, retained := d.recoveredReservations[id]; !retained {
 				return
 			}
-			if ts, ok := d.tickets[t.ID]; ok {
+			if ts, ok := d.tickets[id]; ok {
 				current := ts.ticket.Clone()
-				d.reconcileRetainedExecutionLocked(current, ts.filePath)
-				d.setTicketState(t.ID, current, ts.filePath)
+				if _, err := d.reconcileRetainedExecutionLocked(current, ts.filePath); err != nil {
+					return
+				}
+				d.setTicketState(id, current, ts.filePath)
 				if current.Status == ticket.StatusTodo && *d.config().AutoPickUp {
 					d.enqueueAutomatic(current)
 				}
@@ -1319,6 +1652,10 @@ func (d *Daemon) retainUncertainExecution(ctx context.Context, t *ticket.Ticket,
 }
 
 func (d *Daemon) retainFinalizationReservation(ctx context.Context, t *ticket.Ticket) {
+	// Interrupted runs save separately. Uncertain stops already hold the reservation.
+	if trace := actionTraceFrom(ctx); trace != nil && !ordinaryReservationRetained(ctx) {
+		trace.resolution.Decision = pluginwire.SaveFailed
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.retainFinalizationReservationLocked(ctx, t)
@@ -1354,6 +1691,9 @@ func (d *Daemon) branchHolderLocked(key string) (string, bool) {
 			return id, true
 		}
 		if w := supervisorReservation(ts.ticket); w != nil && w.Repository+"\x00"+w.Branch == key {
+			return id, true
+		}
+		if a := ts.ticket.ActionRun; a != nil && a.Repository+"\x00"+a.Branch == key {
 			return id, true
 		}
 	}
@@ -1405,6 +1745,9 @@ func (d *Daemon) patchFinalExecution(ctx context.Context, snapshot *ticket.Ticke
 	})
 	if err != nil && rec != nil && rec.Phase == "transition" && !errors.Is(err, errExecutionChanged) {
 		d.retainFinalizationReservation(ctx, snapshot)
+	}
+	if trace := actionTraceFrom(ctx); trace != nil && trace.collector != nil {
+		trace.recordSave(rec, err)
 	}
 	return saved, err
 }
@@ -1497,8 +1840,10 @@ func (d *Daemon) recordStoppedInvocation(root, ctx context.Context, path, agent,
 		}
 		if run.Execution.GraphBefore != nil {
 			run.Execution.RunnerTermination = run.Result.Termination
-			d.pauseGraphRecoveryLocked(t, path, run.Execution, "workflow interrupted by operator; inspect before Retry", false)
-			d.setTicketState(t.ID, t, path)
+			if err := d.pauseGraphRecoveryLocked(t, path, run.Execution, "workflow interrupted by operator; inspect before Retry", false); err != nil {
+				return err
+			}
+			d.setTicketState(id, t, path)
 			return nil
 		}
 		run.Outcome, run.OutcomeReason = "failed", "execution cancelled by operator"
@@ -1519,6 +1864,10 @@ func (d *Daemon) recordStoppedInvocation(root, ctx context.Context, path, agent,
 }
 
 func evaluateAgentExit(t *ticket.Ticket, p *handleExitParams, hookErr error) (pipeline.Action, error) {
+	if hookErr != nil && p.runData.ReportedFailure && !p.runData.ForcePause {
+		p.runData.ForcePause = true
+		p.runData.OutcomeReason += "; " + hookErr.Error()
+	}
 	if hookErr != nil && p.runData.Execution != nil && p.runData.Outcome == "complete" {
 		p.runData.Outcome, p.runData.OutcomeReason, p.runData.ForcePause = "failed", hookErr.Error(), true
 	}
@@ -1527,9 +1876,10 @@ func evaluateAgentExit(t *ticket.Ticket, p *handleExitParams, hookErr error) (pi
 	return pipeline.Evaluate(t, p.pipelineCfg, ev)
 }
 
-func setAgentExitError(t *ticket.Ticket, p handleExitParams, action pipeline.Action) {
+func setAgentExitError(t *ticket.Ticket, p handleExitParams, action pipeline.Action, hookPaused bool) {
+	reportFailure := action.Kind == pipeline.ActionPause || action.Kind == pipeline.ActionPark || hookPaused
 	switch {
-	case p.runData.pauses():
+	case p.runData.pauses(), reportFailure && p.runData.Outcome == "failed" && p.runData.OutcomeReason != "":
 		_ = t.SetField("last_error", p.runData.OutcomeReason)
 	case action.Kind == pipeline.ActionPause, action.Kind == pipeline.ActionPark && p.result.ExitCode != 0:
 		_ = t.SetField("last_error", fmt.Sprintf("agent exited with code %d (stage: %s)", p.result.ExitCode, p.stageName))

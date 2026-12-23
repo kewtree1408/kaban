@@ -97,9 +97,9 @@ export function kabanCompanion() {
 
     async companionInit() {
       this.companionDestroyed = false;
-      this.companionFocus = () => this.companionRefresh();
+      this.companionFocus = () => this.companionResume();
       window.addEventListener('focus', this.companionFocus);
-      this.companionTimer = setInterval(() => this.companionRefresh(), 30000);
+      this.companionTimer = setInterval(this.companionFocus, 30000);
       await this.companionRefresh();
       if (!this.companionDestroyed) this._assistantDefaultInbox();
     },
@@ -113,8 +113,17 @@ export function kabanCompanion() {
       this.companionFocus = null;
     },
 
-    async companionRefresh() {
+    companionResume() {
+      if (this.companionTimer === null || document.hidden || this._appDestroyed || this.needsAuth) return;
+      // Focus and visibility can both signal the same return. Only an update or a write needs a follow-up read.
+      if (this.companionFetchPending) return this.companionFetchPromise;
+      return this.companionRefresh();
+    },
+
+    async companionRefresh({ join = false } = {}) {
       if (this.companionDestroyed) return;
+      const shared = this._backgroundRead?.('companion', { join });
+      if (shared) return shared.then(() => {});
       if (this.companionFetchPending) { this.companionFetchAgain = true; return this.companionFetchPromise; }
       this.companionFetchPending = true;
       this.companionFetchPromise = this._companionFetchSnapshot();

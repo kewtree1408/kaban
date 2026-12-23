@@ -31,12 +31,22 @@ type Options struct {
 	Name            string
 	SourcePath      string
 	StateDir        string
+	StateVersion    int
+	PackageFiles    map[string][]byte
+	State           stateStore
+	Credential      func(string) (string, error)
+	Providers       pluginwire.ProviderPolicy
+	ProviderHTTP    func(context.Context, pluginwire.ProviderHTTPRequest) (HTTPResult, error)
+	JobHTTP         func(context.Context, pluginwire.ProviderHTTPRequest) (HTTPResult, error) // worker bridge only; enforces the job allowlist in the parent
+	ProviderExec    func(context.Context, pluginwire.ProviderExecRequest) (ExecResult, error)
 	HTTPClient      *http.Client
+	HTTPRequest     func(*http.Request) (HTTPResult, error)
 	Host            pluginwire.Host
 	Env             []string            // nil uses os.Environ()
 	LookupEnv       func(string) string // nil uses the filtered process environment
 	Exec            func(context.Context, ExecRequest) (ExecResult, error)
-	MemoryState     *MemoryState // overrides StateDir
+	MemoryState     *MemoryState  // overrides StateDir
+	FixtureClock    *FixtureClock // fixed for one offline worker, never used for deadlines
 	Logger          *slog.Logger
 	CallStackSize   int
 	RegistryMaxSize int
@@ -47,31 +57,39 @@ type Plugin struct {
 	opts    Options
 	hash    [sha256.Size]byte
 	onReset func()
-	// VM resets reuse this compiled chunk. Only a new Load rereads the script.
-	chunk      *glua.FunctionProto
-	descriptor []byte
-	logSlot    chan struct{}
-	lock       chan struct{}
-	vm         *vm
+	// VM resets reuse the compiled entry point and modules.
+	chunk        *glua.FunctionProto
+	modules      map[string]*glua.FunctionProto
+	descriptor   []byte
+	publishable  map[string]pluginwire.Contract
+	logSlot      chan struct{}
+	lock         chan struct{}
+	vm           *vm
+	isolatedKind string
 }
 
 type vm struct {
-	L        *glua.LState
-	logger   *slog.Logger
-	logSlot  chan struct{}
-	inCall   bool
-	panicked error
-	waits    map[string]portHandler
-	actions  map[string]portHandler
-	events   map[event.Kind]*glua.LFunction
-	channels map[string]*glua.LFunction
-	doctor   *glua.LFunction
-	json     jsonValues
+	L            *glua.LState
+	logger       *slog.Logger
+	logSlot      chan struct{}
+	inCall       bool
+	isolatedKind string
+	panicked     error
+	waits        map[string]portHandler
+	actions      map[string]portHandler
+	events       map[event.Kind]*glua.LFunction
+	channels     map[string]*glua.LFunction
+	doctor       *glua.LFunction
+	callbacks    map[callbackKey]callback
+	emitTopics   map[string]pluginwire.Contract
+	credentials  map[string]bool
+	json         jsonValues
 }
 
 type portHandler struct {
-	fn    *glua.LFunction
-	ports []string
+	fn                *glua.LFunction
+	ports             []string
+	produces, accepts map[string]pluginwire.Contract
 }
 
 func Load(ctx context.Context, fsys fs.FS, path string, opts Options) (*Plugin, pluginwire.Descriptor, error) {
@@ -133,33 +151,28 @@ func load(ctx context.Context, fsys fs.FS, path string, opts Options) (plugin *P
 	if err != nil {
 		return nil, desc, fmt.Errorf("load %s: %w", sourceName, err)
 	}
-	stmts, err := parse.Parse(contextReader{ctx, bytes.NewReader(source)}, sourcePath)
-	if ctx.Err() != nil {
-		return nil, desc, fmt.Errorf("load %s: %s:1: %w", sourceName, sourcePath, ctx.Err())
-	}
+	chunk, err := compileChunk(ctx, opts.Name, sourcePath, source)
 	if err != nil {
-		if syntax, ok := errors.AsType[*parse.Error](err); ok {
-			line := syntax.Pos.Line
-			if line < 1 {
-				line = bytes.Count(source, []byte{'\n'}) + 1
-			}
-			return nil, desc, &sourceError{name: opts.Name, path: sourcePath, line: line, message: strings.TrimSpace(syntax.Message), err: err}
-		}
-		return nil, desc, fmt.Errorf("load %s: %w", sourceName, err)
+		return nil, desc, err
 	}
-	chunk, err := glua.Compile(stmts, sourcePath)
+	modules, err := compileModules(ctx, opts.Name, opts.PackageFiles)
 	if err != nil {
-		if compile, ok := errors.AsType[*glua.CompileError](err); ok {
-			return nil, desc, &sourceError{name: opts.Name, path: sourcePath, line: compile.Line, message: compile.Message, err: err}
-		}
-		return nil, desc, fmt.Errorf("load %s: %w", sourceName, err)
+		return nil, desc, err
 	}
-	p := &Plugin{path: sourcePath, opts: opts, hash: sha256.Sum256(source), chunk: chunk, logSlot: make(chan struct{}, 1), lock: make(chan struct{}, 1)}
+	p := &Plugin{path: sourcePath, opts: opts, hash: sha256.Sum256(source), chunk: chunk, modules: modules, logSlot: make(chan struct{}, 1), lock: make(chan struct{}, 1)}
 	state, desc, err := p.start(ctx)
 	if err != nil {
 		return nil, pluginwire.Descriptor{}, err
 	}
 	p.vm = state
+	for _, permission := range desc.Permissions {
+		if topic, ok := strings.CutPrefix(permission, "events.publish:"); ok {
+			if p.publishable == nil {
+				p.publishable = make(map[string]pluginwire.Contract)
+			}
+			p.publishable[topic] = desc.Topics[topic]
+		}
+	}
 	p.descriptor, err = json.Marshal(desc)
 	if err != nil {
 		p.discard()
@@ -169,6 +182,31 @@ func load(ctx context.Context, fsys fs.FS, path string, opts Options) (plugin *P
 		p.opts.Name = desc.Name
 	}
 	return p, desc, nil
+}
+
+func compileChunk(ctx context.Context, name, path string, source []byte) (*glua.FunctionProto, error) {
+	stmts, err := parse.Parse(contextReader{ctx, bytes.NewReader(source)}, path)
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("load %s: %s:1: %w", pluginSource(name, path), path, ctx.Err())
+	}
+	if err != nil {
+		if syntax, ok := errors.AsType[*parse.Error](err); ok {
+			line := syntax.Pos.Line
+			if line < 1 {
+				line = bytes.Count(source, []byte{'\n'}) + 1
+			}
+			return nil, &sourceError{name: name, path: path, line: line, message: strings.TrimSpace(syntax.Message), err: err}
+		}
+		return nil, fmt.Errorf("load %s: %w", pluginSource(name, path), err)
+	}
+	chunk, err := glua.Compile(stmts, path)
+	if err != nil {
+		if compile, ok := errors.AsType[*glua.CompileError](err); ok {
+			return nil, &sourceError{name: name, path: path, line: compile.Line, message: compile.Message, err: err}
+		}
+		return nil, fmt.Errorf("load %s: %w", pluginSource(name, path), err)
+	}
+	return chunk, nil
 }
 
 type sourceError struct {
@@ -206,6 +244,7 @@ func (r contextReader) Read(b []byte) (int, error) {
 func (p *Plugin) start(ctx context.Context) (_ *vm, desc pluginwire.Descriptor, err error) {
 	v := newVM(p.opts)
 	v.logSlot = p.logSlot
+	v.isolatedKind = p.isolatedKind
 	defer func() {
 		if failure := recover(); failure != nil {
 			err = fmt.Errorf("recovered Go panic: %v", failure)
@@ -228,7 +267,8 @@ func (p *Plugin) start(ctx context.Context) (_ *vm, desc pluginwire.Descriptor, 
 	if err := ctx.Err(); err != nil {
 		return nil, desc, fmt.Errorf("%s %w", location, err)
 	}
-	k := v.openLibraries(p.opts)
+	k := v.openLibraries(&p.opts)
+	L.SetGlobal("require", L.NewFunction(packageRequire(k, p.modules)))
 	v.registerDaemonHostModules(k, p)
 	k.RawSetString("plugin", L.NewFunction(func(L *glua.LState) int {
 		if v.inCall {
@@ -262,6 +302,9 @@ func (p *Plugin) start(ctx context.Context) (_ *vm, desc pluginwire.Descriptor, 
 		return nil, desc, fmt.Errorf("%s %w: return the table from k.plugin", location, ErrInvalidDescriptor)
 	}
 	desc, err = v.describe(declaration)
+	if err == nil {
+		err = v.admit(k, desc, p.opts.PackageFiles != nil)
+	}
 	declaration = nil
 	if err != nil {
 		return nil, desc, fmt.Errorf("%s %w passed to k.plugin here: %w", location, ErrInvalidDescriptor, err)
@@ -278,6 +321,7 @@ func (p *Plugin) start(ctx context.Context) (_ *vm, desc pluginwire.Descriptor, 
 			return nil, desc, fmt.Errorf("%s descriptor changed during VM reset; reload the plugin", location)
 		}
 	}
+	p.opts.StateVersion = desc.StateVersion
 	return v, desc, nil
 }
 
@@ -314,7 +358,7 @@ func newVM(opts Options) *vm {
 	return v
 }
 
-func (v *vm) openLibraries(opts Options) *glua.LTable {
+func (v *vm) openLibraries(opts *Options) *glua.LTable {
 	L := v.L
 	for _, open := range []glua.LGFunction{glua.OpenBase, glua.OpenString, glua.OpenTable, glua.OpenMath, glua.OpenCoroutine, glua.OpenOs} {
 		L.Push(L.NewFunction(open))
@@ -330,24 +374,81 @@ func (v *vm) openLibraries(opts Options) *glua.LTable {
 	osLib.ForEach(func(name, _ glua.LValue) {
 		switch name {
 		case glua.LString("time"), glua.LString("date"), glua.LString("clock"), glua.LString("difftime"):
+			// Package code can save a clock function in a local before the callback starts.
+			if v.isolatedKind != "" {
+				osLib.RawSet(name, v.deniedHostCall("os."+name.String()))
+			}
 		default:
 			osLib.RawSet(name, glua.LNil)
 		}
 	})
+	if v.isolatedKind != "" {
+		mathLib := L.GetGlobal("math").(*glua.LTable)
+		for _, name := range []string{"random", "randomseed"} {
+			mathLib.RawSetString(name, v.deniedHostCall("math."+name))
+		}
+	} else if opts.FixtureClock != nil {
+		opts.FixtureClock.install(L, osLib)
+	}
 	osLib.RawSetString("getenv", L.NewFunction(pluginGetenv(opts.LookupEnv)))
 
 	k := L.NewTable()
-	L.SetGlobal("require", L.NewFunction(func(L *glua.LState) int {
-		name := L.CheckString(1)
-		if name != "kaban" {
-			L.RaiseError("require supports only %q; got %q", "kaban", name)
-		}
-		L.Push(k)
-		return 1
-	}))
+	if opts.PackageFiles != nil {
+		// stdout belongs to the worker protocol.
+		L.SetGlobal("print", glua.LNil)
+		osLib.RawSetString("getenv", v.callOnly("os.getenv", pluginGetenv(opts.LookupEnv)))
+		credentials := L.NewTable()
+		credentials.RawSetString("get", v.callOnly("k.credentials.get", func(L *glua.LState) int {
+			if opts.Credential == nil {
+				L.RaiseError("credential access unavailable")
+			}
+			value, err := opts.Credential(checkHostString(L, 1))
+			if err != nil {
+				L.RaiseError("%s", err)
+			}
+			if value != "" && v.credentials != nil {
+				v.credentials[value] = true
+			}
+			L.Push(glua.LString(value))
+			return 1
+		}))
+		k.RawSetString("credentials", credentials)
+		k.RawSetString("refuse", v.callOnly("k.refuse", refuse))
+	}
 	v.registerBaseModules(k)
 	v.registerHostModules(k, opts)
 	return k
+}
+
+type FixtureClock struct {
+	Now     time.Time
+	Elapsed time.Duration
+}
+
+func (c FixtureClock) install(state *glua.LState, lib *glua.LTable) {
+	// Keep the Lua library's date formatting and explicit calendar conversions.
+	date := lib.RawGetString("date").(*glua.LFunction).GFunction
+	unix := lib.RawGetString("time").(*glua.LFunction).GFunction
+	lib.RawSetString("date", state.NewFunction(func(L *glua.LState) int {
+		if L.GetTop() == 0 {
+			L.Push(glua.LString("%c"))
+		}
+		if L.GetTop() == 1 {
+			L.Push(glua.LNumber(c.Now.Unix()))
+		}
+		return date(L)
+	}))
+	lib.RawSetString("time", state.NewFunction(func(L *glua.LState) int {
+		if L.Get(1) != glua.LNil {
+			return unix(L)
+		}
+		L.Push(glua.LNumber(c.Now.Unix()))
+		return 1
+	}))
+	lib.RawSetString("clock", state.NewFunction(func(L *glua.LState) int {
+		L.Push(glua.LNumber(c.Elapsed.Seconds()))
+		return 1
+	}))
 }
 
 func pluginGetenv(lookup func(string) string) glua.LGFunction {
@@ -375,7 +476,25 @@ func livePluginEnv(key string) string {
 	return ""
 }
 
+func (v *vm) deniedHostCall(name string) *glua.LFunction {
+	return v.L.NewFunction(func(L *glua.LState) int {
+		L.RaiseError("%s is denied in plugin tools and job steps", name)
+		return 0
+	})
+}
+
 func (v *vm) callOnly(name string, fn glua.LGFunction) *glua.LFunction {
+	// Jobs can parse provider JSON and use only the named HTTP bridge.
+	if v.isolatedKind != "" {
+		if v.isolatedKind != "job" {
+			return v.deniedHostCall(name)
+		}
+		switch name {
+		case "k.http.request", "k.json.array", "k.json.encode", "k.json.decode":
+		default:
+			return v.deniedHostCall(name)
+		}
+	}
 	return v.L.NewFunction(func(L *glua.LState) int {
 		if !v.inCall {
 			L.RaiseError("%s is only available during a call, not during plugin load", name)
@@ -387,10 +506,10 @@ func (v *vm) callOnly(name string, fn glua.LGFunction) *glua.LFunction {
 	})
 }
 
-func (v *vm) registerHostModules(k *glua.LTable, opts Options) {
-	k.RawSetString("http", v.httpModule(opts.HTTPClient))
+func (v *vm) registerHostModules(k *glua.LTable, opts *Options) {
+	k.RawSetString("http", v.httpModule(*opts))
 	k.RawSetString("exec", v.callOnly("k.exec", execCommand(opts.Env, opts.Exec)))
-	k.RawSetString("state", v.stateModule(opts.StateDir, opts.MemoryState))
+	k.RawSetString("state", v.stateModule(opts))
 }
 
 func pluginSource(name, path string) string {
@@ -453,6 +572,7 @@ func (p *Plugin) Close(ctx context.Context) error {
 	defer func() { <-p.lock }()
 	p.discard()
 	p.chunk = nil
+	p.modules = nil
 	return nil
 }
 

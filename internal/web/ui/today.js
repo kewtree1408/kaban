@@ -82,6 +82,7 @@ function todayDerive(data) {
 export function kabanToday() {
   let read;
   let timer;
+  let missedPoll = false;
   let rewrite;
   return {
     today: null,
@@ -97,19 +98,27 @@ export function kabanToday() {
     // data while the board is open. Idempotent, so openToday cannot double it.
     todayStartPoll() {
       if (timer) return;
-      timer = setInterval(() => { if (!read) void this.fetchToday(); }, TODAY_POLL_MS);
+      timer = setInterval(() => { missedPoll = true; this.todayResume(); }, TODAY_POLL_MS);
       void this.fetchToday();
     },
 
     todayStopPoll() {
       clearInterval(timer);
       timer = null;
+      missedPoll = false;
     },
 
     openToday() {
       this.closeToday();
-      void this.fetchToday();
-      this.todayStartPoll();
+      if (timer) void this.fetchToday();
+      else this.todayStartPoll();
+    },
+
+    todayResume() {
+      if (!missedPoll || document.hidden || this.needsAuth || this._appDestroyed) return;
+      missedPoll = false;
+      if (read) return;
+      return this.fetchToday();
     },
 
     // Leaves the Today view: aborts the view's requests but keeps the
@@ -149,7 +158,7 @@ export function kabanToday() {
     // Running comes from the live board counters, not the API's `running`,
     // which can be a poll behind.
     todayHeaderRunning() {
-      return (this.runningAgents + this.automationsRunningCount()) + ' running';
+      return this.boardRunningCount() + ' running';
     },
 
     // Today's spend summed across shipped, other and automations, or '' until
@@ -168,8 +177,8 @@ export function kabanToday() {
     // Boar states, by attention: something waiting on a human beats ducklings
     // being out, beats everyone home asleep.
     boarState() {
-      if (this.tickets.some(t => t.status === 'human_review')) return 'review';
-      return this.runningAgents + this.automationsRunningCount() > 0 ? 'awake' : 'asleep';
+      if (this._statusCounts.human_review > 0 || this.tickets.some(t => t.status === 'human_review')) return 'review';
+      return this.boardRunningCount() > 0 ? 'awake' : 'asleep';
     },
 
     async fetchToday() {
@@ -230,8 +239,11 @@ export function kabanToday() {
       this.mobileStatusFilter = ':all';
       this.mobileProjectFilter = this.mobileAgentFilter = this.sourceFilter = '';
       this.needsInputOnly = false;
-      if (this.isMobile) this.recomputeBoard();
-      else {
+      this.boardFieldSelection = { filters: [], sort: '' };
+      if (this.isMobile) {
+        this.boardFilterWriteURL();
+        this.recomputeBoard();
+      } else {
         this.boardFilterBarOpen = true;
         this.boardFilterSet(tokens.join(' '));
         if (row.column) await this.expandBoardColumn(row.column, { focus: true });

@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -16,6 +18,9 @@ import (
 	"github.com/kewtree1408/kaban/internal/plugin/bundled"
 	"github.com/kewtree1408/kaban/internal/plugin/catalog"
 	"github.com/kewtree1408/kaban/internal/plugin/lua"
+	"github.com/kewtree1408/kaban/internal/plugin/packagefs"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/plugin/worker"
 	"github.com/kewtree1408/kaban/internal/pluginwire"
 )
 
@@ -41,7 +46,20 @@ type Loader struct {
 type LoadedPlugin struct {
 	Path       string
 	Descriptor pluginwire.Descriptor
-	Runtime    *lua.Plugin
+	Runtime    pluginwire.Runtime
+	// Keep the registry's identity and diagnostics tied to the policy the worker received.
+	Grants    []string
+	Providers pluginwire.ProviderPolicy
+	// Collections resolves each local collection name against the whole config.
+	Collections map[string]pluginwire.CollectionBinding
+}
+
+func (p LoadedPlugin) Spec(entry config.Plugin) registry.Spec {
+	return registry.Spec{
+		Path: p.Path, ConfiguredPath: entry.SourcePath(), With: entry.With,
+		Grants: p.Grants, Providers: p.Providers, Descriptor: p.Descriptor, Runtime: p.Runtime,
+		Datasets: entry.Datasets, CollectionReads: entry.CollectionReads, Collections: p.Collections,
+	}
 }
 
 type Plugins map[string]LoadedPlugin
@@ -57,9 +75,10 @@ func (l Loader) Load(path string) (*config.Config, error) {
 }
 
 // LoadPlugins transfers the loaded runtimes to the caller on success.
-func (l Loader) LoadPlugins(ctx context.Context, path string) (*config.Config, Plugins, error) {
+func (l Loader) LoadPlugins(ctx context.Context, path string, options ...config.LoadOption) (*config.Config, Plugins, error) {
 	plugins := make(Plugins)
-	cfg, err := config.Load(path, config.WithCatalogResolver(l.resolver(ctx, plugins)))
+	options = append(options, config.WithCatalogResolver(l.resolver(ctx, plugins)))
+	cfg, err := config.Load(path, options...)
 	if err != nil {
 		plugins.Close()
 		return nil, nil, err
@@ -94,23 +113,123 @@ func (l Loader) resolver(ctx context.Context, plugins Plugins) config.CatalogRes
 				return nil, err
 			}
 		}
-		describe := l.Describe
-		if describe == nil {
-			describe = func(ctx context.Context, name, path string) (pluginwire.Descriptor, error) {
-				plugin, err := LoadScript(ctx, name, path, pluginStateDir(snapshot.PluginsDir, name))
+		descriptors := make(map[string]pluginwire.Descriptor, len(scripts))
+		resolved, err := scripts.Describe(ctx, func(ctx context.Context, name, path string) (pluginwire.Descriptor, error) {
+			opts := lua.Options{SourcePath: path, StateDir: pluginStateDir(snapshot.PluginsDir, name)}
+			if l.Describe != nil {
+				desc, err := l.Describe(ctx, name, path)
 				if err != nil {
 					return pluginwire.Descriptor{}, err
 				}
-				if plugins == nil {
-					_ = plugin.Runtime.Close(context.Background())
-				} else {
-					plugins[name] = plugin
+				if err := validatePackageBindings(snapshot.Plugins[name], desc); err != nil {
+					return pluginwire.Descriptor{}, err
 				}
-				return plugin.Descriptor, nil
+				descriptors[name] = desc
+				return desc, checkPluginState(ctx, opts, desc)
 			}
+			plugin, err := LoadConfigured(ctx, name, path, snapshot.Plugins[name], opts)
+			if err != nil {
+				return pluginwire.Descriptor{}, err
+			}
+			if plugins == nil {
+				_ = plugin.Runtime.Close(context.Background())
+			} else {
+				plugins[name] = plugin
+			}
+			descriptors[name] = plugin.Descriptor
+			return plugin.Descriptor, nil
+		})
+		if err != nil {
+			return nil, err
 		}
-		return scripts.Describe(ctx, describe)
+		if err := validateEventRoutes(snapshot.Plugins, descriptors); err != nil {
+			return nil, err
+		}
+		collections, err := resolveCollections(snapshot.Plugins, descriptors)
+		if err != nil {
+			return nil, err
+		}
+		for name, plugin := range plugins {
+			plugin.Collections = collections[name]
+			plugins[name] = plugin
+		}
+		return resolved, nil
 	}
+}
+
+// HostVersion is set once by the executable, before loading any config.
+var HostVersion = "dev"
+
+// LoadConfigured checks named installations against their operator bindings.
+// Local author tools pass an empty name and have no live provider bindings.
+func LoadConfigured(ctx context.Context, name, path string, entry config.Plugin, opts lua.Options) (LoadedPlugin, error) {
+	// Only the offline test runner supplies grants for a nameless source. Its
+	// named calls go to fixture transcripts, never to live providers.
+	configured := name != "" || !entry.Providers.Empty() || entry.EventRoutes != nil || entry.Webhooks != nil ||
+		entry.Datasets != nil || entry.CollectionReads != nil ||
+		len(entry.Grants) != 0 && opts.FixtureClock == nil
+	if configured {
+		if err := entry.NormalizeSource(); err != nil {
+			return LoadedPlugin{}, err
+		}
+	}
+	opts.Providers = entry.Providers
+	if entry.Package == "" {
+		return LoadScriptWithOptions(ctx, name, path, opts)
+	}
+	snapshot, release, err := packagefs.LoadLeased(path)
+	if err != nil {
+		return LoadedPlugin{}, err
+	}
+	opts.Name, opts.SourcePath = name, path
+	if len(opts.Providers.HTTP) > 0 && opts.Credential == nil {
+		lookup := opts.LookupEnv
+		if lookup == nil {
+			lookup = os.Getenv
+		}
+		opts.Credential = func(key string) (string, error) { return lookup(key), nil }
+	}
+	grants := entry.RuntimeGrants()
+	workerPlugin, desc, err := worker.Load(ctx, snapshot, opts, grants)
+	if err != nil {
+		if release != nil {
+			release()
+		}
+		return LoadedPlugin{}, err
+	}
+	var runtime pluginwire.Runtime = workerPlugin
+	if release != nil {
+		runtime = &leasedRuntime{Plugin: workerPlugin, release: release}
+	}
+	err = desc.CheckHost(HostVersion)
+	if err == nil && configured {
+		err = validatePackageBindings(entry, desc)
+	}
+	if err == nil {
+		err = checkPluginState(ctx, opts, desc)
+	}
+	if err != nil {
+		_ = runtime.Close(context.Background())
+		return LoadedPlugin{}, err
+	}
+	plugin := LoadedPlugin{Path: path, Descriptor: desc, Runtime: runtime, Grants: grants, Providers: entry.Providers}
+	plugin.Descriptor.PackageIdentity = plugin.Spec(entry).PackageIdentity()
+	return plugin, nil
+}
+
+// Retirement revokes the worker immediately, but the registry defers Close
+// until outstanding calls finish. A timed-out Close must retain the lease.
+type leasedRuntime struct {
+	*worker.Plugin
+	release func()
+}
+
+func (r *leasedRuntime) Close(ctx context.Context) error {
+	if err := r.Plugin.Close(ctx); err != nil {
+		return err
+	}
+	r.release()
+	return nil
 }
 
 // LoadScript loads a disk script, or the bundled script named by name if path
@@ -137,7 +256,47 @@ func LoadScriptWithOptions(ctx context.Context, name, path string, opts lua.Opti
 	if err != nil {
 		return LoadedPlugin{}, err
 	}
+	if err := checkPluginState(ctx, opts, desc); err != nil {
+		_ = runtime.Close(context.Background())
+		return LoadedPlugin{}, err
+	}
 	return LoadedPlugin{Path: path, Descriptor: desc, Runtime: runtime}, nil
+}
+
+// CheckPluginStates repeats the load-time checks just before publication, while
+// the daemon excludes first writes by the previous generation.
+func CheckPluginStates(ctx context.Context, pluginsDir string, specs map[string]registry.Spec) error {
+	for _, name := range slices.Sorted(maps.Keys(specs)) {
+		spec := specs[name]
+		opts := lua.Options{SourcePath: spec.Path, StateDir: pluginStateDir(pluginsDir, name)}
+		if err := checkPluginState(ctx, opts, spec.Descriptor); err != nil {
+			return &catalog.ScriptError{Name: name, Path: spec.Path, Err: err}
+		}
+	}
+	return nil
+}
+
+func checkPluginState(ctx context.Context, opts lua.Options, desc pluginwire.Descriptor) error {
+	if err := desc.ValidateStateVersion(); err != nil {
+		return err
+	}
+	if opts.MemoryState != nil || opts.StateDir == "" {
+		return nil
+	}
+	// A rollback to a legacy script must also match the instance's stored version.
+	if err := lua.CheckStateVersion(ctx, opts.StateDir, desc.StateVersion); err != nil {
+		// Legacy scripts can be keyed by their filename. The script itself
+		// cannot contain state.json; leave actual state operations unchanged.
+		if desc.APIVersion <= 1 && errors.Is(err, syscall.ENOTDIR) {
+			dir, dirErr := os.Stat(opts.StateDir)
+			source, sourceErr := os.Stat(opts.SourcePath)
+			if dirErr == nil && sourceErr == nil && dir.Mode().IsRegular() && os.SameFile(dir, source) {
+				return nil
+			}
+		}
+		return fmt.Errorf("plugin state in %q: %w", opts.StateDir, err)
+	}
+	return nil
 }
 
 func pluginStateDir(pluginsDir, name string) string {
@@ -207,6 +366,40 @@ func LoadPluginConfig(path string) (*config.Config, error) {
 	return config.Load(path, config.WithCatalogResolver(deferDescriptors))
 }
 
+// ResolveRecoveryFields completes the workflow contracts needed for offline
+// fingerprint checks after LoadPluginConfig. Leave unrelated descriptors deferred:
+// the package being disabled may itself be unloadable.
+func ResolveRecoveryFields(cfg *config.Config) error {
+	selected := *cfg
+	selected.Plugins = make(map[string]config.Plugin)
+	for _, pipeline := range cfg.Pipelines {
+		if pipeline.Graph == nil {
+			continue
+		}
+		for _, key := range pipeline.Graph.TicketFields {
+			name, _, _ := strings.Cut(key, "/")
+			selected.Plugins[name] = cfg.Plugins[name]
+		}
+	}
+	if len(selected.Plugins) == 0 {
+		return nil
+	}
+	resolve := catalog.Resolver(context.Background(), func(ctx context.Context, name, path string) (pluginwire.Descriptor, error) {
+		plugin, err := LoadConfigured(ctx, name, path, selected.Plugins[name], lua.Options{StateDir: pluginStateDir(cfg.PluginsDir, name)})
+		if err != nil {
+			return pluginwire.Descriptor{}, err
+		}
+		return plugin.Descriptor, plugin.Runtime.Close(ctx)
+	})
+	fields, err := resolve(&selected)
+	if err != nil {
+		return err
+	}
+	return cfg.ValidateWithResolver(func(*config.Config) (config.Catalog, error) {
+		return remoteCatalog{fields: fields}, nil
+	})
+}
+
 // LoadForDoctor prefers descriptor errors over errors they can cause later in
 // validation (for example, unreachable nodes). It returns a config alongside
 // the error only if the config passes validation without descriptors.
@@ -245,7 +438,7 @@ func LoadDaemonConnection(path string) (*config.Config, error) {
 
 func deferDescriptors(*config.Config) (config.Catalog, error) { return remoteCatalog{}, nil }
 
-type remoteCatalog struct{}
+type remoteCatalog struct{ fields config.Catalog }
 
 func (remoteCatalog) PluginSettings(string) (*config.PluginSettings, error) { return nil, nil }
 func (remoteCatalog) ChannelType(string) (*config.PluginChannelType, error) { return nil, nil }
@@ -254,3 +447,10 @@ func (remoteCatalog) WaitMode(string) (*config.PluginWaitMode, error)       { re
 func (remoteCatalog) WaitModes() []config.PluginWaitModeInfo                { return nil }
 func (remoteCatalog) ActionMode(string) (*config.PluginActionMode, error)   { return nil, nil }
 func (remoteCatalog) ActionModes() []config.PluginActionModeInfo            { return nil }
+func (remoteCatalog) Tool(string) (*config.PluginTool, error)               { return nil, nil }
+func (c remoteCatalog) TicketFields() pluginwire.TicketFieldCatalog {
+	if c.fields == nil {
+		return nil
+	}
+	return c.fields.TicketFields()
+}

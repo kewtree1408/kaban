@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +16,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -54,6 +53,7 @@ type snapshotData[R any] struct {
 	Runs        map[string]R                `json:"runs"`
 	Counters    map[string]uint64           `json:"counters"`
 	Receipts    map[string]receipt          `json:"receipts"`
+	Pending     []pendingCompletion         `json:"pending_completions,omitempty"`
 }
 
 type snapshot = snapshotData[Run]
@@ -64,7 +64,7 @@ type snapshotEncoding = snapshotData[storedRun]
 
 func mapSnapshotRuns[R, S any](st snapshotData[R], convert func(R) S) snapshotData[S] {
 	mapped := snapshotData[S]{Version: st.Version, Scope: st.Scope, Definitions: st.Definitions,
-		Runs: make(map[string]S, len(st.Runs)), Counters: st.Counters, Receipts: st.Receipts}
+		Runs: make(map[string]S, len(st.Runs)), Counters: st.Counters, Receipts: st.Receipts, Pending: st.Pending}
 	for key, run := range st.Runs {
 		mapped.Runs[key] = convert(run)
 	}
@@ -85,6 +85,7 @@ type Store struct {
 	blocked    error
 	state      snapshot
 	data       []byte
+	history    encodedHistory
 	stamp      os.FileInfo
 	unfinished map[string][]Run
 	fault      func(string) error
@@ -109,23 +110,31 @@ func canonical(path string) (string, error) {
 	return resolved, err
 }
 
-func Open(root, scope string) (*Store, error) {
+func snapshotDirectory(root, scope string) (string, error) {
 	if scope == "" || !textValid(scope, 4096, false) {
-		return nil, validation("scope is required")
+		return "", validation("scope is required")
 	}
 	if root == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+			return "", fmt.Errorf("%w: %v", ErrUnavailable, err)
 		}
 		root = filepath.Join(home, ".kaban", "automations")
 	}
 	root, err := canonical(root)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return "", fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	hash := sha256.Sum256([]byte(scope))
-	dir := filepath.Join(root, hex.EncodeToString(hash[:]))
+	return filepath.Join(root, hex.EncodeToString(hash[:])), nil
+}
+
+func Open(root, scope string) (*Store, error) {
+	dir, err := snapshotDirectory(root, scope)
+	if err != nil {
+		return nil, err
+	}
+	root = filepath.Dir(dir)
 	if err := privateDirectory(root); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
@@ -202,22 +211,51 @@ func privateDirectory(path string) error {
 	}
 	return os.Chmod(path, 0700)
 }
-func readSnapshot(path string) ([]byte, os.FileInfo, error) {
+
+func openSnapshot(path string) (*os.File, os.FileInfo, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = errors.New("snapshot is not a regular file")
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, err
+	}
+	return f, info, nil
+}
+
+func readSnapshot(path string) ([]byte, os.FileInfo, error) {
+	f, info, err := openSnapshot(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	if !info.Mode().IsRegular() {
-		return nil, nil, errors.New("snapshot is not a regular file")
-	}
+	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(f)
 	return data, info, err
 }
+
+// Compare through EOF without allocating another copy of the snapshot.
+func matchesSnapshot(f *os.File, expected []byte) (bool, error) {
+	var buf [64 * 1024]byte
+	for {
+		n, err := f.Read(buf[:])
+		if n > len(expected) || !bytes.Equal(buf[:n], expected[:n]) {
+			return false, nil
+		}
+		expected = expected[n:]
+		if err == io.EOF {
+			return len(expected) == 0, nil
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+}
+
 func decodeSnapshot(data []byte, state *snapshot) error {
 	if !utf8.Valid(data) {
 		return errors.New("invalid snapshot UTF-8")
@@ -342,7 +380,7 @@ func strictShape(data []byte, typ reflect.Type) error {
 	return nil
 }
 
-func runKey(id string, n uint64) string { return fmt.Sprintf("%s/%d", id, n) }
+func runKey(id string, n uint64) string { return id + "/" + strconv.FormatUint(n, 10) }
 func validateRun(r Run) error {
 	if !validID(r.AutomationID) || ValidateKey(r.Key) != nil || r.N == 0 || r.Revision == 0 || r.InvocationID == "" || !validInstant(r.AcceptedAt) || r.Spec.Validate() != nil {
 		return validation("invalid run identity or frozen spec")
@@ -364,7 +402,7 @@ func validateRun(r Run) error {
 	}
 	seen := make(map[string]bool, len(r.TriggerChain))
 	for _, id := range r.TriggerChain {
-		if !validID(id) || id == r.AutomationID || seen[id] {
+		if !validTriggerActor(id) || id == r.AutomationID || seen[id] {
 			return validation("invalid automation trigger chain")
 		}
 		seen[id] = true
@@ -378,6 +416,14 @@ func validateRun(r Run) error {
 		}
 	}
 	return nil
+}
+
+func validTriggerActor(id string) bool {
+	key, plugin := strings.CutPrefix(id, "plugin:")
+	if !plugin {
+		return validID(id)
+	}
+	return key != "" && key != "." && key != ".." && strings.TrimSpace(key) == key && !strings.ContainsAny(key, "/\\\x00")
 }
 
 func validateRunLifecycle(r Run) error {
@@ -419,6 +465,12 @@ func validStoredDefinition(d storedDefinition) bool {
 }
 
 func validateSnapshot(st snapshot) error {
+	return validateUpdate(st, st.Runs)
+}
+
+// A committed run cannot change in place. Validate the contents of every new
+// or replaced run, and check references across the entire snapshot each time.
+func validateUpdate(st snapshot, changed map[string]Run) error {
 	if (st.Version != legacySnapshotVersion && st.Version != snapshotVersion) || st.Scope == "" || st.Definitions == nil || st.Runs == nil || st.Counters == nil || st.Receipts == nil {
 		return errors.New("invalid snapshot header")
 	}
@@ -437,11 +489,20 @@ func validateSnapshot(st snapshot) error {
 			return errors.New("missing key counter")
 		}
 	}
-	numbers := map[string]bool{}
+	for _, r := range changed {
+		if validateRun(r) != nil {
+			return errors.New("invalid run")
+		}
+	}
+	type runNumber struct {
+		key string
+		n   uint64
+	}
+	numbers := make(map[runNumber]bool, len(st.Runs))
 	for key, r := range st.Runs {
 		d, ok := st.Definitions[r.AutomationID]
-		number := runKey(r.Key, r.N)
-		if !ok || key != runKey(r.AutomationID, r.N) || r.Key != d.Key || r.N > st.Counters[r.Key] || validateRun(r) != nil || numbers[number] {
+		number := runNumber{r.Key, r.N}
+		if !ok || key != runKey(r.AutomationID, r.N) || r.Key != d.Key || r.N > st.Counters[r.Key] || numbers[number] {
 			return errors.New("invalid run")
 		}
 		numbers[number] = true
@@ -450,6 +511,9 @@ func validateSnapshot(st snapshot) error {
 		if ValidateKey(key) != nil {
 			return errors.New("invalid key counter")
 		}
+	}
+	if err := validateCompletions(st); err != nil {
+		return err
 	}
 	return validateReceipts(st)
 }
@@ -564,10 +628,15 @@ func (s *Store) checkSnapshot(forWrite bool) error {
 			return nil
 		}
 	}
-	data, stamp, err := readSnapshot(path)
+	f, stamp, err := openSnapshot(path)
+	var same bool
+	if err == nil {
+		same, err = matchesSnapshot(f, s.data)
+		_ = f.Close()
+	}
 	if err != nil {
 		s.blocked = fmt.Errorf("%w: reading snapshot: %w", ErrUnavailable, err)
-	} else if !bytes.Equal(data, s.data) {
+	} else if !same {
 		s.blocked = fmt.Errorf("%w: snapshot changed", ErrUnavailable)
 	} else {
 		s.stamp = stamp
@@ -590,7 +659,23 @@ func (s *Store) copyState() snapshot {
 	st.Runs = maps.Clone(s.state.Runs)
 	st.Counters = maps.Clone(s.state.Counters)
 	st.Receipts = maps.Clone(s.state.Receipts)
+	st.Pending = slices.Clone(s.state.Pending)
 	return st
+}
+
+// All run changes go through storeRun so validation and encoding see the
+// same replacements, including runs superseded during admission.
+type snapshotUpdate struct {
+	snapshot
+	base       encodedHistory
+	changed    map[string]Run
+	receiptKey string
+}
+
+// Clone each map or slice before modifying it. The store still owns the
+// previous snapshot until the replacement and directory sync both succeed.
+func (s *Store) beginUpdate() snapshotUpdate {
+	return snapshotUpdate{snapshot: s.state, base: s.history}
 }
 
 func (s *Store) Reconcile(specs map[string]Spec, now time.Time) error {
@@ -613,7 +698,9 @@ func (s *Store) Reconcile(specs map[string]Spec, now time.Time) error {
 		}
 		normalized[key] = spec.clone()
 	}
-	st := s.copyState()
+	st := s.beginUpdate()
+	st.Definitions = maps.Clone(st.Definitions)
+	st.Counters = maps.Clone(st.Counters)
 	live := map[string]string{}
 	changed := false
 	for id, d := range st.Definitions {
@@ -671,7 +758,7 @@ func (s *Store) Reconcile(specs map[string]Spec, now time.Time) error {
 	if !changed {
 		return nil
 	}
-	return s.save(st)
+	return s.commit(st)
 }
 
 func (s *Store) List() ([]Definition, error) {
@@ -889,14 +976,19 @@ func (s *Store) allocate(id, trigger, requestID string, scheduledFor, next, now 
 	}
 	input := compactInput(decision.Input)
 	receiptKey, prior, found := lookupAllocationReceipt(s.state.Receipts, id, trigger, requestID, opts.Plugin, scheduledFor)
+	d, ok := s.state.Definitions[id]
 	if found {
 		run := s.state.Runs[runKey(id, prior.N)]
 		if prior.Trigger != trigger || !prior.ScheduledFor.Equal(scheduledFor) || !equalInput(run.Input, input) {
 			return Run{}, false, ErrConflict
 		}
+		if trigger == "schedule" && ok && d.replayedDueSlot(scheduledFor, next, now) {
+			if err := s.setNextLocked(d, next); err != nil {
+				return Run{}, false, err
+			}
+		}
 		return cloneRun(run), true, nil
 	}
-	d, ok := s.state.Definitions[id]
 	if !ok || d.Deleted {
 		return Run{}, false, ErrNotFound
 	}
@@ -925,25 +1017,25 @@ func (s *Store) allocate(id, trigger, requestID string, scheduledFor, next, now 
 		// A failed replacement must not affect earlier runs.
 		decision = Admission{}
 	}
-	st := s.copyState()
-	if err := applyAdmission(st, id, decision, now); err != nil {
+	st := snapshotUpdate{snapshot: s.copyState(), base: s.history, receiptKey: receiptKey}
+	if err := applyAdmission(&st, id, decision, now, opts.Completion); err != nil {
 		return Run{}, false, err
 	}
 	if st.Version == legacySnapshotVersion {
 		manualCollision := trigger == "manual" && (st.Receipts[receiptKey].Trigger == "plugin" ||
 			st.Receipts[id+"/request/"+requestID].Trigger == "plugin")
 		if trigger == "plugin" || manualCollision {
-			upgradePluginReceipts(&st)
+			upgradePluginReceipts(&st.snapshot)
 		}
 	}
 	st.Counters[d.Key] = r.N
-	st.Runs[runKey(id, r.N)] = r
+	storeRun(&st, r, opts.Completion)
 	st.Receipts[receiptKey] = receipt{AutomationID: id, N: r.N, Trigger: trigger, ScheduledFor: r.ScheduledFor}
 	if !next.IsZero() {
 		d.Next = next.UTC()
 		st.Definitions[id] = d
 	}
-	if err := s.save(st); err != nil {
+	if err := s.commit(st); err != nil {
 		return Run{}, false, err
 	}
 	return cloneRun(r), false, nil
@@ -1042,7 +1134,7 @@ func lookupAllocationReceipt(receipts map[string]receipt, id, trigger, requestID
 	return key, prior, found && prior.Trigger == trigger
 }
 
-func applyAdmission(st snapshot, id string, decision Admission, now time.Time) error {
+func applyAdmission(st *snapshotUpdate, id string, decision Admission, now time.Time, completion CompletionFunc) error {
 	for _, number := range decision.Supersede {
 		key := runKey(id, number)
 		previous, exists := st.Runs[key]
@@ -1051,7 +1143,7 @@ func applyAdmission(st snapshot, id string, decision Admission, now time.Time) e
 		}
 		previous.Phase, previous.Outcome, previous.Result, previous.CompletedAt = "terminal", "skipped", "superseded by a replacement", now.UTC()
 		previous.Revision++
-		st.Runs[key] = previous
+		storeRun(st, previous, completion)
 	}
 	for _, number := range decision.StopQueued {
 		key := runKey(id, number)
@@ -1061,12 +1153,16 @@ func applyAdmission(st snapshot, id string, decision Admission, now time.Time) e
 		}
 		previous.Phase, previous.StopReason = "stopping", "replaced by a newer run"
 		previous.Revision++
-		st.Runs[key] = previous
+		storeRun(st, previous, completion)
 	}
 	return nil
 }
 
 func (s *Store) UpdateRun(id string, n uint64, fn func(*Run) error) (Run, error) {
+	return s.UpdateRunWithCompletion(id, n, fn, nil)
+}
+
+func (s *Store) UpdateRunWithCompletion(id string, n uint64, fn func(*Run) error, completion CompletionFunc) (Run, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.checkSnapshot(true); err != nil {
@@ -1099,10 +1195,12 @@ func (s *Store) UpdateRun(id string, n uint64, fn func(*Run) error) (Run, error)
 	if err := validateRun(r); err != nil {
 		return Run{}, err
 	}
-	st := s.copyState()
+	st := s.beginUpdate()
+	st.Runs = maps.Clone(st.Runs)
+	st.Pending = slices.Clone(st.Pending)
 	// The callback can retain its argument, so persisted pointers must not share that argument.
-	st.Runs[runKey(id, n)] = cloneRun(r)
-	if err := s.save(st); err != nil {
+	storeRun(&st, cloneRun(r), completion)
+	if err := s.commit(st); err != nil {
 		return Run{}, err
 	}
 	return cloneRun(r), nil
@@ -1125,6 +1223,15 @@ func (s *Store) SetNext(id string, next time.Time) error {
 	if !ok || d.Deleted {
 		return ErrNotFound
 	}
+	return s.setNextLocked(d, next)
+}
+
+// After a clock rollback, re-enabling a schedule can select a slot we already accepted.
+func (d storedDefinition) replayedDueSlot(slot, next, now time.Time) bool {
+	return !d.Deleted && d.Spec.Enabled && d.Next.Equal(slot) && !slot.After(now) && next.After(now)
+}
+
+func (s *Store) setNextLocked(d storedDefinition, next time.Time) error {
 	if d.Spec.Schedule == "" || !validInstant(next) {
 		return validation("invalid next cursor")
 	}
@@ -1135,9 +1242,10 @@ func (s *Store) SetNext(id string, next time.Time) error {
 		return nil
 	}
 	d.Next = next.UTC()
-	st := s.copyState()
-	st.Definitions[id] = d
-	return s.save(st)
+	st := s.beginUpdate()
+	st.Definitions = maps.Clone(st.Definitions)
+	st.Definitions[d.ID] = d
+	return s.commit(st)
 }
 
 func parseCost(value string) (*big.Rat, bool) {
@@ -1227,36 +1335,31 @@ func (s *Store) fail(stage string) error {
 	}
 	return nil
 }
+
 func (s *Store) save(st snapshot) error {
-	if err := validateSnapshot(st); err != nil {
+	return s.commit(snapshotUpdate{snapshot: st, changed: st.Runs})
+}
+
+func (s *Store) commit(st snapshotUpdate) error {
+	if err := validateUpdate(st.snapshot, st.changed); err != nil {
 		return fmt.Errorf("%w: %v", ErrValidation, err)
 	}
-	encoded := mapSnapshotRuns(st, func(run Run) storedRun {
-		return storedRun{Run: run, Bot: run.Bot, TriggerChain: run.TriggerChain, DefinitionRevision: run.DefinitionRevision}
-	})
-	opts := json.DefaultOptionsV1()
-	for _, run := range st.Runs {
-		if len(run.Input) != 0 {
-			// Keep raw input within the admission limit, including U+2028 and U+2029.
-			opts = jsonv2.JoinOptions(opts, jsontext.PreserveRawStrings(true), jsontext.EscapeForHTML(false), jsontext.EscapeForJS(false))
-			break
-		}
-	}
-	data, err := jsonv2.Marshal(encoded, opts)
+	data, history, err := st.encode(len(s.data))
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrValidation, err)
 	}
-	data = append(data, '\n')
 	if err := s.replace(data); err != nil {
 		s.blocked = fmt.Errorf("%w: save snapshot: %w", ErrUnavailable, err)
 		return s.blocked
 	}
-	s.state = st
+	s.state = st.snapshot
 	s.data = data
+	s.history = history
 	s.stamp = nil
 	s.indexUnfinished()
 	return nil
 }
+
 func (s *Store) replace(data []byte) error {
 	if err := s.fail("create"); err != nil {
 		return err

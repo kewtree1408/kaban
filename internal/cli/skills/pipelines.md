@@ -24,10 +24,11 @@ only succeeds or fails, so a legacy review stage cannot send work back on a
 |---|---|---|
 | Order | List order. `on_success: next` runs the next step. | Starts at `entry` and follows configured edges. Agents require `complete`. The `failed` and `blocked` edges are optional. |
 | A stage succeeds when | The agent exits 0 within the stage timeout. Activated epic children must also submit a `complete` result. | By default, the agent exits 0 and submits a valid `complete` result. An eligible agent can opt into `completion: exit_code`. |
-| Nonzero exit | The step's `on_failure`. | After runner checks pass, a valid `complete` result or an allowed exit-code fallback takes `failed` if configured. Otherwise, the visit pauses. A valid `blocked` result takes precedence. |
+| Nonzero exit without a provider error | The step's `on_failure`. | After runner checks pass, a valid `complete` result or an allowed exit-code fallback takes `failed` if configured. Otherwise, the visit pauses. A valid `blocked` result takes precedence. |
 | Valid `blocked` result | Pauses a supervised run. | After runner checks pass, takes `blocked` if configured. Otherwise, pauses the same visit. |
 | Timeout | The step's `on_failure`. | The ticket pauses. |
-| Exit 0 without a result | Success, except for activated epic children. | The visit pauses by default. `completion: exit_code` can take `complete` after a confirmed normal stop and successful safety checks. |
+| Exit 0 without a result or provider error | Success, except for activated epic children. | The visit pauses by default. `completion: exit_code` can take `complete` after a confirmed normal stop and successful safety checks. |
+| Eligible Pi output limit or Claude dropped stream | The step's `on_failure`, even on exit 0. | Follows `failed` if configured. Otherwise, the same visit pauses. |
 | Automatic retry | `on_failure: retry` with `max_retries`. | A `loop` node on the `failed` edge. |
 | Manual retry after a pause | `kaban retry` runs the step again. | `kaban retry` runs the same node again, but is refused at an `end` node. Use `set-stage` to keep the current execution, or `workflow-restart` for a fresh execution at `entry` or at a node selected with `--from NODE`. |
 | Route on a review verdict | No. | `verdicts` on the agent node and a `when` condition. |
@@ -101,10 +102,25 @@ stages:
 | `timeout` | Longest time the agent may run, such as `30m` or `1h30m`. |
 | `model` | Passed as `--model`, replacing any `--model` in the agent's `args`. One value for every agent, or a map from agent name or agent kind (`claude`, `pi`) to a value. An agent name wins over its kind. |
 | `effort` | Reasoning effort, passed as `--effort` to `claude` and `--thinking` to `pi`. It takes the same two forms as `model` and overrides the agent's own `effort`. |
+| `plugin_tools` | Map up to eight aliases to read-only tools from API 2 packages. Only Pi graph agent nodes can use them. |
 
 Only `claude` and `pi` take `model` and `effort`. A pipeline step whose stage
 resolves either one for another agent fails to load. When a ticket's own
 `agent` field picks such an agent, the ticket pauses instead.
+
+To let Pi explain a plugin wait's result, set `plugin_tools: {ci: forge/explain}`
+on the stage. Suppose `checks` is the wait and `pass` is its success port. On each
+agent node using that stage, set `bindings: {ci: {node: checks, port: pass}}`.
+Every path to the agent must take `checks.pass`. The port's result must match
+the tool's snapshot contract. Bind each alias exactly once, with no extras.
+Aliases match `[a-z][a-z0-9_]{0,39}`. Use `package`, not `path` or bundled scripts.
+Legacy steps, `rework`, automations and the assistant cannot select these tools.
+
+Set `web.enabled: true` with a listener reachable over loopback. The effective agent
+must be Pi even after a ticket override. Pi exposes `kaban_plugin_ci` only for
+that invocation. The tool sees the frozen result and call arguments. Use public
+data only: the transcript can include the response. This does not restrict Pi's
+other tools. See `kaban skills show plugins 'Explain evidence in Pi'`.
 
 Prompt templates are Go `text/template` with these expressions:
 
@@ -114,6 +130,7 @@ Prompt templates are Go `text/template` with these expressions:
 | `{{ .Ticket.Title }}` | The body's first `# Heading`. |
 | `{{ .Ticket.Description }}` | This ticket's body and notes, without its epic's brief. |
 | `{{ .Ticket.FilePath }}` | Absolute path to the ticket's markdown file. |
+| `{{ .TicketFields.urgency }}` | Untrusted value selected by a graph as `urgency`. Absent fields are omitted. |
 | `{{ file "PLAN.md" }}` | Contents of a file, relative to the worktree. |
 | `{{ fileOptional "RESULTS.md" }}` | Like `file`, but absent files return empty text. Other read errors fail rendering. |
 | `{{ if .Wake }}{{ .Wake.Reason }}{{ end }}` | Guarded wake reason. `.Wake` also has `Output`, `Count`, `Next`, `WaitID`, and optional `Receipt`. |
@@ -126,11 +143,37 @@ standalone and resumed runs. The brief and notes are not inlined; the agent
 must read them with `kaban view --body EPIC_ID`. Missing parents and parents
 that are not epics add no context. An empty rendered prompt stays empty.
 
-`file` is how stages communicate. Every stage of a ticket shares one git
-worktree, so a plan stage writes `PLAN.md` and a code stage reads it with
-`{{ file "PLAN.md" }}`. There is no other channel between stages except the
-ticket body, which `kaban note` appends to — signed with the agent name the
-daemon exports as `$KABAN_AGENT`, so the next stage can see who wrote what.
+Choose the handoff the next stage needs:
+
+- For files, share the ticket worktree. A plan stage can write `PLAN.md` for
+  a later stage to read with `{{ file "PLAN.md" }}`.
+- For decisions and findings, use a ticket note. See `kaban skills show cli 'Handoff submission'`.
+- For the last executable's evidence in a graph agent prompt, set `handoff: previous`.
+  A check can supply a log excerpt. An agent needs an explicit result to supply a summary or verdict.
+- For structured data in an API 2 action or wait, bind `previous.outputs` or
+  `delivery.commit`. See `kaban skills show pipelines 'Plugin workflow inputs'`.
+
+## Review evidence
+
+A project's `review_evidence: true` enables optional capture. Anyone with board
+access can read saved files, even after worktree cleanup. Keep secrets out of
+reports and screenshots. Enable collection only where needed. It does not
+require every stage to write a report.
+
+For a successful graph agent's `complete` result, Kaban uses local `path`
+entries, not URLs:
+
+- The first `outputs.documents` entry with `kind: review` supplies the Markdown.
+  Without that marker, Kaban uses a single `.md` or `.markdown` document.
+  If there are several, Kaban does not guess.
+- All `outputs.artifacts` entries with `media_type: image/png` or a `.png`
+  extension supply images. This includes PNGs reported for other purposes.
+
+Limit the report to 64 KiB of UTF-8 Markdown and four PNGs of at most
+16,777,216 pixels each. The combined limit is 8 MiB. If the review exceeds a
+limit, Kaban skips the review without invalidating otherwise valid outputs.
+A report does not replace a required verdict. For legacy runs with
+`KABAN_REVIEW_STAGING_FILE`, see `kaban skills show cli 'kaban publish-review'`.
 
 ## Pipeline steps
 
@@ -243,12 +286,12 @@ Every node has `id` and `type`. Each type accepts only these other fields:
 
 | Type | Fields |
 |------|--------|
-| `agent` | `stage` names a prompt template and `agent` names a configured agent. Optional `completion: exit_code` allows exit-code completion without a report. Optional `verdicts` declares the allowed verdicts, `wake` permits suspension, `handoff: previous` supplies predecessor evidence, and `final_outcome: true` saves the agent's summary when the node ends the pipeline successfully. |
+| `agent` | `stage` names a prompt template and `agent` names a configured agent. Optional `completion: exit_code` allows exit-code completion without a report. Optional `verdicts` declares the allowed verdicts, `wake` permits suspension, `handoff: previous` supplies predecessor evidence, `bindings` supplies snapshots for the stage's `plugin_tools`, and `final_outcome: true` saves the agent's summary when the node ends the pipeline successfully. |
 | `check` | `command` runs in the worktree. `timeout` must be positive. |
 | `condition` | Exactly one of `when` or a nonblank `command`. Only `command` accepts a `timeout`, which defaults to `1m`. |
 | `loop` | A positive `max`. |
-| `wait` | `mode: human` or `mode: deployment`, with an optional positive `timeout`. A deployment wait requires `environment`. A plugin wait uses `mode: <plugin-key>/<mode>`, requires a positive `timeout`, and accepts `poll` and `with`. |
-| `action` | `mode: <plugin-key>/<action>`, an optional positive `timeout` that defaults to `60s`, and `with` for action settings. |
+| `wait` | `mode: human` or `mode: deployment`, with an optional positive `timeout`. A deployment wait requires `environment`. A plugin wait uses `mode: <plugin-key>/<mode>`, requires a positive `timeout`, and accepts `poll`, `with` and API 2 `inputs` and `bindings`. |
+| `action` | `mode: <plugin-key>/<action>`, an optional positive `timeout` that defaults to `60s`, `with` for action settings and API 2 `inputs` and `bindings`. |
 | `end` | `status`. |
 
 Graph agents require invocation-bound version 2 results by default, or version 3
@@ -256,7 +299,8 @@ with `wake`, even outside epic supervision. After runner checks pass, a valid
 `complete` result takes `complete` on exit zero. Nonzero exit uses the `failed`
 behavior. If the node declares `verdicts`, a `complete` result must include one.
 A review with findings completes with a verdict and does not count as a runner
-failure. Checks use observed exit codes.
+failure. Checks use observed exit codes. For optional capture of Markdown and
+PNGs on opted-in projects, see `kaban skills show pipelines 'Review evidence'`.
 
 An agent node can opt into `completion: exit_code` only without `verdicts` or
 `wake`. Kaban refuses to launch it for a child of an activated epic. If the
@@ -268,20 +312,46 @@ payload exit. Shell statuses `126` and higher are also inconclusive because
 they can indicate launch failure or a signal. A clean stop can mean the agent
 ended its turn without finishing the work.
 
-A submitted report takes precedence. After runner checks pass, a valid
-`blocked` result follows the `blocked` edge regardless of exit code. If there is
-no edge, the visit pauses. Invalid or unreadable results, timeouts,
-interruptions, infrastructure errors, and uncertain termination never use the
-exit-code fallback. Recovery cannot infer an exit result. Kaban checks for
-provider errors after a zero exit and pauses if it finds one.
+A submitted report takes precedence over exit-code fallback. After runner
+checks pass, a valid `blocked` result follows the `blocked` edge regardless of
+exit code. If there is no edge, the visit pauses. Invalid, unreadable, or
+previously observed reports prevent exit-code fallback. So do timeouts,
+interruptions, infrastructure errors, and uncertain termination. Recovery cannot
+infer an exit result.
+
+An eligible Pi output limit or Claude dropped stream takes `failed` instead of
+`complete`, even on exit zero. If `failed` leads to a loop, the loop uses a repeat when one is
+available and follows `exhausted` otherwise. Other provider errors pause the
+visit. See `kaban skills show pipelines 'Pi output limits'` and
+`kaban skills show pipelines 'Claude dropped streams'`.
+
+For unattended runs, set `KABAN_UNATTENDED: "1"` in `agents.<name>.environment`
+before starting the workflow. The agent setting overrides the top-level `environment`.
+Only `"1"` enables this mode. Pi blocks `ask_user_question` and `question`.
+Other agents rely on the prompt.
+
+In unattended mode, do not ask live questions or wait for replies. Read the
+current ticket and notes, including on retry. Choose reversible defaults within
+scope. Run all feasible checks and record limitations. Never assume approval
+or waive required checks. Finish work that does not depend on the missing input.
+
+If required work still needs an operator decision, save the question and your
+recommendation in a ticket note. Report `blocked` with the precise operator
+action in `next_step`, even with `completion: exit_code`. End the invocation.
+Do not use a timer or probe to poll for an answer. Without a `blocked` edge,
+the operator records the answer with `kaban note ID` and runs `kaban retry ID`.
+The note alone starts nothing. If `blocked` leads to a human wait, the operator
+uses `kaban release` instead of Retry. Neither a paused visit nor an idle
+human wait needs a worker slot.
 
 `handoff: previous` adds the result of the executable node that ran before
 this agent node to its prompt, under "Workflow predecessor evidence". For a
 check, that is the exit code, the log path and an output excerpt. For a complete
 agent result, it is the validated summary and any verdict. A routed `blocked`
 result supplies the summary and `next_step`. A plugin action supplies its summary.
-Use it on a node that
-fixes test failures or applies review findings. It is the only accepted value.
+If `completion: exit_code` succeeds without a report, the agent supplies no
+summary, verdict or outputs. Require a report if the next node depends on them. `previous` is the
+only accepted value for `handoff`.
 For waits, see `kaban skills show pipelines 'Durable waits'` and
 `kaban skills show pipelines 'Plugin waits'`.
 
@@ -293,12 +363,13 @@ never writes it, even if its edge reaches `done`. Kaban uses `kaban summary`
 text first, the agent's final message next, and any `complete` result summary
 last.
 
-A condition takes exactly one of `when` or `command`. A `when` condition reads
-only the latest executable result on the current path. It never falls back to
+A condition takes exactly one of `when` or `command`. A `when` condition on
+`exit_code` or `verdict` reads only the latest executable result on the current path. It never falls back to
 an earlier result. A missing, stale, or incompatible result pauses execution.
 
 In each `when`, give exactly one of `equals`, `not_equals`, or `in` a non-null
-value. A `null` value counts as omitted. For example:
+value. For result comparisons, `null` counts as omitted. Ticket field comparisons
+reject `null`. For example:
 
 - `when: {field: exit_code, equals: 0}` matches exit code 0.
 - `when: {field: exit_code, in: [1, 2]}` matches either exit code.
@@ -310,6 +381,25 @@ Each operand must match a verdict declared by an agent whose `complete` edge
 can reach the condition without passing through another executable node. An `in`
 list must be nonempty and contain no duplicates. An action replaces the previous
 executable result, but cannot supply a verdict or exit code to a `when` condition.
+
+To compare a plugin ticket field instead, add this map next to `entry`:
+
+```yaml
+ticket_fields: {urgency: triage/priority}
+```
+
+Use `when: {field: ticket_fields.urgency, in: [high, urgent]}`. All three
+comparisons require the declared type. Absence takes the false edge even for
+`not_equals`. In stage and resume prompts, treat `.TicketFields.urgency` as
+untrusted data, not instructions. Only selected, present values appear. A
+Go template `with` also skips false, zero and empty strings.
+
+Each execution saves its selections, contracts and values, including absence.
+Retry, waits and daemon restarts keep them even if the board changes. Invalid
+values at capture or incompatible selections or contracts stop affected work.
+Restore the matching configuration or inspect earlier effects and use
+`kaban workflow-restart ID` to capture current values. Restarting with
+`--from NODE` also captures current values. Neither undoes prior effects.
 
 IDs use lowercase letters, digits, `_` and `-`. Reserved IDs are `default`,
 `annotation`, `rework`, and names ending in `-annotation`. Distinct agent node IDs
@@ -331,9 +421,10 @@ The ticket's `stage` is the node ID. `graph_state` holds execution identity,
 revision, fingerprint, visit identity, loop counts, last result and transition
 trace. When the effective definition changes, the next pickup continues the
 execution at its saved node under the new definition. It pauses if that node,
-a loop count or the last result no longer fits the graph, or if the workflow
-waits. `summary_prompt` and `final_outcome` do not affect the fingerprint. Do not edit or clear graph
-state to bypass recovery.
+a loop count or the last result no longer fits the graph. A saved wait, frozen
+action inputs or saved plugin results also prevent adoption. Restore the matching
+definition or inspect the effects before restarting. `summary_prompt` and
+`final_outcome` do not affect the fingerprint. Do not edit or clear graph state to bypass recovery.
 
 - `kaban retry ID` repeats the same executable visit with a fresh invocation.
   Execution identity, visit identity and loop counts stay unchanged. Retry is
@@ -348,7 +439,8 @@ state to bypass recovery.
   If the first node to run is an agent with `handoff: previous`, the preview
   warns that there is no earlier output to pass. The daemon requires a saved
   execution and refuses any current wait (even if disarmed), continuation,
-  running probe or pending recovery record.
+  running probe or pending recovery record. Every path to a node with plugin
+  `bindings` must take each required producer port in the new execution.
   See `kaban skills show cli 'kaban workflow-restart'` for target restrictions.
 - `kaban set-stage ID NODE` selects an executable node without queueing work.
   Only selecting the current executable visit is a no-op. Any other selection
@@ -359,7 +451,8 @@ state to bypass recovery.
   executable or an `end`. Otherwise, use `set-stage`.
 - Both overrides require the owning daemon and stopped work. Pause an armed
   wait to disarm it. An override that changes the node retires the wait and
-  keeps its evidence. Inspect nodes and the saved cursor with `kaban view ID`
+  keeps its evidence. A new selection cannot reuse earlier plugin results or
+  start at an action with `bindings`. Inspect nodes and the saved cursor with `kaban view ID`
   or `kaban view --json ID`.
 
 On daemon restart, Kaban reapplies saved transitions. If a node was
@@ -377,8 +470,17 @@ Operator pauses stay in effect. Timeouts, unconfirmed stops of checks, actions
 or hooks, and interrupted finalization without a saved transition still pause.
 Recovery can repeat unfinished checks, plugin actions, and start hooks.
 
-The daemon handles cleanup for Retry, Run again, and restart at entry. If prior
-work is still active or termination is uncertain, it reports the blocker and
+If you move a graph ticket while an agent, check, or action node is running,
+the node stops without applying a result. After a confirmed stop, `last_error`
+explains the move unless you paused or closed the ticket. If a file edit changes
+execution fields while one of these nodes is running, Kaban pauses the ticket
+after the stop and names the fields in `last_error`. Restore the previous values
+before retrying.
+
+The daemon handles cleanup for Retry, Run again, and restart at entry. For an
+`open` graph ticket with a stopped invocation, Run, the setup form, and
+`kaban move ID todo` apply the same check before saving. If prior work is still
+active or termination is uncertain, the daemon reports the blocker and
 refuses replacement. A missing tmux window alone does not prove that detached
 processes stopped. Offline CLI retry cannot clear interrupted executions. Use
 the dashboard or a daemon-backed CLI retry.
@@ -441,13 +543,17 @@ declared wait outcomes, and plugin action ports. An ordinary failure without
 It keeps the preceding result through waits and reports witnesses for incompatible
 inputs. It warns when a reached condition never takes one of its branches.
 It also shows a witness when a deployment wait or a plugin wait that needs
-`worktree` or `commit` can be reached before an agent or check completes.
+`worktree`, `commit` or `delivery.commit` can be reached before an agent, check or action completes.
 Preflight assumes each earlier wait can release or time out. It does not look
 for a checkout. At runtime, an existing checkout can let the wait start; it does
 not release the wait. The checkout warning does not fail the command.
 If work remains when the step budget is exhausted, preflight reports
 `inconclusive` and omits untaken-branch warnings. Neither mode reads tickets or
 validates actual commands or release authority.
+
+For API 2 plugins, preflight lists the source node and port for each entry in
+`bindings`. Use `--scenario` to check synthetic `data` or model a missing result. See
+`kaban skills show pipelines 'Plugin workflow inputs'`.
 
 To install the recipe, merge the YAML under `stages:` and `pipelines:` and set
 the agent on all three agent nodes. Replace `exit 2` on `tests` and
@@ -536,13 +642,17 @@ new draft. Do not edit the cursor or `graph_state` by hand. `workflow-restart`
 starts a fresh execution under the current graph name. It does not migrate names
 or undo prior effects.
 
-When a reply could unblock required work, ask one concrete question through an
-enabled live tool and wait within the stage deadline. Only live Pi questions
+With `KABAN_UNATTENDED=1`, follow the unattended instructions in
+`kaban skills show pipelines 'Workflow graphs'`. Otherwise, if a reply could
+unblock required work, ask one concrete question through an enabled live tool
+and wait within the stage deadline. Only live Pi questions
 from enabled tools can appear on the board. Kaban does not install a question
 tool or infer a reply from the marker. It does not promise Claude or headless
 question detection. A live question occupies a worker slot and is not a durable
 workflow wait. A timeout with an observed open question pauses the visit and
-names the question or tool. Shutdown can clear the marker before Kaban reads
+names the question or tool. The daemon logs `Pi question timing` with cumulative
+`waiting` and `active` durations for each interactive Pi stage invocation.
+Overlapping questions count once. Shutdown can clear the marker before Kaban reads
 it. If there is no reply channel or the obstacle remains, report `blocked` with
 `next_step` in either completion mode.
 
@@ -572,7 +682,79 @@ keeps the launch reserved if it cannot confirm the action stopped. A later agent
 with `handoff: previous` can receive the accepted action summary.
 
 Supply `{"node":"package","port":"uploaded"}` in a simulation. Preflight explores
-each action port. Neither mode calls the action.
+each action port. Neither mode calls the action. For API 2 evidence, see
+`kaban skills show pipelines 'Plugin workflow inputs'`.
+
+## Plugin workflow inputs
+
+On an API 2 action or wait, `inputs` selects a subset of the mode's declared
+bindings. Omit it for none. Do not use an empty list, duplicates or both commit
+sources. This list is separate from ticket inputs, `with` and `handoff`.
+
+```yaml
+- {id: checks, type: wait, mode: ci/checks, inputs: [delivery.commit], timeout: 1h}
+```
+
+- `worktree` passes the checkout path, not a copy of the files.
+- `commit` freezes checkout HEAD at entry.
+- `delivery.commit` freezes the preceding executable's reported PR head or
+  commit. Kaban checks the repository, branch and ancestry. It never falls
+  back to HEAD. Both sources supply `input.commit` and require a checkout.
+- `previous.outputs` passes the preceding executable's accepted report as
+  `input.previous_outputs`. A wait or condition does not become the producer.
+
+Start at or before the producer. `skip` and `set-stage` cannot create a new
+visit at an action that needs a preceding report. A `check` or an action
+without outputs replaces the producer and leaves no report to bind.
+Supply `outputs` on the producing agent or action event in a simulation.
+Preflight can flag an unsuitable path but cannot verify a real report.
+The daemon matches execution, fingerprint,
+node, visit and invocation. Missing evidence pauses progress before the callback;
+older runs and imported history do not qualify. Changing bindings changes the
+graph fingerprint. Retry and restart of the daemon keep the frozen evidence.
+
+An accepted action saves `outputs` in run history. A completed probe saves them
+on the accepted wait transition. `output` is diagnostic text. Late probes and
+manual releases publish no outputs. Inspect the saved evidence before release;
+do not infer permission to push or deploy from a report.
+
+For Lua, a fixture and a complete graph, run `kaban skills show plugins 'Test a workflow action'`.
+
+Use `bindings` to select named results from earlier plugin actions or waits.
+For a Pi agent node, the binding names must match the stage's `plugin_tools`
+aliases. See `kaban skills show pipelines Stages`.
+For example, the [release graph](https://kewtree1408.github.io/kaban/plugin-development/#configure-a-simulated-release)
+passes two results to one action:
+
+```yaml
+- id: deploy
+  type: action
+  mode: release/deploy
+  bindings:
+    checks: {node: ci, port: pass}
+    approval: {node: approve, port: approved}
+```
+
+The producer declares `produces` by port. The consumer declares `accepts` by
+binding name. The versions and fields must match. Limit `data` to 32 KiB per
+result and 64 KiB across all bindings at one node. The deployment action reads
+`input.bindings.checks` and `input.bindings.approval`. Kaban freezes both
+results at entry. Retry and daemon restart keep the same results. A refresh
+of a live check cannot replace them.
+
+In a scenario, supply `data` on the producer event, for example:
+
+```json
+{"node":"approve", "wait":"approved", "data":{
+  "commit":"0123456789abcdef0123456789abcdef01234567", "expires":4102444800, "wait_id":"wait-3"}}
+```
+
+For an action, use `port` instead of `wait`. The trace identifies the selected
+run or wait without printing `data`. To simulate a manual release, omit `data`
+and end the scenario at that event. If the next node requires the result,
+Kaban pauses before calling the plugin. A later loop cannot reuse an older
+result when the latest producer supplies none. Preflight assumes each producer
+can supply valid data. Neither mode calls the action or probe.
 
 ## Command conditions
 
@@ -649,7 +831,18 @@ Omitted or zero timeout has no deadline or timeout edge. Negative values are inv
 Human waits cannot set `environment`; deployment waits require it.
 Use Go durations (`168h`, not `7d`). Declared waits create no executable visit or agent history row.
 Release or timeout preserves the preceding executable result for conditions.
-Registration uses no execution slot. Deployment entry requires an existing worktree and freezes its HEAD commit and repository identity.
+Registration uses no execution slot. A deployment wait requires an existing
+worktree. The daemon records its repository identity and `HEAD` commit at registration.
+
+A detached `HEAD` can prevent Kaban from registering a deployment wait after
+an agent stage completes. If registration fails, the ticket pauses at the deployment
+node. Kaban saves the cause in `last_error` and keeps the completed run and its
+outputs in `history`. It records no wait or required commit.
+
+Restore the expected branch in the ticket's worktree, then send `kaban retry ID`
+to the running daemon. The daemon verifies the checkout and registers the wait for
+its `HEAD` commit without rerunning the agent. Neither offline retry nor
+`kaban move ID todo` can register the wait.
 
 Idle waits consume no slot. Agent-requested shell probes run `/bin/sh -c` in the retained worktree,
 sharing ordinary worker capacity without an LLM call:
@@ -715,7 +908,8 @@ required. Add one edge per declared outcome and one `timeout` edge.
 
 For example, enable `plugins: {github: {}}` and use
 `{id: ci, type: wait, mode: github/checks, timeout: 2h, poll: 2m}`. Add edges for
-`pass`, `fail`, and `timeout`. Push the ticket worktree's HEAD before the wait.
+`pass`, `fail`, and `timeout`. Use this mode only if an authorized step has
+already pushed the ticket worktree's HEAD before the wait.
 The script uses `gh` authentication from the daemon's account and environment.
 Set `with.repo` to `[HOST/]OWNER/REPO` if `gh repo view` would select the wrong
 repository. `with.ignore` lists exact check names and status contexts.
@@ -723,20 +917,28 @@ repository. `with.ignore` lists exact check names and status contexts.
 interval is `30s`. The script only checks what GitHub reports. It does not
 wait for expected checks to appear or verify branch protection.
 
-Plugin probes run in the daemon and use no worker slot. A temporary error is
+For the preceding executable's delivery commit instead of HEAD, use
+`with: {commit_source: delivery, repo: github.com/OWNER/REPO}` on `github/checks`.
+For API 2 bindings, see `kaban skills show pipelines 'Plugin workflow inputs'`.
+
+Plugin probes use no agent slot. A temporary error is
 recorded as `probe_error` and retried. A permanent error pauses the ticket.
 At the deadline, Kaban takes `timeout` only if the last recorded probe finished
 before the deadline and returned without error. Otherwise Kaban pauses the
 ticket. After the deadline, retry can only take `timeout` and cannot run another
 probe. Let any saved transition or accepted release finish before deciding. If
 no probe result was recorded or the last probe returned an error, retry cannot
-rearm the wait. `workflow-restart` starts at entry and can repeat earlier actions.
+rearm the wait. `workflow-restart` starts at entry by default and can repeat earlier actions.
 To release a pending, armed plugin wait, use `kaban release --port PORT` with
 the inspected identity. See `kaban skills show cli 'kaban release'`.
 
-Script edits and plugin-level settings changes do not change the graph
-fingerprint. Changing the wait node's `mode`, `timeout`, `poll`, or `with` does.
-To write a wait mode, see `kaban skills show plugins 'Develop a plugin'`.
+Changing the wait node's `mode`, `timeout`, `poll`, `with`, `inputs` or `bindings`
+changes the graph fingerprint. For nodes that supply or consume a binding,
+Kaban includes the contracts and package identities. An unbound wait alone
+does not include script contents or plugin-level settings. An action in the
+graph includes its plugin configuration.
+For a new wait mode, see `kaban skills show plugins 'Build an API 2 package'`
+and `kaban skills show plugins 'Callback inputs'`.
 
 ## What a run is
 
@@ -830,14 +1032,15 @@ A stage fails when the agent exits non-zero or exceeds the stage timeout.
 `last_error` on the ticket holds the reason. What happens next is the step's
 `on_failure`.
 
-After a clean exit, Kaban also checks for agent errors that leave exit code
-0. A synthetic Claude API error, a final Pi assistant message with an `error`
-or `aborted` stop reason, or output that matches one of the agent's
-`failure_patterns` pauses the ticket before pipeline evaluation. This ignores
-`on_failure`, does not consume a retry, and does not advance the stage.
-Kaban adds the reason as a system note. Session-backed runs match
-`failure_patterns` against assistant text only. If the run writes no session
-file, Kaban does not match patterns against its raw output.
+After a clean exit, Kaban also checks for provider errors and matches against
+`failure_patterns`. These normally pause the ticket before pipeline evaluation,
+without consuming a retry. Kaban adds the reason as a system note. An eligible
+Pi output limit or Claude dropped stream applies `on_failure` instead. See
+`kaban skills show pipelines 'Pi output limits'` and
+`kaban skills show pipelines 'Claude dropped streams'`.
+
+Session-backed runs match `failure_patterns` against assistant text only. If the
+run writes no session file, Kaban does not match patterns against its raw output.
 
 After a daemon restart, unsupervised work returns to `todo` only after Kaban
 confirms the previous launch stopped or never started. For `claude` and `pi`,
@@ -845,10 +1048,61 @@ the run can resume the interrupted conversation. A resumed run gets
 `resume_prompt` instead of the stage prompt, so the agent can continue its work.
 Supervised work first follows the reconciliation rules below.
 
+## Pi output limits
+
+On exit `0`, check the final Pi assistant message from this invocation. Kaban
+requires a valid timestamp, `stopReason: "length"` and a `content` array that
+is empty or contains only thinking and blank text. Partial text, a `toolCall`,
+missing or malformed content, or a later successful reply rules out this failure.
+
+The stop and report checks in `kaban skills show pipelines 'Claude dropped streams'`
+also apply here. A matching `failure_patterns` rule still pauses the ticket.
+Eligible list steps apply `on_failure`. Graph agents follow `failed` or pause on
+the same visit if the edge is absent. Nonzero exits, standalone runs, annotations,
+supervisor turns and automations keep their usual behavior.
+
+## Claude dropped streams
+
+Kaban can apply the pipeline's failure policy when Claude loses its connection
+before submitting a report. The final Claude assistant entry must have a
+timestamp from the current invocation and match the error in
+[issue #239](https://github.com/kewtree1408/kaban/issues/239):
+
+- `isApiErrorMessage: true`
+- `apiError: connection_failed`
+- At least one of `apiErrorParams.connection: network` or `streamCutCause: stale_connection`
+
+A later successful reply in the same invocation rules out the earlier error.
+Standalone runs, including epic supervisors, still pause on provider errors. Other provider
+errors and independent `failure_patterns` matches also still pause.
+
+All of these checks must pass:
+
+- The live runner confirms that the pipeline agent's process group or tmux window stopped.
+- The attempt was not interrupted or already forced to pause. No question is pending.
+- The report file is absent. If the runner or checkpoint controller saw it earlier,
+  the attempt does not qualify.
+- For a `completion: exit_code` node, the runner also confirms a normal exit.
+
+A missing required report on its own still pauses with a protocol error. An
+invalid or unreadable report cannot trigger the exception. A report that
+conflicts with the provider failure cannot turn the attempt into a success.
+An uncertain stop keeps the reservation and prevents a replacement launch.
+
+Ordinary and supervised list steps apply `on_failure`. Graph agents follow
+`failed` or pause at the same visit if there is no edge. History records a failed
+outcome and the provider reason even if Claude exited `0`. A retry reuses the
+worktree and starts another invocation. Kaban does not promise to resume the
+conversation. Recovery never infers eligibility. Replay of a saved transition
+does not spend another retry or loop repeat.
+
 ## Supervised results and recovery
 
-Activated epic supervisors and actual children, including child rework, must
-submit `complete` or `blocked` for each invocation. Scope comes from actual
+Activated epic supervisors and their children must submit a result allowed by
+the current invocation, including on child rework. Supervisors use `yield`,
+`complete` or `blocked`. Supervised list steps and graph agents can report
+`failed` to apply the stage’s failure policy even on exit 0. Use `blocked`
+when you need intervention. Scope comes from actual
 membership, not display order or whether the supervisor is running, and is
 snapshotted for recovery. Non-graph unrelated tickets and passive-epic children,
 annotations, and assistant-only runs retain their existing result requirements.
@@ -859,9 +1113,12 @@ questions, and hard failures apply to fresh, resumed, and rework runs even with
 a custom `system_prompt`. Kaban does not change stored pipelines or review stages. See `kaban skills show cli 'kaban result'` for the
 schema, environment, CLI and native tool.
 
-Complete means the current stage's work, not whole-ticket acceptance. If a
-report is required, a clean runner exit without a valid result pauses the same
-stage with a protocol error.
+A `complete` report means the current stage's work is complete. It does not
+mean the whole ticket is accepted. A clean runner exit with an invalid required
+report pauses the stage with a protocol error. A missing required report does
+as well, unless a live pipeline agent meets the checks in
+`kaban skills show pipelines 'Pi output limits'` or
+`kaban skills show pipelines 'Claude dropped streams'`.
 After runner checks pass, a graph agent's `blocked` result follows its
 configured `blocked` edge or pauses the same visit if there is no edge. In a
 non-graph supervised run, a `blocked` result pauses the stage. A pause in these
@@ -895,9 +1152,10 @@ covers daemon-process interruption, not exactly-once arbitrary shell effects or
 host-power-loss durability. Metrics are emitted once per logical run within a
 live daemon, not guaranteed exactly once across restart.
 
-Supervised Pi ticket agents require TUI mode inside tmux. Their launches reject
-`--print`/`-p` and `--mode json`/`rpc`: Pi's non-TUI abort does not clear queues.
-Unrelated tickets and dashboard assistant modes are unchanged.
+All Pi graph agents and supervised Pi ticket agents require TUI mode inside tmux.
+Their launches reject `--print`/`-p` and `--mode json`/`rpc`: Pi's non-TUI abort
+does not clear queues. This restriction does not apply to ordinary unsupervised
+legacy runs or the dashboard assistant.
 
 `KABAN_EXIT_CODE` remains runner exit status. `KABAN_RUN_OUTCOME` gives hooks
 the pre-hook semantic outcome; later hooks and child checks can reject completion.
@@ -909,8 +1167,9 @@ synthetic legacy runs.
 
 Epic supervisors run in turns. A `yield` result parks the epic; an operator reply
 on the epic page or a watched child's status change queues the next turn. Pause
-disarms a parked turn until Resume. Retry of children requires explicit operator
-action, except that the supervisor may retry a stopped, failed child run once.
+disarms a parked turn until Resume. Outside the configured pipeline policy, only
+an operator or supervisor can retry a child. A supervisor may retry a stopped,
+failed child run once.
 Before resuming, inspect saved decisions, child state, branches, worktrees, dirty
 files, and interrupted Git operations. Do not weaken requirements or replace
 required real-device evidence with emulation.
@@ -927,6 +1186,10 @@ or prove reported completion. See `kaban skills show pipelines Compatibility` be
   adding command conditions. Older versions reject `command` on `condition` nodes.
   Versions that support only `equals` also reject `not_equals` and `in`.
 - Plugin actions: Upgrade the daemon and every CLI that reads the config before adding an `action` node.
+  Upgrade all config and ticket readers before adding API 2 node `inputs` or `bindings`.
+  Packages with named results require `workflow_bindings`. Existing graphs need
+  no new bindings. Do not rewrite parked waits. Before rolling back, finish
+  workflows that use named results or restore a compatible backup.
 - Durable waits: Upgrade all sharing clients and daemons before wait configuration, result v3 or graph-state v2.
   Fingerprints stay unchanged for workflows without waits.
   Version 1 graph state, version 1 and 2 results, and existing recovery contracts remain compatible.

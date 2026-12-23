@@ -1,33 +1,37 @@
 package daemon
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/kewtree1408/kaban/internal/config"
 	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 	"github.com/kewtree1408/kaban/internal/web"
 )
 
 var _ web.ArchiveQueryService = (*Daemon)(nil)
 
-// ArchiveCount reads only primary ticket statuses. Opening phone More need
-// not resolve projects or agents, format titles, or inspect run history.
+// ArchiveCount uses the primary archive index so opening phone More does not
+// need to build archive rows.
 func (d *Daemon) ArchiveCount(ctx context.Context) (int, error) {
 	if err := lockWithContext(ctx, &d.mu); err != nil {
 		return 0, err
 	}
 	defer d.mu.Unlock()
-	count := 0
-	for _, ts := range d.tickets {
-		if ts.ticket.ID != "" && ts.ticket.Status == ticket.StatusArchived {
-			count++
-		}
-	}
-	return count, ctx.Err()
+	return d.archiveCountLocked(), ctx.Err()
+}
+
+func (d *Daemon) archiveCountLocked() int {
+	return len(d.ticketIndexes.archived)
 }
 
 func (d *Daemon) QueryArchive(ctx context.Context, req web.ArchiveQueryRequest) (web.ArchiveQueryResponse, error) {
@@ -36,6 +40,86 @@ func (d *Daemon) QueryArchive(ctx context.Context, req web.ArchiveQueryRequest) 
 		return web.ArchiveQueryResponse{}, err
 	}
 	return queryArchive(ctx, rows, req)
+}
+
+type archiveAgentFacts struct {
+	row                             int
+	stage, epicExecution, lastAgent string
+	kind                            ticket.Kind
+	kaban                           bool
+}
+
+func (a archiveAgentFacts) resolve(cfg *config.Config, row *web.ArchivedTicketInfo) string {
+	t := ticket.Ticket{Agent: row.Agent, Pipeline: row.Pipeline, Stage: a.stage,
+		Kaban: a.kaban, Kind: a.kind, EpicExecution: a.epicExecution}
+	// Built-in rework uses only the last nonempty agent from history.
+	if a.lastAgent != "" {
+		t.History = []ticket.HistoryEntry{{Agent: a.lastAgent}}
+	}
+	return app.ResolveViewAgent(cfg, &t)
+}
+
+func (d *Daemon) listArchivedTickets(ctx context.Context) ([]web.ArchivedTicketInfo, error) {
+	if err := lockWithContext(ctx, &d.mu); err != nil {
+		return nil, err
+	}
+	cfg := d.config()
+	rows := make([]web.ArchivedTicketInfo, 0, d.archiveCountLocked())
+	var agents []archiveAgentFacts
+	for _, ts := range d.ticketIndexes.archived {
+		if err := ctx.Err(); err != nil {
+			d.mu.Unlock()
+			return nil, err
+		}
+		t := ts.ticket
+		row := web.ArchivedTicketInfo{ID: t.ID, Title: t.Title(), Path: t.Path, Branch: t.Branch,
+			Pipeline: t.Pipeline, Agent: t.Agent, Status: string(t.ArchivedFrom), ArchivedBy: t.ArchivedBy,
+			WallSeconds: historyWallSeconds(t.History)}
+		// Use only accepted state; a live file's mtime may not match the cached ticket.
+		switch {
+		case t.ArchivedAt != nil:
+			row.ArchivedAt = new(*t.ArchivedAt)
+		case !ts.modTime.IsZero():
+			row.ArchivedAt = new(ts.modTime)
+		}
+		// A graph node can ignore the ticket's agent. Standalone work can use the default.
+		if _, pipeline := cfg.Pipelines[t.Pipeline]; pipeline || t.Agent == "" && t.Pipeline == "" && t.Kaban {
+			a := archiveAgentFacts{row: len(rows), stage: t.Stage, epicExecution: t.EpicExecution, kind: t.Kind, kaban: t.Kaban}
+			if cfg.ReworkIsBuiltin && t.Stage == config.ReworkStageName && t.Agent == "" {
+				for _, h := range slices.Backward(t.History) {
+					if h.Agent != "" {
+						a.lastAgent = h.Agent
+						break
+					}
+				}
+			}
+			agents = append(agents, a)
+		}
+		rows = append(rows, row)
+	}
+	d.mu.Unlock()
+
+	projects := make(map[string]string)
+	for i := range rows {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		row := &rows[i]
+		project, ok := projects[row.Path]
+		if !ok {
+			project, _, _ = cfg.ProjectFor(row.Path)
+			projects[row.Path] = project
+		}
+		row.Project = project
+	}
+	for _, a := range agents {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		row := &rows[a.row]
+		row.Agent = a.resolve(cfg, row)
+	}
+	return rows, ctx.Err()
 }
 
 type archiveFields struct {
@@ -59,8 +143,26 @@ func (f archiveFields) value(key string) string {
 	}
 }
 
+type archiveMatch struct {
+	index   int
+	project string
+	id      string
+	label   string
+	number  int64
+}
+
+func projectArchivePage(dst, rows []web.ArchivedTicketInfo, matches []archiveMatch) {
+	for i, m := range matches {
+		dst[i] = rows[m.index]
+		dst[i].Project = m.project
+	}
+}
+
 func queryArchive(ctx context.Context, rows []web.ArchivedTicketInfo, req web.ArchiveQueryRequest) (web.ArchiveQueryResponse, error) {
-	result := web.ArchiveQueryResponse{Total: len(rows), Tickets: []web.ArchivedTicketInfo{}}
+	if err := req.Validate(); err != nil {
+		return web.ArchiveQueryResponse{}, err
+	}
+	result := web.ArchiveQueryResponse{Total: len(rows)}
 	facets := map[string]map[string]struct{}{
 		"status": {}, "project": {}, "pipeline": {}, "agent": {},
 	}
@@ -72,14 +174,8 @@ func queryArchive(ctx context.Context, rows []web.ArchivedTicketInfo, req web.Ar
 		tokens[token.Key] = append(tokens[token.Key], token)
 	}
 	text := archiveLower(req.Text)
-	type archiveMatch struct {
-		row    web.ArchivedTicketInfo
-		id     string
-		label  string
-		number int64
-	}
 	matches := make([]archiveMatch, 0, len(rows))
-	for _, row := range rows {
+	for i, row := range rows {
 		if err := ctx.Err(); err != nil {
 			return web.ArchiveQueryResponse{}, err
 		}
@@ -110,15 +206,15 @@ func queryArchive(ctx context.Context, rows []web.ArchivedTicketInfo, req web.Ar
 		}
 		id := archiveLower(row.ID)
 		label, number := archiveSortValue(row, fields, id, req.SortKey, archived)
-		matches = append(matches, archiveMatch{row: row, id: id, label: label, number: number})
+		matches = append(matches, archiveMatch{index: i, project: row.Project, id: id, label: label, number: number})
 	}
 	result.Shown = len(matches)
 	result.Facets = web.ArchiveFacets{
 		Status: archiveFacetValues(facets["status"]), Project: archiveFacetValues(facets["project"]),
 		Pipeline: archiveFacetValues(facets["pipeline"]), Agent: archiveFacetValues(facets["agent"]),
 	}
-	offset := max(req.Offset, 0)
-	if offset >= len(matches) {
+	if req.Pages == 0 && req.Offset >= len(matches) {
+		result.Tickets = []web.ArchivedTicketInfo{}
 		return result, ctx.Err()
 	}
 	slices.SortFunc(matches, func(a, b archiveMatch) int {
@@ -132,23 +228,118 @@ func queryArchive(ctx context.Context, rows []web.ArchivedTicketInfo, req web.Ar
 			if order = archiveCompare(a.id, b.id); order != 0 {
 				return order
 			}
-			return strings.Compare(a.row.ID, b.row.ID)
+			return strings.Compare(rows[a.index].ID, rows[b.index].ID)
 		}
 		if req.SortDir != "asc" {
 			return -order
 		}
 		return order
 	})
-	limit := req.Limit
-	if limit <= 0 {
-		limit = web.ArchivePageMax
+	if req.Pages > 0 {
+		req.Text = text
+		req.Tokens = make([]web.ArchiveToken, 0, len(req.Tokens))
+		for _, choices := range tokens {
+			req.Tokens = append(req.Tokens, choices...)
+		}
+		return archiveBatch(ctx, req, rows, matches, result)
 	}
-	size := min(limit, web.ArchivePageMax, len(matches)-offset)
+	size := min(cmp.Or(req.Limit, web.ArchivePageMax), len(matches)-req.Offset)
 	result.Tickets = make([]web.ArchivedTicketInfo, size)
-	for i, m := range matches[offset : offset+size] {
-		result.Tickets[i] = m.row
-	}
+	projectArchivePage(result.Tickets, rows, matches[req.Offset:req.Offset+size])
 	return result, ctx.Err()
+}
+
+const archiveBatchMaxBytes = 2 << 20
+
+// A revision identifies the effective search, not how much of it the client
+// has loaded. Token order and repeated identical choices do not affect matches.
+func archiveCriteria(q web.ArchiveQueryRequest) web.ArchiveQueryRequest {
+	q.Offset, q.Limit, q.Pages, q.Revisions, q.Snapshot = 0, 0, 0, nil, ""
+	q.SortKey, q.SortDir = cmp.Or(q.SortKey, "archived"), cmp.Or(q.SortDir, "desc")
+	q.Status, q.Pipeline, q.Agent = cmp.Or(q.Status, "all"), cmp.Or(q.Pipeline, "all"), cmp.Or(q.Agent, "all")
+	slices.SortFunc(q.Tokens, func(a, b web.ArchiveToken) int {
+		if a.Exact != b.Exact {
+			if a.Exact {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Or(strings.Compare(a.Key, b.Key), strings.Compare(a.Value, b.Value))
+	})
+	q.Tokens = slices.Compact(q.Tokens)
+	return q
+}
+
+func archiveBatch(ctx context.Context, req web.ArchiveQueryRequest, rows []web.ArchivedTicketInfo, matches []archiveMatch, result web.ArchiveQueryResponse) (web.ArchiveQueryResponse, error) {
+	// Keep the criteria as a prefix for every page hash. The snapshot also
+	// includes the global counts, facets and every page outside this request.
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	if err := enc.Encode(archiveCriteria(req)); err != nil {
+		return web.ArchiveQueryResponse{}, err
+	}
+	prefix := buf.Len()
+	if err := enc.Encode(result); err != nil {
+		return web.ArchiveQueryResponse{}, err
+	}
+	snapshot := sha256.New()
+	snapshot.Write(buf.Bytes())
+	// The three batch fields add at most 128 bytes, including the 64-byte
+	// snapshot and up to 19 decimal digits for next_offset.
+	remaining := archiveBatchMaxBytes - (buf.Len() - prefix) - 128
+	batch := &web.ArchiveBatch{Pages: make([]web.ArchivePage, 0, req.Pages)}
+	result.ArchiveBatch = batch
+	var scratch [web.ArchivePageMax]web.ArchivedTicketInfo
+	for offset := 0; offset < result.Shown; offset += web.ArchivePageMax {
+		if err := ctx.Err(); err != nil {
+			return web.ArchiveQueryResponse{}, err
+		}
+		end := min(offset+web.ArchivePageMax, result.Shown)
+		page := web.ArchivePage{Offset: offset, Tickets: scratch[:end-offset]}
+		projectArchivePage(page.Tickets, rows, matches[offset:end])
+		buf.Truncate(prefix)
+		if err := enc.Encode(page); err != nil {
+			return web.ArchiveQueryResponse{}, err
+		}
+		digest := sha256.Sum256(buf.Bytes())
+		snapshot.Write(digest[:])
+		i := len(batch.Pages)
+		if offset < req.Offset || i == req.Pages || (i > 0 && remaining <= 0) {
+			continue
+		}
+		page.Revision = hex.EncodeToString(digest[:])
+		// The encoded newline accounts for the comma between pages.
+		size := buf.Len() - prefix + len(page.Revision)
+		if req.Revisions != nil && req.Revisions[i] == page.Revision {
+			page.Tickets, page.Unchanged = nil, true
+			buf.Truncate(prefix)
+			if err := enc.Encode(page); err != nil {
+				return web.ArchiveQueryResponse{}, err
+			}
+			size = buf.Len() - prefix
+		}
+		// Always send the first page. After the first page that does not
+		// fit, only the snapshot still needs the rest of the rows.
+		if i > 0 && size > remaining {
+			remaining = 0
+			continue
+		}
+		remaining -= size
+		page.Tickets = slices.Clone(page.Tickets)
+		batch.Pages = append(batch.Pages, page)
+		batch.NextOffset = end
+	}
+	if batch.NextOffset == result.Shown {
+		batch.NextOffset = 0
+	}
+	if err := ctx.Err(); err != nil {
+		return web.ArchiveQueryResponse{}, err
+	}
+	batch.Snapshot = hex.EncodeToString(snapshot.Sum(nil))
+	if req.Snapshot != "" && req.Snapshot != batch.Snapshot {
+		return web.ArchiveQueryResponse{}, web.ErrArchiveSnapshot
+	}
+	return result, nil
 }
 
 func archiveSortValue(row web.ArchivedTicketInfo, fields archiveFields, id, key string, archived int64) (string, int64) {

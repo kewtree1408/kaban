@@ -1,8 +1,12 @@
 version: 2
+before:
+  hooks:
+    - make prebuild-assets
 builds:
   - id: kaban
     main: ./cmd/kaban
     binary: kaban
+    tags: [prebuilt_web]
     env:
       - CGO_ENABLED=0
     goos: ["linux", "darwin"]

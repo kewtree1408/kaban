@@ -1,14 +1,14 @@
 import { boardLastActivity } from './board_filter_time.js';
+import { CARD_STATES, COLUMN_SECTIONS, deriveCardState, isStaleReview, sectionize } from './card_state.js';
+import { COLUMN_LEGEND, columnSummary, countStates } from './column_summary.js';
+import { cardStateAttrs, footerHTML, sectionLabelHTML, stateGlyphHTML, stateLineHTML, statePillHTML, trackHTML } from './card_markup.js';
+import { bindNavigationIntent } from './navigation_intent.js';
 import { safeTicketPRURL, storedTicketPR } from './ticket_inputs.js';
 
 // How long the first key of a two-key shortcut stays armed.
 const KEY_SEQ_MS = 800;
 
-// The chip's leading clock, inline because the card is built as a string. Same
-// lucide glyph the create form and the phone sheet draw at their own sizes.
-const SCHED_CLOCK_SVG = '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>';
 const BRANCH_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>';
-const MERGE_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>';
 // The duckling that marks a running card, same drawing as the sidebar pond.
 const CARD_DUCK_SVG = '<svg class="card-duck" viewBox="0 0 32 32" aria-hidden="true">'
   + '<path d="M9 10 C9 6.5 11.5 4.5 14.5 4.5 C17.5 4.5 19.5 6.5 19.5 9.5 L19.5 13.5 C23 14 26 16.5 26.5 20 C27 24.5 23.5 28 18 28 L12 28 C7.5 28 4.5 25 4.5 21 C4.5 17.5 6.5 15 9.5 14 Z"/>'
@@ -16,7 +16,21 @@ const CARD_DUCK_SVG = '<svg class="card-duck" viewBox="0 0 32 32" aria-hidden="t
   + '<circle class="duck-eye" cx="15.5" cy="8.5" r="1.3"/>'
   + '<path class="duck-legs" d="M11 28 L10 31 M12.5 28 L12.5 31 M17 28 L16 31 M18.5 28 L18.5 31"/></svg>';
 
-function mergeRank(ticket) {
+const REPLY_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>';
+
+function cardLabel(ticket, state, supervisor) {
+  return (supervisor ? 'Supervisor ' : 'Ticket ') + ticket.id + ', ' + state.spoken + ': ' + (ticket.title || '') +
+    (ticket.status === 'paused' && ticket.pause_hint ? '. ' + ticket.pause_hint : '');
+}
+
+// The hover trigger is an epic link or a sidebar project row.
+function hoverMatch(trigger, epicID, project) {
+  const want = trigger?.dataset;
+  if (!want) return false;
+  return want.epicId ? want.epicId === epicID : !!project && want.project === project;
+}
+
+function mobileMergeRank(ticket) {
   return ticket.merge_state === 'unmerged' ? 0 : ticket.merge_state === 'merged' ? 2 : 1;
 }
 
@@ -114,7 +128,7 @@ export function cardMenuPlacement(anchor, natural, bounds) {
   };
 }
 
-function ownCardMenuPlacement(card, btn, menu) {
+export function ownCardMenuPlacement(card, btn, menu, content = null) {
   const parent = menu.parentElement;
   const viewport = window.visualViewport;
   const clips = [];
@@ -165,6 +179,7 @@ function ownCardMenuPlacement(card, btn, menu) {
   viewport?.addEventListener('scroll', schedule);
   const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
   for (const { el } of clips) observer?.observe(el);
+  if (content) observer?.observe(content);
   place();
   return { schedule, dispose() {
     retired = true;
@@ -183,11 +198,8 @@ export function kabanBoard() {
   let openMenu = null;
   let removeGlobalEvents = null;
   let removeBoardEvents = null;
-  let epicHoverTrigger = null;
-  // Ticket keys seen running in this session. When one of them renders in
-  // human_review its card plays the homecoming animation once. A reload
-  // clears the set, so a ticket already in review never animates.
-  let homecomingOut = new Set();
+  let hoverTrigger = null;
+  const homecomingOut = new Set();
   return {
     boardHoveredEpic: '',
 
@@ -230,13 +242,18 @@ export function kabanBoard() {
       return parts.join(' \u00b7 ');
     },
 
-    // Keep .empty-state so Sortable ignores both placeholders. No box: an
-    // empty column is quiet, not a warning. The filter message
-    // keeps its ∅ so "empty because filtered" stays distinguishable.
+    // Keep .empty-state so Sortable ignores both placeholders.
     _emptyStateHTML(col, loading = false, filtering = false) {
       const message = filtering ? '∅ nothing matches these filters' : col.emptyText.toLowerCase();
       return '<div class="empty-state font-serif italic text-center text-[13px] text-tx-4 py-7 px-4 mt-1">'
         + this._escapeHtml(loading ? 'Loading archived tickets…' : message) + '</div>';
+    },
+
+    boardRunningCount() {
+      // Direct links load activity before the board requests its source list.
+      const combined = !this.ticketSourcesLoaded || this.hasServerSources();
+      const tickets = combined ? this._statusCounts.in_progress ?? this.runningAgents : this.runningAgents;
+      return tickets + this.automationsRunningCount();
     },
 
     showInProgress() {
@@ -293,6 +310,36 @@ export function kabanBoard() {
       return ticket.finished_at ? 'Finished' : ticket.updated_at ? 'Updated' : 'Created';
     },
 
+    cardState(ticket, col) {
+      // Custom status names can match properties on Object.prototype.
+      const sectionKey = Object.hasOwn(COLUMN_SECTIONS, col.key) ? col.key : null;
+      return deriveCardState(ticket, sectionKey, this, col.label);
+    },
+
+    colSummary(key) {
+      if (!Object.hasOwn(COLUMN_LEGEND, key)) return null;
+      // A loaded page can end in the middle of a section.
+      const counts = this.boardScoped ? this.scopedBoard?.columns?.[key]?.states : countStates(this.boardTickets(key), this);
+      return columnSummary(key, counts);
+    },
+
+    boardFlagOn(flag) {
+      return this.boardQuery().is.some(({ value }) => value === flag);
+    },
+
+    legendGlyph(key) {
+      return stateGlyphHTML(CARD_STATES[key]?.icon || 'open', 11);
+    },
+
+    boardCardFields(ticket) {
+      if (!ticket.fields || this.isSecondary(ticket) ||
+          (ticket.schema_revision && ticket.schema_revision !== this.configCache?.ticket_field_revision)) return '';
+      return this.ticketFieldEntries().filter(([key]) => Object.hasOwn(ticket.fields, key)).map(([key]) => {
+        const value = ticket.fields[key];
+        return `${this.ticketFieldLabel(key)}: ${value === '' ? '""' : value}`;
+      }).join(' · ');
+    },
+
     // Whether the ticket's workflow deserves a badge: only when it is not what
     // the project default would have resolved to. An unknown default (config
     // not loaded yet) counts as not differing; _cardSig carries the resolved
@@ -305,16 +352,19 @@ export function kabanBoard() {
     // Build one card's HTML. Every interpolated string is escaped.
     _cardHTML(ticket, col) {
       var esc = (s) => this._escapeHtml(s);
-      var inProgressCol = col.key === 'in_progress';
+      var st = this.cardState(ticket, col);
+      var fields = this.boardCardFields(ticket);
       var supervisor = this.epicIsAgent(ticket);
-      var selected = this.sameTicket(this.selectedTicket, ticket);
+      var selected = this.sameTicket(this.selectedTicket || this.selectedEpic, ticket);
       var canControl = this.ticketCanControl(ticket);
-      var running = this.executionActive(ticket);
+      var waitingLive = st.key === 'waiting';
+      var running = waitingLive || st.key === 'running';
+      var terminalIntent = running && this.hasLiveTerminal(ticket) ? ' data-warm="terminal"' : '';
       var remoteOwner = this.remoteRunOwner(ticket);
       var secondary = this.isSecondary(ticket);
       var moveStatuses = secondary ? this.secondaryMoveStatuses(ticket) : [];
       var hasMenu = canControl || moveStatuses.length > 0;
-      var canHandoff = secondary && this.sourceAvailable(ticket) && ticket.can_claim;
+      var canHandoff = this.isFolder(ticket) && this.sourceAvailable(ticket) && ticket.can_claim;
       var sourceDrops = canHandoff ? moveStatuses.concat('todo') : moveStatuses;
 
       // Without shrink-0, overflow-hidden lets a full column squash its cards.
@@ -322,108 +372,59 @@ export function kabanBoard() {
                  'bg-surface-900 border-edge-card hover:border-edge-hover hover:bg-surface-850',
                  'flex flex-col gap-[7px]'];
       var epic = secondary ? null : this.epicCardInfo(ticket);
-      if (epic && epic.id === epicHoverTrigger?.dataset.epicId) cls.push('is-epic-match');
+      var project = this.ticketProjectName(ticket);
+      if (hoverMatch(hoverTrigger, epic?.id, project)) cls.push('is-hover-match');
       if (selected) cls.push('is-selected');
       if (!ticket.kaban) cls.push('border-dashed');
-      if (ticket.status === 'cancelled') cls.push('opacity-60');
-      else if (col.key === 'open' && ticket.scheduled_at) cls.push('kt-card-scheduled');
+      if (st.key === 'merged') cls.push('is-merged');
       if (running) cls.push('card-state-running');
+      if (waitingLive) cls.push('is-waiting');
       if (ticket.status === 'paused') cls.push('card-state-paused');
       if (hasMenu) cls.push('has-menu');
 
       var pt = this.parseTitleTag(ticket);
-      var pipeName = supervisor ? 'supervisor' : ticket.pipeline;
-      var pipe = this.showPipelineBadges && pipeName && (supervisor || this._cardPipelineDiffers(ticket))
-        ? '<span class="card-pipe" title="Workflow">' + esc(pipeName) + '</span>' : '';
-      var sourceRestriction = '';
-      var sourceChip = '', ownerChip = '';
       var machine = secondary ? this.sourceName(ticket) : '';
-      if (secondary) {
-        var machineLabel = esc(machine);
-        sourceRestriction = esc('From ' + this.sourceLabel(ticket)
-          + (moveStatuses.length ? '. Set status to keep the ticket in this folder.' : '')
-          + (canHandoff ? '. Drag to In progress to review running it here.' : '')
-          + (!moveStatuses.length && !canHandoff ? '. This daemon can’t run it or change its status.' : ''));
-        sourceChip = '<button type="button" class="machine-tag' + (remoteOwner && remoteOwner === machine ? ' remote-owner-tag' : '')
-          + '" data-pipe-color="' + esc(this.machineHue(ticket)) + '"'
-          + ' data-machine="' + machineLabel + '" title="' + sourceRestriction + '" aria-label="Filter by machine ' + machineLabel + '">'
-          + this.machineIcon() + '<span class="truncate">' + machineLabel + '</span></button>'
-          + (ticket._boardStale ? '<span class="text-warn" title="Folder unavailable">Stale</span>' : '');
-      }
-      if (remoteOwner && remoteOwner !== machine) {
-        var ownerLabel = esc(remoteOwner);
-        ownerChip = '<span class="remote-owner-tag" title="' + ownerLabel + '">'
-          + this.machineIcon() + '<span class="truncate">' + ownerLabel + '</span></span>';
-      }
-      var status = '';
-      if (inProgressCol && ticket.status === 'paused') {
-        status = '<span class="card-stage card-glyph-paused"><span aria-hidden="true">⏸</span><span>' + esc(supervisor ? 'paused' : (ticket.stage || 'paused')) + '</span></span>';
-      } else if (inProgressCol && ticket.status === 'todo') {
-        status = '<span class="card-stage text-warn"><span aria-hidden="true">◌</span><span>Queued' + (!supervisor && ticket.stage ? ' · ' + esc(ticket.stage) : '') + '</span></span>';
-      }
+      var showOwner = remoteOwner && remoteOwner !== machine;
+      var sourceRestriction = this.isServer(ticket) ? 'From ' + machine + (st.key === 'offline' ? '. Offline. This card is read-only.' : '')
+        : secondary ? 'From ' + this.sourceLabel(ticket)
+        + (moveStatuses.length ? '. Set status to keep the ticket in this folder.' : '')
+        + (canHandoff ? '. Drag to In progress to review running it here.' : '')
+        + (!moveStatuses.length && !canHandoff ? '. This daemon can’t run it or change its status.' : '') : '';
 
-      // Nothing moves until a human answers in the terminal, so the badge
-      // carries the wait. The nested data-since is what _updateCardTimers
-      // patches on the tick, like the card's own clock.
-      var waiting = this.needsLiveInput(ticket)
-        ? '<span class="waiting-chip" data-tip="' + esc('Waiting for input — ' + this.waitingLabel(ticket)) + '">'
-          + '<span class="waiting-dot pulse-dot"></span>needs input '
-          + '<span data-since="' + esc(ticket.waiting_since || '') + '">' + esc(this.waitingFor(ticket)) + '</span></span>'
-        : '';
-
-      // Open is the only column a schedule means anything in: the promotion is
-      // what takes the ticket out of it.
-      //
-      // No pulse and no data-since: .pulse-dot and the 30s tick are for things
-      // that are happening, and a schedule is not one. The distance is written
-      // once per card build.
-      var chip = col.key === 'open' ? this.scheduleChip(ticket) : null;
-      var scheduled = chip
-        ? '<span class="sched-chip" data-tip="' + esc('Starts ' + this.scheduleLabel(ticket)) + '">'
-          + SCHED_CLOCK_SVG + esc(chip.abs)
-          + (chip.rel ? '<span class="sched-chip-rel">' + esc('· ' + chip.rel) + '</span>' : '')
-          + '</span>'
-        : '';
+      var ask = '';
+      if (waitingLive) {
+        var question = (ticket.waiting_question || '').trim();
+        var fallback = ticket.waiting_tool
+          ? 'No question text from <span class="card-ask-tool">' + esc(ticket.waiting_tool) + '</span>.'
+          : 'No question text captured.';
+        ask = '<div class="card-ask">'
+          + (question
+            ? '<p class="card-ask-q" data-tip="' + esc(this.waitingLabel(ticket)) + '">' + esc(question) + '</p>'
+            : '<p class="card-ask-q is-fallback">' + fallback + (this.hasLiveTerminal(ticket) ? ' Open the session to read it.' : '') + '</p>')
+          + (!this.hasLiveTerminal(ticket) ? '' : '<button type="button"' + terminalIntent + ' class="card-ask-reply" aria-label="' + esc('Reply to ' + ticket.id) + '">Reply' + REPLY_SVG + '</button>')
+          + '</div>';
+      }
 
       var notKabanBadge = (!ticket.kaban && ticket.status !== 'open')
         ? '<span class="px-1.5 py-px rounded-full border border-warn/20 bg-warn/10 text-warn text-[10px] font-mono shrink-0">not a kaban ticket</span>'
         : '';
 
-      var retry = (ticket.attempt > 0 && ticket.status !== 'done' && ticket.status !== 'cancelled')
-        ? '<span class="px-1.5 py-px rounded text-[10px] bg-err/15 text-err">' + esc('retry ' + ticket.attempt) + '</span>'
-        : '';
-      var chips = sourceChip + ownerChip + notKabanBadge + scheduled + waiting + retry;
-      var mergeLabel = '';
-      if (col.key === 'done' && ticket.branch && ticket.merge_target) {
-        if (ticket.merge_state === 'unmerged') {
-          chips += '<span class="merge-chip" data-state="open" title="' + esc('Branch ' + ticket.branch + ' is not in ' + ticket.merge_target + ' yet') + '">'
-            + BRANCH_SVG + 'unmerged<span class="base">→ ' + esc(ticket.merge_target) + '</span></span>';
-          mergeLabel = ', not merged into ' + ticket.merge_target;
-        } else if (ticket.merge_state === 'merged') {
-          cls.push('is-merged');
-          var merged = ticket.merge_via_epic ? 'merged via epic' : 'merged';
-          chips += '<span class="merged-mark">' + MERGE_SVG + merged + ' → ' + esc(ticket.merge_target) + '</span>';
-          mergeLabel = ', ' + merged + ' into ' + ticket.merge_target;
-        }
-      }
-      var statusRow = status || chips ? '<div class="flex items-center gap-2 flex-wrap min-w-0">' + status + chips + '</div>' : '';
-
-      var agent = this.showAgentMeta && ticket.agent
-        ? '<span class="truncate min-w-0">' + esc(ticket.agent) + '</span>'
-        : '';
-      // data-since / data-ago let _updateCardTimers patch the text in place on
-      // the 30s tick without rebuilding the card. A running card carries no
-      // age; its elapsed time lives in the stage segment below.
       var timeSpan = '';
+      var timeStart = '<span class="kt-state-time' + (st.timeTinted ? ' is-tinted' : '') + '"';
       var reviewAt = this.reviewFinishedAt(ticket);
-      if (!running) {
-        if (reviewAt) {
-          timeSpan = '<span data-finished="' + esc(reviewAt) + '" data-tip-t="' + esc(this._cardReviewTimeKind(ticket) + ': ' + this.formatAbsDate(reviewAt)) + '">'
-            + esc(this.timeAgo(reviewAt)) + '</span>';
-        } else if (ticket.created_at) {
-          timeSpan = '<span data-ago="' + esc(ticket.created_at) + '" data-tip-t="' + esc(this.formatAbsDate(ticket.created_at)) + '">'
-            + esc(this.timeAgo(ticket.created_at)) + '</span>';
-        }
+      if (waitingLive) {
+        var since = ticket.waiting_since;
+        if (since) timeSpan = timeStart + ' data-since="' + esc(since) + '" data-tip-t="' + esc('Asked ' + this.formatAbsDate(since)) + '">'
+          + esc(this.waitingFor(ticket)) + '</span>';
+      } else if (running && ticket.started_at) {
+        timeSpan = timeStart + ' data-since="' + esc(ticket.started_at) + '" data-tip-t="' + esc('Started: ' + this.formatAbsDate(ticket.started_at)) + '">'
+          + esc(this.formatDuration(ticket)) + '</span>';
+      } else if (reviewAt) {
+        timeSpan = timeStart + ' data-finished="' + esc(reviewAt) + '" data-tip-t="' + esc(this._cardReviewTimeKind(ticket) + ': ' + this.formatAbsDate(reviewAt)) + '">'
+          + esc(this.timeAgo(reviewAt)) + '</span>';
+      } else if (ticket.created_at) {
+        timeSpan = timeStart + ' data-ago="' + esc(ticket.created_at) + '" data-tip-t="' + esc(this.formatAbsDate(ticket.created_at)) + '">'
+          + esc(this.timeAgo(ticket.created_at)) + '</span>';
       }
 
       // Only the kebab button ships with the card. The menu itself is built on
@@ -451,30 +452,6 @@ export function kabanBoard() {
           + (pr.base ? '<span class="truncate text-tx-log">→ ' + esc(pr.base) + '</span>' : '') + '</a>'
         : '<span class="shrink-0 max-w-full break-all text-tx-3"' + idTip + '>' + esc(ticket.id) + '</span>';
 
-      // The second line: id · project · [pipeline] · age. A running card swaps
-      // project and age for the duckling, the stage and the elapsed time.
-      var sep = '<span class="text-edge-faint shrink-0" aria-hidden="true">·</span>';
-      var metaL = [footerRef];
-      if (running) {
-        var sp = this.cardStageProgress(ticket);
-        var segs = sp ? sp.segments.map(s => '<span class="card-seg" data-state="' + esc(s) + '"></span>').join('') : '';
-        var stage = supervisor ? 'supervising' : (ticket.stage || '');
-        var elapsed = ticket.started_at
-          ? '<span class="shrink-0" data-since="' + esc(ticket.started_at) + '" data-tip-t="' + esc('Started: ' + this.formatAbsDate(ticket.started_at)) + '">'
-            + esc(this.formatDuration(ticket)) + '</span>'
-          : '';
-        metaL.push('<span class="card-stage card-glyph-running">' + CARD_DUCK_SVG
-          + '<span class="truncate min-w-0" title="' + esc(stage) + '">' + esc(stage) + '</span>'
-          + (sp ? '<span class="shrink-0 text-tx-4">' + (sp.index + 1) + '/' + sp.total + '</span>'
-                + '<span class="card-stage-track" role="img" aria-label="' + esc(sp.label) + '" title="' + esc(sp.label) + '">' + segs + '</span>' : '')
-          + (elapsed ? sep + elapsed : '')
-          + '</span>');
-      } else if (pt.tag) {
-        metaL.push('<span class="truncate min-w-0">' + esc(pt.tag) + '</span>');
-      }
-      if (pipe) metaL.push(pipe);
-      if (agent) metaL.push(agent);
-
       var epicBreadcrumb = '';
       if (epic) {
         const progress = epic.done + ' of ' + epic.total + ' done';
@@ -488,25 +465,38 @@ export function kabanBoard() {
           + '<span class="ml-auto shrink-0 font-mono num text-[10.5px] text-tx-4">' + esc(epic.done + '/' + epic.total) + '</span></button>';
       }
 
-      return '<div class="' + cls.join(' ') + '"'
-        + ' data-ticket-id="' + esc(this.ticketKey(ticket)) + '"'
+      return '<div class="' + cls.join(' ') + '"' + cardStateAttrs(st)
+        + ' data-ticket-id="' + esc(this.ticketKey(ticket)) + '"' + terminalIntent
         + (epic ? ' data-epic="' + esc(epic.id) + '"' : '')
+        + (project ? ' data-project="' + esc(project) + '"' : '')
         + (remoteOwner ? ' data-remote' : '')
-        + (secondary ? ' data-source-drops="' + esc(sourceDrops.join(' ')) + '"' : '')
+        + (this.isServer(ticket) ? ' data-server' : '')
+        + (this.isFolder(ticket) ? ' data-source-drops="' + esc(sourceDrops.join(' ')) + '"' : '')
         + (canControl || sourceDrops.length ? '' : ' data-no-drag="true"')
         + ' data-pipe-color="' + esc(this.ticketPipeColor(ticket)) + '"'
         + ' role="listitem" tabindex="0"'
-        + ' aria-label="' + esc((supervisor ? 'Supervisor ' : 'Ticket ') + ticket.id + ': ' + (ticket.title || '') + mergeLabel) + '"'
-        + (secondary ? ' aria-description="' + sourceRestriction + '"' : '') + '>'
+        + ' aria-label="' + esc(cardLabel(ticket, st, supervisor)) + '"'
+        + (secondary ? ' aria-description="' + esc(sourceRestriction) + '"' : '') + '>'
         + menu
-        + '<div class="card-title-block flex flex-col gap-[3px]">'
+        + stateLineHTML(st, timeSpan, esc, st.key === 'running' ? CARD_DUCK_SVG : '')
+        + '<div class="flex flex-col gap-[3px]">'
         +   epicBreadcrumb + '<p class="' + titleCls + '">' + esc(pt.rest) + '</p>'
         + '</div>'
-        + '<div class="card-meta flex items-center justify-between gap-2 font-mono text-[11px] leading-4 text-tx-log">'
-        +   '<div class="flex items-center gap-1.5 min-w-0">' + metaL.join(sep) + '</div>'
-        +   (timeSpan ? '<div class="flex items-center gap-2 shrink-0 num">' + timeSpan + '</div>' : '')
-        + '</div>'
-        + statusRow
+        + trackHTML(st, st.progress, esc)
+        + (ticket.status === 'paused' && ticket.pause_hint ? '<p class="card-pause-hint">' + esc(ticket.pause_hint) + '</p>' : '')
+        + ask
+        + (notKabanBadge ? '<div class="flex items-center gap-2 flex-wrap min-w-0">' + notKabanBadge + '</div>' : '')
+        + (fields ? '<p class="truncate text-xs text-tx-3" title="' + esc(fields) + '">' + esc(fields) + '</p>' : '')
+        + (this.pluginCardMarkup?.(ticket) || '')
+        + footerHTML({
+          project: pt.tag, projectHue: pt.tag && this.pipelineColorByName(pt.tag),
+          refHTML: footerRef, agent: this.showAgentMeta && ticket.agent,
+          machine: showOwner ? remoteOwner : machine, machineIsButton: secondary && !showOwner,
+          machineTitle: showOwner ? this.mobileMachineTooltip(ticket) : sourceRestriction,
+          machineIconHTML: this.machineIcon(), machineHue: secondary && !showOwner && this.machineHue(ticket),
+          stale: st.key === 'offline' ? 'Server offline' : secondary && ticket._boardStale && 'Folder unavailable',
+          workflow: this.showPipelineBadges && (supervisor || this._cardPipelineDiffers(ticket)) ? (supervisor ? 'supervisor' : ticket.pipeline) : '',
+        }, esc)
         + '</div>';
     },
 
@@ -517,6 +507,8 @@ export function kabanBoard() {
     // with _cardHTML — the "card signature covers every rendered field" test
     // guards each field.
     _cardSig(ticket, col) {
+      // The field scan does not follow cardState(ticket, col). Keep its inputs
+      // here, except for the clock. The timer patches stale reviews in place.
       // Review age uses ticket.finished_at before ticket.updated_at; track only
       // the timestamp the card shows and which field supplied it.
       // ticket.parent, ticket.deps and ticket.links reach the card through the
@@ -526,7 +518,7 @@ export function kabanBoard() {
       // A sibling finishing changes the epic breadcrumb without changing this ticket.
       var secondary = this.isSecondary(ticket);
       var epic = secondary ? null : this._epicRollup[(ticket.parent && ticket.parent.id) || ''];
-      var epicSig = epic ? [epic.id, epic.title, epic.done, epic.total].join(':') : '';
+      var epicSig = this.epicBreadcrumbKey(epic);
       var source = secondary ? this.ticketSources.find(s => s.id === ticket.source) ?? null : null;
       var sourcePath = secondary ? this.sourceLabel(ticket, source) : '';
       var machine = secondary ? this.sourceName(ticket, source) : '';
@@ -534,21 +526,19 @@ export function kabanBoard() {
       var progress = this.cardStageProgress(ticket);
       var pr = storedTicketPR(ticket);
       var prSig = pr ? JSON.stringify([pr.url, pr.repo, pr.number, pr.branch, pr.base]) : '';
-      return [col.key, ticket.id, ticket.source, sourcePath, machine, source?.instance_color, this.remoteRunOwner(ticket), ticket.can_control, ticket.can_claim,
+      return [col.key, col.label, ticket.id, ticket.source, sourcePath, machine, source?.instance_color, this.remoteRunOwner(ticket), ticket.can_control, ticket.can_claim,
               secondary && this.sourceAvailable(ticket), ticket._boardStale, ticket.move_statuses?.join(','), ticket.title, ticket.status, ticket.execution_active, ticket.stage,
-              ticket.pipeline, ticket.path, ticket.agent, ticket.attempt,
+              ticket.pipeline, ticket.path, this.ticketProjectName(ticket), ticket.agent, ticket.attempt,
               ticket.kaban ? 1 : 0, ticket.started_at, ticket.created_at,
               ticket.waiting_for_input ? 1 : 0, ticket.waiting_since,
-              ticket.waiting_tool, ticket.waiting_question,
+              ticket.waiting_tool, ticket.waiting_question, ticket.pause_hint,
               ticket.scheduled_at,
               ...(col.key === 'done' ? [ticket.merge_state, ticket.merge_target, ticket.merge_via_epic, ticket.branch, ticket.base_branch] : []),
               reviewAt, reviewAt && this._cardReviewTimeKind(ticket),
               (ticket.stages || []).join('>'), JSON.stringify(ticket.graph_execution || null), !!ticket.graph_definition,
-              progress?.index, progress?.total, progress?.segments.join(','),
-              this._cardRelationSummary(ticket), prSig,
+              ticket.graph_definition && this.hasLiveTerminal(ticket), progress?.index, progress?.total, progress?.segments.join(','),
+              this._cardRelationSummary(ticket), prSig, this.pluginCardMarkup?.(ticket), this.boardCardFields(ticket),
               ticket.kind, ticket.epic_execution, epicSig,
-              // The resolved project default decides the pipeline badge, so a
-              // late-arriving config or an edited project re-renders the card.
               this.configCache ? (this.projectDefaultsFor(ticket.path, !!ticket.epic_child).pipeline || '') : null,
               this.showPipelineBadges ? 1 : 0, this.showAgentMeta ? 1 : 0].join('\u0001');
     },
@@ -570,16 +560,19 @@ export function kabanBoard() {
     // endpoint ("init" for the init modal); data-status carries the target
     // status for move actions. The delegated handler matches .card-menu-item at
     // click time, so it needs no rebinding.
-    _cardMenuHTML(ticket) {
-      var canControl = this.ticketCanControl(ticket);
-      var esc = (s) => this._escapeHtml(s);
-      var item = (endpoint, label, status, warn = false) =>
-        '<button type="button" class="card-menu-item w-full px-3 py-2 text-left text-[13px] font-sans hover:bg-surface-850 transition-colors '
+    _cardMenuItem(endpoint, label, status, warn = false) {
+      const esc = s => this._escapeHtml(s);
+      return '<button type="button" class="card-menu-item w-full px-3 py-2 text-left text-[13px] font-sans hover:bg-surface-850 transition-colors '
         + (warn ? 'text-warn' : 'text-tx-3 hover:text-tx-2') + '" data-act="'
         + esc(endpoint) + '"' + (status ? ' data-status="' + esc(status) + '"' : '') + '>' + esc(label) + '</button>';
+    },
+
+    _cardMenuHTML(ticket) {
+      const canControl = this.ticketCanControl(ticket);
+      const item = this._cardMenuItem.bind(this);
       var items = '';
       var supervisor = this.epicIsAgent(ticket);
-      if (canControl && supervisor) items += item('epic-overview', 'Epic overview');
+      if (canControl && supervisor && !this.isSecondary(ticket)) items += item('epic-overview', 'Epic overview');
       if (canControl && !ticket.kaban) items += item('init', 'Set up and run…', '', true);
       var moves = this.ticketMoves(ticket);
       moves.filter(mv => mv.kind !== 'move').forEach((mv) => {
@@ -591,6 +584,7 @@ export function kabanBoard() {
         }
         items += item(mv.endpoint, label, mv.status);
       });
+      for (const choice of this.transferMenuChoices(ticket)) items += item('transfer', choice.label, choice.destination);
       // Archive uses its own endpoint and isn't a status override.
       if (canControl && ['done', 'cancelled'].includes(ticket.status)) items += item('archive', 'Archive…');
       var dests = moves.filter(mv => mv.kind === 'move');
@@ -598,6 +592,7 @@ export function kabanBoard() {
         items += '<div role="presentation" class="px-3 pt-2 pb-1 font-mono text-[10px] font-semibold uppercase tracking-[.1em] text-tx-log">Set status</div>';
         dests.forEach(mv => { items += item(mv.endpoint, mv.statusLabel, mv.status); });
       }
+      for (const command of this.pluginCommands?.(ticket) || []) items += item('plugin', command.label, command.id);
       if (!items) items = '<span class="block px-3 py-2 text-[13px] font-sans text-tx-log">No actions available</span>';
       return '<div class="card-menu absolute right-0 top-7 min-w-[10rem] overflow-y-auto overscroll-contain rounded-lg border border-surface-700/60 bg-surface-900/95 shadow-lg shadow-black/30 z-20" role="menu">' + items + '</div>';
     },
@@ -669,9 +664,11 @@ export function kabanBoard() {
         ids.push(this.ticketKey(list[i]));
         sigs[this.ticketKey(list[i])] = this._cardSig(list[i], col);
       }
-      if (!dirty && prev && !prev.empty && this._sameCards(prev, ids, sigs)) return;
-      this._patchColumn(el, list, col, prev, sigs);
-      this._rendered[key] = { empty: false, ids: ids, sigs: sigs };
+      const splits = this._sectionSplits(list, col);
+      const labels = splits.map(s => s.html).join('');
+      if (!dirty && prev && !prev.empty && prev.labels === labels && this._sameCards(prev, ids, sigs)) return;
+      this._patchColumn(el, list, col, prev, sigs, splits);
+      this._rendered[key] = { empty: false, ids, sigs, labels };
       this._markHomecomings(el, key, list);
     },
 
@@ -707,26 +704,27 @@ export function kabanBoard() {
       return true;
     },
 
-    _columnDividerHTML(count) {
-      return '<div class="col-divider" aria-hidden="true">merged · ' + count + '</div>';
-    },
-
-    _mergedSplit(list, col) {
-      if (col.key !== 'done') return -1;
-      var index = list.findIndex(t => t.merge_state === 'merged');
-      return index > 0 ? index : -1;
+    _sectionSplits(list, col) {
+      if (this.isMobile || !Object.hasOwn(COLUMN_SECTIONS, col.key)) return [];
+      const counts = this.boardScoped ? this.scopedBoard?.columns?.[col.key]?.states : null;
+      const splits = [];
+      let index = 0;
+      for (const section of sectionize(list, col.key, this)) {
+        const count = counts?.[section.key] ?? section.tickets.length;
+        splits.push({ index, html: sectionLabelHTML(section.label, count, x => this._escapeHtml(x)) });
+        index += section.tickets.length;
+      }
+      return splits;
     },
 
     // Keyed reconcile by ticket id: drop the cards that left, rebuild the ones
     // whose signature changed, and move the rest into the new order. A column
     // with no previous card state (first render, expand, empty state) is built
     // in one innerHTML write, which is cheaper than inserting node by node.
-    _patchColumn(el, list, col, prev, sigs) {
-      var split = this._mergedSplit(list, col);
-      var divider = split > 0 ? this._columnDividerHTML(list.length - split) : '';
+    _patchColumn(el, list, col, prev, sigs, splits) {
       if (!prev || prev.empty) {
         var cards = list.map((t) => this._cardHTML(t, col));
-        if (divider) cards.splice(split, 0, divider);
+        for (let k = splits.length - 1; k >= 0; k--) cards.splice(splits[k].index, 0, splits[k].html);
         el.innerHTML = cards.join('');
         return;
       }
@@ -738,7 +736,7 @@ export function kabanBoard() {
       var target = Object.create(null);
       list.forEach((t) => { target[this.ticketKey(t)] = true; });
       var existing = Object.create(null);
-      // Remove the divider and any misplaced nodes before ordering the cards.
+      // Remove section labels and any misplaced nodes before ordering the cards.
       Array.from(el.children).forEach(function (n) {
         var id = n.dataset && n.dataset.ticketId;
         if (!id || !target[id] || existing[id]) { n.remove(); return; }
@@ -755,42 +753,56 @@ export function kabanBoard() {
           el.replaceChild(fresh, node);
           node = fresh;
         }
-        var at = el.children[i];
-        if (at !== node) el.insertBefore(node, at || null);
-        if (key === focusedKey && (col.key === 'done' || this.isGraphTicket(t) || active.matches('.card-pr-link, .card-epic'))) {
+        const keepFocus = key === focusedKey;
+        const at = el.children[i];
+        if (at !== node) {
+          if (keepFocus && node === focusedCard) {
+            // Moving a focused node with insertBefore blurs it. Move its siblings instead.
+            const after = node.nextSibling;
+            while (el.children[i] !== node) el.insertBefore(el.children[i], after);
+          } else {
+            el.insertBefore(node, at || null);
+          }
+        }
+        if (keepFocus) {
           if (node === focusedCard) focusTarget = active;
           else {
             // A rebuilt card has no open menu. Return focus to its menu button.
-            const control = ['.machine-tag', '.card-pr-link', '.card-epic'].find(selector => active.matches(selector))
+            const control = ['.machine-tag', '.card-pr-link', '.card-epic', '.card-ask-reply'].find(selector => active.matches(selector))
               || (active.closest('.card-menu-btn, .card-menu') ? '.card-menu-btn' : null);
             focusTarget = (control && node.querySelector(control)) || node;
           }
         }
       }
-      if (divider) el.insertBefore(this._nodeFromHTML(divider), el.children[split]);
+      splits.forEach(({ index, html }, k) => el.insertBefore(this._nodeFromHTML(html), el.children[index + k]));
       if (focusTarget && document.activeElement === document.body) focusTarget.focus({ preventScroll: true });
     },
 
     // Render every current column. No-op until the column DOM exists (gated by
     // _boardInit, set in init's $nextTick).
-    renderBoard() {
+    // only limits the pass to those column keys; a column a drag left dirty is
+    // still patched.
+    renderBoard(only) {
       if (!this._boardInit) return;
       if (this._dragging) { this._renderHeld = true; return; }
+      // A render the drag held may have covered every column.
+      if (this._renderHeld) only = null;
       this._renderHeld = false;
-      this.columns.forEach((col) => this.renderColumn(col.key));
+      this.columns.forEach((col) => {
+        if (!only || only.has(col.key) || this._dirtyCols[col.key]) this.renderColumn(col.key);
+      });
       this._dropStaleCardMenu();
-      if (epicHoverTrigger && !epicHoverTrigger.isConnected) this.boardEpicHover(null);
+      if (hoverTrigger && !hoverTrigger.isConnected) this.boardHover(null);
     },
 
-    boardEpicHover(trigger, fromRail = false) {
-      if (trigger === epicHoverTrigger || (trigger && this._dragging)) return;
-      epicHoverTrigger = trigger;
-      const id = trigger?.dataset.epicId;
-      this.boardHoveredEpic = fromRail ? '' : id || '';
+    boardHover(trigger, fromRail = false) {
+      if (trigger === hoverTrigger || (trigger && this._dragging)) return;
+      hoverTrigger = trigger;
+      this.boardHoveredEpic = fromRail ? '' : trigger?.dataset.epicId || '';
       const root = document.getElementById('board-cols');
-      root?.toggleAttribute('data-epic-dim', !!trigger && fromRail);
-      root?.querySelectorAll('.kt-card[data-epic]').forEach(card => {
-        card.classList.toggle('is-epic-match', card.dataset.epic === id);
+      root?.toggleAttribute('data-hover-dim', !!trigger && fromRail);
+      root?.querySelectorAll('.kt-card').forEach(card => {
+        card.classList.toggle('is-hover-match', hoverMatch(trigger, card.dataset.epic, card.dataset.project));
       });
     },
 
@@ -810,7 +822,7 @@ export function kabanBoard() {
     _mountBoard() {
       if (this._appDestroyed) return;
       this._closeCardMenu();
-      this.boardEpicHover(null);
+      this.boardHover(null);
       this._rendered = Object.create(null);
       this._dirtyCols = Object.create(null);
       this._dragging = false;
@@ -860,6 +872,28 @@ export function kabanBoard() {
       });
     },
 
+    async boardReply(ticket) {
+      const question = this.questionIdentity(ticket);
+      if (!question) return false;
+      const epic = !this.isSecondary(ticket) && this.epicIsAgent(ticket);
+      let navigation = this._navigationSeq;
+      if (!this.sameTicket(epic ? this.selectedEpic : this.selectedTicket, ticket)) {
+        navigation = ++this._navigationSeq;
+        if (epic) await this.openEpic(ticket.id, navigation);
+        else await this.selectTicket(ticket, navigation);
+      }
+      const subject = this.outputSubject();
+      if (navigation !== this._navigationSeq || this._appDestroyed || this.isMobile || this.currentView !== 'board' ||
+          !this.sameTicket(subject, ticket) || this.detailLoading) return false;
+      if (this.questionIdentity(subject) !== question) {
+        this.showToast('The question changed. Check the ticket before replying.');
+        return false;
+      }
+      if (epic) this.epicSwitchTab('session');
+      else this.switchTab('session');
+      return true;
+    },
+
     // One delegated click/keydown handler for the whole board: menu toggle, menu
     // action, card select. Bound on #board-cols, a descendant of .board-scroll,
     // so stopPropagation here pre-empts the board background's closeDetail
@@ -881,7 +915,12 @@ export function kabanBoard() {
           self._closeCardMenu(true);
           if (!mid) return;
           var act = item.dataset.act;
-          if (act === 'epic-overview') {
+          if (act === 'plugin') {
+            const ticket = self.lifecycleResolve(mid);
+            if (ticket) self.pluginOpenCommand(item.dataset.status, ticket, trigger);
+          } else if (act === 'transfer') {
+            return self.openMoveRun(self.lifecycleResolve(mid), { origin: trigger, fromBoard: true, destination: item.dataset.status });
+          } else if (act === 'epic-overview') {
             self.openEpic(mid);
           } else {
             const actionKey = act + ':' + (item.dataset.status || '');
@@ -889,6 +928,10 @@ export function kabanBoard() {
             // Menu ownership was captured when it opened, not reconstructed
             // from a stale endpoint after SSE changed the ticket.
             if (command) {
+              if (act === 'run' && ((self.isServer(self.ticketIdentity(mid)) && self.lifecycleCanQueueSaved(mid)) ||
+                  self.transferChoices(self.lifecycleResolve(mid)).length)) {
+                return self.openBoardRun(mid, command.expected, trigger);
+              }
               const layer = act === 'archive' ? 'archive' : (act === 'init' || command.kind === 'start' || command.kind === 'retry' || command.status === 'todo') ? 'init' : null;
               if (layer && trigger && self.dispatchWithDialogOrigin) {
                 self.dispatchWithDialogOrigin(layer, mid, trigger, () => self.dispatchLifecycle(mid, command));
@@ -932,7 +975,8 @@ export function kabanBoard() {
           e.stopPropagation();
           self._closeCardMenu();
           var t = self.allBoardTickets().find(x => self.ticketKey(x) === card.dataset.ticketId);
-          if (t) self.selectTicket(t);
+          if (t && e.target.closest('.card-ask-reply')) self.boardReply(t);
+          else if (t) self.selectTicket(t);
           return;
         }
         // Click in the board gutter (not a card): close any menu and let the
@@ -957,8 +1001,8 @@ export function kabanBoard() {
         if (e.pointerType === 'touch') return;
         const breadcrumb = e.target.closest('.card-epic');
         if (!breadcrumb || breadcrumb.contains(e.relatedTarget)) return;
-        if (e.type === 'pointerover') self.boardEpicHover(breadcrumb);
-        else if (epicHoverTrigger === breadcrumb) self.boardEpicHover(null);
+        if (e.type === 'pointerover') self.boardHover(breadcrumb);
+        else if (hoverTrigger === breadcrumb) self.boardHover(null);
       };
       root.addEventListener('click', click);
       root.addEventListener('keydown', keydown);
@@ -994,6 +1038,8 @@ export function kabanBoard() {
         if (self.isMobile) return;
         e.preventDefault();
         e.stopPropagation();
+        // The New ticket dialog covers the assistant, so it would open out of sight.
+        if (key === 'j' && self.currentView === 'new') return;
         const blocking = self.interactionOwner?.();
         if (blocking && !(key === 'k' && (blocking === 'palette' || blocking === 'workflow-inputs' && !self.ticketInputCurrentDraft()?.pending))) return;
         self.closeAgentPicker(false);
@@ -1021,15 +1067,20 @@ export function kabanBoard() {
         }
         self._handleKeySequence(e);
       };
+      const intent = bindNavigationIntent(this);
       const visibility = () => {
-        if (document.hidden) self._assistantLeaveReadView?.();
-        else self.assistantChatUpdated?.();
+        self.terminalVisibilityChanged?.();
+        if (document.hidden) {
+          intent.cancel();
+          self._assistantLeaveReadView?.();
+        } else self.assistantChatUpdated?.();
       };
       window.addEventListener('keydown', chord, true);
       document.addEventListener('visibilitychange', visibility);
       document.addEventListener('click', click);
       document.addEventListener('keydown', keydown);
       removeGlobalEvents = () => {
+        intent.dispose();
         window.removeEventListener?.('keydown', chord, true);
         document.removeEventListener?.('visibilitychange', visibility);
         document.removeEventListener?.('click', click);
@@ -1061,7 +1112,7 @@ export function kabanBoard() {
         if (!e.repeat) this.boardFilterToggleBar();
         return;
       }
-      if (key === '/' && this.currentView !== 'settings' && !this.isMobile) {
+      if (key === '/' && !['settings', 'new'].includes(this.currentView) && !this.isMobile) {
         var filter = document.getElementById('board-filter');
         if (filter?.getClientRects().length) { this._keySeq = ''; e.preventDefault(); filter.focus(); filter.select(); return; }
       }
@@ -1114,6 +1165,24 @@ export function kabanBoard() {
       btn.setAttribute('aria-expanded', 'true');
       this._openMenuId = id;
       openMenu = { card: cardEl, menu, btn, placement: ownCardMenuPlacement(cardEl, btn, menu) };
+      if (cardEl.dataset.server !== undefined && !this.ownerConfig(ticket)) void this._loadCardStatuses(ticket, menu);
+    },
+
+    async _loadCardStatuses(ticket, menu) {
+      const expected = this._lifecycleState(ticket);
+      try { await this.loadOwnerConfig(ticket); }
+      catch (_) { return; }
+      // Keep the original buttons and their captured commands while the server returns its custom statuses.
+      if (openMenu?.menu !== menu || expected !== this._lifecycleState(this.lifecycleResolve(ticket))) return;
+      const commands = openMenu.card._lifecycleCommands;
+      if (!commands) return;
+      for (const command of this.lifecycleDestinations(ticket)) {
+        const key = 'move:' + command.status;
+        if (commands[key]) continue;
+        commands[key] = command;
+        menu.appendChild(this._nodeFromHTML(this._cardMenuItem('move', command.statusLabel, command.status)));
+      }
+      openMenu.placement.schedule();
     },
 
     _closeCardMenu(restore = false) {
@@ -1131,7 +1200,7 @@ export function kabanBoard() {
     // Move the .is-selected highlight without re-rendering a column.
     _markSelectedCard() {
       if (this._dragging) { this._renderHeld = true; return; }
-      var sel = this.ticketKey(this.selectedTicket) || null;
+      var sel = this.ticketKey(this.selectedTicket || this.selectedEpic) || null;
       document.querySelectorAll('#board-cols .kt-card').forEach(function (el) {
         el.classList.toggle('is-selected', el.dataset.ticketId === sel);
       });
@@ -1151,6 +1220,33 @@ export function kabanBoard() {
       document.querySelectorAll('#board-cols [data-finished]').forEach(function (el) {
         el.textContent = self.timeAgo(el.dataset.finished);
       });
+      if (this.isMobile) return;
+      const reviews = new Map(this.boardTickets('human_review').map(t => [this.ticketKey(t), t]));
+      if (!reviews.size) return;
+      let staleDelta = 0;
+      document.querySelectorAll('#board-cols .kt-card[data-state="review"], #board-cols .kt-card[data-state="stale"]').forEach(card => {
+        const ticket = reviews.get(card.dataset.ticketId);
+        if (!ticket) return;
+        const stale = isStaleReview(ticket, this);
+        if (stale === (card.dataset.state === 'stale')) return;
+        const state = this.cardState(ticket, { key: 'human_review' });
+        card.dataset.state = state.key;
+        card.querySelector('.kt-state').innerHTML = statePillHTML(state, x => this._escapeHtml(x));
+        card.querySelector('.kt-state-time')?.classList.toggle('is-tinted', state.timeTinted);
+        card.setAttribute('aria-label', cardLabel(ticket, state, this.epicIsAgent(ticket)));
+        // A query between ticks may already include the newly stale review.
+        if (ticket._boardStale || (stale && this.ticketsLastLoaded &&
+            isStaleReview(ticket, { now: this.ticketsLastLoaded, reviewFinishedAt: this.reviewFinishedAt }))) return;
+        staleDelta += stale ? 1 : -1;
+      });
+      // Keep the server totals for unloaded pages. Only move reviews that crossed
+      // the threshold since the last tick, until the next query replaces the counts.
+      const counts = this.boardScoped && this.scopedBoard?.columns?.human_review?.states;
+      if (counts && staleDelta) {
+        const delta = Math.min(counts.review || 0, Math.max(-(counts.stale || 0), staleDelta));
+        counts.stale = (counts.stale || 0) + delta;
+        counts.review = (counts.review || 0) - delta;
+      }
     },
 
     boardSortableOwner(key) {
@@ -1244,12 +1340,21 @@ export function kabanBoard() {
           if (s) s.option('animation', list.children.length > ANIM_THRESHOLD ? 0 : 150);
         });
       }
+      let ownerRead;
+      function dragStatuses(ticket) {
+        return self._lifecycleMoveStatuses(ticket, { allowReviewDialog: true });
+      }
+      function serverOnlyDrop(status) {
+        return self._columnForStatus(status)?.serverOnly;
+      }
       return mountSortableResource(el, {
         group: { name: 'kanban', put: (to, _from, card) => {
           const status = to.el.dataset.dropStatus;
-          const sourceDrops = card?.dataset.sourceDrops;
+          if (!status) return false;
           const workflowDrops = card?._workflowDragStatuses;
-          return !!status && (sourceDrops === undefined || sourceDrops.split(' ').includes(status)) &&
+          if (card?.dataset.server !== undefined) return !!workflowDrops?.includes(status);
+          const sourceDrops = card?.dataset.sourceDrops;
+          return !serverOnlyDrop(status) && (sourceDrops === undefined || sourceDrops.split(' ').includes(status)) &&
             (workflowDrops === undefined || workflowDrops.includes(status));
         } },
         animation: 150,
@@ -1257,27 +1362,35 @@ export function kabanBoard() {
         dragClass: 'sortable-drag',
         filter(event, card) {
           const target = event.composedPath?.()[0] || event.target;
-          return !!target?.closest?.('.empty-state, .col-divider, [data-no-drag], .card-menu-btn, .card-menu, .card-pr-link, .card-epic') ||
+          return !!target?.closest?.('.empty-state, .col-divider, [data-no-drag], .card-menu-btn, .card-menu, .card-pr-link, .card-epic, .card-ask-reply') ||
             !!self.lifecycleBusy?.(card?.dataset.ticketId);
         },
         preventOnFilter: false,
         onStart: function(evt) {
           const ticket = self.lifecycleResolve?.(evt.item.dataset.ticketId);
           evt.item._lifecycleDragState = self._lifecycleState?.(ticket);
-          evt.item._workflowDragStatuses = (ticket?.graph_execution?.wait_authority || ticket?.graph_execution?.at_end) &&
-            !self.isSecondary(ticket)
-            ? self._lifecycleMoveStatuses(ticket) : undefined;
+          const limited = ticket && (self.isServer(ticket) || (!self.isFolder(ticket) &&
+            (ticket.graph_execution?.wait_authority || ticket.graph_execution?.at_end)));
+          evt.item._workflowDragStatuses = limited ? dragStatuses(ticket) : undefined;
+          ownerRead = null;
+          if (self.isServer(ticket) && !self.ownerConfig(ticket) &&
+              (self.configCache?.custom_statuses?.length || self.columns.some(col => col.serverOnly))) {
+            const read = self.loadOwnerConfig(ticket).then(() => {
+              if (self._dragging && ownerRead === read) evt.item._workflowDragStatuses = dragStatuses(ticket);
+            }).catch(() => {});
+            ownerRead = read;
+          }
           tuneAnimations();
           // Sortable owns the card nodes until the drop: a reconcile that runs
           // in between can move or replace the node under the cursor. Updates
           // that arrive during the drag update the model; card reconciliation
           // is held until the drag ends or is cancelled.
           self._dragging = true;
-          self.boardEpicHover(null);
+          self.boardHover(null);
           setDropTarget(evt.from);
         },
         onChange: function(evt) { setDropTarget(evt.to); },
-        onEnd: function(evt) {
+        onEnd: async function(evt) {
           self._dragging = false;
           clearDropTarget();
           // Everything the daemon reported while the drag held the board. Ahead
@@ -1288,23 +1401,39 @@ export function kabanBoard() {
           var toDrop = evt.to.dataset.dropStatus;
           const sourceCol = self.columns.find(c => 'col-' + c.key === evt.from.id);
           const sourceStatus = sourceCol?.statuses[0] || fromDrop;
-          if (evt.item.dataset.sourceDrops !== undefined) {
+          if (evt.item.dataset.sourceDrops !== undefined || evt.item.dataset.server !== undefined) {
             // Native drop can arrive before Sortable moves the ghost to the last column.
             const event = evt.originalEvent;
             const point = event?.changedTouches?.[0] || event;
             const target = event?.type === 'drop' ? event.target : event?.type?.endsWith('up') || event?.type === 'touchend'
               ? document.elementFromPoint(point.clientX, point.clientY) : null;
-            const drop = target?.closest('.kanban-col')?.querySelector('[data-drop-status]')?.dataset.dropStatus ?? toDrop;
+            const column = target?.closest('.kanban-col');
+            const drop = column ? column.querySelector('[data-drop-status]')?.dataset.dropStatus : toDrop;
             self.invalidateColumnFor(sourceStatus);
             self.invalidateColumnFor(toDrop);
             self.renderBoard();
             if (!drop || fromDrop === drop) return;
-            if (drop === 'todo') {
-              const ticket = self.lifecycleResolve(ticketId);
-              const origin = [...evt.from.children].find(card => card.dataset.ticketId === ticketId);
-              return self.openMoveRun(ticket, { origin, fromBoard: true });
+            const expected = evt.item._lifecycleDragState;
+            const server = evt.item.dataset.server !== undefined;
+            if (!server && serverOnlyDrop(drop)) return;
+            // A native drop can bypass Sortable's target check while the owner settings load.
+            if (server && ownerRead && !evt.item._workflowDragStatuses?.includes(drop)) await ownerRead;
+            const ticket = self.lifecycleResolve(ticketId);
+            if (server && (self._appDestroyed || !self.isServer(ticket) || !dragStatuses(ticket).includes(drop))) return;
+            if (server && drop === 'done' && ticket.status === 'human_review') {
+              if (expected !== self._lifecycleState(ticket)) return;
+              const navigation = ++self._navigationSeq;
+              await self.selectTicket(ticket, navigation);
+              if (navigation !== self._navigationSeq || !self.sameTicket(ticket, self.selectedTicket) || self.ticketDetailRefreshError) return;
+              return self.openServerReview();
             }
-            return self.moveTask(ticketId, drop, evt.item._lifecycleDragState);
+            if (drop === 'todo') {
+              const origin = [...evt.from.children].find(card => card.dataset.ticketId === ticketId);
+              if (self.isServer(ticket)) return self.openBoardRun(ticketId, expected, origin, { fromDrop: true });
+              if (self.isFolder(ticket)) return self.openMoveRun(ticket, { origin, fromBoard: true });
+              return;
+            }
+            return self.moveTask(ticketId, drop, expected);
           }
           if (!toDrop || fromDrop === toDrop || !ticketId) {
             // A same-column drop can leave the card on the wrong side of the divider.
@@ -1323,6 +1452,12 @@ export function kabanBoard() {
           // on.
           self.invalidateColumnFor(sourceStatus);
           self.invalidateColumnFor(toDrop);
+          if (serverOnlyDrop(toDrop)) return self.renderBoard();
+          if (toDrop === 'todo' && self.transferChoices?.(self.lifecycleResolve?.(ticketId)).length) {
+            self.renderBoard();
+            const origin = [...evt.from.children].find(card => card.dataset.ticketId === ticketId);
+            return self.openBoardRun(ticketId, evt.item._lifecycleDragState, origin, { fromDrop: true });
+          }
           // No manual DOM restore: moveTask sets the status optimistically and
           // recomputeBoard → renderBoard patches both columns from canonical
           // data, moving the node Sortable moved (and reverting on failure).
@@ -1370,7 +1505,8 @@ export function kabanBoard() {
       // needsInput is camelCase on purpose: the loop below writes any key a
       // ticket's status names, and "waiting" is a legal status.
       var counts = { in_progress: 0, paused: 0, todo: 0, done: 0, needsInput: 0 };
-      // Agent pickers use the global running tally, even on a filtered board.
+      // Remote runs do not use local agent slots.
+      var localRunning = 0;
       var running = Object.create(null);
       var machineCounts = Object.assign(Object.create(null), this.secondaryArchivedCounts);
       // Passive status rollups are not processes and stay sidebar-only.
@@ -1379,6 +1515,7 @@ export function kabanBoard() {
       var epics = [];
       var needsInputCount = 0;
       var globalNeedsInputCount = 0;
+      var total = 0;
       var entries = this.allBoardTickets();
       for (var i = 0; i < entries.length; i++) {
         var t = entries[i];
@@ -1386,33 +1523,35 @@ export function kabanBoard() {
           epics.push(t);
           if (!this.epicIsAgent(t)) continue;
         }
-        if (!this.isSecondary(t) && t.kaban) {
-          if (this.executionActive(t)) counts.in_progress++;
-          else if (t.status !== 'in_progress' && counts[t.status] !== undefined) counts[t.status]++;
-        }
-        if (!this.isSecondary(t) && t.kaban && t.waiting_for_input) counts.needsInput++;
-        if (!this.isSecondary(t) && t.kaban && this.executionActive(t) && t.agent) {
-          running[t.agent] = (running[t.agent] || 0) + 1;
+        const offline = this.serverOffline(t);
+        if (!this.isFolder(t) && !offline && t.kaban) {
+          if (this.executionActive(t)) {
+            counts.in_progress++;
+            if (!this.isSecondary(t)) {
+              localRunning++;
+              if (t.agent) running[t.agent] = (running[t.agent] || 0) + 1;
+            }
+          } else if (t.status !== 'in_progress' && counts[t.status] !== undefined) counts[t.status]++;
+          if (t.waiting_for_input) counts.needsInput++;
         }
         var needsInput = this.needsLiveInput(t);
         if (needsInput) globalNeedsInputCount++;
         var key = colOf[t.status];
         if (key === undefined) continue;            // no column -> not rendered
         var source = this.isSecondary(t) ? t.source : 'primary';
-        machineCounts[source] = (machineCounts[source] || 0) + 1;
+        if (!offline) machineCounts[source] = (machineCounts[source] || 0) + 1;
         if (this.sourceFilter && source !== this.sourceFilter) continue;
-        columnTotals[key] = (columnTotals[key] || 0) + 1;
+        if (!offline) columnTotals[key] = (columnTotals[key] || 0) + 1;
         if (filtering && !this.ticketMatchesQuery(t, query)) continue;
         if (needsInput) needsInputCount++;
         if (this.isMobile && this.needsInputOnly && !needsInput) continue;
+        if (!offline) total++;
         board[key].push(t);
       }
-      var total = 0;
       cols.forEach(col => {
         const list = board[col.key];
-        this._sortColumn(list, col.statuses);
-        if (col.key === 'done') list.sort((a, b) => mergeRank(a) - mergeRank(b));
-        total += list.length;
+        this._sortColumn(list, col.statuses, !this.isMobile);
+        if (this.isMobile && col.key === 'done') list.sort((a, b) => mobileMergeRank(a) - mobileMergeRank(b));
       });
       this._board = board;
       this._boardColumnTotals = columnTotals;
@@ -1423,7 +1562,7 @@ export function kabanBoard() {
       this._statusCounts = counts;
       this._agentRunning = running;
       this._machineCounts = machineCounts;
-      this.runningAgents = counts.in_progress;
+      this.runningAgents = localRunning;
       // Before renderBoard: _cardHTML reads the roll-up for a child's spine.
       this._epicRecompute(epics);
       this.epicRefreshSelected();
@@ -1461,9 +1600,15 @@ export function kabanBoard() {
       return ago && ago !== 'just now' ? 'oldest ' + ago : '';
     },
 
+    colNeedsInput(key) {
+      if (key !== 'in_progress') return 0;
+      if (this.boardScoped) return this.scopedBoard?.needs_input || 0;
+      return this.boardTickets(key).filter(t => this.needsLiveInput(t)).length;
+    },
+
     colCount(key) {
       if (this.boardScoped) return this.scopedBoard?.columns?.[key]?.total || 0;
-      const loaded = this.boardTickets(key).length;
+      const loaded = this.liveTicketCount(this.boardTickets(key));
       if (key !== 'archived' || (this.isMobile && this.needsInputOnly) || !this.filterQueryEmpty(this.boardQuery())) return loaded;
       return loaded + this.secondaryArchivedCount(this.sourceFilter);
     },

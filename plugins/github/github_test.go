@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,14 +19,22 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kewtree1408/kaban/internal/config"
 	"github.com/kewtree1408/kaban/internal/configload"
 	"github.com/kewtree1408/kaban/internal/plugin/bundled"
 	"github.com/kewtree1408/kaban/internal/plugin/lua"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/runoutput"
 )
 
 const (
 	commit   = "0123456789abcdef0123456789abcdef01234567"
 	checkURL = "https://github.com/owner/repo/actions/runs/123/job/456"
+
+	apiRepo     = "/repos/owner/repo"
+	apiCommit   = apiRepo + "/commits/" + commit
+	apiRuns     = apiCommit + "/check-runs?per_page=100&page=1&filter=latest"
+	apiStatuses = apiCommit + "/statuses?per_page=100&page=1"
 )
 
 func TestBundledDescriptor(t *testing.T) {
@@ -38,13 +48,180 @@ func TestBundledDescriptor(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, embedded.Runtime.Close(context.Background())) })
 
 	assert.Equal(t, disk.Descriptor, embedded.Descriptor)
+	assert.Zero(t, embedded.Descriptor.APIVersion)
+	assert.Empty(t, embedded.Descriptor.Permissions)
 	require.Len(t, embedded.Descriptor.WaitModes, 1)
 	wait := embedded.Descriptor.WaitModes[0]
 	assert.Equal(t, "checks", wait.Mode)
 	assert.Equal(t, []string{"pass", "fail"}, wait.Ports)
 	assert.Equal(t, []string{"worktree", "commit"}, wait.Needs)
+	assert.Nil(t, wait.Inputs)
 	assert.Equal(t, "2m", wait.DefaultPoll)
 	assert.Equal(t, "30s", wait.MinPoll)
+	i := slices.IndexFunc(wait.Fields, func(field pluginwire.Field) bool { return field.Name == "commit_source" })
+	require.NotEqual(t, -1, i)
+	assert.Equal(t, "worktree", wait.Fields[i].Default)
+	assert.Equal(t, []string{"worktree", "delivery"}, wait.Fields[i].Enum)
+}
+
+type apiResponse struct {
+	status int
+	body   string
+}
+
+func loadGitHubPackage(t *testing.T, responses map[string]apiResponse) configload.LoadedPlugin {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		response, ok := responses[r.RequestURI]
+		if !ok || r.Method != http.MethodGet {
+			t.Errorf("unexpected GitHub request: %s %s", r.Method, r.RequestURI)
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(response.status)
+		fmt.Fprint(w, response.body)
+	}))
+	t.Cleanup(server.Close)
+	entry := config.Plugin{
+		Package: "plugin.lua",
+		Providers: pluginwire.ProviderPolicy{HTTP: map[string]pluginwire.HTTPProvider{
+			"github": {Origin: server.URL, Methods: []string{http.MethodGet}},
+		}},
+	}
+	p, err := configload.LoadConfigured(t.Context(), "ci", entry.Package, entry, lua.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, p.Runtime.Close(context.Background())) })
+	return p
+}
+
+func TestPackageDescriptor(t *testing.T) {
+	_, err := configload.LoadConfigured(t.Context(), "ci", "plugin.lua", config.Plugin{Package: "plugin.lua"}, lua.Options{})
+	require.ErrorContains(t, err, "provider.http:github")
+
+	p := loadGitHubPackage(t, nil)
+	require.Equal(t, 2, p.Descriptor.APIVersion)
+	require.Equal(t, []string{"provider.http:github"}, p.Descriptor.Permissions)
+	require.Empty(t, p.Descriptor.Settings)
+	require.Len(t, p.Descriptor.WaitModes, 1)
+	wait := p.Descriptor.WaitModes[0]
+	require.Empty(t, wait.Needs)
+	require.Equal(t, []string{"commit", "delivery.commit"}, wait.Inputs)
+	for _, settings := range []string{`{}`, `{"repo":"owner/repo"}`, `{"repo":"github.com/owner/repo","commit_source":"delivery"}`} {
+		_, err := pluginwire.ValidateFields(wait.Fields, json.RawMessage(settings))
+		require.Error(t, err, settings)
+	}
+}
+
+func TestPackageFrozenCommit(t *testing.T) {
+	const repo = "github.com/owner/repo"
+	for _, tc := range []struct {
+		name, sha, repo, deliveryRepo, runs, port, wantErr string
+	}{
+		{name: "missing binding", repo: repo, wantErr: "Bind commit or delivery.commit"},
+		{name: "short commit", sha: commit[:10], repo: repo, wantErr: "Bind commit or delivery.commit"},
+		{name: "no host discovery", sha: commit, repo: "owner/repo", wantErr: "HOST/OWNER/REPO"},
+		{name: "no repository traversal", sha: commit, repo: "github.com/owner/..", wantErr: "HOST/OWNER/REPO"},
+		{name: "pull request repository ignores case", sha: commit, repo: repo, deliveryRepo: "GitHub.com/Owner/Repo", runs: `[]`, port: "pass"},
+		{name: "fork with same commit", sha: commit, repo: "github.com/fork/repo", deliveryRepo: repo, wantErr: "with.repo must match"},
+		{name: "same name on another host", sha: commit, repo: "git.example/owner/repo", deliveryRepo: repo, wantErr: "with.repo must match"},
+		{name: "pending", sha: commit, repo: repo, runs: `[{"name":"lint","status":"queued"}]`},
+		{name: "empty result policy", sha: commit, repo: repo, runs: `[]`, port: "pass"},
+		{name: "failed", sha: commit, repo: repo, runs: `[{"id":456,"name":"lint","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},"details_url":"` + checkURL + `"}]`, port: "fail"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var responses map[string]apiResponse
+			if tc.wantErr == "" {
+				responses = map[string]apiResponse{
+					apiRuns:     {200, `{"check_runs":` + tc.runs + `}`},
+					apiStatuses: {200, `[]`},
+				}
+			}
+			p := loadGitHubPackage(t, responses)
+			got, err := p.Runtime.Probe(t.Context(), pluginwire.ProbeInput{
+				Mode: "ci/checks", Commit: tc.sha, DeliveryRepository: tc.deliveryRepo,
+				Settings: json.RawMessage(fmt.Sprintf(`{"repo":%q,"no_checks":"pass"}`, tc.repo)),
+			})
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				var callErr *pluginwire.CallError
+				require.ErrorAs(t, err, &callErr)
+				require.True(t, callErr.Permanent)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.port, got.Port)
+			if tc.port == "fail" {
+				require.Equal(t, "- lint (failure) "+checkURL, got.Output)
+				require.Equal(t, &runoutput.Outputs{CI: []runoutput.CIRun{{
+					Name: "GitHub checks", SHA: commit, Status: "failed", URL: "https://" + repo + "/commit/" + commit,
+				}}}, got.Outputs)
+			} else {
+				require.Nil(t, got.Outputs)
+			}
+		})
+	}
+}
+
+func TestPackageCheckPages(t *testing.T) {
+	const passed = `{"name":"test","status":"completed","conclusion":"success"}`
+	const failed = `{"context":"integration","state":"failure"}`
+	fullPage := `{"check_runs":` + page(slices.Repeat([]string{passed}, 100)...) + `}`
+	nextPage := apiCommit + "/check-runs?per_page=100&page=2&filter=latest"
+	missing := apiResponse{422, `{"message":"No commit found for SHA: ` + commit + `"}`}
+	for _, tc := range []struct {
+		name          string
+		responses     map[string]apiResponse
+		port, wantErr string
+		permanent     bool
+	}{
+		{name: "status failure after two pages", responses: map[string]apiResponse{
+			apiRuns: {200, fullPage}, nextPage: {200, `{"check_runs":[]}`}, apiStatuses: {200, page(failed)},
+		}, port: "fail"},
+		{name: "missing commit", responses: map[string]apiResponse{
+			apiRuns: {404, `{}`}, apiRepo: {200, `{}`}, apiCommit: missing,
+		}, port: "pass"},
+		{name: "missing after valid rows", responses: map[string]apiResponse{
+			apiRuns: {200, fullPage}, nextPage: missing,
+		}, wantErr: "GitHub reported the commit missing"},
+		{name: "denied repository", responses: map[string]apiResponse{
+			apiRuns: {404, `{}`}, apiRepo: {403, `{"message":"Forbidden"}`},
+		}, wantErr: "GitHub repository owner/repo: HTTP 403", permanent: true},
+		{name: "rate limit", responses: map[string]apiResponse{
+			apiRuns: {403, `{"message":"API rate limit exceeded"}`},
+		}, wantErr: "HTTP 403"},
+		{name: "other validation failure", responses: map[string]apiResponse{
+			apiRuns: {422, `{"message":"Validation failed"}`},
+		}, wantErr: "HTTP 422"},
+		{name: "malformed JSON", responses: map[string]apiResponse{apiRuns: {200, `{"check_runs":[]`}}, wantErr: "Invalid JSON"},
+		{name: "projected runs", responses: map[string]apiResponse{apiRuns: {200, `[]`}}, wantErr: "Expected an array"},
+		{name: "malformed statuses", responses: map[string]apiResponse{
+			apiRuns: {200, `{"check_runs":[]}`}, apiStatuses: {200, `{}`},
+		}, wantErr: "Expected an array"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := loadGitHubPackage(t, tc.responses)
+			got, err := p.Runtime.Probe(t.Context(), pluginwire.ProbeInput{
+				Mode: "ci/checks", Commit: commit, Settings: json.RawMessage(`{"repo":"github.com/owner/repo","no_checks":"pass"}`),
+			})
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				var callErr *pluginwire.CallError
+				require.ErrorAs(t, err, &callErr)
+				require.Equal(t, tc.permanent, callErr.Permanent)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.port, got.Port)
+		})
+	}
+}
+
+func TestPackageDoctor(t *testing.T) {
+	p := loadGitHubPackage(t, map[string]apiResponse{"/rate_limit": {401, `{"message":"Bad credentials"}`}})
+	rows, err := p.Runtime.Doctor(t.Context(), pluginwire.PluginContext{})
+	require.NoError(t, err)
+	require.Equal(t, []pluginwire.DoctorRow{{Name: "GitHub API", Level: "fail", Detail: "GET /rate_limit: HTTP 401"}}, rows)
 }
 
 func TestProbe(t *testing.T) {
@@ -359,8 +536,12 @@ func TestRepositorySelection(t *testing.T) {
 	for _, tc := range []struct {
 		name, repo, envHost, wantHost, wantErr string
 		view                                   ghResponse
+		delivery                               bool
 	}{
 		{name: "explicit host takes precedence", repo: "github.com/owner/repo", envHost: "git.example", wantHost: "github.com"},
+		{name: "delivery uses explicit host", delivery: true, repo: "git.example/owner/repo", envHost: "github.com", wantHost: "git.example"},
+		{name: "delivery refuses repo discovery", delivery: true, envHost: "github.com", wantErr: "delivery requires with.repo in HOST/OWNER/REPO format"},
+		{name: "delivery refuses host discovery", delivery: true, repo: "owner/repo", envHost: "github.com", wantErr: "delivery requires with.repo in HOST/OWNER/REPO format"},
 		{name: "GH_HOST for a bare repo", repo: "owner/repo", envHost: "git.example", wantHost: "git.example"},
 		{name: "gh default enterprise host for a bare repo", repo: "owner/repo", view: discovered, wantHost: "git.example"},
 		{name: "invalid repo setting", repo: "bad/owner/repo/trailing", wantErr: "Invalid with.repo; expected [HOST/]OWNER/REPO."},
@@ -381,17 +562,24 @@ func TestRepositorySelection(t *testing.T) {
 				}
 				responses[ghArgs(args...)] = tc.view
 			}
-			bin, _ := fakeGH(t, responses)
+			bin, log := fakeGH(t, responses)
 			p := loadGitHub(t, bin, t.TempDir(), "GH_HOST="+tc.envHost, "CLICOLOR_FORCE=1")
+			settings := fmt.Sprintf(`{"repo":%q,"no_checks":"pass"`, tc.repo)
+			if tc.delivery {
+				settings += `,"commit_source":"delivery"`
+			}
 			got, err := p.Probe(t.Context(), lua.ProbeInput{
 				Mode: "github/checks", Commit: commit, Worktree: t.TempDir(),
-				Settings: json.RawMessage(fmt.Sprintf(`{"repo":%q,"no_checks":"pass"}`, tc.repo)),
+				Settings: json.RawMessage(settings + "}"),
 			})
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 				var callErr *lua.CallError
 				require.ErrorAs(t, err, &callErr)
 				assert.True(t, callErr.Permanent)
+				if tc.delivery {
+					require.NoFileExists(t, log)
+				}
 				return
 			}
 			require.NoError(t, err)

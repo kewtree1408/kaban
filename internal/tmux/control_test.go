@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -21,6 +22,34 @@ import (
 
 func protocolControl(s string) *Control {
 	return &Control{reader: bufio.NewReader(strings.NewReader(s))}
+}
+
+func BenchmarkControlReadEventOutput(b *testing.B) {
+	const agent = "I found the missing check in the configuration loader. I'll add a test for an empty path and run the package tests."
+	for _, tt := range []struct{ name, encoded string }{
+		{"Plain", agent},
+		{"Agent", agent + `\015\012`},
+		{"Redraw", strings.Repeat(`\015\033[2K\033[1;32mRunning\033[0m\033[90m (12s)\033[0m\015\012`, 32)},
+		{"Large", strings.Repeat("x", 1<<20) + `\015\012`},
+	} {
+		b.Run(tt.name, func(b *testing.B) {
+			line := "%output %123 " + tt.encoded + "\n"
+			stream := strings.Repeat(line, max(1, (64<<10)/len(line)))
+			input := strings.NewReader(stream)
+			c := &Control{PaneID: "%123", reader: bufio.NewReader(input)}
+			b.SetBytes(int64(len(line)))
+			b.ReportAllocs()
+			for b.Loop() {
+				if input.Len() == 0 && c.reader.Buffered() == 0 {
+					input.Reset(stream)
+				}
+				e, err := c.ReadEvent()
+				if err != nil || e.Kind != "output" || e.PaneID != c.PaneID {
+					b.Fatalf("unexpected event %q for %q: %v", e.Kind, e.PaneID, err)
+				}
+			}
+		})
+	}
 }
 
 func TestControlOutput(t *testing.T) {
@@ -43,7 +72,7 @@ func TestControlOutput(t *testing.T) {
 			assert.Equal(t, ControlEvent{Kind: "output", PaneID: "%123", Data: tt.want}, e)
 		})
 	}
-	for _, bad := range []string{`\`, `\03`, `\400`, `\089`, `\x1b`, `%output missing-id text`} {
+	for _, bad := range []string{`\`, `\03`, `\400`, `\089`, `\/00`, `\0/0`, `\00/`, `\x1b`, `%output missing-id text`} {
 		t.Run("invalid-"+bad, func(t *testing.T) {
 			_, err := protocolControl("%output %1 " + bad + "\n").ReadEvent()
 			if strings.HasPrefix(bad, "%output") {
@@ -51,6 +80,88 @@ func TestControlOutput(t *testing.T) {
 			}
 			require.Error(t, err)
 		})
+	}
+}
+
+func TestControlRetainedEvents(t *testing.T) {
+	const input = "%output %12 first\n%output %34 a\\000\\377\n%layout-change @56 layout\n" +
+		"%begin 1 2 1\n%output %78 literal\n%end 1 2 1\n%output %90 last\r\n%exit done\n"
+	want := []ControlEvent{
+		{Kind: "output", PaneID: "%12", Data: []byte("first")},
+		{Kind: "output", PaneID: "%34", Data: []byte("a\x00\xff")},
+		{Kind: "layout", WindowID: "@56", Data: []byte("layout")},
+		{Kind: "reply", Data: []byte("%output %78 literal")},
+		{Kind: "output", PaneID: "%90", Data: []byte("last\r")},
+		{Kind: "exit", Data: []byte("done")},
+	}
+	for _, size := range []int{16, 32} {
+		c := &Control{PaneID: "%12", reader: bufio.NewReaderSize(strings.NewReader(input), size)}
+		var got []ControlEvent
+		for range want {
+			e, err := c.ReadEvent()
+			require.NoError(t, err)
+			got = append(got, e)
+		}
+		assert.Equal(t, want, got, "buffer size %d", size)
+	}
+}
+
+func TestReadPaneEvent(t *testing.T) {
+	const first = "%output %1 a\n%output %1 \\033[\n%output %1 0m\n"
+	c := protocolControl(first + "%output %12 b\n%begin 1 2 1\n%output %1 reply\n%end 1 2 1\n" +
+		"%output %1 c\n%layout-change @1 layout\n%output %1 d\n%exit\n")
+	want := []ControlEvent{
+		{Kind: "output", PaneID: "%1", Data: []byte("a\x1b[0m")},
+		{Kind: "output", PaneID: "%12", Data: []byte("b")},
+		{Kind: "reply", Data: []byte("%output %1 reply")},
+		{Kind: "output", PaneID: "%1", Data: []byte("c")},
+		{Kind: "layout", WindowID: "@1", Data: []byte("layout")},
+		{Kind: "output", PaneID: "%1", Data: []byte("d")},
+		{Kind: "exit", Data: []byte{}},
+	}
+	var got []ControlEvent
+	for range want {
+		e, err := c.ReadPaneEvent()
+		require.NoError(t, err)
+		got = append(got, e)
+	}
+	assert.Equal(t, want, got)
+
+	c = protocolControl(first + "%output %1 unfinished")
+	e, err := c.ReadPaneEvent()
+	require.NoError(t, err)
+	assert.Equal(t, want[0], e)
+	_, err = c.ReadPaneEvent()
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	_, err = protocolControl(first + "%output %1 \\999\n").ReadPaneEvent()
+	require.ErrorContains(t, err, "invalid octal escape")
+}
+
+func TestControlFragmentedOutput(t *testing.T) {
+	const prefix = "%output %1 abcde"
+	for _, tt := range []struct{ input, want string }{
+		{prefix + `\033\134\377`, "abcde\x1b\\\xff"},
+		{`%output %1 abc\000\012`, "abc\x00\n"},
+	} {
+		c := &Control{reader: bufio.NewReaderSize(strings.NewReader(tt.input+"\n"), 16)}
+		e, err := c.ReadEvent()
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, string(e.Data))
+	}
+	c := &Control{reader: bufio.NewReaderSize(strings.NewReader(prefix+`\033\078`+"\n"), 16)}
+	_, err := c.ReadEvent()
+	require.EqualError(t, err, "tmux control: invalid octal escape at byte 9")
+	for _, input := range []string{prefix, prefix + `\033`, "%begin 1 2 1\n" + prefix} {
+		for _, readErr := range []error{io.EOF, io.ErrClosedPipe} {
+			r := io.MultiReader(strings.NewReader(input), iotest.ErrReader(readErr))
+			c := &Control{reader: bufio.NewReaderSize(r, 16)}
+			_, err := c.ReadEvent()
+			if errors.Is(readErr, io.EOF) {
+				require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			} else {
+				require.ErrorIs(t, err, readErr)
+			}
+		}
 	}
 }
 
@@ -162,8 +273,10 @@ func TestBuildSnapshot(t *testing.T) {
 		{name: "wrap pending cursor", state: "80|24|80|23|0|0|7,25|0|0|0|23|1", last: "\x1b[24;80H"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			s, err := BuildSnapshot(snapshotReplies(tt.state, "00000000000", tt.history, tt.saved, tt.visible, tt.pending))
+			replies := snapshotReplies(tt.state, "00000000000", tt.history, tt.saved, tt.visible, tt.pending)
+			s, err := BuildSnapshot(replies)
 			require.NoError(t, err)
+			assert.Equal(t, tt.pending, string(replies[4]))
 			assert.Equal(t, 80, s.Cols)
 			assert.Equal(t, 24, s.Rows)
 			for _, part := range tt.contains {
@@ -277,16 +390,31 @@ func controlReplies(t *testing.T, ch <-chan controlResult, count int) [][]byte {
 
 func TestControlLifecycleAndSnapshots(t *testing.T) {
 	skipIfNoTmux(t)
+	for _, identity := range []bool{false, true} {
+		t.Run(fmt.Sprintf("identity=%v", identity), func(t *testing.T) {
+			testControlLifecycleAndSnapshots(t, identity)
+		})
+	}
+}
+
+func testControlLifecycleAndSnapshots(t *testing.T, identity bool) {
 	name := "control ; display-message -p INJECTED-" + randomSuffix()
-	startTestWindow(t, name, t.TempDir(), "sh", "-c", "printf 'snapshot-marker\\n'; exec sleep 600")
+	viewer := "kaban-view-" + randomSuffix()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	start := func() (*Control, error) { return StartControl(ctx, testSession, name, viewer, false) }
+	if identity {
+		id, err := newWindowIdentity(testSession, name, t.TempDir(), "printf 'snapshot-marker\\n'; exec sleep 600")
+		require.NoError(t, err)
+		start = func() (*Control, error) { return StartControlIdentity(ctx, id, viewer, false) }
+	} else {
+		startTestWindow(t, name, t.TempDir(), "sh", "-c", "printf 'snapshot-marker\\n'; exec sleep 600")
+	}
 	t.Cleanup(func() { _ = KillWindow(testSession, name) })
 	require.Eventually(t, func() bool {
 		return strings.Contains(controlTmux(t, "capture-pane", "-p", "-t", WindowTarget(testSession, name)), "snapshot-marker")
 	}, 3*time.Second, 10*time.Millisecond, "tmux never displayed the snapshot marker")
-	viewer := "kaban-view-" + randomSuffix()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	c, err := StartControl(ctx, testSession, name, viewer, false)
+	c, err := start()
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, c.Close()) })
 	assert.True(t, controlNumericID(c.PaneID, '%'))
@@ -415,6 +543,119 @@ func TestControlSnapshotModeFormats(t *testing.T) {
 					}
 				})
 			}
+		})
+	}
+}
+
+// wrapIdentitySetup wraps the real tmux binary. It logs each invocation, can run one
+// real command before the setup batch, and can replace one hook name so that
+// its set-hook fails.
+func wrapIdentitySetup(t *testing.T, before, failHook string) (log string) {
+	t.Helper()
+	tmuxPath, err := exec.LookPath("tmux")
+	require.NoError(t, err)
+	bin := t.TempDir()
+	log = filepath.Join(t.TempDir(), "calls")
+	script := `#!/bin/sh
+printf '%s\n' "$*" >> "$IDENTITY_TMUX_LOG"
+case "$*" in
+*list-panes*)
+	if [ -n "$IDENTITY_TMUX_BEFORE" ]; then sh -c "$IDENTITY_TMUX_BEFORE" >/dev/null 2>&1 || exit 97; fi
+	if [ -n "$IDENTITY_TMUX_FAIL_HOOK" ]; then
+		for a; do
+			shift
+			case "$a" in *"'$IDENTITY_TMUX_FAIL_HOOK'"*) a=$(printf '%s' "$a" | sed "s/'$IDENTITY_TMUX_FAIL_HOOK'/'after-kaban-invalid'/") ;; esac
+			set -- "$@" "$a"
+		done
+	fi ;;
+esac
+exec ` + shellQuote(tmuxPath) + ` "$@"
+`
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0o755))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("IDENTITY_TMUX_LOG", log)
+	t.Setenv("IDENTITY_TMUX_BEFORE", strings.ReplaceAll(before, "tmux ", shellQuote(tmuxPath)+" "))
+	t.Setenv("IDENTITY_TMUX_FAIL_HOOK", failHook)
+	return log
+}
+
+func TestControlIdentitySetup(t *testing.T) {
+	skipIfNoTmux(t)
+	for _, tt := range []struct {
+		name, failHook string
+		// before runs as a shell command with $WINDOW and $SESSION set.
+		before   string
+		lastLink bool
+		wantErr  string
+	}{
+		{name: "attaches with one setup batch"},
+		{name: "display hook fails", failHook: "after-display-message", wantErr: "invalid option"},
+		{name: "capture hook fails", failHook: "after-capture-pane", wantErr: "invalid option"},
+		{name: "extra pane", before: `tmux split-window -d -t "$WINDOW" -- sleep 600`, wantErr: "kaban-viewer-identity-changed"},
+		{name: "extra pane in last link", before: `tmux kill-session -t "$SESSION" && tmux split-window -d -t "$WINDOW" -- sleep 600`,
+			lastLink: true, wantErr: "kaban-viewer-identity-changed"},
+		{name: "target changed", before: `tmux new-window -d -t "$VIEWER:" -- sleep 600`, wantErr: "kaban-viewer-identity-changed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			session := testSession
+			if tt.lastLink {
+				session = "control-origin-" + randomSuffix()
+			}
+			id, err := newWindowIdentity(session, "control-identity-"+randomSuffix(), t.TempDir(), "exec sleep 600")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = KillWindowIdentity(id) })
+			viewer := "kaban-view-" + randomSuffix()
+			t.Setenv("WINDOW", id.WindowID)
+			t.Setenv("SESSION", id.SessionID)
+			t.Setenv("VIEWER", "="+viewer)
+			log := wrapIdentitySetup(t, tt.before, tt.failHook)
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			c, err := StartControlIdentity(ctx, id, viewer, true)
+			var calls []byte
+			var lines []string
+			attaches := 0
+			read := func() bool {
+				calls, _ = os.ReadFile(log)
+				lines = strings.Split(strings.TrimSuffix(string(calls), "\n"), "\n")
+				attaches = 0
+				for _, line := range lines {
+					if strings.Contains(line, "attach-session") {
+						attaches++
+					}
+				}
+				return attaches > 0
+			}
+			read()
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				t.Cleanup(func() { assert.NoError(t, c.Close()) })
+				// The attach client starts asynchronously.
+				require.Eventually(t, read, 3*time.Second, 10*time.Millisecond)
+				// Inspect, new-session, link and verify, mask hooks, attach.
+				assert.Len(t, lines, 5, "%s", calls)
+				assert.Equal(t, 1, attaches)
+				assert.Equal(t, id.WindowID, c.WindowID)
+				hooks := controlTmux(t, "show-hooks", "-t", "="+viewer+":")
+				assert.Contains(t, hooks, "after-display-message")
+				assert.Contains(t, hooks, "after-capture-pane")
+				return
+			}
+			require.ErrorContains(t, err, tt.wantErr)
+			assert.Nil(t, c)
+			assert.Zero(t, attaches, "a failed setup never attaches: %s", calls)
+			assert.Empty(t, controlTmux(t, "list-clients", "-F", "#{client_name}", "-f", "#{==:#{client_session},"+viewer+"}"))
+			present, err := InspectWindowIdentity(id)
+			require.NoError(t, err)
+			assert.True(t, present, "the agent window survives")
+			if !tt.lastLink {
+				require.Error(t, exec.Command("tmux", "has-session", "-t", "="+viewer).Run(), "the viewer session is removed")
+				return
+			}
+			controlTmux(t, "has-session", "-t", "="+viewer)
+			t.Cleanup(func() { _ = exec.Command("tmux", "kill-session", "-t", "="+viewer).Run() })
+			hooks := controlTmux(t, "show-hooks", "-t", "="+viewer+":")
+			assert.NotContains(t, hooks, "after-display-message", "an extra pane is refused before mutation")
 		})
 	}
 }

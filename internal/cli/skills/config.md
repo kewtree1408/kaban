@@ -24,13 +24,17 @@ For setup and examples, see the [Configuration reference](https://kewtree1408.gi
 | `tickets_dir` | `~/.kaban/tickets` | Where the ticket markdown files live. |
 | `worktrees_dir` | `~/.kaban/worktrees` | Where git worktrees are created. |
 | `logs_dir` | `~/.kaban/logs` | Where agent logs, assistant chats and plugin logs are stored. |
-| `plugins_dir` | `~/.kaban/plugins` | Base for relative plugin paths and local state. Requires a restart. |
-| `plugins` | none | Named Lua scripts. See Plugins. |
+| `attachments_dir` | `~/.kaban/attachments` | Storage for file inputs. Requires a restart. |
+| `plugins_dir` | `~/.kaban/plugins` | Base for relative plugin paths, installed packages and local state. Requires a restart. |
+| `plugins` | none | Named Lua scripts or packages. See Plugins. |
 | `pocket_id` | none | Private Pocket ID YAML path, absolute or relative to the selected config directory. Enables native sign-in at startup. |
+| `remote_servers` | `[]` | Other boards whose primary tickets this board can display and control. See Remote boards. |
+| `remote_access` | unset | This board's ID and the clients allowed to control its primary tickets. See Remote boards. |
 | `branch_prefix` | `kaban` | Prefix of a ticket's work branch. A project can override it. |
 | `branch_naming` | `mode: slug` | How a ticket with an empty `branch` is named. `off` uses `<prefix>/<id>`. |
 | `default_agent` | inferred | Agent for tickets with no pipeline. Defaults to `claude` when an agent has that name, otherwise the only agent. |
 | `default_pipeline` | — | Pipeline fallback after applicable project defaults. Must name a configured pipeline. |
+| `min_free_disk_mib` | `2048` | Before claiming a ticket, check free MiB on the ticket, log and worktree volumes. Low space or a read error delays launch. Retry after 5 seconds, doubling to 1 minute. Zero disables the check. Negative values are invalid. |
 | `max_concurrent_agents` | `3` | Maximum worker runs at once, excluding epic supervisors. Zero or omission uses `3`; negative values are rejected. Reloads live without stopping running workers. |
 | `max_concurrent_epic_supervisors` | `4` | Maximum epic supervisors in a separate pool. Zero or omission uses `4`; negative values are rejected. Reloads live without stopping running supervisors. |
 | `auto_pick_up` | `true` | Automatically claim eligible `todo` tickets. Reloads live. Disabling it does not stop explicit runs, pipeline continuations, recovery, or scheduled automations. |
@@ -40,6 +44,7 @@ For setup and examples, see the [Configuration reference](https://kewtree1408.gi
 | `statuses` | — | Extra statuses for parking or a step's `running_status`. |
 | `environment` | — | Environment variables set for every agent process. |
 | `secondary_tickets_dirs` | none | Extra ticket folders. Each entry is a path string or a mapping with `path` and optional `name` and `color` strings. |
+| `notes_dirs` | none | Folders whose five most recently edited Markdown files appear in the notebook sidebar. Ticket folders and hidden directories are skipped. An empty list disables scanning. |
 | `author` | the OS user | Name a person's notes are signed with. An agent's notes use `$KABAN_AGENT`. |
 | `editor` | `$EDITOR`, then `vi` | Editor for `kaban edit` and `kaban config edit`. |
 | `pager` | none | Pager for `view`, `logs` and `activity` on a terminal. `$KABAN_PAGER`, `$TICKET_PAGER` and `$PAGER` win over it. |
@@ -49,6 +54,7 @@ For setup and examples, see the [Configuration reference](https://kewtree1408.gi
 | `hooks` | none | Shell commands at worktree, stage, and ticket events. See hooks. |
 | `automations` | none | Scheduled agent runs without tickets. See automations. |
 | `bots` | none | Named specialists with their own chats and learned notes. See bots. |
+| `templates` | none | Named starting points for new tickets. See Ticket templates. |
 | `agents`, `stages`, `pipelines`, `projects` | none | See their sections. |
 | `notifications`, `web`, `assistant`, `plannotator`, `metrics` | see section | See their sections. |
 
@@ -64,6 +70,31 @@ termination retains the reservation in the pool that started the process.
 Creation leaves epics passive. Activate explicitly with `kaban run EPIC_ID`
 or init with `--status todo`. The epic and children must share one Git repository.
 See `kaban skills show config Compatibility` before activating epics.
+
+## Remote boards
+
+- On the client board, add a `remote_servers` entry with `name`, `url` and
+  `token_file`. Set `id` if the display name differs from the owner's `remote_access.id`.
+  Use an HTTPS origin without a trailing slash. The default `transport: https`
+  also allows HTTP on loopback.
+- For HTTP over Tailscale, set `transport: tailnet-http` on both the server entry
+  and the owner's matching client entry. Use `http://` with a Tailscale IP, not
+  a hostname. The owner must listen on its Tailscale IP and cannot use native
+  Pocket ID. Kaban checks the destination and source IP ranges, not the tunnel.
+- On the ticket owner, set `remote_access.id` and list each client under
+  `remote_access.clients` with `name` and `token_file`. The two files for one
+  direction must contain the same token. Use absolute or `~/` paths. Never
+  reuse a web token or the token for the reverse direction.
+- Client boards can move idle tickets in either direction by default. Upgrade both
+  machines before moving tickets. Set `ticket_transfer: off` on the server's client
+  entry to disable moves. Do not also list the other board as a secondary folder.
+- Grant access only to trusted boards. Their operators can start agents and use
+  writable terminals even with `plugin_access: off` (the default). Set `plugin_access`
+  on the owner's client entry to `views` or `commands` for additional plugin access.
+
+Edit these fields on disk and restart the affected daemons. Then run
+`kaban doctor` on the client board to test each server connection. See
+[Remote setup](https://kewtree1408.github.io/kaban/remote/#use-one-board-for-several-servers).
 
 ## agents
 
@@ -94,6 +125,9 @@ Kaban resolves `binary` as an executable and passes `args` literally.
 Shell functions and aliases do not apply. Configure wrappers explicitly in
 `binary` and `args`.
 
+Pi requires terminal UI mode in tmux for graph nodes, epic supervisors and supervised children.
+Kaban rejects `--print`, `-p`, `--mode json` and `--mode rpc` at launch.
+
 An agent without `failure_patterns` uses these defaults. They match provider
 and agent error output, not source code or prose. A list you set replaces them,
 so copy the defaults you want to keep.
@@ -112,6 +146,11 @@ so copy the defaults you want to keep.
 ## stages and pipelines
 
 `stages:` maps a stage name to its prompt template, timeout, model and effort.
+A graph stage can also select up to eight read-only `plugin_tools` from API 2
+packages. Each graph agent node using it needs matching `bindings`, a Pi agent
+and a web listener reachable over loopback. Legacy steps and `rework` cannot use
+these tools. See `kaban skills show pipelines Stages`.
+
 `pipelines:` maps each name to either a legacy ordered step list or a version 2
 workflow graph. Legacy steps name a stage, agent and success/failure policies.
 A legacy step's `max_retries` defaults to `0` when omitted.
@@ -130,19 +169,27 @@ Every cycle must cross `loop.repeat` and include
 an executable. A loop's positive `max` limits its repeat transitions for the
 whole execution. Graph aliases, merge keys and unknown fields are refused.
 
-A condition takes exactly one of `when` or `command`. A `when` condition reads
-only the latest executable result on the current path. A missing, stale, or
+A condition takes exactly one of `when` or `command`. A `when` condition on
+`verdict` or `exit_code` reads only the latest executable result on the current path. A missing, stale, or
 incompatible result pauses execution. `verdict` requires a successful agent result
 with a declared verdict. `exit_code` requires a check result and integer comparison values.
 
 In each `when`, give exactly one of `equals`, `not_equals`, or `in` a non-null
-value. A `null` value counts as omitted. Use nonblank strings for `verdict`
+value. For result comparisons, `null` counts as omitted. Ticket field comparisons
+reject `null`. Use nonblank strings for `verdict`
 comparisons. For `not_equals` and `in`, those strings cannot contain NUL characters.
 An `in` list must be nonempty and cannot contain duplicates.
 
+Select optional plugin fields next to `entry` with, for example,
+`ticket_fields: {urgency: triage/priority}`. Compare the saved value with
+`when: {field: ticket_fields.urgency, equals: urgent}`. Absence never matches,
+even with `not_equals`. Use `.TicketFields.urgency` as untrusted prompt data.
+Retry and daemon restarts keep the execution snapshot; `workflow-restart`
+captures current values. See `kaban skills show pipelines 'Workflow graphs'`.
+
 A command condition takes a nonblank shell command and an optional positive
 `timeout` (default `1m`). A fresh execution cannot reach a command condition
-before running an agent or check. Before the first executable, validation
+before running an agent, check or action. Before the first executable, validation
 follows only a loop's `repeat` edge. A command condition is a control node.
 It does not satisfy the executable requirement for cycles. Exit `0` takes
 `"true"`, exit `1` takes `"false"`, and other exits, timeouts, or runner errors
@@ -168,7 +215,7 @@ The ticket's `stage` is a node ID. The daemon stores the execution, revision,
 fingerprint, visits and loop counts in `graph_state`.
 After a definition change, the next pickup continues at the saved node. It
 pauses if the new graph cannot hold the saved node, loop counts or last result,
-or if the workflow waits.
+or if the execution has a saved wait or frozen action inputs.
 `retry` preserves executable identity and loop counts and is refused at `end`.
 At a paused command condition, `retry` preserves producer evidence and reruns
 only the command. For stopped graph tickets, `skip` and `set-stage` require the
@@ -212,14 +259,38 @@ For shared boards, see `kaban skills show config Compatibility`.
 
 `templates:` maps a template ID to `name`, `pipeline`, `title`, `body`, and
 optional `description` and `inputs`. The web UI lists templates in New ticket
-and the command palette. Edit them in `config.yaml`.
+and the command palette, and `kaban template list` prints them. Edit them in
+`config.yaml`.
 
 A workflow can declare `inputs:` and `pushes:`. Put a legacy workflow's step
 list under `stages:` to add either field. An input has an `id`, `label`, `type`
-(`text` or `github_pr`), and optional `required` and `placeholder`. A template
-can add text inputs. `pushes: true` warns before a ticket is queued.
+and optional `required` and `placeholder`. Types are `text`, `textarea`
+(multiline, not allowed in a title), `choice` (needs `options`), `boolean`
+(stores `true` or `false`), `url` (syntax check only), `ticket` (an exact ID
+on the board, no relation), `file` (uploaded on creation, stored under
+`attachments_dir`, a verified copy per run at `.Ticket.Inputs.ID.Path`, never
+unpacked or run; cannot be edited later or claimed from another board),
+`github_pr` (add `mode: reference` for a pull request the workflow reads
+about: forks and merged PRs are allowed, it never selects the checkout, and it
+is rechecked against GitHub before each stage) and `git_branch`. A workflow can declare
+at most one `github_pr` or `git_branch` input. A template can add every type
+except those two. `pushes: true` warns before a ticket is queued.
 
-For pull request lookups, set the project's `github_repo` to `owner/repo`.
+`group:` lists the template under a heading. `projects:` (project keys)
+limits it to tickets whose resolved path is in one of those projects; the
+daemon checks after any PR or branch lookup. `defaults:` fills inputs a new
+ticket omits (strings, or true/false for a boolean). Settings > templates edits
+each template as YAML.
+
+`sources:` (`ticket`, `commit`, `pull_request`) offers a template as a
+follow-up in ticket details. `modes:` is `linked` (default: an Open draft with
+`follow_up` and a link to the source) and/or `in_place` (one agent in the
+source ticket's checkout; only from Human review or Done with a clean, idle
+recorded checkout; no `github_pr`, `git_branch` or `file` inputs). An in-place
+action sets `action_run` on the ticket, which blocks retry, moves, review,
+archive, deletion and cleanup until it ends, also for offline CLI commands.
+
+For pull request lookups, set `github_repo: owner/repo` unless the project key already names that repository.
 The project path must be a checkout of that repository, with the same fetch
 and push destination at `origin`. Sign in to `gh` on the daemon host.
 
@@ -241,6 +312,8 @@ projects:
 | Field | Description |
 |-------|-------------|
 | `path` | Repository directory. Required. |
+| `github_repo` | GitHub `owner/repo` for pull request lookups. Defaults to the project key if it has this format. Repository names must be unique across projects, ignoring case. |
+| `review_evidence` | Save optional review reports and PNGs from new agent runs. Defaults to `false`. Does not require `github_repo`. |
 | `pipeline` | Ordinary pipeline default at creation or initialization for this path. |
 | `epic_child_pipeline` | Pipeline default for ordinary children of any actual epic, passive or agent. Required for epic activation, Run, and Retry. If unset, ordinary child creation and initialization fall back to `pipeline`. |
 | `agent` | Default agent for the same. |
@@ -249,6 +322,10 @@ projects:
 | `hooks` | Lifecycle hooks scoped to this project. |
 | `notify` | Optional status default before global `notifications.default_statuses`. `[]` means Off. |
 | `notify_channels` | Channel override before `notifications.default`; `[none]` silences delivery. |
+
+Anyone with board access can read saved evidence. Disabling `review_evidence`
+stops collection and report plugin views. It does not erase history or revoke
+file access. See `kaban skills show pipelines 'Review evidence'` for capture rules.
 
 The name is what `--project` on `ls`, `search`, `archive` and `stats` matches.
 Two projects may not resolve to the same directory. Matching is lexical after
@@ -453,24 +530,54 @@ plugins:
   slack: {}
 ```
 
-Omit `path` for the bundled `slack` or `github` script. For a custom plugin,
-put the script in `plugins_dir` and set `path`:
+Omit both `path` and `package` for the bundled `slack` or `github` script.
+Use `path` for unversioned or API 1 scripts and `package` for API 2. For
+example, if `dev/flags` is a package that reads and writes its own state:
 
 ```yaml
 plugins_dir: ~/.kaban/plugins
 plugins:
   my-ci:
     path: my-ci.lua
+  flags:
+    package: dev/flags
+    grants: [state.read, state.write]
 ```
 
-If `path` is relative, `plugins_dir` must resolve to an absolute path after `~/`
-expansion. Set `path` on a bundled key to replace its script. Each config key is
-the prefix for its channel types and wait modes. Put script settings in `with`.
-Omit `with` only if no settings are required. `kaban config` masks settings
-marked `sensitive`; do not store credentials in `with`.
+Relative paths need an absolute `plugins_dir` after `~/` expansion. `package`
+selects a single script, a directory with `plugin.lua`, or `packages/<sha256>`
+from an offline install. A key such as `flags` qualifies commands, views,
+channels and modes. Never combine `package` and `path`.
 
-Only enable trusted scripts. They run inside the daemon with its permissions.
-The daemon reloads on config or script saves. Use `kaban plugin reload NAME`
+Only packages accept `grants`. Start with none. Allow only the permissions
+that the package requests and the operator approves. Match strings exactly:
+`http:https://ci.example.org` permits one origin, not redirects or subdomains.
+`credential:CI_TOKEN` and `env:CI_TOKEN` are different grants. `exec:*` gives
+full host trust. See [Plugin grants](https://kewtree1408.github.io/kaban/configuration/#plugin-grants).
+Workers isolate failures, not hostile code. Legacy scripts run inside the daemon.
+
+For `provider.http:ci`, set `providers.http.ci` on the package instead of adding a grant:
+`{origin: https://ci.example.org, methods: [GET], credential: CI_TOKEN}`.
+The parent attaches the bearer token. For `provider.exec:checks`, set
+`providers.exec.checks` with `binary`, allowed `args` lists and fixed `env`.
+Replacing a binding changes the package identity. Finish workflows that use
+that package's result bindings before replacing it.
+
+For Release Center, configure `plugins.releases.package` with the installed `packages/<sha256>` path.
+Set `grants: [tickets.read, jobs.run]`. Bind `providers.http.readiness` to a test origin with `methods: [GET]`.
+A job can repeat a step after a crash. Use a provider that allows only repeatable `GET` or `HEAD` reads.
+A mixed read/write binding blocks jobs. Finish or cancel jobs before changing the instance.
+
+`app.yaml` belongs in the package. Do not add it as a config key. Use `plugin app` offline to review
+and copy definitions into ordinary YAML. See `kaban skills show plugins 'Manage installed packages'`.
+
+Put each use's settings in its own `with`: plugin, channel, action or wait.
+Set required fields even when they have defaults. For a credential, supply the
+name, never its value. Web Settings uses the applied API 2 declarations. On a
+save conflict, read the newer file and reapply edits. If the file was saved but
+reload failed, fix it before restarting. The raw YAML is not redacted.
+
+The daemon reloads on config, script or module edits. Use `kaban plugin reload NAME`
 only for a plugin the daemon already knows. An invalid edit leaves the previous
 config and runtimes in place. Check `kaban plugin list` and `kaban doctor`.
 Script logs normally go to
@@ -479,7 +586,8 @@ Script logs normally go to
 For `slack/message`, configure the bot token with `secret_env` or `secret_file`
 and set `with: {channel: C0123ABCD, thread: true}`. `thread` defaults to `true`.
 For `github/checks`, see `kaban skills show pipelines 'Plugin waits'`.
-To write and test a custom script, see `kaban skills show plugins 'Develop a plugin'`.
+For new API 2 code, see `kaban skills show plugins 'Build an API 2 package'`.
+For a complete action, fixture and graph, run `kaban skills show plugins 'Test a workflow action'`.
 
 ## notifications
 
@@ -650,23 +758,29 @@ The daemon's dashboard and HTTP API.
 | Field | Default | Description |
 |-------|---------|-------------|
 | `enabled` | `true` | Start the dashboard and the HTTP API with the daemon. |
-| `host` | `127.0.0.1` | Bind address. |
-| `port` | `8080` | Listen port. |
+| `host` | `127.0.0.1` | Single bind address. Omit when using `listen_hosts`. |
+| `listen_hosts` | unset | List of distinct IPv4 or IPv6 addresses, without brackets, ports, zones, or wildcards. |
+| `port` | `8080` | Listen port shared by all addresses. |
 | `token` | `""` | Daemon token as a literal string or file reference. In native Pocket ID mode, it grants loopback bearer access only. |
+| `trust_loopback` | `false` | Let clients on this machine connect without the token. Requires a restart and cannot be used with native Pocket ID. |
 | `allowed_hosts` | `[]` | Extra `Host` header values the server answers. |
 | `bb_origin` | `""` | Exact loopback bb origin, including port, allowed to frame `/embed/bb`. Requires a restart and cannot be used with native Pocket ID. With a legacy shared token, every accepted host can serve `/embed/bb`; a remote daemon needs HTTPS. |
 | `theme` | `system` | Dashboard theme: `system`, `light` or `dark`. |
 
 In legacy shared-token mode, the daemon token protects `/api/*` and `/ws/*`.
-Without a token in that mode, those routes require no credentials. With native
-Pocket ID, the HTTPS board requires a browser session even if no token is set.
+Without a token in that mode most routes need no credentials. Plugin command
+invocation, request lookup, job inspection and cancellation, diagnostics, delivery inspection, redelivery and resolution
+still require authentication. With native Pocket ID, the HTTPS board requires
+a browser session even if no token is set.
 
 Local commands such as `run` and `changes` require `web.enabled`. The local
-CLI and TUI connect to `web.port` over loopback. They prefer a nonempty literal
-`web.token` and otherwise use `KABAN_TOKEN`. Neither client opens a referenced
-token file. If `web.host` is `0.0.0.0`, the CLI connects to `127.0.0.1`. If
+CLI and TUI connect to `web.port` over loopback. They use a nonempty literal
+`web.token`, then `KABAN_TOKEN`, then the web token file. If `web.host` is `0.0.0.0`, the CLI connects to `127.0.0.1`. If
 `web.host` is `::`, the daemon listens on the IPv6 wildcard and the local CLI
-connects to `::1`.
+connects to `::1`. With `web.listen_hosts`, the local CLI, TUI and Assistant
+callbacks prefer the first loopback address in the list. Restart after changing
+bind addresses. If an address fails to bind, the daemon serves the others and
+retries the failed one in the background until it binds.
 
 Before acting, the CLI reads `/api/config` and checks that the daemon serves
 the same directory as the CLI's effective `tickets_dir`. A symlink to the same
@@ -680,6 +794,14 @@ loopback `Host`. The HTTPS board hostname does not accept a bearer token.
 In legacy shared-token mode, use `--url` or `KABAN_URL` if the daemon listens
 only on a non-loopback address. This also applies on the daemon host. Supply
 the token with `--token` or `KABAN_TOKEN` if the daemon requires one.
+
+With `trust_loopback`, a request needs no token if it comes from a loopback
+address, uses a loopback `Host`, and has no forwarding header or other
+credential. Every process on the machine can then use the board, start agents
+and act on connected servers. Raw Settings also shows it a literal `web.token`,
+so use a token file. Do not set it if a reverse proxy, a TCP tunnel or
+a container on the machine can reach the daemon. Plugin operations that require
+authentication still need the token. Bots cannot run with this setting.
 
 ### Web token file
 
@@ -845,9 +967,10 @@ A question that disappears is no longer observed, not proven answered.
 
 ## Reloading
 
-The daemon watches its config file and configured plugin scripts. `SIGHUP`
+The daemon watches its config file, plugin scripts and package files. `SIGHUP`
 reloads them too. `agents`,
-`stages`, `pipelines`, `projects`, `automations`, `bots`, `statuses`, `environment`, `hooks`,
+`stages`, `pipelines`, `templates`, `projects`, `automations`, `bots`, `statuses`, `environment`, `hooks`,
+`instance_color`, `web.theme`,
 `auto_pick_up`, `default_agent`, `default_pipeline`, the branch settings,
 `author`, `system_prompt`, `resume_prompt`, `annotation_prompt`, `summary_model`,
 `summary_effort`, `summary_prompt`, `notifications`, `plugins`, and `assistant` all reload live.
@@ -859,6 +982,9 @@ Initialization preserves stored nonempty pipelines.
 Notification defaults affect later ordinary creation and explicit initialization/starts,
 not saved choices or automatic lifecycle transitions.
 An invalid child-pipeline reference rejects the reload and keeps the running config.
+
+`min_free_disk_mib` reloads live. Raising it can delay new launches until more
+space is available. It does not stop running agents.
 
 `max_concurrent_agents` and `max_concurrent_epic_supervisors` reload live.
 Raising a limit lets queued work start. Lowering a limit does not stop running
@@ -872,19 +998,23 @@ Disabling the companion stops observation and blocks new companion requests with
 data. An already-running requested turn remains stoppable.
 
 These need a restart: `tickets_dir`, `secondary_tickets_dirs`, `worktrees_dir`,
-`logs_dir`, `plugins_dir`, `instance_name`, `tmux_session`, `plannotator.reviews_dir`,
+`logs_dir`, `attachments_dir`, `plugins_dir`, `instance_name`, `tmux_session`, `plannotator.reviews_dir`,
 the `web` block except for `web.theme`, and the whole `metrics` block. A reload
 keeps the running value and logs a warning naming each ignored field. A file
 that fails to load leaves the running configuration in place.
 
-To add, change, or remove `pocket_id`, stop the daemon and edit `config.yaml`
-directly. Raw Settings saves and config reloads refuse changes to this field.
+Live reload rejects a switch between a legacy list and a graph under the same pipeline name.
+Keep the existing definition and add the other format under a new name.
+
+Changes to `remote_servers`, `remote_access` or `pocket_id` reject the entire
+reload or Raw Settings save. Stop the daemon, edit `config.yaml` directly and
+restart to apply these changes.
 
 ## Compatibility
 
 - Web token files: Upgrade the daemon and all clients that read the config before
   adding a file reference. Older versions reject the mapping. Set `KABAN_TOKEN`
-  for local clients before removing a literal. Remove `KABAN_WEB_TOKEN` from the
+  for local users who cannot read the file. Remove `KABAN_WEB_TOKEN` from the
   daemon's startup environment if you want the file to take effect.
 - Epic defaults: Upgrade all clients and daemon binaries that read the config before adding
   `epic_child_pipeline`. Older strict-YAML loaders reject the key.
@@ -892,12 +1022,17 @@ directly. Raw Settings saves and config reloads refuse changes to this field.
 - Workflow graphs and durable waits: See `kaban skills show pipelines Compatibility`.
 - Plugins: Upgrade all daemons and CLI binaries that read the config or share the
   ticket store before adding `plugins`, `plugins_dir`, plugin channels, or plugin waits.
+  For API 2, upgrade before using `package`, `grants` or node `inputs`. Resolve
+  pending deliveries before changing a package. See `kaban skills show plugins Compatibility`.
 - Graph conditions: Upgrade the daemon and every CLI that reads the config before
   adding command conditions. Older versions reject `command` on `condition` nodes.
   Versions that support only `equals` also reject `not_equals` and `in`.
 - Custom `running_status`: Upgrade every CLI and daemon sharing the store before enabling the setting.
   Older config loaders reject the key. Older clients treat custom-active tickets as parked work.
   Existing parked tickets are not activated or migrated.
+- Branch inputs: Upgrade every daemon and CLI that reads the config or shares the
+  ticket store before adding a `git_branch` input. Older config loaders reject the
+  type, and older versions read a saved branch input as an empty pull request.
 - Notification defaults and Off: Upgrade all participating clients and daemons.
   Older writers can delete the empty-list marker. Older loaders reject `default_statuses`.
   Tickets whose Off choice was deleted inherit at their next explicit start unless the user selects Off again.

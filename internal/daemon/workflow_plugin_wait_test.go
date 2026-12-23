@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -15,11 +16,15 @@ import (
 
 	"github.com/kewtree1408/kaban/internal/config"
 	"github.com/kewtree1408/kaban/internal/configload"
+	"github.com/kewtree1408/kaban/internal/event"
 	"github.com/kewtree1408/kaban/internal/launchjournal"
 	"github.com/kewtree1408/kaban/internal/plugin/registry"
 	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/runoutput"
+	"github.com/kewtree1408/kaban/internal/session"
 	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
 	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/kewtree1408/kaban/internal/worktree"
 	"github.com/stretchr/testify/require"
@@ -71,9 +76,17 @@ func enterPluginWait(t *testing.T, h *testHarness, d *Daemon, checkout bool) *ti
 		branch := effectiveClaimBranch(h.cfg, tkt)
 		eventTestGit(t, h.repoDir, "worktree", "add", "-b", branch, filepath.Join(h.wtDir, "plugin"), "HEAD")
 	}
-	d.tickets[tkt.ID] = newTicketState(tkt, path)
+	d.installTicketLocked(tkt.ID, newTicketState(tkt, path))
 	d.runTicket(t.Context(), tkt.ID)
 	return h.readTask(pluginWaitTestID + ".md")
+}
+
+func pluginWaitAttempts(t *testing.T, d *Daemon, count int) []pluginwire.Attempt {
+	t.Helper()
+	history, err := d.pluginHistory.History(pluginwire.HistoryQuery{Plugin: "ci", TicketID: pluginWaitTestID})
+	require.NoError(t, err)
+	require.Len(t, history.Attempts, count)
+	return history.Attempts
 }
 
 func TestArmPluginWait(t *testing.T) {
@@ -213,6 +226,7 @@ func TestPluginWaitPollResults(t *testing.T) {
 		{name: "last probe failed at deadline", replies: []reply{pending, unavailable}, expire: true, output: pending.result.Summary, probeErr: "plugin unavailable", disarmed: true},
 		{name: "retry after temporary error", replies: []reply{{err: &pluginwire.CallError{RetryAfter: 3 * time.Minute, Err: errors.New("rate limited")}}}, probeErr: "rate limited", delay: 3 * time.Minute},
 		{name: "retry after pending result", replies: []reply{{result: pluginwire.ProbeResult{RetryAfter: 3 * time.Minute}}}, delay: 3 * time.Minute},
+		{name: "retry beyond deadline", replies: []reply{{result: pluginwire.ProbeResult{RetryAfter: time.Hour}}}, delay: time.Hour},
 		{name: "successful retry clears error", replies: []reply{unavailable, pending}, output: pending.result.Summary, delay: 2 * time.Minute},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -251,7 +265,12 @@ func TestPluginWaitPollResults(t *testing.T) {
 			require.Equal(t, d.sem.limit, d.sem.used)
 			d.sem.used = 0
 			require.Len(t, inputs, len(tc.replies))
+			attempts := pluginWaitAttempts(t, d, len(tc.replies))
 			for i, input := range inputs {
+				require.Equal(t, pluginwire.Trigger{
+					Plugin: "ci", Kind: "probe", Callback: "ci/checks", TicketID: parked.ID, Workflow: parked.Pipeline,
+					ExecutionID: w.ExecutionID, NodeID: w.NodeID, WaitID: w.ID, Attempt: i + 1,
+				}, attempts[len(inputs)-1-i].Trigger)
 				require.Equal(t, i, input.PollCount)
 				require.Equal(t, w.Kind, input.Mode)
 				require.Equal(t, w.ID, input.WaitID)
@@ -286,6 +305,7 @@ func TestPluginWaitPollResults(t *testing.T) {
 			require.Equal(t, tc.probeErr, w.ProbeError)
 			if tc.delay > 0 {
 				require.Equal(t, clock.Now().Add(tc.delay), w.NextPoll)
+				require.Equal(t, pluginwire.Resolution{Decision: pluginwire.Pending, NextPoll: w.PluginNextPoll()}, attempts[0].Resolution)
 				d.reconcileWorkflowWaits(t.Context())
 				d.background.Wait()
 				require.Len(t, inputs, len(tc.replies), "do not poll before NextPoll")
@@ -350,6 +370,7 @@ func TestPluginWaitRetryAfterInstanceRename(t *testing.T) {
 			got := h.readTask(parked.ID + ".md")
 			if tc.deadline {
 				require.Zero(t, polls)
+				pluginWaitAttempts(t, d, 0)
 				require.True(t, got.GraphState.Wait.Disarmed)
 				require.Contains(t, got.LastError, "reached its deadline without a completed probe")
 			} else {
@@ -384,8 +405,12 @@ func TestPluginWaitRestartDuringProbe(t *testing.T) {
 	require.Equal(t, time.Minute, d.nextWorkflowWait(clock.Now()))
 	require.Equal(t, parked.GraphState, h.readTask(parked.ID+".md").GraphState)
 	require.NoFileExists(t, workflowProbePath(h.cfg, parked.ID))
+	pluginWaitAttempts(t, d, 0)
 	cancel()
 	d.background.Wait()
+	attempt := pluginWaitAttempts(t, d, 1)[0]
+	require.Equal(t, pluginwire.Canceled, attempt.Outcome)
+	require.Equal(t, pluginwire.Resolution{Decision: pluginwire.Discarded}, attempt.Resolution)
 
 	persisted := h.readTask(parked.ID + ".md")
 	require.Equal(t, parked.GraphState, persisted.GraphState)
@@ -393,7 +418,7 @@ func TestPluginWaitRestartDuringProbe(t *testing.T) {
 		return pluginwire.ProbeResult{Summary: "polled after restart"}, nil
 	}
 	restarted := h.newDaemon(h.cfg, WithWorkflowWaitClock(clock), WithPluginRegistry(fake))
-	restarted.tickets[parked.ID] = newTicketState(persisted, filepath.Join(h.tasksDir, parked.ID+".md"))
+	restarted.installTicketLocked(parked.ID, newTicketState(persisted, filepath.Join(h.tasksDir, parked.ID+".md")))
 	restarted.reconcileWorkflowWaits(t.Context())
 	restarted.background.Wait()
 	w := h.readTask(parked.ID + ".md").GraphState.Wait
@@ -429,11 +454,24 @@ func TestPluginWaitWithLua(t *testing.T) {
 			d.reconcileWorkflowWaits(t.Context())
 			d.background.Wait()
 			got := h.readTask(parked.ID + ".md")
+			attempt := pluginWaitAttempts(t, d, 1)[0]
+			trace, err := d.pluginHistory.Trace(attempt.TraceID)
+			require.NoError(t, err)
+			require.Equal(t, "1", trace.Version)
+			require.Contains(t, trace.PhasesMS, "execution")
+			data, err := json.Marshal(trace)
+			require.NoError(t, err)
+			require.NotContains(t, string(data), "lint")
+			require.NotContains(t, string(data), "repository not found")
 			if tc.wantError != "" {
+				require.Equal(t, pluginwire.Error, trace.Outcome)
+				require.Equal(t, pluginwire.Resolution{Decision: pluginwire.Disarmed}, trace.Resolution)
 				require.Equal(t, ticket.StatusPaused, got.Status)
 				require.True(t, got.GraphState.Wait.Disarmed)
 				require.Contains(t, got.LastError, tc.wantError)
 			} else {
+				require.Equal(t, pluginwire.OK, trace.Outcome)
+				require.Equal(t, pluginwire.Resolution{Decision: pluginwire.Released, Port: "fail"}, trace.Resolution)
 				require.Equal(t, "repair", got.Stage)
 				require.Equal(t, "lint failed", got.GraphState.Wake.Output)
 			}
@@ -527,6 +565,284 @@ esac
 	require.Contains(t, prompt, "Check result: 1 of 1 checks failed\n- go-lint (failure) "+checkURL)
 }
 
+func TestGitHubWaitDeliveryCommit(t *testing.T) {
+	const missing = "require a commit or pull request from the preceding executable"
+	const mismatch = "delivery pull request must match repository"
+	for _, tc := range []struct {
+		name, report, wantErr string
+		useDefault, intervene bool
+		detach                bool
+	}{
+		{name: "commit output", report: "commit"},
+		{name: "PR head takes precedence", report: "both"},
+		{name: "push list cannot supply delivery commit", report: "push list", wantErr: missing},
+		{name: "commit output with push list", report: "commit and push list"},
+		{name: "default uses HEAD despite report", report: "commit", useDefault: true},
+		{name: "missing report", wantErr: missing},
+		{name: "detached checkout after successful exit without report", detach: true, wantErr: "requires a worktree with branch"},
+		{name: "intervening executable did not report", report: "commit", intervene: true, wantErr: missing},
+		{name: "mismatched PR repo", report: "repo", wantErr: mismatch},
+		{name: "mismatched PR branch", report: "branch", wantErr: mismatch},
+		{name: "unavailable commit", report: "missing commit", wantErr: "cannot verify delivery commit"},
+		{name: "commit outside ticket ancestry", report: "unrelated commit", wantErr: "is not an ancestor"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.cfg.AutoPickUp = new(false)
+			h.cfg.TmuxSession = "kaban-test-" + newSessionID()
+			h.cfg.PluginsDir = t.TempDir()
+			gh := filepath.Join(t.TempDir(), "gh")
+			require.NoError(t, os.WriteFile(gh, []byte(`#!/bin/sh
+printf '%s\n' "$3 $4" >> "$0.calls"
+case "$1 $4" in
+  'api '*/check-runs\?*) /bin/cat "$0.response";;
+  'api '*/statuses\?*) printf '[]';;
+  *) exit 99;;
+esac
+`), 0o700))
+			require.NoError(t, os.WriteFile(gh+".response", []byte(`[{"name":"CI","status":"queued"}]`), 0o600))
+			h.cfg.Plugins = map[string]config.Plugin{"github": {With: []byte(fmt.Sprintf(`{"gh":%q}`, gh))}}
+			settings := `{"repo":"github.com/owner/repo"}`
+			if !tc.useDefault {
+				settings = `{"repo":"github.com/owner/repo","commit_source":"delivery"}`
+			}
+			configurePluginWait(h, "github/checks", settings, nil)
+			graph := h.cfg.Pipelines["plugin"].Graph
+			graph.Entry = "push"
+			producer := config.WorkflowNode{ID: "push", Type: "agent", Agent: "agent1", Stage: "step2"}
+			if tc.detach {
+				producer.Completion = config.WorkflowCompletionExitCode
+				graph.Edges = append(graph.Edges, conditionTestEdge("push", "failed", "stop"))
+			}
+			graph.Nodes = append(graph.Nodes, producer)
+			to := "checks"
+			if tc.intervene {
+				to = "verify"
+				graph.Nodes = append(graph.Nodes, config.WorkflowNode{ID: "verify", Type: "agent", Agent: "agent1", Stage: "step2"})
+				graph.Edges = append(graph.Edges, config.WorkflowEdge{From: config.WorkflowPort{Node: "verify", Port: "complete"}, To: "checks"})
+			}
+			graph.Edges = append(graph.Edges, config.WorkflowEdge{From: config.WorkflowPort{Node: "push", Port: "complete"}, To: to})
+			clock := newWorkflowWaitTestClock()
+			var delivered, entryHEAD string
+			var reported *runoutput.Outputs
+			d := startPluginWaitTestDaemon(t, h, WithWorkflowWaitClock(clock), WithRunner(func(_ context.Context, p RunnerParams) (process.Result, error) {
+				if tc.detach {
+					mustGit(t, p.Dir, "checkout", "--detach")
+					result := workflowWaitTestResult(clock, 0)
+					result.NormalExit = true
+					return result, nil
+				}
+				var outputs *runoutput.Outputs
+				if p.Env[session.ResultStageEnvVar] == "push" {
+					branch := eventTestGit(t, p.Dir, "branch", "--show-current")
+					delivered = eventTestGit(t, p.Dir, "rev-parse", "HEAD")
+					mustGit(t, p.Dir, "commit", "--allow-empty", "-m", "local work after delivery")
+					entryHEAD = eventTestGit(t, p.Dir, "rev-parse", "HEAD")
+					if tc.report != "" {
+						outputs = &runoutput.Outputs{Commit: runoutput.Commit{SHA: delivered, Subject: "Pushed work"}}
+					}
+					switch tc.report {
+					case "both", "repo", "branch":
+						outputs.Commit.SHA = entryHEAD
+						outputs.PullRequest = runoutput.PullRequest{URL: "https://github.com/owner/repo/pull/42", BaseBranch: "main", HeadBranch: branch, HeadSHA: delivered}
+						switch tc.report {
+						case "repo":
+							outputs.PullRequest.URL = prTestURL
+						case "branch":
+							outputs.PullRequest.HeadBranch = "other"
+						}
+					case "push list", "commit and push list":
+						outputs.Pushes = []runoutput.Push{{Repository: "https://github.com/owner/repo", Branch: branch, SHA: entryHEAD}}
+						if tc.report == "push list" {
+							outputs.Commit = runoutput.Commit{}
+						}
+					case "missing commit":
+						outputs.Commit.SHA = prTestSHA
+					case "unrelated commit":
+						mustGit(t, h.repoDir, "commit", "--allow-empty", "-m", "unrelated work")
+						outputs.Commit.SHA = eventTestGit(t, h.repoDir, "rev-parse", "HEAD")
+					}
+					reported = outputs
+				}
+				return workflowWaitTestResult(clock, 0), publishWorkflowWaitTestResult(p, session.Result{Outcome: "complete", Summary: "Completed work", Outputs: outputs})
+			}))
+			const id = pluginWaitTestID
+			h.writeTicket(id+".md", h.taskMD(id, "todo", "plugin"))
+			require.NoError(t, d.initialScan(h.tasksDir))
+			d.runTicket(t.Context(), id)
+			if tc.intervene {
+				d.runTicket(t.Context(), id)
+			}
+			parked := h.readTask(id + ".md")
+			require.Equal(t, ticket.StatusPaused, parked.Status)
+			require.Equal(t, "checks", parked.Stage)
+			require.Empty(t, parked.InvocationID)
+			require.NoFileExists(t, executionPath(d.config(), id))
+			if tc.intervene {
+				require.Len(t, parked.History, 2)
+			} else {
+				require.Len(t, parked.History, 1)
+			}
+			require.Equal(t, "push", parked.History[0].Stage)
+			require.Equal(t, ticket.RunOutcomeComplete, parked.History[0].RunOutcome)
+			require.Equal(t, reported, parked.History[0].Outputs)
+			if tc.intervene {
+				require.Equal(t, "verify", parked.History[1].Stage)
+				require.Nil(t, parked.History[1].Outputs)
+			}
+			w := workflowWait(parked)
+			require.NotNil(t, w)
+			require.Equal(t, !tc.useDefault, w.DeliveryCommitRequired)
+			if tc.wantErr != "" {
+				require.True(t, w.Disarmed)
+				require.Contains(t, parked.LastError, tc.wantErr)
+				require.Empty(t, w.RequiredCommit)
+				if tc.detach {
+					require.Empty(t, w.Worktree)
+				}
+				err := d.RetryTicket(id)
+				require.ErrorIs(t, err, app.ErrInvalidState)
+				require.ErrorContains(t, err, "workflow-restart")
+				require.Contains(t, parked.LastError, "workflow-restart")
+				d.reconcileWorkflowWaits(t.Context())
+				d.background.Wait()
+				retried := h.readTask(id + ".md")
+				require.Equal(t, parked.GraphState, retried.GraphState)
+				require.Equal(t, parked.LastError, retried.LastError)
+				require.Equal(t, parked.History, retried.History)
+				require.NoFileExists(t, gh+".calls")
+				return
+			}
+			want := delivered
+			if tc.useDefault {
+				want = entryHEAD
+			}
+			require.False(t, w.Disarmed)
+			require.Equal(t, want, w.RequiredCommit)
+			d.reconcileWorkflowWaits(t.Context())
+			d.background.Wait()
+			polled := h.readTask(id + ".md")
+			require.Equal(t, 1, polled.GraphState.Wait.PollCount)
+			require.Empty(t, polled.GraphState.Wait.ProbeError)
+			require.NoError(t, d.PauseTicket(id))
+			mustGit(t, w.Worktree, "commit", "--allow-empty", "-m", "new HEAD after arming")
+
+			restarted := startPluginWaitTestDaemon(t, h, WithWorkflowWaitClock(clock))
+			require.NoError(t, restarted.initialScan(h.tasksDir))
+			require.NoError(t, restarted.RetryTicket(id))
+			clock.Advance(w.Poll)
+			require.NoError(t, os.WriteFile(gh+".response", []byte(`[{"name":"CI","status":"completed","conclusion":"success"}]`), 0o600))
+			restarted.reconcileWorkflowWaits(t.Context())
+			restarted.background.Wait()
+			finished := h.readTask(id + ".md")
+			require.Equal(t, "stop", finished.Stage)
+			require.Len(t, finished.GraphState.WaitHistory, 1)
+			require.Equal(t, want, finished.GraphState.WaitHistory[0].RequiredCommit)
+			calls, err := os.ReadFile(gh + ".calls")
+			require.NoError(t, err)
+			prefix := "github.com repos/owner/repo/commits/" + want
+			runs := prefix + "/check-runs?per_page=100&page=1&filter=latest\n"
+			statuses := prefix + "/statuses?per_page=100&page=1\n"
+			require.Equal(t, strings.Repeat(runs+statuses, 2), string(calls))
+		})
+	}
+}
+
+func TestGitHubWaitDeliveryWithoutFrozenEvidenceCannotAdvance(t *testing.T) {
+	for _, action := range []string{"manual pass", "poll", "poll without checkout", "timeout", "release replay"} {
+		t.Run(action, func(t *testing.T) {
+			h := newHarness(t)
+			h.cfg.AutoPickUp = new(false)
+			h.cfg.TmuxSession = "kaban-test-" + newSessionID()
+			h.cfg.PluginsDir = t.TempDir()
+			h.cfg.Plugins = map[string]config.Plugin{"github": {Path: "replacement.lua"}}
+			require.NoError(t, os.WriteFile(filepath.Join(h.cfg.PluginsDir, "replacement.lua"), []byte(`
+local k = require('kaban')
+return k.plugin {name = 'github', version = '1', waits = {{
+  mode = 'checks', ports = {'pass', 'fail'}, default_poll = '1m', min_poll = '30s',
+  settings = {{name = 'repo', type = 'string'}, {name = 'commit_source', type = 'string'}},
+  probe = function() return {port = 'pass'} end,
+}}}
+`), 0600))
+			configurePluginWait(h, "github/checks", `{"repo":"github.com/owner/repo","commit_source":"delivery"}`, nil)
+			require.NoError(t, (configload.Loader{}).Validate(h.cfg))
+			clock := newWorkflowWaitTestClock()
+			d := h.newDaemon(h.cfg, WithWorkflowWaitClock(clock))
+			parked := enterPluginWait(t, h, d, true)
+			w := workflowWait(parked)
+			require.NotNil(t, w)
+			require.True(t, w.Disarmed)
+			require.Empty(t, w.RequiredCommit)
+			require.DirExists(t, w.Worktree)
+
+			// Simulate older on-disk state without the delivery marker.
+			w.Disarmed = false
+			w.DeliveryCommitRequired = false
+			wantError := "require a commit frozen at entry"
+			switch action {
+			case "poll without checkout":
+				w.RequiredCommit = eventTestGit(t, w.Worktree, "rev-parse", "HEAD")
+				w.Worktree = ""
+				wantError = "require a worktree"
+			case "timeout":
+				w.PollCount = 1
+				clock.Advance(w.Deadline.Sub(clock.Now()))
+			}
+			require.NoError(t, parked.SetField("graph_state", parked.GraphState))
+			require.NoError(t, parked.SetField("last_error", ""))
+			path := filepath.Join(h.tasksDir, parked.ID+".md")
+			saveWorkflowWaitTestTicket(t, path, parked)
+			polls := 0
+			d = h.newDaemon(h.cfg, WithWorkflowWaitClock(clock), WithPluginRegistry(&fakePluginRegistry{
+				probe: func(context.Context, pluginwire.ProbeInput) (pluginwire.ProbeResult, error) {
+					polls++
+					return pluginwire.ProbeResult{Port: "pass"}, nil
+				},
+			}))
+			require.NoError(t, d.initialScan(h.tasksDir))
+			req := eventHumanRequest(&resultFixture{tkt: parked})
+			req.Port = "pass"
+			switch action {
+			case "manual pass":
+				receipt, err := d.WorkflowRelease(parked.ID, req)
+				require.ErrorIs(t, err, web.ErrInvalidState)
+				require.ErrorContains(t, err, wantError)
+				require.ErrorContains(t, err, "workflow-restart")
+				require.Nil(t, receipt)
+				require.NoDirExists(t, d.pluginReleaseDir(parked))
+			case "release replay":
+				withCommit := parked.Clone()
+				withCommit.GraphState.Wait.RequiredCommit = eventTestGit(t, w.Worktree, "rev-parse", "HEAD")
+				eventPath, event := manualReleaseEvent(t, d, withCommit, path, req)
+				require.NoError(t, saveWorkflowEvent(eventPath, event))
+				d.reconcileWorkflowEventsContext(t.Context())
+			default:
+				d.reconcileWorkflowWaits(t.Context())
+				d.background.Wait()
+			}
+			got := h.readTask(parked.ID + ".md")
+			require.Equal(t, "checks", got.Stage)
+			require.Equal(t, ticket.StatusPaused, got.Status)
+			require.Empty(t, got.GraphState.WaitHistory)
+			require.Zero(t, polls)
+			switch action {
+			case "manual pass":
+				require.Equal(t, parked.GraphState, got.GraphState)
+				require.Empty(t, got.LastError)
+			case "release replay":
+				require.Equal(t, parked.GraphState, got.GraphState)
+				require.Contains(t, got.LastError, wantError)
+				require.Contains(t, got.LastError, "workflow-restart")
+			default:
+				require.True(t, got.GraphState.Wait.Disarmed)
+				require.Equal(t, w.PollCount, got.GraphState.Wait.PollCount)
+				require.Contains(t, got.LastError, wantError)
+				require.Contains(t, got.LastError, "workflow-restart")
+			}
+		})
+	}
+}
+
 func TestPluginWaitJournalProtectsPort(t *testing.T) {
 	h := pluginWaitFixture(t, "", "return nil", nil)
 	calls := 0
@@ -545,6 +861,9 @@ func TestPluginWaitJournalProtectsPort(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, os.Chmod(path, 0644)) })
 	d.reconcileWorkflowWaits(t.Context())
 	d.background.Wait()
+	attempt := pluginWaitAttempts(t, d, 1)[0]
+	require.Equal(t, pluginwire.OK, attempt.Outcome)
+	require.Equal(t, pluginwire.Resolution{Decision: pluginwire.SaveFailed}, attempt.Resolution)
 	journal := workflowControlPath(h.cfg, parked.ID)
 	require.FileExists(t, journal)
 	other := h.newDaemon(h.cfg, WithWorkflowWaitClock(clock))
@@ -569,6 +888,7 @@ func TestPluginWaitJournalProtectsPort(t *testing.T) {
 	require.Equal(t, "repair", got.Stage)
 	require.Equal(t, "journaled output", got.GraphState.Wake.Output)
 	require.NoFileExists(t, journal)
+	require.Equal(t, attempt, pluginWaitAttempts(t, d, 1)[0])
 }
 
 func TestPluginWaitAcceptedDestinationRechecksCheckout(t *testing.T) {
@@ -669,6 +989,11 @@ func TestPluginWaitDestinationCannotArm(t *testing.T) {
 			require.Equal(t, reply.Output, got.GraphState.Wait.Output)
 			require.Contains(t, got.LastError, fmt.Sprintf("release plugin wait through %q: arm workflow wait %q", port, "deploy"))
 			require.Contains(t, got.LastError, "deployment wait requires an existing worktree")
+			if port != "timeout" {
+				attempt := pluginWaitAttempts(t, d, 1)[0]
+				require.Equal(t, pluginwire.OK, attempt.Outcome)
+				require.Equal(t, pluginwire.Resolution{Decision: pluginwire.Disarmed}, attempt.Resolution)
+			}
 			d.reconcileWorkflowWaits(t.Context())
 			d.background.Wait()
 			require.Equal(t, 1, calls)
@@ -800,6 +1125,7 @@ func TestPluginWaitRejectsProbeCompletedAtDeadline(t *testing.T) {
 	require.Equal(t, parked.Stage, got.Stage)
 	require.True(t, got.GraphState.Wait.Disarmed)
 	require.Contains(t, got.LastError, "without a completed probe")
+	require.Equal(t, pluginwire.Resolution{Decision: pluginwire.Discarded}, pluginWaitAttempts(t, d, 1)[0].Resolution)
 }
 
 func TestPluginWaitEntryClaimsTicket(t *testing.T) {
@@ -815,15 +1141,31 @@ func TestPluginWaitEntryClaimsTicket(t *testing.T) {
 		return pluginwire.ProbeResult{}, nil
 	}}))
 	path := filepath.Join(h.tasksDir, parked.ID+".md")
-	peer.tickets[parked.ID] = newTicketState(parked.Clone(), path)
+	peer.installTicketLocked(parked.ID, newTicketState(parked.Clone(), path))
 	require.NoError(t, os.Rename(parked.GraphState.Wait.Worktree, parked.GraphState.Wait.Worktree+"-missing"))
 	peer.reconcileWorkflowWaits(t.Context())
 	peer.background.Wait()
 	require.Equal(t, parked.GraphState, h.readTask(parked.ID+".md").GraphState)
 }
 
+func TestPluginWaitPublishedProbeTrace(t *testing.T) {
+	h := pluginWaitFixture(t, "", "return nil", nil)
+	fake := &fakePluginRegistry{probe: func(context.Context, pluginwire.ProbeInput) (pluginwire.ProbeResult, error) {
+		return pluginwire.ProbeResult{Port: "fail"}, nil
+	}}
+	d := h.newDaemon(h.cfg, WithWorkflowWaitClock(newWorkflowWaitTestClock()), WithPluginRegistry(fake))
+	parked := enterPluginWait(t, h, d, false)
+	failTicketJournal(t, d, "after-replace", event.WaitReleased)
+	d.reconcileWorkflowWaits(t.Context())
+	d.background.Wait()
+	require.Equal(t, "repair", h.readTask(parked.ID+".md").Stage)
+	attempt := pluginWaitAttempts(t, d, 1)[0]
+	require.Equal(t, pluginwire.OK, attempt.Outcome)
+	require.Equal(t, pluginwire.Resolution{Decision: pluginwire.Uncertain}, attempt.Resolution)
+}
+
 func TestPluginWaitDiscardsStaleProbe(t *testing.T) {
-	for _, change := range []string{"base branch", "reload"} {
+	for _, change := range []string{"base branch", "reload", "missing ticket"} {
 		t.Run(change, func(t *testing.T) {
 			h := pluginWaitFixture(t, "", "return nil", nil)
 			configPath := filepath.Join(t.TempDir(), "config.yaml")
@@ -856,22 +1198,37 @@ func TestPluginWaitDiscardsStaleProbe(t *testing.T) {
 				t.Fatal("plugin was not called")
 			}
 			wantBase := ""
-			if change == "base branch" {
+			path := filepath.Join(h.tasksDir, parked.ID+".md")
+			switch change {
+			case "base branch":
 				wantBase = "new-base"
 				require.NoError(t, d.UpdateTicket(parked.ID, web.UpdateTicketRequest{BaseBranch: &wantBase}))
-			} else {
+			case "reload":
 				require.NoError(t, d.reloadConfig())
+			case "missing ticket":
+				require.NoError(t, os.Rename(path, path+".away"))
 			}
 			close(finish)
 			d.background.Wait()
+			if change == "missing ticket" {
+				require.NoFileExists(t, path)
+				require.NoError(t, os.Rename(path+".away", path))
+			}
 			got := h.readTask(parked.ID + ".md")
 			require.Equal(t, wantBase, got.BaseBranch)
 			require.Equal(t, parked.GraphState, got.GraphState)
+			discarded := pluginWaitAttempts(t, d, 1)[0]
+			require.Equal(t, pluginwire.OK, discarded.Outcome)
+			require.Equal(t, pluginwire.Resolution{Decision: pluginwire.Discarded}, discarded.Resolution)
 			d.reconcileWorkflowWaits(t.Context())
 			d.background.Wait()
 			require.Len(t, inputs, 1)
 			require.Equal(t, wantBase, (<-inputs).BaseBranch)
 			require.Equal(t, "repair", h.readTask(parked.ID+".md").Stage)
+			retry := pluginWaitAttempts(t, d, 2)[0]
+			require.Equal(t, discarded.Trigger, retry.Trigger)
+			require.NotEqual(t, discarded.TraceID, retry.TraceID)
+			require.Equal(t, pluginwire.Resolution{Decision: pluginwire.Released, Port: "fail"}, retry.Resolution)
 		})
 	}
 }

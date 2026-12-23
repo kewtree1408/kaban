@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -13,8 +14,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/kewtree1408/kaban/internal/attachments"
 	"github.com/kewtree1408/kaban/internal/companion"
 	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/kewtree1408/kaban/internal/session"
 	"github.com/kewtree1408/kaban/internal/ticket"
 )
@@ -37,12 +41,34 @@ func (s *Server) handleListTickets(w http.ResponseWriter, r *http.Request) {
 	}{tickets, s.svc.RunningAgents(), automationRunning})
 }
 
+type ticketOverviewService interface {
+	GetTicketOverview(id string) (TicketInfo, error)
+}
+
 func (s *Server) handleGetTicket(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	tkt, err := s.svc.GetTicket(id)
+	get := s.svc.GetTicket
+	if svc, ok := s.svc.(ReviewCompletionService); ok {
+		get = svc.GetTicketDetail
+	}
+	view := r.URL.Query().Get("view")
+	switch view {
+	case "", "compact":
+	case "overview":
+		if svc, ok := s.svc.(ticketOverviewService); ok {
+			get = svc.GetTicketOverview
+		}
+	default:
+		writeJSONError(w, http.StatusBadRequest, "view must be compact or overview")
+		return
+	}
+	tkt, err := get(r.PathValue("id"))
 	if err != nil {
 		writeServiceError(w, err)
 		return
+	}
+	if view != "" && tkt.Description != nil && tkt.DescriptionTail != nil {
+		// SplitDescription preserves every byte, including the separator before Notes.
+		tkt.Body = ""
 	}
 	writeJSON(w, http.StatusOK, tkt)
 }
@@ -82,7 +108,9 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSkip(w http.ResponseWriter, r *http.Request) {
-	s.handleStageChange(w, r, nil)
+	handleStageChange(w, r, func(id, expectedKind string) (TicketInfo, error) {
+		return s.svc.ChangeTicketStage(id, nil, expectedKind)
+	})
 }
 
 func (s *Server) handleSetStage(w http.ResponseWriter, r *http.Request) {
@@ -98,16 +126,18 @@ func (s *Server) handleSetStage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.handleStageChange(w, r, &body.Stage)
+	handleStageChange(w, r, func(id, expectedKind string) (TicketInfo, error) {
+		return s.svc.ChangeTicketStage(id, &body.Stage, expectedKind)
+	})
 }
 
-func (s *Server) handleStageChange(w http.ResponseWriter, r *http.Request, target *string) {
+func handleStageChange(w http.ResponseWriter, r *http.Request, change func(id, expectedKind string) (TicketInfo, error)) {
 	expectedKind := r.URL.Query().Get(ExpectedStagePipelineKind)
 	if expectedKind != "" && expectedKind != StagePipelineGraph && expectedKind != StagePipelineLegacy {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "expected_pipeline_kind must be graph or legacy"})
 		return
 	}
-	tkt, err := s.svc.ChangeTicketStage(r.PathValue("id"), target, expectedKind)
+	tkt, err := change(r.PathValue("id"), expectedKind)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -274,8 +304,10 @@ func (s *Server) handleSetSummary(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMove(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	s.handleStatusChange(w, r, s.svc.MoveTicket)
+}
 
+func (s *Server) handleStatusChange(w http.ResponseWriter, r *http.Request, move func(id, status string) error) {
 	var body struct {
 		Status string `json:"status"`
 	}
@@ -288,16 +320,7 @@ func (s *Server) handleMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.svc.MoveTicket(id, body.Status); err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	tkt, err := s.svc.GetTicket(id)
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, tkt)
+	s.handleAction(w, r, func(id string) error { return move(id, body.Status) })
 }
 
 func (s *Server) handleListArchived(w http.ResponseWriter, _ *http.Request) {
@@ -480,11 +503,47 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request, action fun
 	writeJSON(w, http.StatusOK, tkt)
 }
 
+func decodeCreationWithFields(w http.ResponseWriter, r *http.Request, dst any, fields *map[string]any, revision *string) error {
+	body := http.MaxBytesReader(w, r.Body, templateRequestLimit)
+	if err := jsonv2.UnmarshalRead(body, dst, jsonv2.RejectUnknownMembers(true), pluginwire.TicketFieldNumbers(rejectJSONNull)); err != nil {
+		return errors.New("invalid ticket creation request")
+	}
+	if len(*fields) == 0 || *revision == "" {
+		return errors.New("provide non-empty fields and schema_revision")
+	}
+	return nil
+}
+
+// Shadow field-aware parameters to reject even null values on legacy and
+// peer routes, while leaving unrelated extension keys alone.
+type legacyCreationParams struct {
+	CreateTicketRequest
+	Fields         json.RawMessage `json:"fields"`
+	SchemaRevision json.RawMessage `json:"schema_revision"`
+}
+
 func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 	var req CreateTicketRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
-		return
+	if strings.HasSuffix(r.Pattern, "/with-fields") {
+		if err := decodeCreationWithFields(w, r, &req, &req.Fields, &req.SchemaRevision); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if req.Template != "" {
+			writeJSONError(w, http.StatusBadRequest, "preview template tickets with /api/templates/preview/with-fields first")
+			return
+		}
+	} else {
+		var legacy legacyCreationParams
+		if err := json.NewDecoder(r.Body).Decode(&legacy); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if legacy.Fields != nil || legacy.SchemaRevision != nil {
+			writeJSONError(w, http.StatusBadRequest, "ticket fields require direct creation with /with-fields")
+			return
+		}
+		req = legacy.CreateTicketRequest
 	}
 	if err := ValidateCreateTicketRequest(r.Context(), &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
@@ -527,9 +586,8 @@ func (s *Server) handleInit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "status must be 'todo' or 'open'"})
 		return
 	}
-	req.Branch = strings.TrimSpace(req.Branch)
-	if req.Branch != "" && !validBranchName(req.Branch) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid branch name"})
+	if err := req.ValidateBranches(r.Context()); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -798,7 +856,14 @@ func (s *Server) handleGetActivity(w http.ResponseWriter, r *http.Request) {
 		}
 		tail = n
 	}
+	limit, before, err := activityWindow(r.URL.Query(), r.Header.Get("If-Match"))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	activity, err := s.svc.GetActivity(ActivityQuery{
+		Limit:        limit,
+		Before:       before,
 		LogTailBytes: tail,
 		ID:           id,
 		Stage:        stage,
@@ -810,6 +875,10 @@ func (s *Server) handleGetActivity(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	if tag := r.Header.Get("If-Match"); tag != "" && tag != activity.ETag {
+		writeJSONError(w, http.StatusPreconditionFailed, "Activity changed. Reload the transcript.")
+		return
+	}
 	if activity.ETag != "" {
 		w.Header().Set("ETag", activity.ETag)
 	}
@@ -817,7 +886,76 @@ func (s *Server) handleGetActivity(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
+	if activity.Tape != nil && activity.ETag != "" && r.URL.Query().Get("results") == "defer" {
+		activity.deferToolResults()
+	}
 	writeJSON(w, http.StatusOK, activity)
+}
+
+func (a *ActivityInfo) deferToolResults() {
+	// Keep small results inline. A second request costs more than a short answer.
+	for i, event := range a.Tape.Events {
+		if event.Kind != "tool" || len(event.Result) <= 256 || event.Result == event.Summary {
+			continue
+		}
+		if len(a.DeferredResults) == 0 {
+			tape := *a.Tape
+			tape.Events = slices.Clone(tape.Events)
+			a.Tape = &tape
+		}
+		a.DeferredResults = append(a.DeferredResults, a.Offset+i)
+		a.Tape.Events[i].Result = ""
+	}
+}
+
+func activityWindow(q url.Values, tag string) (limit, before int, err error) {
+	if !q.Has("limit") && !q.Has("before") {
+		return 0, 0, nil
+	}
+	limit, err = strconv.Atoi(q.Get("limit"))
+	if err != nil || limit <= 0 || q.Has("after") {
+		return 0, 0, errors.New("limit must be a positive integer and cannot be combined with after")
+	}
+	if q.Has("before") {
+		before, err = strconv.Atoi(q.Get("before"))
+		if err != nil || before <= 0 || tag == "" {
+			return 0, 0, errors.New("before must be a positive integer and requires If-Match")
+		}
+	}
+	return limit, before, nil
+}
+
+// TrimEvents applies the requested window when the reader returned the full tape.
+func (a *ActivityInfo) TrimEvents(q ActivityQuery) {
+	if q.Limit <= 0 || a.Tape == nil || a.Offset != 0 {
+		return
+	}
+	tape := *a.Tape
+	end := len(tape.Events)
+	if q.Before > 0 {
+		end = min(end, q.Before)
+	}
+	start := max(0, end-q.Limit)
+	// Keep the first command's step and read group identifiable across pages.
+	if start > 0 && tape.Events[start].Kind == "tool" {
+		a.StepStart = start
+		for a.StepStart > 0 && tape.Events[a.StepStart-1].Kind == "tool" {
+			a.StepStart--
+		}
+		if a.StepStart > 0 && tape.Events[a.StepStart-1].Kind == "text" {
+			a.StepStart--
+		}
+		for i := start; i >= 0; i-- {
+			e := tape.Events[i]
+			if e.Kind != "tool" || !strings.EqualFold(e.Tool, "read") || e.ResultState != logfmt.ResultOK {
+				break
+			}
+			a.PriorReads = start - i
+		}
+	}
+	a.Offset = start
+	tape.Events = tape.Events[start:end]
+	a.Tape = &tape
 }
 
 // statsRanges maps a range chip to its window length in days. The client alone
@@ -845,7 +983,13 @@ func (s *Server) handleGetStats(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project and pipeline must be at most 128 characters"})
 		return
 	}
+	field := r.URL.Query().Get("field")
+	if field != "" && peerIdentity(r.Context()).Name != "" {
+		writeJSONError(w, http.StatusForbidden, "ticket fields require a direct connection")
+		return
+	}
 	info, err := s.svc.GetStats(StatsQuery{
+		Field:    field,
 		Days:     days,
 		Project:  project,
 		Pipeline: pipeline,
@@ -857,8 +1001,40 @@ func (s *Server) handleGetStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
+// The resolved base can differ from the ticket's base_branch. The browser
+// needs the original fields to match an early comparison to the exact read.
+type OpeningChanges struct {
+	ChangesInfo
+	ID         string `json:"id"`
+	Path       string `json:"path"`
+	BaseBranch string `json:"base_branch"`
+}
+
+type openingChangesService interface {
+	GetOpeningChanges(id string) (OpeningChanges, error)
+}
+
 func (s *Server) handleGetChanges(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if r.URL.Query().Get("view") == "opening" {
+		w.Header().Set("Cache-Control", "private, no-store")
+		svc, ok := s.svc.(openingChangesService)
+		if !ok {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		result, err := svc.GetOpeningChanges(id)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		if result.ID == "" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+		return
+	}
 	changes, err := s.svc.GetChanges(id)
 	if err != nil {
 		writeServiceError(w, err)
@@ -877,8 +1053,18 @@ func (s *Server) handleGetChain(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, chain)
 }
 
-func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.svc.GetConfig())
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	// Capture the position before the read so a concurrent reload is replayed.
+	if s.broker != nil {
+		w.Header().Set("X-Kaban-Event-Cursor", s.broker.cursor())
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
+	info := s.svc.GetConfig()
+	if peerIdentity(r.Context()).Name != "" {
+		info.TicketFields, info.TicketFieldRevision = nil, ""
+		info.SupportsInitBaseBranch = true
+	}
+	writeJSON(w, http.StatusOK, info)
 }
 
 func (s *Server) handleGetRawConfig(w http.ResponseWriter, _ *http.Request) {
@@ -949,18 +1135,35 @@ func writeConfigMutationResult(w http.ResponseWriter, err error) {
 }
 
 func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if query.Get("cursor") == "1" {
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, map[string]string{"cursor": s.broker.cursor()})
+		return
+	}
+
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming not supported", http.StatusInternalServerError)
 		return
 	}
 
-	ch, unsub := s.broker.Subscribe()
-	defer unsub()
-
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
+
+	// EventSource reconnects to the original URL with a newer Last-Event-ID.
+	after := r.Header.Get("Last-Event-ID")
+	if after != "" || query.Has("after") || err != nil {
+		if after == "" && err == nil && len(query["after"]) == 1 {
+			after = query.Get("after")
+		}
+		s.broker.streamAfter(r.Context(), w, flusher, after, query.Get("startup") == "1")
+		return
+	}
+
+	ch, unsub := s.broker.Subscribe()
+	defer unsub()
 	flusher.Flush()
 
 	for {
@@ -969,25 +1172,7 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			var data []byte
-			switch ev.Type {
-			case "config_reloaded", "companion_updated", "automations_updated", "plugins_updated", "assistant_chat_updated":
-				// Carries no ticket. Without this the zero TicketInfo would go
-				// out and read as an event about a ticket with an empty id.
-				data = []byte("{}")
-			case "ticket_bot_actions_updated":
-				data, _ = json.Marshal(map[string]string{"id": ev.Ticket.ID})
-			default:
-				if strings.HasPrefix(ev.Type, "plannotator_") {
-					data, _ = json.Marshal(map[string]string{
-						"ticket_id": ev.Ticket.ID,
-						"outcome":   ev.Outcome,
-						"message":   ev.Message,
-					})
-				} else {
-					data, _ = json.Marshal(ev.Ticket)
-				}
-			}
+			data, _ := json.Marshal(ssePayload(&ev))
 			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Type, data)
 			flusher.Flush()
 		case <-r.Context().Done():
@@ -1041,7 +1226,13 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writePRLookupError(w, lookupErr)
 		return
 	}
+	if lookupErr, ok := errors.AsType[*BranchLookupError](err); ok {
+		writeBranchLookupError(w, lookupErr)
+		return
+	}
 	switch {
+	case errors.Is(err, attachments.ErrTooLarge):
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": err.Error()})
 	case errors.Is(err, ErrTicketNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 	case errors.Is(err, ErrLogNotFound):

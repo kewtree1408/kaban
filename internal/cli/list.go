@@ -2,8 +2,12 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -12,9 +16,9 @@ import (
 	"github.com/charmbracelet/lipgloss/table"
 
 	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/kewtree1408/kaban/internal/ticket/app"
-	"github.com/kewtree1408/kaban/internal/ticket/store"
 )
 
 // ListItem is one row of `kaban ls`, in local and in remote mode. It is also
@@ -52,8 +56,9 @@ type ListItem struct {
 	// Ready and Blockers are derived from the whole set, not stored. Ready is
 	// meaningful only for a kaban ticket in todo; Blockers names the
 	// dependency ids that are not closed.
-	Ready    bool     `json:"ready"`
-	Blockers []string `json:"blockers"`
+	Ready    bool           `json:"ready"`
+	Blockers []string       `json:"blockers"`
+	Fields   map[string]any `json:"fields,omitzero"`
 }
 
 // ListOpts are the filters and the output mode `kaban ls` takes.
@@ -72,13 +77,14 @@ type ListOpts struct {
 	ShowArchived bool
 	Limit        int
 	JSON         bool
+	FieldQuery   pluginwire.TicketFieldQuery
 }
 
 // Filtering reports whether any filter or output flag was given. Any of them
 // makes the listing non-interactive: a filtered board is not the board.
 func (o ListOpts) Filtering() bool {
 	return o.Status != "" || o.Project != "" || o.Path != "" || o.Ready || o.Blocked ||
-		o.Attention || o.Limit > 0 || o.JSON
+		o.Attention || o.Limit > 0 || o.JSON || o.FieldQuery.Active()
 }
 
 // Validate uses explicitFlags to detect conflicts even when a flag has its default value.
@@ -130,9 +136,6 @@ func hiddenByDefault(status ticket.Status, opts ListOpts) bool {
 // a dependency on an archived ticket is resolved, and dropping archived tickets
 // first would make it look missing.
 func classifyList(items []ListItem, status map[string]ticket.Status) {
-	for _, it := range items {
-		status[it.ID] = ticket.Status(it.Status)
-	}
 	for i := range items {
 		items[i].Ready = true
 		items[i].Blockers = nil
@@ -158,8 +161,8 @@ type Listing struct {
 }
 
 // FilterList applies the filters, orders the result and cuts it to the limit.
-// Ready and blocked listings follow scheduler order, oldest first; every other
-// listing keeps the status-and-recency order the board uses.
+// Unless the daemon ordered by a typed field, ready and blocked listings follow
+// scheduler order, oldest first; other listings use status and recency.
 func FilterList(items []ListItem, opts ListOpts) Listing {
 	wantPath := config.NormalizeRepoPath(opts.Path)
 
@@ -197,15 +200,27 @@ func FilterList(items []ListItem, opts ListOpts) Listing {
 		out = append(out, it)
 	}
 
+	compare := compareListItems
 	if opts.Ready || opts.Blocked {
-		slices.SortFunc(out, func(a, b ListItem) int {
+		compare = func(a, b ListItem) int {
 			if c := derefTime(a.CreatedAt).Compare(derefTime(b.CreatedAt)); c != 0 {
 				return c
 			}
 			return strings.Compare(a.ID, b.ID)
-		})
+		}
+	}
+	if order := opts.FieldQuery.FieldSort; order != nil {
+		// The daemon orders field values. Preserve the CLI's usual order within each tie.
+		for start := 0; start < len(out); {
+			end := start + 1
+			for end < len(out) && reflect.DeepEqual(out[start].Fields[order.Key], out[end].Fields[order.Key]) {
+				end++
+			}
+			slices.SortFunc(out[start:end], compare)
+			start = end
+		}
 	} else {
-		slices.SortFunc(out, compareListItems)
+		slices.SortFunc(out, compare)
 	}
 
 	if opts.Limit > 0 && len(out) > opts.Limit {
@@ -269,7 +284,7 @@ func RenderList(l Listing, w io.Writer, opts ListOpts) error {
 		fmt.Fprintln(w, emptyListMessage(opts, l.HiddenClosed > 0))
 		return nil
 	}
-	fmt.Fprintln(w, renderListTable(items))
+	fmt.Fprintln(w, renderListTable(items, opts.FieldQuery.Fields))
 	return nil
 }
 
@@ -290,8 +305,10 @@ func emptyListMessage(opts ListOpts, hiddenClosed bool) string {
 	}
 }
 
-func renderListTable(items []ListItem) string {
-	headers := []string{"ID", "STATUS", "TITLE", "PROJECT", "STAGE", "AGENT", "BLOCKED BY", "MARKER"}
+func renderListTable(items []ListItem, fields []string) string {
+	headers := make([]string, 0, 8+len(fields))
+	headers = append(headers, "ID", "STATUS", "TITLE", "PROJECT", "STAGE", "AGENT", "BLOCKED BY", "MARKER")
+	headers = append(headers, fields...)
 	pad := lipgloss.NewStyle().PaddingRight(3)
 
 	tbl := table.New().
@@ -328,8 +345,13 @@ func renderListTable(items []ListItem) string {
 		if !it.Kaban {
 			marker = "not a kaban ticket"
 		}
-		tbl.Row(it.ID, it.Status, dashIfEmpty(it.Title), dashIfEmpty(it.Project),
+		row := make([]string, 0, len(headers))
+		row = append(row, it.ID, it.Status, dashIfEmpty(it.Title), dashIfEmpty(it.Project),
 			dashIfEmpty(it.Stage), dashIfEmpty(it.Agent), dashIfEmpty(strings.Join(it.Blockers, ", ")), marker)
+		for _, key := range fields {
+			row = append(row, displayTicketField(it.Fields[key]))
+		}
+		tbl.Row(row...)
 	}
 	return tbl.Render()
 }
@@ -337,37 +359,67 @@ func renderListTable(items []ListItem) string {
 // LocalItems lists primary tickets. Dependencies absent from the primary folder
 // use a unique matching ID from an available secondary folder.
 func LocalItems(cfg *config.Config) ([]ListItem, error) {
-	stored, err := store.NewDiskRepo(cfg.TicketsDir).List()
-	if err != nil {
+	paths, err := ticket.ListFiles(config.ExpandTilde(cfg.TicketsDir))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	items := make([]ListItem, 0, len(stored))
-	for _, st := range stored {
-		items = append(items, listItem(cfg, st.Ticket))
-	}
+	items := make([]ListItem, 0, len(paths))
+	status := make(map[string]ticket.Status, len(paths))
+	readListTickets(paths, func(t *ticket.Ticket) {
+		items = append(items, listItem(cfg, t))
+		status[t.ID] = t.Status
+	})
 	sources, err := cfg.SecondarySources()
 	if err != nil {
 		return nil, err
 	}
-	status := make(map[string]ticket.Status)
+	if len(sources) > 0 {
+		addSecondaryStatuses(sources, items, status)
+	}
+	classifyList(items, status)
+	return items, nil
+}
+
+// Project each ticket before reading the rest of the folder. The listing
+// doesn't need to retain the YAML trees used by the mutation repository.
+func readListTickets(paths []string, visit func(*ticket.Ticket)) {
+	ticket.ParseFilesOrdered(paths, nil, func(f ticket.ParsedFile) {
+		if f.Err == nil && ticket.IsCanonicalPath(f.Path, f.Ticket.ID) {
+			visit(f.Ticket)
+		}
+	})
+}
+
+func addSecondaryStatuses(sources []config.TicketSource, items []ListItem, status map[string]ticket.Status) {
+	needed := make(map[string]bool)
+	for _, item := range items {
+		for _, dep := range item.Deps {
+			if _, primary := status[dep]; !primary && dep != "" {
+				needed[dep] = true
+			}
+		}
+	}
 	for _, source := range sources {
-		secondary, err := store.NewDiskRepo(source.Path).List()
+		if len(needed) == 0 {
+			break
+		}
+		paths, err := ticket.ListFiles(source.Path)
 		if err != nil {
 			continue
 		}
-		for _, st := range secondary {
-			id := st.Ticket.ID
-			if _, exists := status[id]; exists {
-				// Repeated IDs cannot identify a prerequisite, even when their statuses agree.
-				status[id] = ""
-				continue
+		paths = slices.DeleteFunc(paths, func(path string) bool {
+			return !needed[strings.TrimSuffix(filepath.Base(path), ".md")]
+		})
+		readListTickets(paths, func(t *ticket.Ticket) {
+			if _, exists := status[t.ID]; exists {
+				// Even two matching statuses leave the prerequisite ambiguous.
+				status[t.ID] = ""
+				delete(needed, t.ID)
+				return
 			}
-			status[id] = st.Ticket.Status
-		}
+			status[t.ID] = t.Status
+		})
 	}
-	// Primary statuses override secondary matches, including unresolved and unknown statuses.
-	classifyList(items, status)
-	return items, nil
 }
 
 func listItem(cfg *config.Config, t *ticket.Ticket) ListItem {
@@ -409,6 +461,9 @@ func displayStage(t *ticket.Ticket) string {
 
 // List prints the ticket listing for `kaban ls` in local mode.
 func List(cfg *config.Config, w io.Writer, opts ListOpts) error {
+	if opts.FieldQuery.Active() {
+		return errors.New("ticket fields require the selected daemon")
+	}
 	if err := opts.Validate(); err != nil {
 		return err
 	}

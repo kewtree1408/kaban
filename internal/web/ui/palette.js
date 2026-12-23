@@ -1,5 +1,6 @@
 import { localScheduleText, parseScheduleInput, schedulePresets, timeUntil } from './format.js';
 import { workflowInputs } from './ticket_inputs.js';
+import { templateChoices } from './template_choices.js';
 
 // Ticket rows the command palette renders for one query. The rest are reachable
 // by typing more, and the group hint says how many were left out.
@@ -183,7 +184,7 @@ export function kabanPalette() {
     // from the daemon and land in the error line.
     _paletteScheduleDrillRow(t) {
       return this._paletteCmdRow({
-        id: 'scheduledrill:' + t.id, kind: 'scheduledrill', ticketId: t.id, glyph: '◷',
+        id: 'scheduledrill:' + this.ticketKey(t), kind: 'scheduledrill', ticketId: this.ticketKey(t), glyph: '◷',
         title: t.scheduled_at ? 'Reschedule…' : 'Schedule…',
         meta: t.scheduled_at ? 'set' : '',
       });
@@ -192,7 +193,7 @@ export function kabanPalette() {
     // One preset or one parsed free-text time. iso is what the row sends.
     _paletteScheduleRow(t, o) {
       var row = this._paletteCmdRow({
-        id: 'schedule:' + t.id + ':' + o.key, kind: 'schedule', ticketId: t.id,
+        id: 'schedule:' + this.ticketKey(t) + ':' + o.key, kind: 'schedule', ticketId: this.ticketKey(t),
         glyph: o.glyph || '◷', title: o.title, meta: o.meta || '',
       });
       row.glyphClass = o.glyph === '⌨' ? 'text-surface-600' : 'text-st-open';
@@ -247,13 +248,13 @@ export function kabanPalette() {
     // Clear the schedule, or run now. Neither shortcut applies without a schedule.
     _paletteScheduleAlsoRows(t) {
       var clear = this._paletteCmdRow({
-        id: 'schedclear:' + t.id, kind: 'scheduleclear', ticketId: t.id, glyph: '✕',
+        id: 'schedclear:' + this.ticketKey(t), kind: 'scheduleclear', ticketId: this.ticketKey(t), glyph: '✕',
         title: 'clear the schedule',
       });
       clear.sub = 'removes scheduled_at · ticket stays open';
       clear.glyphClass = 'text-surface-600';
       var run = this._paletteCmdRow({
-        id: 'schedrun:' + t.id, kind: 'schedulerun', ticketId: t.id, glyph: '▸',
+        id: 'schedrun:' + this.ticketKey(t), kind: 'schedulerun', ticketId: this.ticketKey(t), glyph: '▸',
         title: 'Run now…',
       });
       run.command = this.lifecycleCommand(t, 'start');
@@ -267,7 +268,7 @@ export function kabanPalette() {
 
     _paletteDrillRow(t) {
       return this._paletteCmdRow({
-        id: 'drill:' + t.id, kind: 'drill', ticketId: t.id, glyph: '▸',
+        id: 'drill:' + this.ticketKey(t), kind: 'drill', ticketId: this.ticketKey(t), glyph: '▸',
         title: 'Actions for ' + t.id, meta: this.paletteMoves(t).length + ' →',
       });
     },
@@ -280,15 +281,19 @@ export function kabanPalette() {
 
     _paletteTemplateRows(query) {
       const terms = query ? query.split(/\s+/) : [];
-      return (this.configCache?.templates || []).flatMap(template => {
-        const searchable = `${template.name} ${template.pipeline} ${template.id} new ticket template`.toLowerCase();
+      const serverDraft = this.createSource && this.createSource !== 'primary';
+      const config = serverDraft ? this.createConfig() : this.configCache;
+      const choices = serverDraft ? this.createTemplates() : templateChoices(config?.templates, { recent: this.recentTemplateIDs?.() });
+      return choices.flatMap(template => {
+        const searchable = `${template.name} ${template.pipeline} ${template.id} ${template.group || ''} ${template.description || ''} new ticket template`.toLowerCase();
         if (!terms.every(term => searchable.includes(term))) return [];
-        const inputs = workflowInputs(this.configCache, template.pipeline);
+        const inputs = workflowInputs(config, template.pipeline);
         const hint = inputs.some(input => input.type === 'github_pr') ? 'asks for a pull request' :
+          inputs.some(input => input.type === 'git_branch') ? 'asks for a branch' :
           inputs.length || template.inputs?.length ? 'asks for inputs' : '';
         return [{ ...this._paletteCmdRow({ id: 'template:' + encodeURIComponent(template.id),
           kind: 'template', glyph: '+', title: 'New ticket: ' + template.name }),
-          templateId: template.id, sub: [template.pipeline, hint].filter(Boolean).join(' · ') }];
+          templateId: template.id, sub: [template.choiceGroup, template.pipeline, hint].filter(Boolean).join(' · ') }];
       });
     },
 
@@ -416,6 +421,12 @@ export function kabanPalette() {
         if (nav.length) groups.push({ label: 'Go to', hint: '', items: nav.map(n => this._paletteNavRow(n)) });
       }
 
+      if (!this.paletteFilterKey && this.paletteScopeKind === 'actions' && this.pluginMenu) {
+        const ticket = scoped || (this.currentView === 'board' && this.selectedTicket);
+        const plugins = this.paletteScope ? [] : this.pluginMenu(null, q);
+        if (ticket) plugins.push(...this.pluginMenu(ticket, q));
+        if (plugins.length) groups.push({ label: 'Plugins', hint: '', items: plugins });
+      }
       var rows = [];
       groups.forEach(g => g.items.forEach(r => rows.push(r)));
       this.paletteGroups = groups;
@@ -557,7 +568,7 @@ export function kabanPalette() {
         const identity = this.ticketIdentity(key);
         const full = await this.ticketRead(signal => this.readTicketJSON(this.ticketURL(identity), signal,
           'Could not load ticket actions.', current), controller);
-        if (current() && this.sameTicket(full, identity)) {
+        if (current() && this.ticketResponseMatches(identity, full)) {
           this._paletteScopeTicket = full;
           this.recomputePalette();
         }
@@ -720,6 +731,11 @@ export function kabanPalette() {
         return;
       }
       if (row.kind === 'action') { await this._paletteRunAction(row); return; }
+      if (row.kind === 'plugin-view' || row.kind === 'plugin-command') {
+        const trigger = this._paletteReturnFocus;
+        this.closePalette();
+        return this.pluginChoose(row, trigger);
+      }
       if (row.kind === 'template') {
         this.closePalette();
         return this.openCreateTemplate(row.templateId);

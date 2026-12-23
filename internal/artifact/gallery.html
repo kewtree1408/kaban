@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src data:; base-uri 'none'; form-action 'none'">
+<title>Kaban artifact gallery</title>
+<style>
+  :root {
+    color-scheme:light dark; font:15px/1.5 system-ui,sans-serif;
+    --ink:light-dark(#242522,#edece7); --muted:light-dark(#5c6059,#b6b9b1);
+    --paper:light-dark(#f9f9f6,#191a1a); --edge:light-dark(#d5d7cf,#40413f);
+    --mark:light-dark(#b43a19,#ff9269); --well:light-dark(#eeefe9,#111212);
+  }
+  * { box-sizing:border-box }
+  body { margin:0; color:var(--ink); background:var(--paper) }
+  header, .row, label, strong { display:flex; align-items:center; gap:8px }
+  header { gap:16px; padding:12px 20px; border-bottom:1px solid var(--edge); flex-wrap:wrap }
+  strong { margin-right:auto; font-size:17px; letter-spacing:-.03em }
+  svg { color:var(--mark) }
+  label, #version, #number { font-size:13px; color:var(--muted) }
+  #number { font-variant-numeric:tabular-nums }
+  header [hidden] { display:none }
+  #formatHint { color:var(--muted); font-size:13px; margin:8px 0 }
+  .node label { justify-content:space-between; margin:10px 0 }
+  button, select, textarea { font:inherit; border:1px solid var(--edge); border-radius:7px; color:var(--ink); background:var(--paper) }
+  button, select, label:has(input) { min-height:44px; cursor:pointer; padding:6px 11px }
+  button, select { font-size:14px; font-weight:550 }
+  button:hover, select:hover { border-color:var(--mark) }
+  :focus-visible { outline:3px solid var(--mark); outline-offset:2px }
+  input { margin:0; accent-color:var(--mark); width:17px; height:17px }
+  main { display:grid; grid-template-columns:19rem minmax(0,1fr) }
+  aside { padding:24px 20px; border-right:1px solid var(--edge) }
+  #use { font-size:19px; line-height:1.35; letter-spacing:-.025em; font-weight:550; margin:10px 0 24px }
+  h2, summary { font-size:14px; font-weight:650; margin:0; line-height:1.4 }
+  h2:first-of-type { color:var(--mark) }
+  p { margin:5px 0 16px }
+  details { border-top:1px solid var(--edge); padding:12px 0 }
+  details p { color:var(--muted); font-size:14px; margin:6px 0 0 }
+  summary { cursor:pointer }
+  .node { border-top:1px solid var(--edge); margin-top:8px; padding-top:16px }
+  textarea { width:100%; display:block; font:13px/1.6 ui-monospace,monospace; padding:10px; background:var(--well); resize:vertical; margin:10px 0 }
+  #copy { background:var(--ink); color:var(--paper); border:0 }
+  #copy:hover { opacity:.85 }
+  [role=status] { font-size:13px }
+  section { min-width:0; background:var(--well) }
+  iframe { display:block; width:100%; height:calc(100dvh - 69px); min-height:690px; border:0; margin:auto; background:Canvas }
+  iframe.phone { max-width:390px }
+  @media(max-width:1220px) {
+    header { gap:10px; padding:10px 14px }
+    strong { flex-basis:100% }
+    main { grid-template-columns:16rem minmax(0,1fr) }
+    aside { padding:18px 14px }
+  }
+  @media(max-width:800px) {
+    main { display:flex; flex-direction:column-reverse }
+    header { gap:6px 12px }
+    label:has(select) { flex:1 1 43%; display:grid; min-width:0; gap:3px }
+    select { width:100%; min-width:0; padding:5px }
+    aside { border:0; padding:18px }
+    iframe { height:76dvh; min-height:710px }
+  }
+</style>
+<header>
+  <strong>
+    <svg aria-hidden="true" viewBox="0 0 32 32" width="27" height="27" fill="currentColor">
+      <path d="M2 3h7v26H2zM12 16 22 3h9L21 16l10 13h-9z"/>
+    </svg>
+    Artifact gallery
+  </strong>
+  <label>Template <select id="template"></select></label>
+  <label id="preview">Example <select id="recipe"></select></label>
+  <label>Style <select id="style"><option value="">Suggested</option></select></label>
+  <label><input id="phone" type="checkbox"> Phone</label>
+  <button id="reset">Restart example</button>
+</header>
+<main>
+  <aside>
+    <div class="row"><span id="number"></span><span id="version"></span></div>
+    <p id="use"></p>
+    <h2>Try this</h2><p id="try"></p>
+    <h2>Expected result</h2><p id="expect"></p>
+    <details open><summary id="styleName"></summary><p id="direction"></p></details>
+    <details><summary>Keyboard and phone</summary><p id="keyboard"></p><p id="narrow"></p></details>
+    <div class="node">
+      <h2>Workflow node</h2>
+      <label>Format <select id="format"><option value="page">Page</option><option value="presentation-deck">Slide deck</option></select></label>
+      <p id="formatHint">Format changes the workflow instructions. The slide sample uses a separate demo.</p>
+      <button id="slides" aria-pressed="false">Preview slide sample</button>
+      <textarea readonly rows="4" aria-label="Workflow YAML"></textarea>
+      <div class="row"><button id="copy">Copy YAML</button><span role="status"></span></div>
+    </div>
+  </aside>
+  <section><iframe sandbox="allow-scripts" title="Bundled example"></iframe></section>
+</main>
+<script>
+const catalog = /*catalog*/;
+const get = id => document.getElementById(id);
+const frame = document.querySelector('iframe');
+const yaml = document.querySelector('textarea');
+const statusLabel = document.querySelector('[role=status]');
+const template = get('template'), recipe = get('recipe'), styles = get('style'), format = get('format');
+const deck = 'presentation-deck', slides = get('slides');
+const examples = new Map(catalog.Examples.map(item => [item.Name, item]));
+get('version').textContent = `Catalog v${catalog.Version}`;
+for (const {Name, Recipe} of catalog.Examples) {
+  if (!Recipe.Template && Name !== deck) template.add(new Option(Name, Name));
+}
+for (const name of Object.keys(catalog.Styles)) styles.add(new Option(name, name));
+function chooseTemplate() {
+  recipe.replaceChildren(new Option('Main example', template.value));
+  for (const {Name, Recipe} of catalog.Examples) {
+    if (Recipe.Template === template.value) recipe.add(new Option(Name, Name));
+  }
+  get('preview').hidden = recipe.length === 1;
+  showSample(false);
+}
+function updateNode() {
+  const {Name, Recipe} = examples.get(recipe.value);
+  const lines = [`- id: ${Name}`, '  type: artifact', `  template: ${template.value}`];
+  if (format.value === deck) lines.push(`  format: ${deck}`);
+  lines.push(`  style: ${styles.value || Recipe.Style}`);
+  if (Recipe.Template) lines.push(`  prompt: ${JSON.stringify(Recipe.Use)}`);
+  yaml.value = lines.join('\n');
+  yaml.rows = lines.length + (Recipe.Template ? 4 : 0);
+  statusLabel.textContent = '';
+}
+function showSample(active) {
+  slides.setAttribute('aria-pressed', String(active));
+  slides.textContent = active ? 'Back to example' : 'Preview slide sample';
+  render();
+}
+function render() {
+  const sample = slides.getAttribute('aria-pressed') === 'true';
+  const {Name, HTML, Recipe} = examples.get(sample ? deck : recipe.value);
+  const style = styles.value || Recipe.Style;
+  const {CSS, Direction} = catalog.Styles[style];
+  get('number').textContent = sample ? 'Slide sample' : `Template ${template.selectedIndex + 1} of ${template.length}`;
+  get('styleName').textContent = `Art direction: ${style}`;
+  get('direction').textContent = Direction;
+  for (const key of ['Use', 'Try', 'Expect', 'Keyboard', 'Narrow']) get(key.toLowerCase()).textContent = Recipe[key];
+  updateNode();
+  frame.srcdoc = HTML.replace('/*style-pack*/', () => CSS) + `<span hidden id="gallery-${Name}-${style}"></span>`;
+}
+template.onchange = chooseTemplate;
+recipe.onchange = () => showSample(false);
+slides.onclick = () => showSample(slides.getAttribute('aria-pressed') !== 'true');
+format.onchange = updateNode;
+styles.onchange = get('reset').onclick = render;
+get('phone').onchange = event => frame.classList.toggle('phone', event.target.checked);
+get('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(yaml.value); statusLabel.textContent = 'Copied'; }
+  catch { yaml.select(); statusLabel.textContent = 'Copy the selected text.'; }
+};
+chooseTemplate();
+</script>
+</html>

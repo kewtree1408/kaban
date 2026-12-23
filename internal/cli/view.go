@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,7 +23,42 @@ func historyStage(h ticket.HistoryEntry) string {
 	if h.Kind == ticket.KindAnnotation {
 		return h.Stage + " · annotation"
 	}
+	if h.Kind == ticket.KindAction {
+		return "action · " + h.Template
+	}
 	return h.Stage
+}
+
+// Quote strings so empty, absent and control characters stay unambiguous.
+func displayTicketField(value any) string {
+	switch v := value.(type) {
+	case nil:
+		return "—"
+	case string:
+		return strconv.Quote(v)
+	case float64: // JSON numbers are safe integers; don't switch to exponents.
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	default:
+		return fmt.Sprint(v)
+	}
+}
+
+// ViewFields prints the independently guarded ticket field snapshot.
+func ViewFields(w io.Writer, state web.TicketFieldState, asJSON bool) error {
+	if asJSON {
+		return json.NewEncoder(w).Encode(state)
+	}
+	fmt.Fprintf(w, "Field revision: %s\nSchema revision: %s\n", state.FieldRevision, state.SchemaRevision)
+	if state.Conflict {
+		fmt.Fprintln(w, "Conflicting plugin_fields storage")
+	}
+	for _, key := range state.Invalid {
+		fmt.Fprintf(w, "%s: invalid\n", key)
+	}
+	for _, key := range slices.Sorted(maps.Keys(state.Fields)) {
+		fmt.Fprintf(w, "%s: %s\n", key, displayTicketField(state.Fields[key]))
+	}
+	return nil
 }
 
 // View prints ticket details to the given writer.
@@ -82,7 +120,7 @@ func View(cfg *config.Config, taskID string, w io.Writer) error {
 
 	if len(t.History) > 0 {
 		fmt.Fprintf(w, "\nHistory:\n")
-		for _, h := range t.History {
+		for i, h := range t.History {
 			outcome := string(h.RunOutcome)
 			if outcome == "" {
 				outcome = "unknown/unverified"
@@ -96,6 +134,9 @@ func View(cfg *config.Config, taskID string, w io.Writer) error {
 			}
 			if h.WorkflowExecutionID != "" {
 				fmt.Fprintf(w, " · execution %s · visit %s", h.WorkflowExecutionID, h.NodeVisitID)
+				if !t.IsImportedHistory(i) {
+					printArtifactRevision(w, h)
+				}
 			}
 			fmt.Fprintln(w)
 		}
@@ -107,6 +148,20 @@ func View(cfg *config.Config, taskID string, w io.Writer) error {
 
 	fmt.Fprintf(w, "\n%s", t.Body)
 	return nil
+}
+
+// Use the saved page, not today's definition: a restart can rename a node's
+// report or reuse the same filename for a different invocation.
+func printArtifactRevision(w io.Writer, h ticket.HistoryEntry) {
+	if h.Kind != "" || h.RunOutcome != ticket.RunOutcomeComplete || h.ExitCode != 0 || h.InvocationID == "" || h.NodeVisitID == "" ||
+		h.Outputs == nil || len(h.Outputs.Documents) != 1 || len(h.Captures) != 1 {
+		return
+	}
+	doc, capture := h.Outputs.Documents[0], h.Captures[0]
+	if doc.Kind == "kaban-page-v1" && capture.Output == "documents" && capture.Index == 0 && capture.Path == doc.Path &&
+		capture.ID != "" && capture.SHA256 != "" && strings.EqualFold(capture.SHA256, doc.SHA256) {
+		fmt.Fprintf(w, " · artifact %q · capture %s", doc.Title, capture.ID)
+	}
 }
 
 func ViewJSON(cfg *config.Config, taskID string, w io.Writer) error {

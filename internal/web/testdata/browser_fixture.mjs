@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { posix } from 'node:path';
 import * as yaml from '../static/vendor/yaml@2.9.1/yaml.mjs';
@@ -174,6 +175,39 @@ notifications:
 statuses: [needs_review]
 `;
 
+// A small stand-in for the daemon's template preview. It renders the same
+// references and binds the token to the whole request and the config revision.
+export function templatePreview(config, body) {
+  const template = (config.templates || []).find(item => item.id === body.template);
+  if (!template) return { error: `unknown template "${body.template}"` };
+  const inputs = body.inputs || {};
+  const checkout = Object.values(inputs).find(value => value && typeof value === 'object' && !value.sha256 && !value.head_repo);
+  const prLink = checkout && !checkout.base_sha ? /\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(checkout.url || '') : null;
+  const pr = prLink && { url: checkout.url, repo: prLink[1], number: prLink[2], head: checkout.expected_branch, branch: checkout.expected_branch,
+    base: checkout.base, sha: checkout.head };
+  const render = pattern => (pattern || '').replace(/{{\s*inputs\.([\w-]+)(?:\.([\w-]+))?\s*}}/g, (_, id, ref) => {
+    const value = inputs[id];
+    if (value == null) return '';
+    if (typeof value !== 'object') return ref ? '' : String(value);
+    return String((value.base_sha || value.sha256 ? value : pr)?.[ref] ?? '');
+  });
+  const pipeline = template.pipeline;
+  const status = body.status || 'open';
+  const path = pr ? checkout.expected_path : checkout?.base_sha ? checkout.path : body.path || '';
+  if (!path) return { error: 'path is required when the ticket has no pull request or branch input' };
+  const workflow = (config.pipeline_infos || []).find(info => info.name === pipeline);
+  const warnings = [];
+  if (status === 'todo' && workflow?.pushes) {
+    warnings.push('Queued tickets can start within seconds. ' + (pr ? `${pipeline} pushes to ${pr.head} on ${pr.repo}#${pr.number} without asking again.`
+      : checkout?.base_sha ? `${pipeline} can push ${checkout.branch} to origin without asking again.` : `${pipeline} can push changes without asking again.`));
+  }
+  const preview = { template: template.id, title: render(template.title), body: render(template.body), pipeline, status, path,
+    branch: pr?.head || checkout?.branch || '', base_branch: pr?.base || checkout?.base || '', host: 'fixture-host', instance: config.instance_name,
+    board: config.tickets_dir, config_revision: config.revision, inputs, pushes: !!workflow?.pushes, warnings, blockers: [] };
+  preview.preview_token = 'fixture:' + JSON.stringify([config.revision, body]);
+  return preview;
+}
+
 export function deferred() {
   let resolve;
   const promise = new Promise(done => { resolve = done; });
@@ -182,33 +216,42 @@ export function deferred() {
 
 export function detailPath(folder, id) {
   if (folder === 'primary' && id === 'archived') return '/api/ticket/archived';
-  return (folder === 'primary' ? '/api' : `/api/sources/${encodeURIComponent(folder)}`) + `/tickets/${encodeURIComponent(id)}`;
+  const group = folder.startsWith('server-') ? 'servers' : 'sources';
+  return (folder === 'primary' ? '/api' : `/api/${group}/${encodeURIComponent(folder)}`) + `/tickets/${encodeURIComponent(id)}`;
 }
 
-export function boardActivityFixture(records, config = {}) {
+export function boardActivityFixture(records, config = {}, sources = []) {
   const status_counts = { in_progress: 0, todo: 0, paused: 0, done: 0, needsInput: 0 };
   const agent_running = Object.create(null);
   const statuses = new Set(['open', 'todo', 'in_progress', 'paused', 'human_review', 'done', 'cancelled', ...(config.custom_statuses || [])]);
-  let global_needs_input = 0;
+  const servers = new Set(sources.filter(s => s.kind === 'server' && s.available).map(s => s.id));
+  let global_needs_input = 0, running_agents = 0;
   for (const t of records.values()) {
-    if ((t.source && t.source !== 'primary') || !t.kaban || (t.kind === 'epic' && t.epic_execution !== 'agent')) continue;
+    const local = !t.source || t.source === 'primary';
+    if ((!local && !servers.has(t.source)) || !t.kaban || (t.kind === 'epic' && t.epic_execution !== 'agent')) continue;
     const running = t.execution_active ?? (t.status === 'in_progress');
     if (!running && (!statuses.has(t.status) || isArchived(t))) continue;
     if (running) {
       status_counts.in_progress++;
-      if (t.agent) agent_running[t.agent] = (agent_running[t.agent] || 0) + 1;
+      if (local) running_agents++;
+      if (local && t.agent) agent_running[t.agent] = (agent_running[t.agent] || 0) + 1;
     } else if (['todo', 'paused', 'done'].includes(t.status)) status_counts[t.status]++;
     if (t.waiting_for_input) {
       status_counts.needsInput++;
       if (running) global_needs_input++;
     }
   }
-  return { status_counts, agent_running, global_needs_input, running_agents: status_counts.in_progress };
+  return { status_counts, agent_running, global_needs_input, running_agents };
+}
+
+export function editRevision(record) {
+  const fields = ['source', 'id', 'description', 'pipeline', 'path', 'agent', 'branch', 'base_branch'];
+  return createHash('sha256').update(JSON.stringify(fields.map(field => record[field] ?? ''))).digest('hex');
 }
 
 function listProjection(record) {
   const result = structuredClone(record);
-  for (const field of ['body', 'description', 'description_tail', 'history', 'notes', 'last_error', 'last_log', 'summary', 'final_summary', 'run_preview']) delete result[field];
+  for (const field of ['body', 'description', 'description_tail', 'history', 'notes', 'last_error', 'last_log', 'summary', 'final_summary', 'review_revision', 'run_preview']) delete result[field];
   if (record.source !== 'primary') {
     for (const field of ['blocks', 'children']) delete result[field];
   }
@@ -384,10 +427,11 @@ export function fixtures({ base, assets, engine }, options = {}) {
     agent: record.agent, saved_agent: record.agent_override ? record.agent : undefined,
     branch: record.branch || record.auto_branch, repo: record.path,
   };
+  const fileUploads = new Map(), attachments = new Map();
   const requests = [], mutations = [], sockets = [], socketRoutes = [], messages = [], terminalInputs = [], violations = [], expectedHTTPFailures = [];
   const descriptionWrites = [], pendingResizes = [], pickupRequests = [], enqueued = [], artifactReads = [];
   const uploads = [], stylesheetRequests = [], authNavigations = [];
-  const boardQueries = [], archiveQueries = [], ticketLookups = [];
+  const boardQueries = [], archiveQueries = [], ticketLookups = [], reviewCompletions = [], detailReads = [];
   const rawOutputs = new Map(Object.entries(options.rawOutputs || {
     'kon-done/code/0': 'Recorded occurrence zero: failed code visit.\n',
     'kon-done/code/1': 'Recorded occurrence one: completed code visit.\n',
@@ -410,6 +454,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
     changesWait: null, changesFailure: null, lifecycleWait: null, lifecycleFailure: null,
     // Keys are exact request paths. Refusals persist; post-write failures are consumed once.
     lifecycleRefusals: new Map(), lifecyclePostWriteFailures: new Map(), lifecycleAckWait: null,
+    reviewTransportFailures: new Map(), // Exact POST paths; one-shot 'before-write' or 'after-write' disconnects.
     noteWait: null, noteDispatchWait: null, noteFailure: null, noteLoseResponse: false,
     assistantCreateWait: null, assistantCreateFailure: null, assistantMissingThreads: new Set(options.assistantMissingThreads || []),
     uploadWait: null, uploadResponse: options.uploadResponse || null, stylesheetFailures: options.stylesheetFailures || 0, rawFailures: new Map(),
@@ -423,8 +468,6 @@ export function fixtures({ base, assets, engine }, options = {}) {
     assistantConfig: options.assistantConfig || { enabled: true, hint: '', autonomy: 'ask' },
     companionSnapshot: structuredClone(options.companionSnapshot || { enabled: true, name: 'Kotik', health: 'ok', ai_available: false, items: [], revision: 1 }),
     companionWait: options.companionWait || null, companionFailure: null, assistantStopFailure: null };
-  let releaseConfig = () => {}, configReads = 0;
-  const configWait = options.configRetryPending ? new Promise(resolve => { releaseConfig = resolve; }) : null;
   const fires = ['2026-11-10T08:00:00Z', '2026-11-11T08:00:00Z', '2026-11-12T08:00:00Z', '2026-11-13T08:00:00Z'];
   const runs = Array.from({ length: 29 }, (_, i) => ({ automation_id: 'auto-review', key: 'repository-review', n: 29 - i, revision: 3,
     invocation_id: 'fixture-' + i, phase: 'terminal', outcome: ['complete', 'failed', 'skipped'][i % 3], trigger: i % 2 ? 'manual' : 'schedule',
@@ -480,8 +523,22 @@ export function fixtures({ base, assets, engine }, options = {}) {
   const scoped = scopedQueries({ records, sources, config, projectForPath: configuredProject, projectTicket: listProjection,
     projectName: t => configuredProject(t.path)?.name || posix.basename(t.path || '') });
   const active = record => record.execution_active ?? (record.status === 'in_progress');
+  const serverFor = id => sources().find(s => s.id === id && s.kind === 'server' && s.available);
+  // Preserve the local fixture keys, but never let a server read a namesake's artifacts.
+  const artifactKey = record => record.source === 'primary' ? record.id : key(record.source, record.id);
   const json = (route, value, status = 200) => route.fulfill({ status, headers: authHeaders, contentType: 'application/json', body: JSON.stringify(value) });
   const heldReads = [], readQueues = new Map();
+  function chatEventPage(events, offset, limit) {
+    const page = { offset, tape: { events: events.slice(offset) } };
+    if (limit && offset) {
+      for (const event of events.slice(0, offset)) {
+        if (event.time && (!page.prior_time || Date.parse(event.time) > Date.parse(page.prior_time))) page.prior_time = event.time;
+      }
+    }
+    return page;
+  }
+  const reviewOutcome = ({ source, id, title, status, can_control, final_summary, review_revision }) =>
+    ({ ...(source !== 'primary' && { source }), id, title, status, can_control, final_summary, review_revision });
   function holdRead(path, { delayBody = false, method = 'GET' } = {}) {
     const started = deferred(), response = deferred(), done = deferred(), body = deferred(), decoding = deferred();
     const held = { path, method, started: started.promise, done: done.promise, decoding: decoding.promise, claimed: false,
@@ -497,10 +554,15 @@ export function fixtures({ base, assets, engine }, options = {}) {
   const holdSnapshot = () => holdRead(boardQueryPath, { method: 'POST' });
   const holdDetail = (folder, id = 'kon-draft') => holdRead(detailPath(folder, id));
   const pendingSnapshot = options.pendingSnapshot ? holdSnapshot() : null;
-  async function readResponse(route, path, value) {
+  function failBoardRead(route, path) {
+    if (!behavior.boardFailure || readQueues.get(path)?.length) return;
+    expectedHTTPFailures.push(base + path);
+    return json(route, { error: behavior.boardFailure }, 503);
+  }
+  async function readResponse(route, path, value, contentType = 'application/json') {
     const failureURL = route.request().url?.() || base + path;
     const held = readQueues.get(path)?.shift();
-    if (!held) return json(route, value);
+    if (!held) return contentType === 'application/json' ? json(route, value) : route.fulfill({ contentType, headers: authHeaders, body: value });
     const snapshot = structuredClone(value);
     held.claimed = true;
     held.signalStarted();
@@ -520,8 +582,9 @@ export function fixtures({ base, assets, engine }, options = {}) {
       if (status >= 400) expectedHTTPFailures.push(failureURL);
       // Playwright's WebKit backend rejects every 3xx status, including 304.
       if (status === 304) headers['X-Fixture-Status'] = '304';
-      return await route.fulfill({ status: status === 304 ? 200 : status, contentType: 'application/json', headers,
-        body: status === 304 || status === 204 ? '' : JSON.stringify(result.value ?? snapshot) });
+      const payload = result.value ?? snapshot;
+      return await route.fulfill({ status: status === 304 ? 200 : status, contentType, headers,
+        body: status === 304 || status === 204 ? '' : contentType === 'application/json' ? JSON.stringify(payload) : payload });
     } finally { held.signalDone(); }
   }
   async function releaseReads() {
@@ -531,46 +594,130 @@ export function fixtures({ base, assets, engine }, options = {}) {
 
   async function api(route, url) {
     const request = route.request(), method = request.method(), path = url.pathname;
-    requests.push(`${method} ${path}`);
-    const allowedQuery = /\/reactions(?:\/[^/]+)?$/.test(path) ? ['actor']
+    const serverTicket = path.match(/^\/api\/servers\/(server-[^/]+)\/tickets\/([^/]+)(?:\/(cost|changes|logs|activity|review-outcome|review-complete|init|run))?$/);
+    const serverPlugin = path.match(/^\/api\/servers\/(server-[^/]+)\/plugins\/(catalog|view|run|requests\/([a-zA-Z0-9_-]+))$/);
+    const openingChanges = method === 'GET' && url.searchParams.get('view') === 'opening' &&
+      (serverTicket?.[3] === 'changes' || /^\/api\/tickets\/[^/]+\/changes$/.test(path));
+    requests.push(`${method} ${path}${openingChanges ? url.search : ''}`);
+    const allowedQuery = options.bootstrap && path === '/api/events' ? ['after', 'startup']
+      : /\/reactions(?:\/[^/]+)?$/.test(path) ? ['actor']
+      : method === 'GET' && ((serverTicket && !serverTicket[3]) || /^\/api\/tickets?\/[^/]+$/.test(path)) ? ['view']
+      : openingChanges ? ['view']
+      : options.capturedFiles?.[path] ? ['view', 'generation', 'report_id']
       : path === '/api/stats' ? ['range', 'project', 'pipeline']
       : ['/api/today', '/api/today/briefing'].includes(path) ? ['project']
       : path === '/api/whats-new' ? ['since']
+      : path === '/api/plugins/catalog' || serverPlugin?.[2] === 'catalog' ? ['ticket']
+      : serverPlugin?.[3] ? ['board']
       : /\/runs$/.test(path) ? ['offset', 'limit']
       : /\/runs\/\d+\/log$/.test(path) ? ['raw']
-      : /^\/api\/(?:assistant\/threads\/[^/]+|bots\/[^/]+\/chat)\/activity$/.test(path) ? ['after']
+      : /^\/api\/(?:assistant\/threads\/[^/]+|bots\/[^/]+\/chat)\/activity$/.test(path) ? ['after', 'limit']
       : /\/logs$/.test(path) ? ['stage', 'run', 'stage_only']
-      : /\/activity$/.test(path) ? ['stage', 'run', 'offset', 'limit', 'after', 'log_tail_bytes'] : [];
+      : path === '/api/attachments' ? ['name', 'size', 'sha256', 'media_type']
+      : /\/activity$/.test(path) ? ['stage', 'run', 'offset', 'limit', 'before', 'after', 'log_tail_bytes', 'results'] : [];
     assert.ok([...url.searchParams.keys()].every(k => allowedQuery.includes(k)), `Unexpected query: ${url}`);
     if (method === 'GET') {
       assert.ok(!['/api/tickets', '/api/tickets/archived'].includes(path) &&
         !/^\/api\/sources\/[^/]+\/tickets$/.test(path), `Unexpected legacy scope read: ${path}`);
     }
-    if (pocketID ? !pocketID.signedIn : behavior.authRequired && ['/api/config', '/api/assistant', '/api/whats-new', boardQueryPath, boardActivityPath, archiveQueryPath, archiveCountPath, ticketLookupPath].includes(path)) {
+    if (pocketID ? !pocketID.signedIn : behavior.authRequired && ['/api/config', '/api/assistant', '/api/whats-new', '/api/bootstrap', boardQueryPath, boardActivityPath, archiveQueryPath, archiveCountPath, ticketLookupPath].includes(path)) {
       pocketID?.rejectedAPI.push(`${method} ${path}`);
       expectedHTTPFailures.push(url.href);
       return json(route, { error: 'Fixture authentication required' }, 401);
+    }
+    if (method === 'GET' && options.capturedFiles?.[path]) {
+      const { contentType, body } = options.capturedFiles[path];
+      return readResponse(route, path, body, contentType);
+    }
+    if (serverPlugin) {
+      const [, owner, operation] = serverPlugin;
+      assert.ok(serverFor(owner), `Unknown or offline server: ${path}`);
+      const plugins = options.serverPlugins?.[owner];
+      if (serverPlugin[3]) {
+        assert.equal(method, 'GET');
+        return json(route, await plugins.receipt(serverPlugin[3], url.searchParams.get('board')));
+      }
+      if (operation === 'run') {
+        assert.equal(method, 'POST');
+        return json(route, await plugins.run(request.postDataJSON()));
+      }
+      if (operation === 'catalog') {
+        assert.equal(method, 'GET');
+        return readResponse(route, path, { connected: true, protocol: 1, operations: ['catalog', 'view', 'events'], features: [], packages: [],
+          board: owner, revision: 'generation-1', commands: [], views: [], ...plugins?.catalog });
+      }
+      assert.equal(method, 'POST');
+      assert.ok(plugins?.view, `Unexpected server plugin view: ${path}`);
+      return readResponse(route, path, await plugins.view(request.postDataJSON()));
+    }
+    if (method === 'GET' && path === '/api/plugins/catalog') {
+      const target = url.searchParams.get('ticket');
+      return readResponse(route, path, { board: 'fixture', revision: 'generation-1', commands: [], views: [], forms: [],
+        ...options.pluginCatalog, ...(target && { target_revision: 'ticket-' + target }) });
+    }
+    if (method === 'GET' && path === '/api/plugins/jobs' && options.pluginJobs) {
+      return readResponse(route, path, options.pluginJobs());
+    }
+    const cancelJob = path.match(/^\/api\/plugins\/jobs\/([\w-]+)\/cancel$/);
+    if (method === 'POST' && cancelJob && options.pluginCancelJob) {
+      assert.deepEqual(request.postDataJSON(), {});
+      return readResponse(route, path, options.pluginCancelJob(cancelJob[1]));
+    }
+    const receipt = path.match(/^\/api\/plugins\/requests\/([\w-]+)$/);
+    if (method === 'GET' && receipt && options.pluginRequest) {
+      return readResponse(route, path, options.pluginRequest(receipt[1]));
+    }
+    if (method === 'GET' && path === '/api/plugins/diagnostics' && options.pluginDiagnostics) {
+      return readResponse(route, path, options.pluginDiagnostics);
+    }
+    if (method === 'GET' && path === '/api/plugins/history' && options.pluginHistory) {
+      return readResponse(route, path, options.pluginHistory);
+    }
+    if (method === 'GET' && options.pluginTrace && path === '/api/plugins/traces/' + options.pluginTrace.trace_id) {
+      return readResponse(route, path, options.pluginTrace);
+    }
+    if (method === 'POST' && path === '/api/plugins/view' && options.pluginView) {
+      return readResponse(route, path, await options.pluginView(request.postDataJSON()));
+    }
+    if (method === 'POST' && path === '/api/plugins/run' && options.pluginRun) {
+      return readResponse(route, path, await options.pluginRun(request.postDataJSON()));
+    }
+    if (method === 'POST' && path === '/api/bootstrap') {
+      if (pocketID) assert.equal(await request.headerValue('origin'), base);
+      const { config_revision, board } = request.postDataJSON();
+      assert.equal(config_revision, config.revision);
+      boardQueries.push(board);
+      const failure = failBoardRead(route, path);
+      if (failure) return failure;
+      return readResponse(route, path, { config_revision, board: { ...scoped.board(board, options.boardNow), ...boardActivityFixture(records, config, sources()) } });
     }
     if (method === 'POST' && path === boardQueryPath) {
       if (pocketID) assert.equal(await request.headerValue('origin'), base);
       const query = request.postDataJSON();
       boardQueries.push(query);
-      if (behavior.boardFailure && !readQueues.get(path)?.length) {
-        expectedHTTPFailures.push(base + path);
-        return json(route, { error: behavior.boardFailure }, 503);
+      const failure = failBoardRead(route, path);
+      if (failure) return failure;
+      const result = scoped.board(query, options.boardNow);
+      if (result.review_ids?.length) {
+        const first = records.get(key('primary', result.review_ids[0]));
+        if (first) result.first_outcome = reviewOutcome(first);
       }
-      const result = scoped.board(query);
       if (result.stale) {
         expectedHTTPFailures.push(base + path);
         return json(route, { error: 'Board results changed; restart from the first page' }, 409);
       }
       return readResponse(route, path, result);
     }
-    if (method === 'GET' && path === boardActivityPath) return readResponse(route, path, boardActivityFixture(records, config));
+    if (method === 'GET' && path === boardActivityPath) return readResponse(route, path, boardActivityFixture(records, config, sources()));
     if (method === 'POST' && path === archiveQueryPath) {
       const query = request.postDataJSON();
       archiveQueries.push(query);
-      return readResponse(route, path, scoped.archive(query));
+      const result = scoped.archive(query);
+      if (result.stale) {
+        expectedHTTPFailures.push(base + path);
+        return json(route, { error: 'Archive changed' }, 409);
+      }
+      return readResponse(route, path, result);
     }
     if (method === 'GET' && path === archiveCountPath) return readResponse(route, path, scoped.archiveCount());
     if (method === 'POST' && path === ticketLookupPath) {
@@ -645,9 +792,11 @@ export function fixtures({ base, assets, engine }, options = {}) {
         if (action === 'activity' && method === 'GET') {
           const after = url.searchParams.get('after');
           assert.ok(after !== null && /^\d+$/.test(after), 'Bot chat activity requires a numeric cursor');
-          const offset = Math.min(Number(after), events?.length ?? 0);
+          const limit = url.searchParams.get('limit');
+          if (limit === '0') return readResponse(route, path, { running: chat.running, gate: chat.gate });
+          const offset = limit ? Math.max(0, (events?.length || 0) - Number(limit)) : Math.min(Number(after), events?.length ?? 0);
           return readResponse(route, path, { messages: chat.messages, running: chat.running, autonomy: chat.autonomy,
-            offset, tape: { events: events?.slice(offset) || [] }, submissions: submissions || {}, runs, ...chatReadState(chat) });
+            ...chatEventPage(events || [], offset, limit), submissions: submissions || {}, runs, ...chatReadState(chat) });
         }
         if (action === 'read' && method === 'PATCH') return markChatRead(route, path, chat);
         if (action === 'stream' && method === 'GET') return route.fulfill({ contentType: 'text/event-stream', body: chat.running
@@ -814,12 +963,13 @@ export function fixtures({ base, assets, engine }, options = {}) {
     if (method === 'GET') {
       switch (path) {
         case '/api/config':
-          if (behavior.configFailure || (options.configRetryPending && ++configReads === 1)) {
+          if (behavior.configFailure) {
             expectedHTTPFailures.push(base + path);
             return json(route, { error: 'Configuration temporarily unavailable' }, 503);
           }
-          if (configWait) await configWait;
           if (behavior.configRefreshWait) await behavior.configRefreshWait;
+          if (options.bootstrap) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(config),
+            headers: { ...authHeaders, 'X-Kaban-Event-Cursor': 'fixture.42' } });
           return readResponse(route, path, config);
         // Selected secondary details still refresh folder health independently;
         // board views receive the same catalog as part of the scoped reply.
@@ -832,7 +982,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
           return json(route, since ? update : { version: update.version });
         }
         case '/api/assistant': return readResponse(route, path, behavior.assistantConfig);
-        case '/api/assistant/threads': return json(route, { threads: [...assistantThreads.values()].map(({ messages, first_unread, read_through, unread = 0, ...thread }) => ({ ...thread, unread })) });
+        case '/api/assistant/threads': return json(route, { threads: [...assistantThreads.values()].map(({ messages, events, gate, first_unread, read_through, unread = 0, ...thread }) => ({ ...thread, unread })) });
         case '/api/assistant/companion':
           if (behavior.companionWait) await behavior.companionWait;
           if (behavior.companionFailure) {
@@ -956,6 +1106,72 @@ export function fixtures({ base, assets, engine }, options = {}) {
       expectedHTTPFailures.push(base + path);
       return json(route, { tickets: [], errors: files.map(file => ({ file: file.name, error: 'Fixture import not configured' })) }, 400);
     }
+    if (method === 'POST' && path === '/api/attachments') {
+      const q = new URL(request.url()).searchParams;
+      const data = request.postDataBuffer() || Buffer.alloc(0);
+      const sha256 = createHash('sha256').update(data).digest('hex');
+      if (request.headers()['content-type'] !== 'application/octet-stream' || String(data.length) !== q.get('size') || sha256 !== q.get('sha256')) {
+        expectedHTTPFailures.push(base + path);
+        return json(route, { error: 'the upload does not match its size and SHA-256' }, 400);
+      }
+      const uploadID = createHash('md5').update('upload:' + fileUploads.size).digest('hex');
+      fileUploads.set(uploadID, { name: q.get('name'), size: data.length, sha256, data });
+      return json(route, { upload_id: uploadID }, 201);
+    }
+    const download = method === 'GET' && /^\/api\/tickets\/([^/]+)\/files\/([0-9a-f]{32})$/.exec(path);
+    if (download) {
+      const file = attachments.get(download[2]);
+      if (!file || file.ticket !== download[1]) {
+        expectedHTTPFailures.push(base + path);
+        return json(route, { error: 'not found' }, 404);
+      }
+      return route.fulfill({ status: 200, headers: { ...authHeaders, 'Content-Disposition': `attachment; filename="${file.name}"` },
+        contentType: 'application/octet-stream', body: file.data });
+    }
+    if (method === 'POST' && (path === '/api/templates/preview' || path === '/api/templates/create')) {
+      const body = request.postDataJSON();
+      const { preview_token: token, ...submitted } = body;
+      // The daemon binds the reviewed metadata; the upload only carries the bytes.
+      const uploadIDs = {};
+      for (const [id, value] of Object.entries(submitted.inputs || {})) {
+        if (value?.upload) {
+          uploadIDs[id] = value.upload;
+          const { upload, ...meta } = value;
+          submitted.inputs = { ...submitted.inputs, [id]: meta };
+        }
+      }
+      const preview = templatePreview(config, submitted);
+      if (preview.error) {
+        expectedHTTPFailures.push(base + path);
+        return json(route, { error: preview.error }, 400);
+      }
+      if (path === '/api/templates/preview') return json(route, preview);
+      if (behavior.createWait) await behavior.createWait;
+      if (token !== preview.preview_token) {
+        expectedHTTPFailures.push(base + path);
+        return json(route, { error: 'the board, configuration, inputs or target changed after the preview; preview the ticket again' }, 409);
+      }
+      const inputs = { ...submitted.inputs };
+      for (const [id, value] of Object.entries(inputs)) {
+        const link = value?.head_repo && /\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(value.url);
+        if (link) inputs[id] = { type: 'github_pr_ref', url: value.url, repo: link[1], number: Number(link[2]), title: '', state: value.state,
+          head_repo: value.head_repo, head_branch: '', head_sha: value.sha, base_branch: '' };
+      }
+      for (const [id, uploadID] of Object.entries(uploadIDs)) {
+        const upload = fileUploads.get(uploadID);
+        assert.ok(upload && upload.sha256 === inputs[id].sha256, 'creation names the reviewed upload');
+        const fileID = createHash('md5').update('file:' + attachments.size).digest('hex');
+        attachments.set(fileID, { ...upload, ticket: `kon-created-${mutations.length}` });
+        inputs[id] = { type: 'file', id: fileID, name: upload.name, size: upload.size, sha256: upload.sha256 };
+      }
+      const created = ticket(`kon-created-${mutations.length}`, preview.title, { template: body.template, pipeline: preview.pipeline,
+        path: preview.path, branch: preview.branch, base_branch: preview.base_branch, status: preview.status, inputs,
+        description: preview.body, description_tail: '', body: preview.body });
+      put(created);
+      if (created.status === 'todo') enqueued.push({ id: created.id, action: 'create' });
+      mutations.push({ method, path, body, ticket: structuredClone(created) });
+      return json(route, created, 201);
+    }
     if (method === 'POST' && path === '/api/tickets') {
       if (behavior.createWait) await behavior.createWait;
       if (behavior.createFailure) {
@@ -1009,7 +1225,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
       }
       assert.ok(thread, `Unknown assistant thread: ${id}`);
       if (method === 'GET' && !action) {
-        const { unread, first_unread, read_through, ...info } = thread;
+        const { events, gate, unread, first_unread, read_through, ...info } = thread;
         return readResponse(route, path, info);
       }
       if (method === 'DELETE' && !action) {
@@ -1035,9 +1251,12 @@ export function fixtures({ base, assets, engine }, options = {}) {
       if (method === 'GET' && action === 'activity') {
         const after = url.searchParams.get('after');
         assert.ok(after !== null && /^\d+$/.test(after), 'Assistant activity requires a numeric cursor');
+        const limit = url.searchParams.get('limit');
+        if (limit === '0') return readResponse(route, path, { running: thread.running, gate: thread.gate });
+        const events = thread.events || [{ kind: 'text', text: `Recorded reply for ${thread.title}.` }];
+        const offset = limit ? Math.max(0, events.length - Number(limit)) : 0;
         return readResponse(route, path, { running: thread.running, autonomy: thread.autonomy, messages: thread.messages,
-          evidence: thread.evidence, gate: thread.gate, offset: 0,
-          tape: { events: thread.events || [{ kind: 'text', text: `Recorded reply for ${thread.title}.` }] },
+          evidence: thread.evidence, gate: thread.gate, ...chatEventPage(events, offset, limit),
           partial: thread.running ? 'An explanation is still running.' : '', partial_gen: thread.running ? 1 : 0,
           ...chatReadState(thread) });
       }
@@ -1168,29 +1387,59 @@ export function fixtures({ base, assets, engine }, options = {}) {
       }
       return json(route, snapshot);
     }
+    if (method === 'POST' && path === '/api/transfers/capabilities') return json(route, { enabled: false });
+    const serverConfig = method === 'GET' && path.match(/^\/api\/servers\/(server-[^/]+)\/config$/);
+    if (serverConfig) {
+      const server = serverFor(serverConfig[1]);
+      assert.ok(server, `Unknown or offline server: ${path}`);
+      return readResponse(route, path, { ...config, instance_name: server.name });
+    }
     const exactPrimary = method === 'GET' && path.match(/^\/api\/ticket\/([^/]+)$/);
-    const match = exactPrimary ? [path, undefined, exactPrimary[1]] :
-      path.match(/^\/api(?:\/sources\/([^/]+))?\/tickets\/([^/]+)(?:\/(cost|chain|changes|logs|activity|claim|move|pause|retry|init|run|schedule|set-stage))?$/);
+    const match = exactPrimary ? [path, undefined, exactPrimary[1]] : serverTicket ||
+      path.match(/^\/api(?:\/sources\/([^/]+))?\/tickets\/([^/]+)(?:\/(cost|chain|changes|logs|activity|claim|move|pause|retry|init|run|schedule|set-stage|review-outcome|review-complete|edit))?$/);
     if (match) {
       const folder = match[1] ? decodeURIComponent(match[1]) : 'primary';
       const id = decodeURIComponent(match[2]), action = match[3];
       const record = records.get(key(folder, id));
-      if (folder === 'primary' && !record && !action && method === 'GET' && (exactPrimary || id === 'kon-deleted')) {
-        expectedHTTPFailures.push(base + path);
+      if (serverTicket) {
+        assert.ok(serverFor(folder), `Unknown or offline server: ${path}`);
+        assert.equal(method, ['init', 'run', 'review-complete'].includes(action) ? 'POST' : 'GET');
+      } else assert.ok(!folder.startsWith('server-'), `Server cannot use folder routes: ${path}`);
+      const owner = folder === 'primary' || !!serverTicket;
+      if (owner && method === 'GET' && action === 'review-outcome' && record) {
+        return readResponse(route, path, reviewOutcome(record));
+      }
+      const missingRoute = id === 'kon-deleted' && (!action || action === 'cost' || action === 'chain' || openingChanges);
+      if (folder === 'primary' && !record && method === 'GET' && (action === 'review-outcome' || exactPrimary || missingRoute)) {
+        expectedHTTPFailures.push(url.href);
         return json(route, { error: 'Ticket not found' }, 404);
       }
       assert.ok(record, `Unknown source-qualified ticket: ${folder}/${id}`);
       if (method === 'GET' && !action) {
         const detail = isArchived(record) ? { ...record, status: 'archived', archived_from: record.archived_from ??
           (['archived', 'closed'].includes(record.status) ? '' : record.status) } : { ...record };
-        const moving = folder !== 'primary' && record.can_claim;
-        if (record.kaban && (moving || (folder === 'primary' && record.status === 'open' && !record.scheduled_at))) {
+        const view = url.searchParams.get('view');
+        assert.ok([null, 'compact', 'overview'].includes(view));
+        detailReads.push({ folder, id, view });
+        if (view === 'overview' && ['human_review', 'done'].includes(detail.status) && !active(detail) &&
+            detail.kind !== 'epic' && detail.history?.length && detail.summary) {
+          detail.document_deferred = true;
+          detail.note_count = (detail.notes || []).filter(note => !note.parent_id).length;
+          for (const field of ['body', 'description', 'description_tail', 'notes']) delete detail[field];
+        } else if (view && typeof detail.description === 'string' && typeof detail.description_tail === 'string') {
+          delete detail.body;
+        }
+        if (!owner) delete detail.review_revision;
+        const moving = !owner && record.can_claim;
+        if (record.kaban && (moving || (owner && record.status === 'open' && !record.scheduled_at))) {
           detail.run_preview ??= runPreview(record, moving);
         }
+        if (!detail.document_deferred) detail.edit_revision = editRevision(record);
         return readResponse(route, path, detail);
       }
-      if (method === 'PUT' && !action) {
+      if (method === 'PUT' && (!action || action === 'edit')) {
         const body = request.postDataJSON();
+        if ('description' in body && record.can_edit !== false) assert.equal(action, 'edit');
         assert.ok(!('body' in body), 'Description edits must not replace the protected tail');
         if (behavior.editWait) await behavior.editWait;
         if (record.can_edit === false) {
@@ -1206,10 +1455,15 @@ export function fixtures({ base, assets, engine }, options = {}) {
             return json(route, { error: failure }, 503);
           }
         }
-        Object.assign(record, body);
+        const { expected_edit_revision, ...patch } = body;
+        if (action === 'edit' && expected_edit_revision !== editRevision(record)) {
+          expectedHTTPFailures.push(base + path);
+          return json(route, { error: 'Ticket changed' }, 409);
+        }
+        Object.assign(record, patch);
         record.body = record.description + record.description_tail;
         mutations.push({ method, path, body, ticket: structuredClone(record) });
-        return json(route, record);
+        return json(route, { ...record, edit_revision: editRevision(record) });
       }
       if (method === 'POST' && action === 'claim') {
         assert.notEqual(folder, 'primary');
@@ -1245,7 +1499,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
         mutations.push({ method, path, body, ticket: structuredClone(record) });
         return json(route, record);
       }
-      assert.equal(folder, 'primary', 'Secondary tickets cannot use control/output endpoints');
+      assert.ok(owner, 'Folder tickets cannot use control/output endpoints');
       if (method === 'GET') {
         switch (action) {
           case 'cost': if (options.costs?.[id]) return readResponse(route, path, options.costs[id]);
@@ -1257,13 +1511,16 @@ export function fixtures({ base, assets, engine }, options = {}) {
             priced_runs: record.history.length || (active(record) ? 1 : 0), stages: [], runs: [] });
           case 'chain': return json(route, options.chains?.[id] || { id, nodes: [], verdict: 'ready', total: 0, done: 0, position: 0, path_length: 0, goal: '', cycle: [] });
           case 'changes': {
+            if (openingChanges && isArchived(record)) return route.fulfill({ status: 204 });
+            const refs = openingChanges ? { id, path: record.path || '', base_branch: record.base_branch || '' } : {};
             const failure = behavior.changesFailure;
             if (behavior.changesWait) await behavior.changesWait;
             if (failure) {
-              expectedHTTPFailures.push(base + path);
+              expectedHTTPFailures.push(url.href);
               return json(route, { error: failure }, 503);
             }
-            return readResponse(route, path, options.changes?.[id] || { base: 'main', branch: record.branch || '', files: [], commits: [] });
+            const changes = options.changes?.[artifactKey(record)] || { base: 'main', branch: record.branch || '', files: [], commits: [] };
+            return readResponse(route, path, { ...changes, ...refs });
           }
           case 'logs': {
             if (!options.distinctRaw) return readResponse(route, path, { content: `${id} ${url.searchParams.get('stage') || 'code'} fixture log revision ${behavior.outputRevision}\n` });
@@ -1274,7 +1531,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
             assert.ok(runText === null || /^(0|[1-9]\d*)$/.test(runText), 'Raw run must be a nonnegative occurrence');
             const occurrences = (record.history || []).filter(h => h.stage === stage);
             const latest = active(record) && record.stage === stage ? occurrences.length : occurrences.length - 1;
-            const run = runText === null ? latest : Number(runText), outputKey = `${id}/${stage}/${run}`;
+            const run = runText === null ? latest : Number(runText), outputKey = `${artifactKey(record)}/${stage}/${run}`;
             const failure = behavior.rawFailures.get(outputKey);
             artifactReads.push({ id, stage, run, raw: true, stageOnly });
             if (failure || occurrences[run]?.imported || !rawOutputs.has(outputKey)) {
@@ -1288,11 +1545,60 @@ export function fixtures({ base, assets, engine }, options = {}) {
             artifactReads.push({ id, stage, run });
             const occurrences = (record.history || []).filter(h => h.stage === stage);
             if (occurrences[run]?.imported) throw new Error(`Imported history has no local artifact: ${id}/${stage}/${run}`);
-            const events = options.artifacts?.[`${id}/${stage}/${run}`] || behavior.activityEvents || [{ kind: 'text', text: `Fixture activity revision ${behavior.outputRevision}` }];
+            const events = options.artifacts?.[`${artifactKey(record)}/${stage}/${run}`] || behavior.activityEvents || [{ kind: 'text', text: `Fixture activity revision ${behavior.outputRevision}` }];
+            const limit = Number(url.searchParams.get('limit'));
+            const before = Number(url.searchParams.get('before')) || events.length;
+            if (limit && (events.length > 200 || events.some(e => e.result?.length > 256)) && !readQueues.get(path)?.length) {
+              const offset = Math.max(0, before - limit);
+              const read = e => e?.tool?.toLowerCase() === 'read' && e.result_state === 'ok';
+              let prior_reads = 0;
+              while (read(events[offset]) && read(events[offset - prior_reads - 1])) prior_reads++;
+              let step_start = offset;
+              while (step_start && events[step_start].kind === 'tool' && events[step_start - 1].kind !== 'model') step_start--;
+              if (url.searchParams.has('before')) assert.equal(request.headers()['if-match'], '"fixture-tape"');
+              const deferred_results = [];
+              const page = events.slice(offset, before).map((event, i) => {
+                if (url.searchParams.get('results') !== 'defer' || !(event.result?.length > 256)) return event;
+                deferred_results.push(offset + i);
+                return { ...event, result: undefined };
+              });
+              return route.fulfill({ json: { live: active(record), source: 'events', offset, prior_reads, step_start, deferred_results,
+                tape: { events: page, model: events.findLast(event => event.kind === 'model')?.model } },
+                headers: { ...authHeaders, ETag: '"fixture-tape"' } });
+            }
             return readResponse(route, path, { live: active(record), source: 'events',
               tape: { events, model: events.findLast(event => event.kind === 'model')?.model } });
           }
         }
+      }
+      if (method === 'POST' && action === 'review-complete') {
+        const body = request.postDataJSON();
+        assert.deepEqual(Object.keys(body), ['review_revision']);
+        assert.ok(typeof body.review_revision === 'string' && body.review_revision);
+        reviewCompletions.push({ path, body });
+        if (record.status !== 'human_review' || !record.kaban || !record.can_control || active(record) || isArchived(record) ||
+            !record.final_summary?.trim() || record.review_revision !== body.review_revision) {
+          expectedHTTPFailures.push(url.href);
+          return json(route, { error: 'The reviewed ticket or outcome changed' }, 409);
+        }
+        const disconnect = behavior.reviewTransportFailures.get(path);
+        behavior.reviewTransportFailures.delete(path);
+        const loseResponse = () => {
+          expectedHTTPFailures.push(url.href);
+          return route.abort('failed');
+        };
+        if (disconnect === 'before-write') {
+          if (behavior.lifecycleAckWait) await behavior.lifecycleAckWait;
+          return loseResponse();
+        }
+        const before = structuredClone(record);
+        const updated = { ...before, status: 'done', execution_active: false, last_error: '', completed_at: stamp, updated_at: stamp };
+        for (const field of ['review_revision', 'scheduled_at', 'annotation_return_status']) delete updated[field];
+        put(updated);
+        mutations.push({ method, path, body, before, ticket: structuredClone(updated) });
+        if (behavior.lifecycleAckWait) await behavior.lifecycleAckWait;
+        if (disconnect === 'after-write') return loseResponse();
+        return json(route, updated);
       }
       if (method === 'POST' && ['move', 'pause', 'retry', 'init', 'run', 'schedule', 'set-stage'].includes(action)) {
         const body = request.postData() ? request.postDataJSON() : {};
@@ -1398,10 +1704,10 @@ export function fixtures({ base, assets, engine }, options = {}) {
       held.signalDecoding(); await held.body.promise;
     });
     const startupMethods = {
-      [boardQueryPath]: 'POST', [ticketLookupPath]: 'POST', '/api/automations': 'GET',
+      [boardQueryPath]: 'POST', '/api/bootstrap': 'POST', [ticketLookupPath]: 'POST', '/api/automations': 'GET',
       '/api/assistant': 'GET', '/api/assistant/companion': 'GET', '/api/whats-new': 'GET',
     };
-    await context.addInitScript(({ base, materializeMultipart, startupMethods, testName }) => {
+    await context.addInitScript(({ base, materializeBodies, startupMethods, testName }) => {
       const nativeFetch = window.fetch;
       const startupReads = new Set();
       let unloading = false;
@@ -1421,12 +1727,18 @@ export function fixtures({ base, assets, engine }, options = {}) {
           headers.set('X-Kaban-Browser-Fixture', testName);
           init = { ...init, headers };
         }
-        if (materializeMultipart && init?.body instanceof FormData) {
+        if (materializeBodies && init?.body instanceof FormData) {
           // WebKit omits file parts from intercepted FormData bodies.
           const body = new Response(init.body);
           const headers = new Headers(init.headers);
           if (!headers.has('Content-Type')) headers.set('Content-Type', body.headers.get('Content-Type'));
           init = { ...init, headers, body: await body.arrayBuffer() };
+        } else if (materializeBodies && init?.body instanceof Blob) {
+          // WebKit also omits Blob bodies. Reading one through a Response would
+          // load its blob: URL, which the route below rejects.
+          const headers = new Headers(init.headers);
+          if (!headers.has('Content-Type') && init.body.type) headers.set('Content-Type', init.body.type);
+          init = { ...init, headers, body: await init.body.arrayBuffer() };
         }
         const request = nativeFetch(input, init);
         if (startupRead) startupReads.add(request);
@@ -1440,12 +1752,20 @@ export function fixtures({ base, assets, engine }, options = {}) {
         }
         const id = response.headers.get('X-Fixture-Decode');
         if (id !== null) {
-          const json = response.json.bind(response);
-          response.json = async () => { await window.__fixtureDecode(id); return json(); };
+          // Let tests wait for late bodies to settle, including fetches aborted during navigation.
+          const pending = window.__fixturePendingDecodes ??= new Set();
+          for (const method of ['json', 'text']) {
+            const decode = response[method].bind(response);
+            response[method] = async () => {
+              const read = window.__fixtureDecode(id).then(decode);
+              pending.add(read);
+              try { return await read; } finally { pending.delete(read); }
+            };
+          }
         }
         return response;
       };
-    }, { base, materializeMultipart: engine === 'webkit', startupMethods, testName: encodeURIComponent(testName) });
+    }, { base, materializeBodies: engine === 'webkit', startupMethods, testName: encodeURIComponent(testName) });
     // Install BOTH interception layers before creating/navigating the page.
     // No catch-all API success, external fallthrough, service worker or live WS.
     await context.route('**/*', async route => {
@@ -1480,7 +1800,8 @@ export function fixtures({ base, assets, engine }, options = {}) {
         assert.equal(request.method(), 'GET');
         if (url.pathname === '/' || url.pathname === '/index.html') return await themedDocument(route, base + url.pathname);
         // index.html names its scripts and stylesheets with a ?v= content hash.
-        assert.ok(assets.has(url.pathname) && (!url.search || /^\?v=[0-9a-f]+$/.test(url.search)), `Unknown asset: ${url}`);
+        const terminalRetry = /^\/vendor\/(xterm|addon-(fit|unicode11|webgl))@[^/]+\/[^/]+\.mjs$/.test(url.pathname) && /^\?retry=\d+$/.test(url.search);
+        assert.ok(assets.has(url.pathname) && (!url.search || /^\?v=[0-9a-f]+$/.test(url.search) || terminalRetry), `Unknown asset: ${url}`);
         if (url.pathname === '/vendor/xterm@6.0.0/xterm.css') {
           stylesheetRequests.push(url.href);
           if (behavior.stylesheetFailures > 0) {
@@ -1498,9 +1819,10 @@ export function fixtures({ base, assets, engine }, options = {}) {
       try {
         const url = new URL(ws.url());
         assert.equal(url.origin, base.replace('http:', 'ws:'));
-        assert.ok([...records.values()].some(record => record.source === 'primary' && active(record) &&
-          url.pathname === '/ws/terminal/' + encodeURIComponent(record.id))
-          || /^\/ws\/automations\/[^/]+\/\d+$/.test(url.pathname), `Unknown socket: ${url}`);
+        const subject = [...records.values()].find(record => active(record) && (record.source === 'primary'
+          ? url.pathname === '/ws/terminal/' + encodeURIComponent(record.id)
+          : serverFor(record.source) && url.pathname === detailPath(record.source, record.id) + '/terminal'));
+        assert.ok(subject || /^\/ws\/automations\/[^/]+\/\d+$/.test(url.pathname), `Unknown socket: ${url}`);
         const paneStream = !url.pathname.startsWith('/ws/automations/');
         if (!paneStream) {
           const [, , , id, n] = url.pathname.split('/');
@@ -1513,28 +1835,36 @@ export function fixtures({ base, assets, engine }, options = {}) {
         sockets.push(url);
         socketRoutes.push(ws);
         // Do not call connectToServer(): there is no terminal server at all.
-        const ticketID = paneStream ? decodeURIComponent(url.pathname.split('/').at(-1)) : null;
+        const ticketID = paneStream ? artifactKey(subject) : null;
         const snapshots = options.terminalSnapshots;
         const transcript = ticketID !== null && snapshots && Object.hasOwn(snapshots, ticketID) ? snapshots[ticketID] : undefined;
+        let writable = url.searchParams.get('rw') === '1';
         const snapshot = (cols, rows) => {
           terminalSnapshotRows.set(ws, rows);
-          if (paneStream) ws.send(JSON.stringify({ type: 'reset', cols, rows }));
           const marker = terminalMarkers.get(ws);
           const content = transcript ?? ('Offline fixture terminal\r\n$ ' + (behavior.bracketedPaste ? '\x1b[?2004h' : ''));
-          ws.send(Buffer.from(content + (marker ? `\x1b[${rows};1H${marker}` : '')));
+          const bytes = Buffer.from(content + (marker ? `\x1b[${rows};1H${marker}` : ''));
+          if (paneStream) ws.send(JSON.stringify({ type: 'reset', cols, rows, bytes: bytes.length }));
+          for (let offset = 0; offset < bytes.length; offset += 32768) ws.send(bytes.subarray(offset, offset + 32768));
         };
         ws.onMessage(message => {
           try {
             const data = JSON.parse(String(message));
-            assert.ok(['resize', 'input'].includes(data.type));
-            messages.push({ url, ...data });
-            if (data.type === 'resize') {
+            assert.ok(['resize', 'input'].includes(data.type) || (paneStream && ['mode', 'history'].includes(data.type)));
+            messages.push({ url, writable, ...data });
+            if (data.type === 'mode') {
+              assert.equal(typeof data.rw, 'boolean');
+              writable = data.rw;
+            } else if (data.type === 'history') {
+              assert.ok(options.onTerminalHistory);
+              options.onTerminalHistory(ws);
+            } else if (data.type === 'resize') {
               assert.ok(Number.isInteger(data.cols) && data.cols > 0 && Number.isInteger(data.rows) && data.rows > 0);
               if (behavior.holdResizes) pendingResizes.push({ url, ...data, reset: () => snapshot(data.cols, data.rows) });
               else snapshot(data.cols, data.rows);
             } else {
               assert.equal(typeof data.data, 'string');
-              assert.equal(url.searchParams.get('rw'), '1', 'Input requires a writable fixture stream');
+              assert.equal(writable, true, 'Input requires a writable fixture stream');
               // Reconnects can reuse the URL; index identifies the actual route that received input.
               terminalInputs.push({ socketIndex, url, data: data.data });
             }
@@ -1548,8 +1878,9 @@ export function fixtures({ base, assets, engine }, options = {}) {
     });
     // Routed WebSockets open immediately. Hold the application's open callback
     // and readyState together to exercise a connection still in progress.
-    await context.addInitScript(() => {
-      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.__fixtureCopied = text; } } });
+    await context.addInitScript(clipboardUnavailable => {
+      const clipboard = clipboardUnavailable ? undefined : { writeText: async text => { window.__fixtureCopied = text; } };
+      Object.defineProperty(navigator, 'clipboard', { value: clipboard });
       const Socket = window.WebSocket;
       window.__fixtureSockets = [];
       window.__fixturePendingOpens = [];
@@ -1578,11 +1909,11 @@ export function fixtures({ base, assets, engine }, options = {}) {
           }
         }
       };
-    });
+    }, options.clipboardUnavailable ?? false);
   }
-  return { install, api, config, configWrites, records, definitions, runs, receipts, runReceipts, assistantThreads, botChats, requests, mutations, sockets, socketRoutes, messages, violations, behavior, expectedHTTPFailures, releaseConfig, descriptionWrites, pendingResizes, terminalMarkers, writeTerminalMarker,
+  return { install, api, config, configWrites, records, fileUploads, attachments, definitions, runs, receipts, runReceipts, assistantThreads, botChats, requests, mutations, sockets, socketRoutes, messages, violations, behavior, expectedHTTPFailures, descriptionWrites, pendingResizes, terminalMarkers, writeTerminalMarker,
     holdSnapshot, holdDetail, holdRead, pendingSnapshot, releaseReads, pickupRequests, enqueued, artifactReads, terminalInputs,
-    boardQueries, archiveQueries, ticketLookups,
+    boardQueries, archiveQueries, ticketLookups, reviewCompletions, detailReads,
     uploads, stylesheetRequests, authNavigations, rawOutputs,
     get rawConfig() { return rawConfig; }, set rawConfig(content) { rawConfig = content; } };
 }
@@ -1624,7 +1955,7 @@ export function fixtureSession(context, environment, options = {}, fixture = fix
           fetch(url).then(response => {
             if (this.closed) return;
             if (pocketID && !response.ok) this.onerror?.();
-            else this.emit('open');
+            else { this.emit('open'); this.opened = true; }
           });
         }
         emit(type, data = {}) { if (!this.closed) this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(data) })); }
@@ -1633,6 +1964,7 @@ export function fixtureSession(context, environment, options = {}, fixture = fix
     }, { sidebar: options.sidebar, savedThread: options.savedThread, assistantOpen: options.assistantOpen,
       preserveChatStorage: !!options.preserveChatStorage, base, pocketID: !!options.pocketID });
     const page = await context.newPage();
+    page.fixture = fixture;
     page.setDefaultTimeout(4000);
     page.setDefaultNavigationTimeout(15000);
     // WebKit reports a same-origin fetch that a reload, an abort or the teardown
@@ -1668,7 +2000,6 @@ export function fixtureSession(context, environment, options = {}, fixture = fix
   }
 
   async function unload() {
-    fixture.releaseConfig();
     try {
       await fixture.releaseReads();
     } finally {
@@ -1684,7 +2015,7 @@ export async function ready(page) {
   await page.waitForFunction(() => {
     if (!window.Alpine) return false;
     const app = Alpine.$data(document.body);
-    return !app.loading && app._applyingRoute === null && !app.detailLoading && !app.settingsLoading && !app.automationsLoading && !app.archiveDetailLoading;
+    return !app.loading && app.screenLoading !== app._navigationSeq && app._applyingRoute === null && !app.detailLoading && !app.settingsLoading && !app.automationsLoading && !app.archiveDetailLoading;
   });
   await page.evaluate(() => document.fonts.ready);
 }

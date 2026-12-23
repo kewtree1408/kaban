@@ -17,22 +17,60 @@ export const termState = {
   Unicode11Addon: null,
   WebglAddon: null,
   inputDisposable: null,
+  inputSeq: 0,
+  moreHistory: false,
   historyDisposables: [],
   historyHost: null,
   historyHostListeners: [],
   historyGesture: null,
   historyReady: false,
+  // The history presentation last published to Alpine, or null to force the next sync.
+  historyPublished: null,
   historyResetSeq: 0,
   resetRenderDisposable: null,
   resizeObserver: null,
   resizeTimer: null,
+  // Watches .xterm-screen, whose size changes with the row count and the cell height.
+  screenObserver: null,
   requestedDimensions: null,
   webglRetried: false,
+  // The renderer preference applied to term: 'auto' or 'dom'.
+  renderer: null,
   paneReset: false,
   streamSeq: 0,
+  // One timer for ticket and supervisor Session tabs. See scheduleTerminalSuspend.
+  suspendTimer: null,
   // The breakpoint watcher updates isMobile before closing the old terminal.
   mobile: false,
 };
+
+// Keep the first import literal so the bundler checks the vendored file.
+// Browsers can cache a failed import by URL. Only retry the failed module.
+function terminalModule(path, firstLoad, optional = false) {
+  let pending;
+  let failures = 0;
+  return () => {
+    if (pending) return pending;
+    const attempt = failures ? import(path + '?retry=' + failures) : firstLoad();
+    pending = attempt.catch(error => {
+      pending = null;
+      failures++;
+      if (!optional) throw error;
+      console.warn('webgl addon failed to load, using DOM renderer:', error);
+      return null;
+    });
+    return pending;
+  };
+}
+
+const loadXterm = terminalModule('/vendor/xterm@6.0.0/xterm.mjs',
+  () => import('/vendor/xterm@6.0.0/xterm.mjs'));
+const loadFit = terminalModule('/vendor/addon-fit@0.11.0/addon-fit.mjs',
+  () => import('/vendor/addon-fit@0.11.0/addon-fit.mjs'));
+const loadUnicode = terminalModule('/vendor/addon-unicode11@0.9.0/addon-unicode11.mjs',
+  () => import('/vendor/addon-unicode11@0.9.0/addon-unicode11.mjs'));
+const loadWebgl = terminalModule('/vendor/addon-webgl@0.19.0/addon-webgl.mjs',
+  () => import('/vendor/addon-webgl@0.19.0/addon-webgl.mjs'), true);
 
 // xterm's paste() and input() emit onData synchronously. Only that listener
 // can confirm a frame was queued on the intended socket.
@@ -72,10 +110,11 @@ function scheduleTerminalFrames(term, queue) {
   queueMicrotask(function() { drainTerminalFrames(term, queue); });
 }
 
-function writeTerminalFrame(term, queue, data) {
+function writeTerminalFrame(term, queue, data, done) {
   queue.pending++;
   term.write(data, function() {
     queue.pending--;
+    done?.();
     if (!queue.pending && queue.frames.length) scheduleTerminalFrames(term, queue);
   });
 }
@@ -90,6 +129,24 @@ function drainTerminalFrames(term, queue) {
     }
     if (next.frame.type === 'reset') {
       if (queue.pending) return;
+      if (next.frame.snapshot) {
+        queue.frames.shift();
+        next.beforeReset();
+        const { cols, rows, snapshot } = next.frame;
+        // Resize inside the same parser turn as the screen replacement. Resizing
+        // earlier clears the canvas while xterm is still waiting to parse the write.
+        if (cols !== term.cols || rows !== term.rows) {
+          const resize = term.parser.registerEscHandler({ final: 'c' }, () => {
+            resize.dispose();
+            term.reset();
+            term.resize(cols, rows);
+            return true;
+          });
+        }
+        queue.parserDirty = true;
+        writeTerminalFrame(term, queue, snapshot, next.afterReset);
+        continue;
+      }
       if (queue.parserDirty) {
         // xterm's reset() leaves the parser and UTF-8 decoder mid-sequence.
         // A binary CAN clears partial UTF-8 and aborts unfinished escape sequences.
@@ -112,8 +169,46 @@ function drainTerminalFrames(term, queue) {
   }
 }
 
+const terminalRendererKey = 'kaban-terminal-renderer';
+const terminalSuspendDelay = 60000;
+const terminalDisconnected = 'Terminal disconnected. Retry to reconnect.';
+
+function storedTerminalRenderer() {
+  try { return localStorage.getItem(terminalRendererKey) === 'dom' ? 'dom' : 'auto'; } catch (e) { return 'auto'; }
+}
+
+function terminalHistoryState(term) {
+  var buffer = term.buffer.active;
+  var history = buffer.type === 'normal' && buffer.baseY > 0;
+  var reviewing = history && buffer.viewportY < buffer.baseY;
+  return { type: buffer.type, history: history, reviewing: reviewing,
+    key: buffer.type + (history ? '+' : '-') + (reviewing ? '+' : '-') };
+}
+
+function readingPosition(term) {
+  const b = term.buffer.active;
+  if (b.type !== 'normal' || b.viewportY >= b.baseY) return null;
+  return { distance: b.baseY - b.viewportY, text: b.getLine(b.viewportY)?.translateToString(true) };
+}
+
+function restoreReadingPosition(term, anchor) {
+  const b = term.buffer.active;
+  if (!anchor || b.type !== 'normal' || !b.baseY) return;
+  const row = Math.max(0, b.baseY - anchor.distance);
+  // New output can move the line while tmux captures older rows. Prefer the
+  // nearest matching line, then the distance from the bottom after reflow.
+  if (anchor.text) {
+    for (let i = 0; i < b.baseY; i++) {
+      if (row + i < b.baseY && b.getLine(row + i)?.translateToString(true) === anchor.text) return term.scrollToLine(row + i);
+      if (i && row >= i && b.getLine(row - i)?.translateToString(true) === anchor.text) return term.scrollToLine(row - i);
+    }
+  }
+  term.scrollToLine(row);
+}
+
 // The xterm session: its lifecycle, the websocket, and the terminal theme.
 export function kabanTerminal() {
+  let backgroundSession = null;
   return {
     // xterm's stylesheet used to sit in <head>, where it blocked the first
     // paint of every board for a terminal most visits never open. It loads
@@ -124,6 +219,8 @@ export function kabanTerminal() {
       var attempt = new Promise(function (resolve, reject) {
         link = document.createElement('link');
         link.rel = 'stylesheet';
+        // A preload must not displace the ticket request on HTTP/1.1.
+        link.fetchPriority = 'low';
         link.href = '/vendor/xterm@6.0.0/xterm.css';
         link.onload = resolve;
         link.onerror = () => reject(new Error('Could not load terminal styles'));
@@ -136,6 +233,30 @@ export function kabanTerminal() {
       return termState.cssLoad = attempt;
     },
 
+    async _loadTerminalAssets() {
+      const core = !termState.Terminal || !termState.FitAddon;
+      const webgl = this.terminalRenderer !== 'dom' && !termState.WebglAddon;
+      const [term, fit, unicode, gl] = await Promise.all([
+        core && loadXterm(),
+        core && loadFit(),
+        core && loadUnicode(),
+        webgl && loadWebgl(),
+        core && this._loadTerminalCSS(),
+      ]);
+      if (core) {
+        termState.Terminal = term.Terminal;
+        termState.FitAddon = fit.FitAddon;
+        termState.Unicode11Addon = unicode.Unicode11Addon;
+      }
+      if (gl) termState.WebglAddon = gl.WebglAddon;
+    },
+
+    preloadTerminal(ticket) {
+      if (this._appDestroyed || !this.hasLiveTerminal(ticket)) return;
+      // Only a requested session owns the error UI. Its open can retry a failed preload.
+      return this._loadTerminalAssets().catch(() => {});
+    },
+
     terminalConnected: false,
     terminalError: null,
     terminalSubjectKey: null,
@@ -144,9 +265,82 @@ export function kabanTerminal() {
     terminalHasHistory: false,
     terminalHistoryReviewing: false,
     terminalHistoryNotice: '',
+    // Browser-local, like the board card preferences. Never saved to config.yaml.
+    terminalRenderer: storedTerminalRenderer(),
+    // Distance in px from the viewport bottom to the top of the last 4 grid rows,
+    // where agents print their status. 0 when no desktop grid is measured.
+    terminalStatusClearance: 0,
+
+    _measureTerminalStatusClearance() {
+      var term = termState.term;
+      var screen = term?.element?.querySelector('.xterm-screen');
+      var rect = screen?.getBoundingClientRect();
+      var clearance = 0;
+      if (this.terminalOpen && !this.isMobile && !termState.mobile && rect?.height && term.rows) {
+        clearance = Math.max(0, Math.ceil(globalThis.innerHeight - rect.bottom + 4 * rect.height / term.rows));
+      }
+      if (this.terminalStatusClearance !== clearance) this.terminalStatusClearance = clearance;
+    },
+
+    terminalVisibilityChanged() {
+      if (!document.hidden) this.resumeSuspendedOutput?.();
+      if (this.outputTab() !== 'session') return;
+      if (document.hidden) {
+        this.scheduleTerminalSuspend();
+        return;
+      }
+      this.cancelTerminalSuspend();
+      // A real disconnect still needs Retry. Only resume a viewer we closed.
+      if (backgroundSession && backgroundSession === this.outputSubjectKey() && !this._appDestroyed && !this.needsAuth) {
+        this.openTerminal();
+      }
+      backgroundSession = null;
+    },
+
+    // A quick return keeps the stream. After the grace period a read-only
+    // viewer releases its tmux session but keeps xterm for the return.
+    scheduleTerminalSuspend() {
+      this.cancelTerminalSuspend();
+      if (!this._terminalSuspendEligible()) return;
+      var owner = { subject: this.outputSubjectKey(), seq: this._terminalSeq, stream: termState.streamSeq, ws: termState.ws };
+      var timer = setTimeout(() => {
+        if (termState.suspendTimer !== timer) return;
+        termState.suspendTimer = null;
+        const inSession = this.outputTab() === 'session';
+        if (this._appDestroyed || (inSession && !document.hidden) || this.outputSubjectKey() !== owner.subject
+          || this._terminalSeq !== owner.seq || termState.streamSeq !== owner.stream || termState.ws !== owner.ws
+          || !this._terminalSuspendEligible()) return;
+        this.closeTerminal();
+        if (inSession) backgroundSession = owner.subject;
+      }, terminalSuspendDelay);
+      termState.suspendTimer = timer;
+    },
+
+    cancelTerminalSuspend() {
+      if (termState.suspendTimer === null) return;
+      clearTimeout(termState.suspendTimer);
+      termState.suspendTimer = null;
+    },
+
+    _terminalSuspendEligible() {
+      var subject = this.outputSubject();
+      var ws = termState.ws;
+      return !this.isMobile && !termState.mobile && this.currentView === 'board' && !!subject && subject.kind !== 'automation'
+        && this.terminalOpen && this.terminalConnected && !!ws && ws.readyState === WebSocket.OPEN
+        && this.terminalSubjectKey === this.outputSubjectKey()
+        && !this.terminalRW && !this.terminalHistoryReviewing && !termState.historyGesture
+        && !this.terminalGuardedComposePending && !pendingComposeEnters.has(ws) && !this.needsLiveInput(subject);
+    },
+
+    setTerminalRenderer(mode) {
+      if (mode !== 'auto' && mode !== 'dom') return;
+      this.terminalRenderer = mode;
+      try { localStorage.setItem(terminalRendererKey, mode); } catch (e) {}
+    },
 
     terminalCurrentActivityAvailable() {
-      return !!this.outputSubject() && this.outputSubject().kind !== 'automation' && !!this.runningRun();
+      const subject = this.outputSubject();
+      return !!subject && subject.kind !== 'automation' && !this.serverOffline(subject) && !!this.runningRun();
     },
 
     openCurrentTerminalActivity() {
@@ -166,28 +360,40 @@ export function kabanTerminal() {
 
     _syncTerminalHistory(term) {
       if (termState.term !== term || !termState.historyReady || !this.terminalOpen || this._appDestroyed
-        || this.terminalSubjectKey !== this.outputSubjectKey()) return;
-      var buffer = term.buffer.active;
-      this.terminalBufferType = buffer.type;
-      this.terminalHasHistory = buffer.type === 'normal' && buffer.baseY > 0;
-      this.terminalHistoryReviewing = this.terminalHasHistory && buffer.viewportY < buffer.baseY;
-      if (!this.terminalHasHistory) this._cancelTerminalHistoryGesture();
+        || !this._terminalOwnerCurrent()) return;
+      var state = terminalHistoryState(term);
+      termState.historyPublished = state.key;
+      this.terminalBufferType = state.type;
+      this.terminalHasHistory = state.history;
+      this.terminalHistoryReviewing = state.reviewing;
+      if (state.reviewing && termState.moreHistory && termState.ws?.readyState === WebSocket.OPEN) {
+        termState.moreHistory = false;
+        termState.ws.send(JSON.stringify({ type: 'history' }));
+      }
+      if (!state.history) this._cancelTerminalHistoryGesture();
     },
 
     _queueTerminalReset(term, current, frame, { restoreTheme = false } = {}) {
-      if (this.terminalHistoryReviewing || termState.historyGesture?.active) {
-        this.terminalHistoryNotice = 'Terminal view refreshed. Local history was replaced.';
+      let anchor;
+      if (!frame.snapshot) {
+        if (this.terminalHistoryReviewing || termState.historyGesture?.active) {
+          this.terminalHistoryNotice = 'Terminal view refreshed. Local history was replaced.';
+        }
+        this._cancelTerminalHistoryGesture();
       }
-      this._cancelTerminalHistoryGesture();
       termState.historyReady = false;
+      termState.historyPublished = null;
       var resetSeq = ++termState.historyResetSeq;
       var terminalSeq = this._terminalSeq;
       var subjectKey = this.outputSubjectKey();
       var streamSeq = termState.streamSeq;
       var ws = termState.ws;
       queueTerminalFrame(term, current, frame, () => {
-        if (termState.term !== term || termState.historyResetSeq !== resetSeq) return;
-        this._cancelTerminalHistoryGesture();
+        if (!current() || termState.term !== term || termState.historyResetSeq !== resetSeq) return;
+        if (frame.snapshot) {
+          restoreReadingPosition(term, anchor);
+          termState.moreHistory = !!frame.more;
+        } else this._cancelTerminalHistoryGesture();
         termState.historyReady = true;
         this._syncTerminalHistory(term);
         if (frame.cols === undefined) return;
@@ -196,9 +402,10 @@ export function kabanTerminal() {
           if (!current() || this._appDestroyed || termState.term !== term || termState.ws !== ws
             || termState.streamSeq !== streamSeq || termState.historyResetSeq !== resetSeq
             || this.outputSubjectKey() !== subjectKey) return;
-          this.refitTerminal();
+          if (!termState.mobile || termState.resizeTimer === null) this.refitTerminal();
         });
       }, () => {
+        if (frame.snapshot) anchor = readingPosition(term);
         if (restoreTheme) {
           // Assigning the theme restores colors changed by OSC. reset() leaves them alone.
           this._applyTerminalTheme();
@@ -208,7 +415,7 @@ export function kabanTerminal() {
           rendered.dispose();
           if (termState.term !== term || termState.resetRenderDisposable !== rendered) return;
           termState.resetRenderDisposable = null;
-          if (this.terminalOpen && this._terminalSeq === terminalSeq) term.element.style.visibility = '';
+          if (this.terminalOpen && this._terminalSeq === terminalSeq && this._terminalOwnerCurrent(subjectKey)) term.element.style.visibility = '';
         });
         termState.resetRenderDisposable = rendered;
       });
@@ -225,11 +432,39 @@ export function kabanTerminal() {
     },
 
     _bindTerminalHistory(term) {
-      var sync = () => this._syncTerminalHistory(term);
-      termState.historyDisposables = [term.onScroll(sync), term.onWriteParsed(sync), term.buffer.onBufferChange(sync)];
+      // onScroll fires for every line while following output. Compare outside
+      // Alpine and publish only changes, synchronously, so a reset that follows
+      // a scroll in the same task still sees the review state.
+      let redraw = null;
+      // A synchronized redraw can clear scrollback before rebuilding the same
+      // lines. xterm otherwise leaves a reader at row zero after CSI 3 J.
+      const clear = term.parser.registerCsiHandler({ final: 'J' }, params => {
+        if (params[0] !== 3 || !termState.historyReady || term.buffer.active.type !== 'normal') return false;
+        // The application erased the rows behind the compact snapshot in tmux too.
+        termState.moreHistory = false;
+        if (term.modes.synchronizedOutputMode && !redraw) {
+          const anchor = readingPosition(term);
+          if (anchor) redraw = { anchor, seq: termState.historyResetSeq };
+        }
+        return false;
+      });
+      var sync = () => {
+        if (redraw && redraw.seq !== termState.historyResetSeq) redraw = null;
+        if (redraw) {
+          if (term.modes.synchronizedOutputMode) return;
+          const { anchor } = redraw;
+          redraw = null;
+          restoreReadingPosition(term, anchor);
+        }
+        if (termState.term !== term || !termState.historyReady
+          || terminalHistoryState(term).key === termState.historyPublished) return;
+        this._syncTerminalHistory(term);
+      };
+      termState.historyDisposables = [clear, term.onScroll(sync), term.onWriteParsed(sync), term.buffer.onBufferChange(sync)];
       // xterm 6 separates scrollbar size changes from user scrolls. Its onScroll
       // reports wheel and scrollbar movement without listening for native scroll events.
       termState.historyReady = true;
+      termState.historyPublished = null;
       sync();
       // Suppress an intercepted touch until it ends, even if the terminal moves to another host.
       var interceptedID = null;
@@ -310,9 +545,14 @@ export function kabanTerminal() {
       termState.historyHost = container;
     },
 
-    outputSubjectKey() {
-      const subject = this.outputSubject();
+    outputSubjectKey(subject = this.outputSubject()) {
       return subject ? (subject.kind === 'automation' ? 'automation:' + subject.id + ':' + subject.n : (subject.source || 'primary') + ':' + subject.id) : null;
+    },
+
+    // Keep the draft key while a server is offline, but stop using its socket.
+    _terminalOwnerCurrent(key = this.terminalSubjectKey) {
+      const subject = this.outputSubject();
+      return !!key && key === this.terminalSubjectKey && key === this.outputSubjectKey(subject) && !this.serverOffline(subject);
     },
 
     terminalKeys: [
@@ -350,12 +590,15 @@ export function kabanTerminal() {
       if (!clean.trim()) return false;
       var term = termState.term;
       var ws = termState.ws;
-      term.paste(clean);
+      var inputSeq = termState.inputSeq;
+      const subjectKey = this.terminalSubjectKey;
+      const current = () => termState.term === term && termState.ws === ws && termState.inputSeq === inputSeq
+        && ws.readyState === WebSocket.OPEN && this._terminalOwnerCurrent(subjectKey);
+      if (queueGuardedTerminalInput(term, ws, current, () => term.paste(clean)) !== 'queued') return false;
       pendingComposeEnters.set(ws, (pendingComposeEnters.get(ws) || 0) + 1);
       setTimeout(() => {
         try {
-          // A mode toggle keeps the Terminal but replaces its socket.
-          if (termState.term === term && termState.ws === ws) this.sendTerminalKey('\r');
+          if (current()) this.sendTerminalKey('\r');
         } finally {
           var remaining = pendingComposeEnters.get(ws) - 1;
           if (remaining) pendingComposeEnters.set(ws, remaining);
@@ -369,7 +612,7 @@ export function kabanTerminal() {
     // owner. Results describe local queueing, not agent receipt. The caller
     // owns the draft and must keep it unless the result is 'sent'.
     async sendGuardedTerminalCompose(text, { subjectKey, isCurrent } = {}) {
-      const { term, ws, streamSeq } = termState;
+      const { term, ws, streamSeq, inputSeq } = termState;
       if (this.terminalGuardedComposePending || pendingComposeEnters.has(ws)) return 'busy';
       const clean = this._cleanTerminalCompose(text.replace(/\r\n?/g, '\n'));
       if (!clean.trim() || !term || !ws || !subjectKey || typeof isCurrent !== 'function') return 'blocked';
@@ -378,8 +621,8 @@ export function kabanTerminal() {
       const navigation = this._navigationSeq;
       const current = () => !this._appDestroyed && this.terminalOpen && this.terminalWanted()
         && this._terminalSeq === terminalSeq && this._ticketDetailSeq === detailSeq && this._navigationSeq === navigation
-        && this.terminalSubjectKey === subjectKey && this.outputSubjectKey() === subjectKey
-        && termState.term === term && termState.ws === ws && termState.streamSeq === streamSeq
+        && this._terminalOwnerCurrent(subjectKey)
+        && termState.term === term && termState.ws === ws && termState.streamSeq === streamSeq && termState.inputSeq === inputSeq
         && this.terminalRW && this.terminalConnected && ws.readyState === WebSocket.OPEN && isCurrent() === true;
 
       // Validate the emitted frame: xterm can suppress brackets even in bracketed mode,
@@ -400,11 +643,12 @@ export function kabanTerminal() {
     outputSubject() {
       if (this.currentView === 'automations') return this.automationsOutputSubject();
       var subject = this.selectedTicket || this.selectedEpic;
-      return subject && !this.isSecondary(subject) && (subject.kind !== 'epic' || this.epicIsAgent(subject)) ? subject : null;
+      return subject && !this.isFolder(subject) && (subject.kind !== 'epic' || this.epicIsAgent(subject)) ? subject : null;
     },
 
     outputTab() {
       if (this.currentView === 'automations') return this.automationsTab;
+      if (this.currentView === 'archive') return this.archiveTab;
       if (this.selectedEpic) return this.epicTab;
       return this.isMobile ? (this.detailTab === 'terminal' ? 'session' : this.detailTab) : this.activeTab;
     },
@@ -429,43 +673,31 @@ export function kabanTerminal() {
 
     async openTerminal() {
       if (!this.outputSubject() || !this.terminalWanted() || this.terminalOpen) return;
+      if (backgroundSession && document.hidden && backgroundSession === this.outputSubjectKey()) return;
+      backgroundSession = null;
       var seq = ++this._terminalSeq;
-      var ticketId = this.outputSubjectKey();
-      this.terminalSubjectKey = ticketId;
+      const subjectKey = this.outputSubjectKey();
+      const mobile = this.isMobile;
+      const wanted = () => !this._appDestroyed && this.isMobile === mobile && this.terminalWanted() && this._terminalOwnerCurrent(subjectKey);
+      this.terminalSubjectKey = subjectKey;
       this.terminalError = null;
       this.terminalOpen = true;
       this._terminalOpening = true;
       try {
-        if (!termState.Terminal || !termState.FitAddon) {
-          var [termMod, fitMod, unicodeMod, webglMod] = await Promise.all([
-            import('/vendor/xterm@6.0.0/xterm.mjs'),
-            import('/vendor/addon-fit@0.11.0/addon-fit.mjs'),
-            import('/vendor/addon-unicode11@0.9.0/addon-unicode11.mjs'),
-            // Optional: a failed load means the terminal falls back to the DOM renderer.
-            import('/vendor/addon-webgl@0.19.0/addon-webgl.mjs').catch(function(e) {
-              console.warn('webgl addon failed to load, using DOM renderer:', e);
-              return null;
-            }),
-            // Last on purpose, after the four entries destructured above: it
-            // resolves to nothing and only has to finish before the first paint.
-            this._loadTerminalCSS(),
-          ]);
-          termState.Terminal = termMod.Terminal;
-          termState.FitAddon = fitMod.FitAddon;
-          termState.Unicode11Addon = unicodeMod.Unicode11Addon;
-          termState.WebglAddon = webglMod ? webglMod.WebglAddon : null;
-        }
+        await this._loadTerminalAssets();
         await this.$nextTick();
         if (!this.terminalOpen || this._terminalSeq !== seq) return;
-        if (!this.terminalWanted() || this.outputSubjectKey() !== ticketId) {
+        if (!wanted()) {
           this.closeTerminal();
           return;
         }
         this._connectTerminal(seq);
       } catch (e) {
-        console.warn('terminal load error:', e);
         if (this._terminalSeq !== seq) return;
-        this.terminalError = 'Failed to load terminal';
+        if (wanted()) {
+          console.warn('terminal load error:', e);
+          this.terminalError = 'Failed to load terminal';
+        }
         // _connectTerminal may already have attached the resize observer.
         this.closeTerminal();
       } finally {
@@ -501,6 +733,7 @@ export function kabanTerminal() {
       termState.paneReset = false;
       if (termState.term) {
         var term = termState.term;
+        this._applyTerminalRenderer();
         // Keep the old rows hidden until xterm renders the reset. The fit addon
         // still needs to measure the terminal while old writes drain.
         term.element.style.visibility = 'hidden';
@@ -518,13 +751,21 @@ export function kabanTerminal() {
 
       termState.resizeObserver = new ResizeObserver(function() {
         clearTimeout(termState.resizeTimer);
-        termState.resizeTimer = setTimeout(function() { self.refitTerminal(); }, 100);
+        // Let the phone toolbar and software keyboard settle before resizing the shared pane.
+        termState.resizeTimer = setTimeout(function() {
+          termState.resizeTimer = null;
+          self._measureTerminalStatusClearance();
+          self.refitTerminal();
+        }, termState.mobile ? 220 : 100);
       });
       termState.resizeObserver.observe(container);
 
+      var streamSeq = termState.streamSeq;
       requestAnimationFrame(function() {
         if (!termState.term || !self.terminalOpen || self._terminalSeq !== seq) return;
         if (!termState.paneReset) termState.fit.fit();
+        // A permission toggle before this frame already opened the stream.
+        if (termState.streamSeq !== streamSeq) return;
         self._connectWs(seq);
       });
     },
@@ -582,13 +823,39 @@ export function kabanTerminal() {
       this._bindTerminalHistoryHost(container);
       this._setTerminalInput(false);
       termState.fit = fit;
+      termState.renderer = null;
+      this._applyTerminalRenderer();
+      // Only the desktop chat button needs clearance. Don't observe the phone
+      // grid while xterm resizes it to fit the host.
+      if (!termState.mobile) {
+        // Unlike term.onResize, this runs after layout and also sees cell height changes.
+        termState.screenObserver = new ResizeObserver(() => {
+          if (termState.term === term) this._measureTerminalStatusClearance();
+        });
+        var screen = term.element?.querySelector('.xterm-screen');
+        if (screen) termState.screenObserver.observe(screen);
+      }
+    },
+
+    // Called when a terminal opens. A retained terminal changes renderer only
+    // when the preference changed; xterm returns to DOM when WebGL is disposed.
+    _applyTerminalRenderer() {
+      var mode = this.terminalRenderer === 'dom' || !termState.WebglAddon ? 'dom' : 'auto';
+      if (!termState.term || termState.renderer === mode) return;
+      termState.renderer = mode;
+      if (mode === 'dom') {
+        var addon = termState.webgl;
+        termState.webgl = null;
+        try { addon?.dispose(); } catch (e) {}
+        return;
+      }
       termState.webglRetried = false;
       this._loadWebgl();
     },
 
     // Must run after open(). Returns false when the DOM renderer stays active.
     _loadWebgl() {
-      if (!termState.WebglAddon || !termState.term) return false;
+      if (!termState.WebglAddon || !termState.term || termState.renderer === 'dom') return false;
       var self = this;
       try {
         var addon = new termState.WebglAddon();
@@ -609,6 +876,11 @@ export function kabanTerminal() {
       addon.dispose();
       if (termState.webgl !== addon) return;
       termState.webgl = null;
+      // Renderers can measure cells differently, and the host size does not change.
+      var term = termState.term;
+      requestAnimationFrame(() => {
+        if (termState.term === term) this.refitTerminal();
+      });
       if (termState.webglRetried || !this._loadWebgl()) {
         console.warn('webgl context lost, using DOM renderer');
         return;
@@ -634,7 +906,11 @@ export function kabanTerminal() {
 
     _connectWs(seq) {
       if (this._terminalSeq !== seq || !this.terminalOpen || !termState.term) return;
+      const subject = this.outputSubject();
+      if (!this._terminalOwnerCurrent() || !this.executionActive(subject)) return this.closeTerminal();
+      this.cancelTerminalSuspend();
       var streamSeq = ++termState.streamSeq;
+      termState.moreHistory = false;
       this._cancelTerminalHistoryGesture();
       this.terminalConnected = false;
       this._setTerminalInput(false);
@@ -642,7 +918,6 @@ export function kabanTerminal() {
         termState.inputDisposable.dispose();
         termState.inputDisposable = null;
       }
-      if (!this.executionActive(this.outputSubject())) return;
       // Whoever asked for a stream gets exactly one. Without this, a read-write
       // toggle landing before _connectTerminal's requestAnimationFrame orphans
       // the socket it opened, and its kaban-view session outlives the page.
@@ -654,66 +929,88 @@ export function kabanTerminal() {
       var self = this;
       var term = termState.term;
       var rw = this.terminalRW;
+      const server = this.isServer(subject);
+      const subjectKey = this.terminalSubjectKey;
       // Received frames survive socket closure, but not a new stream or navigation.
-      var ownsOutput = function() {
-        return self._terminalSeq === seq && self.terminalOpen && termState.streamSeq === streamSeq && termState.term === term;
-      };
-      var current = function() {
-        return ownsOutput() && termState.ws === ws;
-      };
-      var cols = term.cols;
-      var rows = term.rows;
+      const ownsStream = () => self._terminalSeq === seq && self.terminalOpen
+        && termState.streamSeq === streamSeq && termState.term === term;
+      const ownsOutput = () => ownsStream() && self._terminalOwnerCurrent(subjectKey);
+      const current = () => termState.ws === ws && ownsOutput();
+      var paneStream = subject.kind !== 'automation';
+      // A retained pane grid can belong to a peer. Ask for this host's size so
+      // the server does not snapshot once for the URL and again on open.
+      var host = paneStream ? this._terminalHostDimensions() : null;
+      var cols = host ? host.cols : term.cols;
+      var rows = host ? host.rows : term.rows;
       termState.requestedDimensions = { cols: cols, rows: rows };
       var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      var subject = self.outputSubject();
-      var subjectKey = self.outputSubjectKey();
-      var paneStream = subject.kind !== 'automation';
-      var path = paneStream ? '/ws/terminal/' + encodeURIComponent(subject.id) : '/ws/automations/' + encodeURIComponent(subject.id) + '/' + subject.n;
+      const path = server ? this.ticketURL(subject, '/terminal')
+        : paneStream ? '/ws/terminal/' + encodeURIComponent(subject.id)
+        : '/ws/automations/' + encodeURIComponent(subject.id) + '/' + subject.n;
       var url = proto + '//' + location.host + path
         + '?cols=' + cols + '&rows=' + rows + (paneStream ? '&stream=pane' : '') + (rw ? '&rw=1' : '');
       var ws = new WebSocket(url);
       ws.binaryType = 'arraybuffer';
       termState.ws = ws;
+      let pendingReset = null;
+      let offset = 0;
       ws.onmessage = function(e) {
-        if (!current() || self.outputSubjectKey() !== subjectKey) {
-          ws.close();
-          return;
-        }
+        if (!current()) return ws.close();
         if (typeof e.data === 'string') {
           var frame;
           try { frame = JSON.parse(e.data); } catch (err) { return; }
           if (!frame || frame.type !== 'reset' || !Number.isInteger(frame.cols) || frame.cols < 1
             || !Number.isInteger(frame.rows) || frame.rows < 1) return;
           termState.paneReset = true;
-          self._queueTerminalReset(term, ownsOutput, frame);
+          const { cols, rows, more, bytes = 0 } = frame;
+          if (pendingReset || !Number.isSafeInteger(bytes) || bytes < 0) return ws.close();
+          if (!bytes) return self._queueTerminalReset(term, ownsOutput, { type: 'reset', cols, rows });
+          // CAN ends any partial UTF-8 or escape sequence. RIS resets xterm in
+          // the same write as the snapshot, so no frame can show a blank grid.
+          const snapshot = new Uint8Array(bytes + 3);
+          snapshot.set([0x18, 0x1b, 0x63]);
+          pendingReset = { type: 'reset', cols, rows, more, snapshot };
+          offset = 3;
+        } else if (pendingReset) {
+          const { snapshot } = pendingReset;
+          if (offset + e.data.byteLength > snapshot.length) return ws.close();
+          snapshot.set(new Uint8Array(e.data), offset);
+          offset += e.data.byteLength;
+          if (offset === snapshot.length) {
+            self._queueTerminalReset(term, ownsOutput, pendingReset);
+            pendingReset = null;
+          }
         } else {
           queueTerminalFrame(term, ownsOutput, new Uint8Array(e.data));
         }
       };
       ws.onopen = function() {
-        if (!current() || ws.readyState !== WebSocket.OPEN) return;
+        if (!current()) return ws.close();
+        if (ws.readyState !== WebSocket.OPEN) return;
         self.terminalConnected = true;
         self.terminalError = null;
         if (!paneStream) termState.fit.fit();
         // The pane server owns the grid; attach streams use the local terminal size.
-        var dimensions = termState.fit.proposeDimensions();
+        var dimensions = paneStream ? self._terminalHostDimensions() : termState.fit.proposeDimensions();
         if (dimensions && (dimensions.cols !== cols || dimensions.rows !== rows)) {
           ws.send(JSON.stringify({ type: 'resize', cols: dimensions.cols, rows: dimensions.rows }));
           termState.requestedDimensions = dimensions;
         }
+        if (paneStream && rw !== self.terminalRW) ws.send(JSON.stringify({ type: 'mode', rw: self.terminalRW }));
         // A socket callback cannot open the keyboard. Input starts with a later tap.
-        self._setTerminalInput(rw && self.terminalRW);
+        self._setTerminalInput(self.terminalRW);
+        if (globalThis.document?.hidden) self.scheduleTerminalSuspend();
       };
       var disconnected = function() {
-        if (!current()) return;
+        if (!ownsStream() || termState.ws !== ws) return;
+        if (self.outputSubjectKey() !== subjectKey) return self.closeTerminal();
+        self.cancelTerminalSuspend();
         termState.ws = null;
         self._cancelTerminalHistoryGesture();
         self.terminalConnected = false;
-        self.terminalError = 'Terminal disconnected. Retry to reconnect.';
-        if (self.isMobile || termState.mobile) {
-          self.mobileResetTerminalInput();
-          self.terminalRW = false;
-        }
+        self.terminalError = terminalDisconnected;
+        if (self.isMobile || termState.mobile) self.mobileResetTerminalInput();
+        if (self.isMobile || termState.mobile || server) self.terminalRW = false;
         self._setTerminalInput(false);
         if (termState.inputDisposable) {
           termState.inputDisposable.dispose();
@@ -723,7 +1020,7 @@ export function kabanTerminal() {
       };
       ws.onclose = disconnected;
       ws.onerror = disconnected;
-      if (rw) {
+      if (rw || paneStream) {
         termState.inputDisposable = term.onData(function(data) {
           if (!current() || !self.terminalRW || !self.terminalConnected || ws.readyState !== WebSocket.OPEN) return;
           const frame = JSON.stringify({ type: 'input', data: data });
@@ -732,8 +1029,7 @@ export function kabanTerminal() {
             ws.send(frame);
             return;
           }
-          if (attempt.term !== term || attempt.ws !== ws || attempt.result !== 'blocked'
-            || self.outputSubjectKey() !== subjectKey || !attempt.current()) return;
+          if (attempt.term !== term || attempt.ws !== ws || attempt.result !== 'blocked' || !attempt.current()) return;
           if (attempt.bracketedPaste !== null && data !== attempt.bracketedPaste) {
             attempt.result = 'multiline-unavailable';
             return;
@@ -750,6 +1046,7 @@ export function kabanTerminal() {
     // it costs no Terminal construction and no new WebGL context. _terminalSeq is
     // left alone: cancelling an in-flight openTerminal is the caller's call.
     _disconnectStream({ preserveInput = false } = {}) {
+      this.cancelTerminalSuspend();
       termState.streamSeq++;
       this._cancelTerminalHistoryGesture();
       if (!preserveInput && (this.isMobile || termState.mobile)) {
@@ -788,6 +1085,7 @@ export function kabanTerminal() {
       termState.resetRenderDisposable?.dispose();
       termState.resetRenderDisposable = null;
       termState.historyReady = false;
+      termState.historyPublished = null;
       this.terminalBufferType = null;
       this.terminalHasHistory = false;
       this.terminalHistoryReviewing = false;
@@ -799,18 +1097,33 @@ export function kabanTerminal() {
           setTimeout(function() { try { term.dispose(); } catch (e) {} }, 0);
         });
       }
+      termState.screenObserver?.disconnect();
+      termState.screenObserver = null;
+      this.terminalStatusClearance = 0;
       termState.term = null;
       termState.fit = null;
       termState.webgl = null;
+      termState.renderer = null;
       termState.mobile = false;
     },
 
     closeTerminal() {
+      // The board can report an offline server before the socket closes. Keep
+      // Retry available when the server returns, even if onclose never runs.
+      if (this.terminalOpen && !this._terminalOwnerCurrent()) {
+        if (this.terminalSubjectKey === this.outputSubjectKey()) this.terminalError = terminalDisconnected;
+        this.terminalRW = false;
+      }
+      backgroundSession = null;
       this._terminalSeq++;
       this._terminalOpening = false;
       this._disconnectStream();
       if (termState.term?.element) termState.term.element.style.visibility = 'hidden';
+      // Reopening a retained terminal queues a reset, which makes history ready again.
+      termState.historyReady = false;
+      termState.historyPublished = null;
       this.terminalOpen = false;
+      this.terminalStatusClearance = 0;
       this.terminalConnected = false;
       this.terminalSubjectKey = null;
       this.terminalBufferType = null;
@@ -820,13 +1133,20 @@ export function kabanTerminal() {
     },
 
     setTerminalRW(enabled) {
+      if (this.terminalOpen && !this._terminalOwnerCurrent()) return this.closeTerminal();
+      if (enabled && this.serverOffline(this.outputSubject())) return;
       this._cancelTerminalHistoryGesture();
       if (!enabled && (this.isMobile || termState.mobile)) this.mobileResetTerminalInput();
       if (this.terminalRW === enabled) return;
       this.terminalRW = enabled;
+      termState.inputSeq++;
       if (!this.terminalOpen || !termState.term) return;
-      // Read-only is a flag on the tmux attach, so the mode change needs a fresh
-      // stream. The terminal and its WebGL context stay.
+      const ws = termState.ws;
+      if (this.outputSubject()?.kind !== 'automation' && ws && ws.readyState <= WebSocket.OPEN) {
+        if (this.terminalConnected) ws.send(JSON.stringify({ type: 'mode', rw: enabled }));
+        this._setTerminalInput(enabled && this.terminalConnected);
+        return;
+      }
       this._connectWs(this._terminalSeq);
     },
 
@@ -834,11 +1154,17 @@ export function kabanTerminal() {
       this.setTerminalRW(!this.terminalRW);
     },
 
+    // Null while the host is hidden or collapsed.
+    _terminalHostDimensions() {
+      var el = termState.term?.element;
+      if (!termState.fit || !el || !el.clientWidth || !el.clientHeight) return null;
+      return termState.fit.proposeDimensions() || null;
+    },
+
     refitTerminal() {
-      if (!termState.term || !termState.fit || !this.terminalOpen) return;
-      var el = termState.term.element;
-      if (!el || !el.clientWidth || !el.clientHeight) return;
-      var dimensions = termState.fit.proposeDimensions();
+      if (!termState.term || !termState.fit || !this.terminalOpen || !this._terminalOwnerCurrent()) return;
+      var dimensions = this._terminalHostDimensions();
+      if (!dimensions) return;
       var automation = this.outputSubject()?.kind === 'automation';
       // Peer snapshots change the shared grid, not this viewer's requested size.
       var previous = automation ? termState.term : termState.requestedDimensions;

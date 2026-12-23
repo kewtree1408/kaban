@@ -29,13 +29,13 @@ See [Shell completions](configuration.md#shell-completions) for ticket ID sugges
 |----------|---------|-------------|
 | `KABAN_CONFIG` | every command | Config file path. The daemon exports it to the agents it spawns, so `kaban note` inside a worktree writes to the daemon's own config. |
 | `KABAN_URL` | client commands | Remote daemon URL; setting it turns on remote mode. |
-| `KABAN_TOKEN` | client commands | Default bearer token for remote connections. Local CLI and TUI connections use it unless `web.token` is a nonempty literal. |
+| `KABAN_TOKEN` | client commands | Default bearer token for remote connections. Local CLI and TUI connections use it unless `web.token` is a nonempty literal. It takes precedence over a [web token file](configuration.md#web-token-file). |
 | `KABAN_WEB_TOKEN` | `kaban start` only | The daemon trims the value at startup. If nonblank, it overrides a literal or [file-backed `web.token`](configuration.md#web-token-file). |
 | `KABAN_TICKETS_DIR` | every command that reads the local ticket store | Overrides `tickets_dir` from the config file. The daemon exports its resolved value to the agents it spawns. |
 | `TICKETS_DIR` | the same commands | Compatibility alias for the standalone `ticket` CLI. Read only when `KABAN_TICKETS_DIR` is unset or blank. |
 | `KABAN_AGENT` | `kaban note` | The configured name of the agent the run belongs to. The daemon exports it to the agents it spawns, so an agent's own note is signed with the name it runs as. `--author` outranks it. |
 | `KABAN_STAGE` | agents and hooks | The stage the run belongs to. |
-| `KABAN_TICKET_ID` | stage agents and lifecycle commands | Current ticket; blocks `done`, `cancel`, `move`, `pause`, `retry`, `skip`, `set-stage`, `schedule`, `workflow-restart`, and `release` on that ticket. Stage agents also cannot run `archive` or publish deployment receipts with `release`. |
+| `KABAN_TICKET_ID` | stage agents and lifecycle commands | Current ticket; blocks `done`, `cancel`, `move`, `pause`, `retry`, `skip`, `set-stage`, `schedule`, `workflow-restart`, and `release` on that ticket. Stage agents also cannot run `archive`, `plugin run`, `plugin cancel-job`, `plugin redeliver`, `plugin resolve-delivery` or the [restricted plugin store commands](#kaban-plugin). They cannot publish deployment receipts with `release`. |
 | `KABAN_RESULT_VERSION` | `result`, `wait` | Bound protocol: `1` for legacy supervised runs, `2` for graph agents, `3` for wake-enabled graph agents. |
 | `KABAN_WAKE_MAX` | `result`, `wait` | Captured positive wake allowance for version 3. |
 | `KABAN_CHECK_TIMEOUT` | `result`, `wait` | Captured positive probe timeout as a Go duration for version 3. |
@@ -43,12 +43,15 @@ See [Shell completions](configuration.md#shell-completions) for ticket ID sugges
 | `KABAN_NODE_VISIT_ID` | graph results | Current executable visit identity, retained on retry. |
 | `KABAN_DEFINITION_FINGERPRINT` | graph results | Bound effective workflow definition fingerprint. |
 | `KABAN_RESULT_VERDICTS` | graph results | JSON array of this node's declared verdicts. |
-| `KABAN_RESULT_ALLOW_OUTPUTS` | graph results and Pi | The daemon sets `1` for graph agent nodes. Do not set it in agent or check configuration. |
+| `KABAN_ARTIFACT_DIR` | `artifact`, `result` and Pi | Private directory outside the checkout for one artifact invocation. The daemon sets it. |
+| `KABAN_RESULT_ALLOW_OUTPUTS` | `result` and Pi | The daemon sets `1` for graph agent and artifact nodes and in-place follow-ups. Do not set it in agent or check configuration. |
+| `KABAN_ALLOW_STAGE_FAILURE` | `result` and Pi | The daemon sets `1` for supervised list steps and graph agents. Only these invocations can report `failed`. |
 | `KABAN_EXIT_CODE_COMPLETION` | graph results and Pi | The daemon sets `1` for an invocation bound to `completion: exit_code`. Set the mode in the workflow definition, not the environment. |
 | `KABAN_INVOCATION_ID` | `result` | Identity of this physical invocation; changes on retry and resume-to-fresh fallback. |
 | `KABAN_RESULT_TICKET` | `result` | Exact ticket identity bound to this invocation. |
 | `KABAN_RESULT_STAGE` | `result` | Stage identity bound to this invocation. |
 | `KABAN_RESULT_FILE` | `result` | Absolute path to the immutable per-invocation result artifact. |
+| `KABAN_RESULT_WORKTREE` | `result` | The daemon sets the invocation's worktree for graph agent nodes and in-place actions. `result` copies reported files from inside it. Do not set it in agent or check configuration. |
 | `KABAN_PAGER` | `view`, `logs`, `activity` | Pager command, split on whitespace the way `$EDITOR` is. Used only when stdout is a terminal, so a redirect or a pipe is never paged. Set but blank turns paging off. |
 | `TICKET_PAGER` | the same commands | Read when `KABAN_PAGER` is unset, so a `ticket` user's setting carries over. |
 | `PAGER` | the same commands | The last fallback before the config's `pager`. |
@@ -61,7 +64,7 @@ The ticket directory environment variables override the config file. A stray exp
 
 The daemon sets `KABAN_WORKFLOW_EXECUTION_ID` and the following variables for
 [command conditions](configuration.md#command-conditions). The `KABAN_LAST_*`
-values refer to the latest agent or check result, not a prior condition evaluation.
+values refer to the latest agent, check or plugin action result. Neither a condition nor an artifact replaces that result.
 Unavailable `KABAN_LAST_*` values are empty strings.
 
 | Variable | Value |
@@ -79,10 +82,11 @@ Unavailable `KABAN_LAST_*` values are empty strings.
 ## Local daemon connections
 
 Without a remote URL, commands that need the daemon require `web.enabled` and
-connect over loopback. The local CLI and TUI prefer a nonempty literal
-`web.token`. If it is unset, empty, or a file reference, they use `KABAN_TOKEN`.
-Neither client opens the referenced file. Before replacing a literal with a
-file reference, set `KABAN_TOKEN` to the token the daemon will use.
+connect over loopback. The local CLI and TUI use a nonempty literal `web.token`,
+then `KABAN_TOKEN`, then the [web token file](configuration.md#web-token-file).
+Set `KABAN_TOKEN` if this user cannot read the file. With
+[`web.trust_loopback`](configuration.md#skip-the-token-on-this-machine), most
+commands need no token.
 
 On the initial connection, the CLI checks `/api/config` to verify that the
 daemon serves the requested `tickets_dir`. If verification fails, the command
@@ -98,9 +102,29 @@ Forwarded client IP headers do not make a connection local.
 
 ## Tickets
 
+### Plugin ticket fields
+
+Use `INSTANCE/NAME` from the selected daemon's applied schema. A rejected
+reload leaves the previous schema in effect. These operations require a
+[matching local daemon](#local-daemon-connections) or a direct remote connection
+to the owning daemon. They never fall back to file access or an older API.
+Ordinary offline edits preserve [stored fields](tickets.md#plugin-ticket-fields).
+
+```sh
+kaban new --status open --field triage/priority=high "Check the release"
+kaban ls --field triage/priority=high --field triage/priority=urgent --sort-field triage/priority:desc
+kaban view --fields --json TICKET_ID
+kaban update --field triage/priority=urgent TICKET_ID
+kaban update --unset-field triage/priority TICKET_ID
+```
+
+Use literal strings, decimal integers or `true` and `false` as declared. On
+writes, name each key only once. An empty string is a value if the schema
+allows it. To remove a value, use `--unset-field`.
+
 ### `kaban ls`
 
-Lists tickets. On a terminal with no flags it opens the kanban TUI; any filter, `--json`, `--static`, `--closed` or `--archived` makes it print instead. Done, cancelled and legacy `closed` tickets are hidden unless `--closed` is given; archived ones need `--archived`.
+Lists tickets. On a local terminal with no flags it opens the kanban TUI. Remote mode prints a table unless you pass `--tui`. Filters, `--json`, `--static`, `--closed` and `--archived` select printed output and conflict with `--tui`. Done, cancelled and legacy `closed` tickets are hidden unless `--closed` is given; archived ones need `--archived`.
 
 | Flag | Description |
 |------|-------------|
@@ -112,11 +136,16 @@ Lists tickets. On a terminal with no flags it opens the kanban TUI; any filter, 
 | `--ready` | Only `todo` kaban tickets whose dependencies are all closed. |
 | `--blocked` | Only `todo` kaban tickets waiting on a dependency. |
 | `--attention` | Only tickets in `human_review` or with a live agent question. Requires the daemon. |
-| `--limit N` | Print at most N tickets. |
+| `--field KEY=VALUE` | Match a typed field. Repeat a key for alternatives. Different keys must all match. |
+| `--has-field KEY` / `--missing-field KEY` | Require a valid value or its absence. Repeatable. |
+| `--show-field KEY` | Add a column or include the key in JSON `fields`. Repeatable. |
+| `--sort-field KEY[:asc\|:desc]` | Sort by one field and show it. Defaults to ascending. |
+| `--limit N` | Print at most N tickets after filtering and sorting. |
 | `--json` | Print JSON instead of a table. |
 | `--static` | Print the static table even on a terminal. |
+| `--tui` | Open the interactive board on a terminal. Press `x` for plugin views and commands when connected. The file fallback cannot run commands. |
 
-`--ready` and `--blocked` select opposite sets and cannot be combined; passing both exits non-zero. Both follow scheduler order, oldest `created` first. Every other listing keeps the board's order: by status, then most recently touched.
+`--ready` and `--blocked` select opposite sets and cannot be combined; passing both exits non-zero. By default both follow scheduler order, oldest `created` first. Other listings default to status, then most recently touched. `--sort-field` uses that order to break ties. Missing and invalid values sort last in either direction. Only declared filterable or sortable fields support the respective options. All field options select printed output and require the daemon.
 
 Use `kaban ls --json --attention` to poll for tickets that need a person.
 Without a remote URL, the command requires a [matching local daemon](#local-daemon-connections).
@@ -129,7 +158,7 @@ The static table has ID, status, title, project, stage, agent, and the ids block
 
 The listing omits `scheduled_at` when empty.
 
-Listings from the daemon (`--attention` or remote mode) also report
+Listings from the daemon (field options, `--attention` or remote mode) also report
 [live questions](api.md#live-agent-questions) with `waiting_for_input`,
 `waiting_since`, `waiting_tool` and `waiting_question`. The fields are omitted
 when empty. Listings from ticket files do not have waiting fields.
@@ -197,9 +226,16 @@ Creates a ticket and prints its ID. Locally, omitting `--path` with `--parent EP
 | `--at TIME` | Schedule pickup for an instant: RFC 3339 (`2099-09-01T09:00:00+02:00`) or a local wall time (`"2099-09-01 09:00"`). |
 | `--after DURATION` | Schedule pickup this long from now, e.g. `90m`, `24h`, `3d`, `2w`. |
 | `--description-file PATH` | Read the markdown that follows the generated `# <title>` heading from a file, or `-` for stdin. |
+| `--template ID` | Create from a [ticket template](configuration.md#ticket-templates) through the daemon. Takes no title. |
+| `--field KEY=VALUE` | Set a plugin ticket field before pickup. Repeatable. Included in template preview, separate from `--input`. |
+| `--input ID=VALUE` | Template input. Repeat for each input. |
+| `--input-file ID=PATH` | Template `text` or `textarea` input read whole from a local file. |
+| `--file ID=PATH` | Attach a local file to a template `file` input. See [attached files](#attached-files). |
 | `--quiet` | Print only the new ticket ID. |
 
-The ticket file is written once, complete. A ticket created with `--status open` is therefore never visible as `todo`, so a daemon with `auto_pick_up: true` watching the directory cannot claim it before you finish editing it. `--status open` also skips the repository check creation normally runs, because an open ticket is not ready to run.
+Use `--status open` to save a draft. Kaban writes the ticket once, so the daemon never sees it as `todo`. Draft creation also skips the repository check.
+
+Local `new` without a template or typed fields writes a file and relies on automatic pickup. Remote `new`, `new --field` and `new --template` create tickets through the daemon. The daemon queues a dependency-ready `todo` ticket even with `auto_pick_up: false`.
 
 For ordinary tickets, an explicit `--pipeline` wins. Otherwise Kaban uses the
 matching project's `epic_child_pipeline` for a child of any actual epic, passive or
@@ -221,12 +257,69 @@ for start operations, compatibility, and Pi-only `waiting`.
 
 `--at` and `--after` create the ticket `open` with a [`scheduled_at`](tickets.md#scheduled-pickup) stamp, in the same single write. An explicit empty value is an error. They cannot be combined with each other, or with `--status todo`: the schedule is what moves the ticket to `todo`. An `--at` already in the past is refused, and a scheduled ticket has its repository checked at creation the way a `todo` one does, because nobody is watching when it starts.
 
+#### Create from a template
+
+```sh
+kaban new --template implement-handoff --path ~/projects/astra-l --input feature="Chat settings" --input dry_run=false --status open
+```
+
+`--template` always goes through the selected daemon: the local daemon for this
+config, after the [board check](#local-daemon-connections), or the remote one.
+Without a daemon the command fails. It does not fall back to a local write.
+Ordinary `kaban new TITLE` still works offline.
+
+The command runs the same [preview](#kaban-template-command) first, then
+creates the ticket with the preview's token. Without `--status`, the ticket is
+an `open` draft. The daemon refuses the creation if the board, the config, the
+inputs or the target changed in between. The command does not retry. If the
+daemon cannot be reached during creation, the command reports an unknown result:
+check the board before you run it again.
+
+The template sets the title, description and workflow, and its checkout input
+sets the branches. A title or `--pipeline`, `--branch`, `--base-branch`,
+`--kind`, `--at`, `--after`, `--notify`, `--notify-channels` or
+`--description-file` is an error. An unknown input ID or one given twice is an
+error too. Write booleans as `true` or `false` and a branch as
+`PROJECT:BRANCH`. Write a pull request, or a pull request reference, as its
+URL, as `PROJECT:BRANCH` for the pull request whose head is that branch, or as
+the ID of a ticket whose saved pull request or branch names it. When several
+pull requests match, the command lists their links and stops; pass one of them.
+The CLI looks up pull requests and branches through the daemon the way the web
+form does. A preview with `--status todo` reports a checkout that is checked
+out elsewhere or held by another ticket as a blocker; save a draft instead. In local mode, a template without a
+checkout input uses the current git root when `--path` is omitted. Remote mode
+needs `--path` on the daemon host. `--quiet` prints only the ID. Warnings go to
+stderr.
+
+#### Attached files
+
+```sh
+kaban new --template implement-handoff --path ~/projects/astra-l --file handoff=~/Downloads/chat-settings.zip
+```
+
+`--file ID=PATH` fills a `file` input from a regular file on the machine that
+runs the command. Links and special files are refused. The preview reads only
+the file's name, size and SHA-256. Creation then streams the bytes to the daemon,
+which keeps them only if they match. If the file changed after the preview, the
+creation fails and no ticket is written. A file can be at most 100 MiB.
+
+The daemon keeps the bytes in its private `attachments_dir`, outside the board
+and every Git checkout. Each run of a workflow that declares the input gets a
+fresh verified copy under the ticket's log directory. Its path is
+`{{ .Ticket.Inputs.ID.Path }}` in the prompt. Kaban never unpacks or runs the
+file. If the stored bytes are missing or changed, the ticket pauses before any
+hook runs. Archiving keeps the files. Deleting the ticket, with `kaban delete`
+or in the web UI, removes them and their copies. A file input cannot be changed
+or removed after creation, and a ticket with files cannot be claimed from
+another board.
+
 ### `kaban view TICKET_ID`
 
 Prints the ticket's status, pipeline position, effective agent, and body. A ticket's `agent` override takes precedence over the pipeline stage's agent.
 
 | Flag | Description |
 |------|-------------|
+| `--fields` | Read only typed values, diagnostics and revisions from the daemon. Accepts `--json`, not `--body`, `--notes` or `--last`. |
 | `--body` | Print only the stored markdown body: no metadata, no styling, no synthesized relation sections. |
 | `--notes` | Print stored markdown from the `## Notes` heading through the end of the body, including later sections. |
 | `--last N` | Print from the start of the Nth-last note through the end of the body. Requires a positive integer and implies `--notes`. |
@@ -277,7 +370,15 @@ Opens the ticket file in `$EDITOR`. Local only.
 ### `kaban update TICKET_ID [flags]`
 
 Changes frontmatter fields or the body of an existing ticket. At least one flag is required.
-Empty values clear fields except `--notify ""`, which stores persistent Off.
+For [plugin ticket fields](#plugin-ticket-fields), submit a separate update with
+one or more `--field KEY=VALUE` or `--unset-field KEY` flags. The daemon saves
+all changes together or none. To guard a decision based on an earlier read,
+pass both `--expected-field-revision REV` and `--expected-schema-revision REV`
+using `field_revision` and `schema_revision` from `view --fields --json`.
+Otherwise the CLI reads both revisions just before saving. On conflict, inspect
+the latest fields rather than dropping the checks.
+
+For the ordinary settings below, empty values clear fields except `--notify ""`, which stores persistent Off.
 
 | Flag | Description |
 |------|-------------|
@@ -302,7 +403,7 @@ kaban update --body-file ./body.md --expected-body-hash "$(jq -r '.body_hash' ./
 
 Prepare `body.md` from the `body` in the same reviewed JSON. On success, the guarded command prints the saved `body_hash` as JSON. A hash mismatch refuses the replacement. Read the ticket again before deciding whether to retry. An older daemon may not support description-only or guarded edits. The CLI reports an error and does not retry as an unguarded replacement. `--body-file` without the hash still replaces everything, including notes.
 
-If the CLI can acquire the selected config's daemon lock, it holds the lock through the disk edit. If the daemon holds the lock, the CLI verifies the daemon's store and resolves the ticket ID from local files before sending the edit. If the CLI cannot verify the store or resolve the ticket ID, it refuses the edit.
+For ordinary updates, if the CLI can acquire the selected config's daemon lock, it holds the lock through the disk edit. If the daemon holds the lock, the CLI verifies the daemon's store and resolves the ticket ID from local files before sending the edit. If the CLI cannot verify the store or resolve the ticket ID, it refuses the edit.
 
 An edit that changes the pipeline must leave the saved state compatible with the target.
 For example, Kaban refuses to move a graph execution to a list or standalone run,
@@ -324,15 +425,15 @@ Local delete refuses if a launch is still reserved or the running daemon may sti
 
 ### `kaban init TICKET_ID [flags]`
 
-Marks an existing ticket file `kaban: true` so the daemon will run it. Without flags it prompts for the missing fields; naming them makes the command non-interactive, which is what a script or a coding agent needs.
+Marks an existing ticket `kaban: true`. For ordinary tickets, local `init` can prompt for a pipeline and status. Specify both in scripts. Remote `init` never prompts.
 
 | Flag | Description |
 |------|-------------|
-| `--path PATH` | Repository path. Required when the frontmatter has none. |
+| `--path PATH` | Repository path. Required locally if the ticket has none. Remote `init` always requires a path on the daemon host, including for epics. |
 | `--pipeline NAME` | Pipeline to run, or `none` for a standalone ticket. |
 | `--agent NAME` | Agent to use, or `none` to skip the project default. |
 | `--stage NAME` | Starting legacy stage. Graphs must start at their configured entry node; arbitrary starting nodes are refused. |
-| `--status STATUS` | `open` or `todo`. Defaults to asking. |
+| `--status STATUS` | `open` or `todo`. For ordinary tickets, local `init` asks and remote `init` defaults to `todo`. Pass `--status open` to keep a draft. |
 
 For ordinary tickets, pipeline precedence is explicit request, stored nonempty
 pipeline, project `epic_child_pipeline` for an actual epic child, project `pipeline`,
@@ -352,13 +453,17 @@ saved execution or schedule state. See [Migrate a pipeline safely](workflow-migr
 
 For an epic, explicit `--status todo` activates a supervisor. The epic's project must set `epic_child_pipeline`, and every child must use the epic's repository. Omit `--pipeline` and `--stage`; use `--agent` to select the supervisor. Passive epic initialization without explicit `--status todo` is refused. Starting an epic through local `init` requires a running daemon, so it queues the supervisor even with `auto_pick_up: false`.
 
-For ordinary tickets in remote mode, `--pipeline` and `--path` are both required, because the pickers cannot run over HTTP. Remote `init` rejects `--stage` and starts at the legacy pipeline's first stage or the graph's entry. Initializing a [scheduled](tickets.md#scheduled-pickup) ticket with `--status todo` queues it now and drops the timestamp; `--status open` keeps it.
+Remote `init` requires `--pipeline` for ordinary tickets and rejects `--stage`. For a new pipeline, execution starts at the first legacy stage or the graph's entry. Remote `init` queues dependency-ready `todo` tickets even with `auto_pick_up: false`. Local `init` on an ordinary ticket relies on automatic pickup. Initializing a [scheduled](tickets.md#scheduled-pickup) ticket as `todo` drops the timestamp; `--status open` keeps it.
 
 ## Lifecycle
 
 ### `kaban run TICKET_ID`
 
-Enqueues an `open` or `todo` ticket. Requires a running daemon; see [local daemon connections](#local-daemon-connections). If any dependencies are not closed, the command lists the blockers and the daemon waits for them to close. See [dependency-aware scheduling](tickets.md#dependency-aware-scheduling).
+Requests a run for an `open` or `todo` ticket. Requires a running daemon; see [local daemon connections](#local-daemon-connections). If a dependency blocks the ticket, `run` lists the blockers and leaves the ticket in `todo` outside the queue. With `auto_pick_up: false`, run `kaban run TICKET_ID` again after the last blocker clears. See [dependency-aware scheduling](tickets.md#dependency-aware-scheduling).
+
+If you moved a running graph ticket to `open`, `run` first checks that the
+previous invocation stopped and clears it, as `retry` does. If the daemon cannot
+confirm the stop, the ticket stays `open` and nothing is queued.
 
 On a passive epic, `run` activates a supervisor and writes `epic_execution: agent`.
 Activation requires one Git repository for the epic and every child. Set
@@ -387,7 +492,7 @@ Sets or clears the time the daemon moves an `open` ticket to `todo`. Requires a 
 
 Exactly one of the three is required. An explicit empty `--at` or `--after` is an error. Scheduling a `todo` ticket returns it to `open` and drops it from the ready queue; the timestamp is what puts it back. Setting a schedule is refused on a running, closed or archived ticket, and while a Plannotator session or a pending annotation owns the ticket. `--clear` is refused only while the ticket is running, so a timestamp left behind anywhere can be removed without editing the file.
 
-`kaban run` on a scheduled ticket clears the timestamp and queues it now, in one write.
+`kaban run` clears the timestamp and sets `todo` in one write. The daemon queues the ticket only if its dependencies allow it.
 
 ### `kaban pause TICKET_ID`
 
@@ -399,9 +504,9 @@ On an agent epic, pause stops only the supervisor. Running children continue.
 ### `kaban retry TICKET_ID`
 
 For legacy execution, resets an initialized ticket to `todo` with the attempt counter cleared.
-For a graph, repeats the same executable visit with a fresh invocation, preserving
+At an executable graph node, repeats the same visit with a fresh invocation, preserving
 execution identity, visit identity, incoming handoff, and loop counts. For example,
-an ordinary failure with no agent `failed` or check `fail` edge pauses at that visit.
+an ordinary failure with no agent or artifact `failed` edge or check `fail` edge pauses at that visit.
 Retry is refused at an `end` node, even if its status is `paused`. Use [`set-stage`](#kaban-set-stage-ticket_id-stage_or_node) to select a
 node in the current execution, or [`workflow-restart`](#kaban-workflow-restart-ticket_id)
 to start at entry with a fresh execution. Retry is also refused for tickets in
@@ -412,8 +517,18 @@ its deadline or bypassing release conditions. For a paused command condition,
 retry reruns only the command with the same producer evidence. Check the pause
 reason and the log at `<logs_dir>/<id>/conditions/<node>.<evaluation_id>.log`.
 
-Use the dashboard's **Retry** or **Run again**, or send `kaban retry` to the
-running daemon with [`--url` or `KABAN_URL`](remote.md#connect-from-the-cli).
+A detached `HEAD` can prevent Kaban from registering a deployment wait after
+an agent stage completes. If registration fails, the ticket pauses at the deployment
+node. Kaban saves the cause in `last_error` and keeps the completed run and its
+outputs in `history`. It records no wait or required commit.
+
+Restore the expected branch in the ticket's worktree, then send `kaban retry TICKET_ID`
+to the running daemon. The daemon verifies the checkout and registers the wait for
+its `HEAD` commit without rerunning the agent. Neither offline retry nor
+`kaban move TICKET_ID todo` can register the wait.
+
+For interrupted runs, use the dashboard's **Retry** or **Run again**, or send
+`kaban retry` to the running daemon with [`--url` or `KABAN_URL`](remote.md#connect-from-the-cli).
 The daemon handles cleanup as part of the request. If the previous work is
 still active or the daemon cannot confirm it stopped, the request reports the
 blocker and does not start replacement work. A missing tmux window alone does
@@ -471,17 +586,20 @@ field records where the new execution began. If the first node to run is an
 agent with `handoff: previous`, the command warns that there is no earlier output
 to pass.
 
-The ticket must have a saved execution. The target can be an agent, check,
+The ticket must have a saved execution. The target can be an agent, artifact, check,
 action, loop or wait. The daemon refuses any target that can reach a condition
-without producing the result it needs. Unlike a restart at entry, `--from`
-does not cancel a wait or clear recovery records. An active wait, queued
+without producing the result it needs. A path to a node that binds `delivery.commit`
+or `previous.outputs` also needs a preceding work producer in the new execution.
+For plugin `bindings`, every path to the consumer must take the configured producer
+port in the new execution. Start at or before the producer. Unlike a restart at
+entry, `--from` does not cancel a wait or clear recovery records. An active wait, queued
 continuation, running probe or pending recovery record blocks the request.
 Unresolved dependencies block a restart that would run an executable node.
 If the daemon is too old for `--from`, the CLI reports that an upgrade is needed.
 It does not restart at entry.
 
 To select a node without resetting the execution, use [`set-stage`](#kaban-set-stage-ticket_id-stage_or_node).
-Graph annotations and Plannotator rework are deferred and refused. Upgrade all
+Plannotator refuses both diff review and annotation for graph tickets. Upgrade all
 CLI and daemon binaries sharing config or tickets together. Recovery
 does not promise exactly-once shell or hook effects, host-power-loss durability,
 or containment of arbitrary detached processes.
@@ -503,7 +621,8 @@ kaban release --execution-id EXECUTION_ID --wait-id WAIT_ID --revision N \
 All five flags are required. Keep `--` before a ticket ID that starts with `-`.
 For a plugin wait, also pass `--port PORT` before `--`, such as `--port pass` for
 `github/checks`. The release template lists ports with outgoing edges. Omit
-`--port` for human waits.
+`--port` for human waits. A manual release cannot supply plugin `data`. If a later
+node requires that result, the graph pauses before calling the node.
 
 Send the request to the daemon that holds the ticket's claim. If you copied the
 template from a remote `kaban view`, use the same daemon URL and authentication
@@ -556,6 +675,10 @@ status from `statuses:`. To reach a status by advancing to a graph end, see
 [`skip`](#kaban-skip-ticket_id). For `archived`, use
 [`kaban archive`](#kaban-archive-days-n).
 
+If an `open` graph ticket still has an invocation, `kaban move TICKET_ID todo`
+uses the local daemon for the selected board. The daemon checks that the prior
+run stopped before it clears the invocation and queues the same visit.
+
 ### `kaban skip TICKET_ID`
 
 For legacy lists, an intermediate skip sets the next stage to `todo`. Remote
@@ -569,7 +692,8 @@ For graphs, the owning daemon follows the `complete` port for an agent or the
 `pass` port for a check. The daemon can skip an action or condition only if all
 its ports lead to the same node. It cannot skip a wait, loop, or end node.
 The destination must be executable or an `end`. Otherwise, use `set-stage` to
-choose an executable node.
+choose an executable node. You cannot skip to an action that requires
+`delivery.commit`, `previous.outputs` or plugin `bindings`. Run the producer first.
 
 A skip to an executable node queues dependency-ready work even with automatic
 pickup off. A skip to an end applies its configured status and keeps the
@@ -585,7 +709,9 @@ Selects a named legacy stage or an executable graph node ID. It preserves status
 For graphs, only selecting the current executable visit is a no-op. Any other
 selection creates a new visit in the same execution, even if the graph visited
 that node before. The target does not need an incoming edge from the current
-node. Use `kaban view TICKET_ID` to find node IDs and `kaban retry TICKET_ID`
+node. You cannot select a new visit at an action that requires `delivery.commit`,
+`previous.outputs` or plugin `bindings`. A new selection clears earlier plugin results
+from consideration. Use `kaban view TICKET_ID` to find node IDs and `kaban retry TICKET_ID`
 to run a selection on a paused ticket.
 
 Before `skip` or `set-stage`, pause running work or an armed workflow wait.
@@ -694,6 +820,24 @@ kaban ticket unparent --source primary --expected-parent EPIC_ID TICKET_ID
 
 A stage agent cannot use these mutations on its own ticket. Dashboard assistant auto-approval does not cover them.
 
+### `kaban template COMMAND`
+
+These commands read [ticket templates](configuration.md#ticket-templates) from
+the daemon. In local mode they verify that the daemon serves the selected ticket
+store. Pass `--url` and `--token` for a remote daemon. Template IDs must be exact.
+
+```sh
+kaban template list --json
+kaban template show --json implement-handoff
+kaban template preview --path ~/projects/astra-l --input feature="Chat settings" implement-handoff
+```
+
+- `list` prints each template's ID, name, workflow and description.
+- `show` prints the template with its inputs. The workflow's inputs come first, then the template's own. It also prints the template's group, its allowed projects and each input's default. `--json` prints them as `group`, `projects`, `defaults`, `workflow_inputs` and `template_inputs`.
+- `preview` prints the ticket the template would create: the machine and board, workflow, status, target, warnings, blockers and the rendered brief. It takes the same `--path`, `--input`, `--input-file`, `--file`, `--status`, `--agent` and `--parent` flags as [`kaban new --template`](#create-from-a-template). It creates no ticket, checkout, upload or queue entry. `--json` prints the [preview response](api.md#template-tickets).
+
+An older daemon without template preview makes the command fail. It does not fall back to ordinary creation.
+
 ### `kaban archive --days N`
 
 Marks every `done` or `cancelled` ticket whose file has not been modified for at least N days as `archived`, which hides it everywhere while keeping the file. `--days` is required and must be positive. Local only.
@@ -743,8 +887,8 @@ Prints one stage run's structured transcript: the agent's messages and tool call
 ### `kaban sessions [flags] TICKET_ID`
 
 Prints the files behind the ticket's runs: by default the agent's own session
-JSONL, which is the transcript another tool would read. One row per history
-row, in history order, then the files no row claims.
+JSONL, which is the transcript another tool would read. Lists local runs in
+history order, then files no row claims. Skips imported history.
 
 | Flag | Description |
 |------|-------------|
@@ -1001,8 +1145,52 @@ Use `kaban automation attach REF --run N` to select an exact run or use a config
 
 ### `kaban review TICKET_ID` / `kaban annotate TICKET_ID`
 
-For graph tickets, `annotate` is refused. `review` can show the diff, but feedback cannot start automatic rework.
-For eligible tickets, open the diff or markdown in [Plannotator](https://plannotator.ai). The daemon spawns the binary, so in remote mode the window opens on the daemon host, not on the caller's screen. `review` needs the ticket to be in `human_review`.
+Kaban refuses both [Plannotator](https://plannotator.ai) commands for graph tickets. Use `kaban changes TICKET_ID` to inspect committed changes instead.
+
+For other tickets, `review` opens the diff in `human_review` and `annotate` opens the ticket markdown in `open`. The window opens on the daemon host, even in remote mode.
+
+## Artifact commands
+
+`kaban artifact` works offline without a daemon. Use `--dir` for local work.
+Otherwise, the commands that write or check files use `KABAN_ARTIFACT_DIR`.
+See [Artifacts](artifacts.md) for a complete example and the source-only viewer.
+
+### `kaban artifact list [NAME|STYLE|library]`
+
+List the catalog version, templates, specialized examples, formats, styles, components and motion patterns.
+
+- `kaban artifact list feature-overview` shows how to try the main example, including the keyboard controls and narrow layout.
+- `kaban artifact list recovery-replay` shows a specialized example of `scenario-simulator`.
+- `kaban artifact list blueprint` shows the art direction for one style.
+- `kaban artifact list library` prints the HTML and TSX examples and the motion reference.
+
+### `kaban artifact gallery [--dir PATH]`
+
+Write `gallery.html` with the bundled examples and print its path. This replaces
+any previous gallery in that directory. The gallery does not load ticket data.
+
+### `kaban artifact init [--dir PATH] NAME`
+
+Create `source.html` from a template, specialized example or `presentation-deck`. The command refuses to overwrite
+an existing source. Replace the sample data before submitting a page.
+
+### `kaban artifact build [--dir PATH] [--runtime NAME] [--style NAME] [--title TEXT] [SOURCE]`
+
+Compile `SOURCE` or the output directory's `source.html`. The default runtime,
+`auto`, selects `html` if the first nonblank character is `<`. Otherwise it
+selects `react`, which expects a TSX component with a default export. The
+style defaults to `native`. In an artifact node, the build uses the resolved
+node title from `KABAN_ARTIFACT_TITLE`. If you supply `--title`, it must match.
+Outside a workflow, the title defaults to `Artifact`.
+
+The command replaces `page.html` and prints one JSON document entry with
+`title`, `kind`, `path` and `sha256`. Building does not submit a result.
+
+### `kaban artifact check [--dir PATH] [--runtime NAME] [--style NAME] [SOURCE]`
+
+Recompile with the same source, runtime and style. Fail if the bytes differ
+from `page.html`. The command does not run the page, check types or verify
+interactions and layout.
 
 ## Supervised results
 
@@ -1015,6 +1203,20 @@ with the credential Kaban supplies in `KABAN_SUPERVISOR_URL` and
 `KABAN_SUPERVISOR_TOKEN`, and only on the epic's own children. Every write needs
 `--request-id`; repeating a request with the same ID returns the first result.
 Run `kaban skills show cli "kaban supervisor"` for flags and rules.
+
+### `kaban publish-review --markdown report.md [--image shot.png] [--repo owner/repo --pr 123]`
+
+For projects with `review_evidence: true`, a legacy agent can stage one report when Kaban sets `KABAN_REVIEW_STAGING_FILE`. Use paths relative to the worktree. Repeat `--image` for up to four PNGs. Keep the files until the run ends. `staged` means Kaban received the paths. Only a successful run can publish the report.
+
+```sh
+kaban publish-review --markdown out/review.md --image out/after.png --repo example/project --pr 42
+```
+
+Supply `--repo` and a positive `--pr` together or omit both. No ticket ID, daemon token or upload is needed. A fresh launch after a refused resume gets a new staging file. Only the selected launch can publish.
+
+For graph agents, use `kaban result` instead. In a `complete` result's [delivery outputs](#delivery-outputs), mark the report document with `"kind":"review"` and list screenshots as local PNG artifacts. Without that marker, Kaban selects a single unambiguous `.md` or `.markdown` path. To associate a PR, include `outputs.pull_request` with a URL like `https://github.com/example/project/pull/42`. Kaban never guesses from prose or a branch.
+
+Both paths share the [review limits](configuration.md#review-evidence). A missing or invalid optional report doesn't change the run outcome. Normal result validation still applies.
 
 ### `kaban result [--input-file /absolute/path/result.json] TICKET_ID`
 
@@ -1073,38 +1275,157 @@ conflicting submission cannot replace the first result. A late result cannot
 finalize a replacement invocation. Notes, summaries, final prose, question
 markers, and phase checkpoints are not terminal results.
 
+#### Report a stage failure
+
+When the stage failed and Kaban should apply its failure policy, submit:
+
+```json
+{"outcome":"failed","summary":"The migration still fails on an empty database."}
+```
+
+Only supervised list steps and graph agents can report `failed`, including
+agents with `completion: exit_code`. Supply only `outcome` and a nonblank
+`summary`. Omit `next_step`, `verdict`, `outputs` and `wait`. Use `blocked`
+for required intervention. For an expected review decision, use `complete`
+with the declared verdict.
+
+After runner checks pass, Kaban applies `on_failure` or follows the graph's
+`failed` edge even on exit 0. Without that edge, the graph pauses at the same
+visit. Ordinary list steps still signal failure with a nonzero exit.
+
 #### Delivery outputs
 
-A complete graph agent result (version 2 or 3) can include `outputs` with one or
-both of `commit` and `pull_request`. Omit `outputs` if there is no verified
-delivery work. Check nodes, linear pipelines, automations, and epic supervisor
-turns do not accept `outputs`.
+A `complete` result can include `outputs` for a graph agent (version 2 or 3)
+or an in-place follow-up (version 2). Kaban records follow-up reports separately.
+They cannot supply [workflow inputs](configuration.md#plugin-workflow-inputs).
+Omit `outputs` if there is nothing verified to report. Use a single object for
+`commit` and `pull_request`. Each other kind is a nonempty ordered list of
+objects. Omit unused kinds and optional fields. All entry fields are nonblank
+strings. If any entry is invalid, Kaban rejects the entire result.
+
+| Key | Required fields per object | Optional fields |
+| --- | --- | --- |
+| `commit` | `sha`, `subject` | |
+| `pull_request` | `url`, `base_branch`, `head_branch`, `head_sha` | |
+| `ci` | `name`, `url`, `sha`, `status` | |
+| `artifacts` | `name`, exactly one of `url` or `path` | `media_type`, `sha256` |
+| `documents` | `title`, exactly one of `url` or `path` | `kind` |
+| `issues` | `title`, `url` | |
+| `pushes` | `repository`, `branch`, `sha` | |
+| `previews` | `url`, `sha` | `environment`, `expires_at` |
+| `deployments` | `environment`, `sha`, `url` | `deployed_at` |
+| `releases` | `tag`, `sha`, `url` | `version` |
 
 ```json
 {
   "outcome": "complete",
-  "summary": "Reused the existing pull request.",
+  "summary": "Verified the pull request, test run, and report references.",
   "outputs": {
+    "commit": {
+      "sha": "bd1234567890abcdef1234567890abcdef123456",
+      "subject": "Record delivery references"
+    },
     "pull_request": {
       "url": "https://github.com/example/project/pull/42",
       "base_branch": "main",
       "head_branch": "feature/change",
       "head_sha": "bd1234567890abcdef1234567890abcdef123456"
-    }
+    },
+    "ci": [{
+      "name": "Tests",
+      "url": "https://ci.example.org/runs/42",
+      "sha": "bd1234567890abcdef1234567890abcdef123456",
+      "status": "passed"
+    }],
+    "documents": [
+      {"title": "Review notes", "path": "out/review.md"},
+      {"title": "Test report", "url": "https://docs.example.org/reports/42"}
+    ]
   }
 }
 ```
 
-A `commit` requires `sha` and `subject`. A `pull_request` requires `url`,
-`base_branch`, `head_branch`, and `head_sha`. Use full Git SHAs (40 or 64 hex
-digits), a nonblank single-line commit subject, and an HTTPS GitHub pull request
-URL as shown above. Read the metadata from Git or GitHub. `head_sha` is the pull
-request head when checked, not the eventual merge commit.
+Use a single-line commit subject, valid Git branch names, and full Git SHAs
+(40 or 64 hex digits). Use the revision the provider tested or published.
+A pull request URL must have the form `https://github.com/OWNER/REPO/pull/NUMBER`.
+`head_sha` records the pull request head when checked, not the eventual merge
+commit. For a push, `repository` is the destination repository's HTTPS URL, not
+a local remote name.
+
+CI status is a snapshot: `queued`, `running`, `passed`, `failed`, `cancelled`,
+`skipped`, or `other`. A completed inspection can report a failed CI run.
+Use 64 hex digits for `sha256`.
+
+Use RFC 3339 for `expires_at` and `deployed_at`, with uppercase `T` and either
+uppercase `Z` or a numeric offset. Fractional seconds are allowed. Leap seconds
+are not supported.
+
+URLs can point to any provider unless the field requires a GitHub pull request.
+Use absolute HTTPS URLs with a host and without credentials or query strings.
+Omit signed or secret-bearing links rather than editing them. Local `path`
+values must be clean, slash-separated paths relative to the worktree without
+traversal. Kaban never opens a reported URL.
+
+[Artifact nodes](configuration.md#artifact-nodes) reserve `kind: kaban-page-v1`.
+A complete version 2 result must supply exactly one `outputs.documents` entry
+from `kaban artifact build` and no other outputs. `kaban result` must copy
+and verify `page.html` from `KABAN_ARTIFACT_DIR`. The board lists these pages
+under **Artifacts**, separately from ordinary delivery files.
+
+For ordinary files, `kaban result` copies each `artifacts` or `documents` entry that names a
+regular file inside the worktree before it publishes the result, so the file
+stays available after the worktree is removed. The worktree is the one
+`KABAN_RESULT_WORKTREE` names. A copy is at most 100 MiB, and one result
+keeps at most 250 MiB. There is no limit for a ticket or a board; deleting the
+ticket removes its copies. A missing path, a directory, a symbolic link that
+leaves the worktree or a file over the limit stays a reference only. If an
+artifact declares `sha256` and the file's bytes differ, the whole result is
+rejected. The captured bytes come from the agent: the agent runs the command
+and controls its environment, and a hard link can name a file outside the
+worktree. Kaban checks only that the bytes it serves are the bytes that were
+copied, not where they came from or whether they are safe. The copy sits next to the result file under `logs_dir`, so the
+command still needs no daemon. The acknowledgement then includes
+`captured_files`. Resubmitting the same result keeps the first copy. When the
+daemon accepts the result, it checks each copy again and lists it in the run's
+`history[].captures`. A daemon older than this version passes no worktree and
+nothing is copied.
 
 Kaban records outputs in `history[].outputs` in ticket detail and
 `kaban view --json` only after successful finalization. Outputs belong to the
-invocation that reported them and cannot affect workflow routing. Reporting
-outputs does not authorize Git or GitHub writes.
+invocation that reported them. The [Done badge](api.md#ticket-branch-fields) can
+use a saved `commit` or `pull_request` from the current workflow execution. A
+[GitHub checks wait](plugins.md#wait-for-the-pushed-commit) with
+`commit_source: delivery` selects its commit from those fields in the preceding
+work producer's report, even across artifact nodes. Neither feature uses the output lists.
+
+Reporting does not authorize writes or trigger publication. A deployment output
+records a past observation and cannot replace the receipt needed to release a
+deployment wait.
+
+On resume or retry, check for existing delivery work before repeating a write.
+For the same invocation, the CLI ignores JSON object key order when comparing
+reports. Changing list order changes the result and conflicts with the first
+accepted submission.
+
+In the web UI, **Deliverables** lists outputs from completed runs, including
+runs from previous executions. Find it on **Overview** for active tickets,
+**Summary** for archived tickets, and **Ticket** on phones. Each item shows the
+latest run that reported it.
+
+On desktop and on archived tickets, open **Workflow** and select a node to see
+its outputs for the displayed execution. For active tickets on phones, open
+**Workflow graph**, then expand **Full trace and runs** to see each run's outputs.
+
+Select a shortened SHA to copy the full value. If copying fails, select the value
+in the **Full SHA** field. Pull request links open GitHub. The web UI does not
+check GitHub for updates.
+
+Deliverables also lists `artifacts` and `documents`, newest run first; an item
+from an earlier workflow execution says so. A captured image (PNG, JPEG, GIF,
+WebP) or video (MP4, WebM) shows a preview, and every captured file has a
+**Download** link. A path without a capture is shown as text and never read. A
+reported URL is a link you open yourself; the page never requests it. Imported
+history and tickets from a secondary folder show no previews or downloads.
 
 Activated epic supervisor turns and their children, including rework, must report.
 Non-graph passive-epic children and unrelated tickets, annotations, and
@@ -1123,25 +1444,69 @@ See [live question limits](workflow-migration.md#live-questions-during-the-trial
 
 After runner checks pass, a graph agent's `blocked` result follows its
 [optional `blocked` edge](configuration.md#workflow-graphs). Without that edge,
-the result pauses the same visit. An invalid graph result or a missing required
-graph result also pauses the visit. A valid `blocked` result pauses a non-graph
-supervised run. In a legacy pipeline, a normal nonzero exit without a valid
-`blocked` report follows the step's `on_failure` policy. A clean exit without a
-valid required report pauses the stage. These pauses do not consume a retry,
-delete the worktree, or enter `retry` or `back` policies. A complete report cannot
-override execution or provider failures, hooks, or epic child validation. The daemon owns lifecycle
-transitions; do not mark your own ticket done. See [recovery](configuration.md#supervised-recovery)
-for interrupted runs and [Epics](tickets.md#epics) for questions and approval rules.
+the result pauses the same visit. An invalid graph report pauses the visit. A
+missing required graph report also pauses it unless the exception below applies.
+In a non-graph supervised run, a valid `blocked` result pauses the stage. A
+clean exit with a missing or invalid required report also pauses it. If Kaban
+observed a report that later disappeared, the stage pauses regardless of exit
+code. These pauses keep the worktree and do not spend a retry or enter `back`.
+Otherwise, a normal nonzero exit without a provider error follows the legacy
+step's `on_failure` policy.
 
-Upgrade the `kaban` CLI first. Verify that every agent's launch environment
-resolves the upgraded binary before starting the new daemon. The new daemon
-advertises `outputs` even with the old stage prompts, and older CLIs reject the
-field. Deploy stage prompts that submit `outputs` only after that upgrade and
-between workflow runs. Stage prompts are part of the workflow fingerprint, and
-parked waits cannot adopt a changed fingerprint.
+If Pi reaches its output limit without text or a tool call, check `history` in
+`kaban view --json ID`. Look for `run_outcome: failed`, `exit_code: 0` and
+an `outcome_reason` that mentions the output limit.
+
+An eligible [Pi output limit](configuration.md#pi-output-limits) or
+[Claude dropped stream](configuration.md#claude-dropped-streams)
+follows `on_failure` in a list or `failed` in a graph, even on exit `0`.
+Without a `failed` edge, the graph pauses at the same visit. Kaban must confirm
+that the live pipeline agent stopped. The report must be absent and Kaban
+must never have observed it. Kaban closes report submission for that
+invocation before applying the failure policy. An exit-code node still
+requires a normal exit. A retry reuses the worktree. Kaban does not promise to resume the conversation.
+
+A complete report cannot override execution or provider failures, hooks, or
+epic child validation.
+
+The daemon owns lifecycle transitions. Do not mark your own ticket done. See
+[recovery](configuration.md#supervised-recovery) for interrupted runs and
+[Epics](tickets.md#epics) for questions and approval rules.
+
+Upgrade `kaban` CLI readers and writers first. Verify that every agent's launch
+environment resolves the upgraded binary before starting the new daemon. The
+new daemon advertises the new list keys even with old stage prompts. Older result
+validators reject those keys. Update configured stage prompts last, between
+workflow runs. Stage prompts are part of the workflow fingerprint, and parked
+waits cannot adopt a changed fingerprint.
+
+Before rolling back, back up ticket files that contain the new output lists.
+An older daemon can read those tickets but silently drops the lists when it
+rewrites their history.
 
 Verify the effective Pi and Claude instructions before enabling autonomous local
 commits. Do not use rollout to restart live epics or migrate existing ticket state.
+
+### `kaban resource [--slots N] [--timeout DURATION] NAME -- COMMAND [ARG ...]`
+
+Limit concurrent use of a local resource across worktrees. For example, run
+`kaban resource --timeout 5m ios-simulator -- ./test-ui` only for the test
+command, so other tickets can still compile. Do not wrap a command that
+already takes the same lock.
+
+The default pool has one slot. Use the same `--slots` value (1 to 64) for
+all clients of a pool. Names start with an ASCII letter or digit and contain
+up to 64 ASCII letters, digits, `_` or `-`. Each slot uses an exclusive
+`flock` on `~/.kaban/resources/NAME/slot-N.lock`, numbered from zero.
+Do not remove the files while clients use the pool. The command replaces
+Kaban and inherits the lock descriptor. Use a foreground command that
+keeps inherited descriptors open. The last process to close the descriptor
+releases the slot, including any descendants that inherit it.
+
+This command always runs locally. It does not read the config or contact the
+daemon. Queueing counts against the current stage deadline. The default wait
+is 15 minutes. `--timeout 0` tries once. A queue timeout exits 75 without
+starting the command. Once started, the command determines the exit status.
 
 ### `kaban wait`
 
@@ -1243,7 +1608,7 @@ Runs the daemon in the foreground. Only one instance per config directory: a sec
 
 | Flag | Description |
 |------|-------------|
-| `--address HOST` | Web server listen address, overriding `web.host`. |
+| `--address HOST` | Single web server bind address. Overrides `web.host` or `web.listen_hosts`. |
 | `--port PORT` | Web server port, overriding `web.port`. |
 | `--pocket-id-config PATH` | Enable native Pocket ID browser sign-in with an absolute path to the [private Pocket ID config file](configuration.md#pocket-id-config-file). Overrides `pocket_id`. |
 
@@ -1262,11 +1627,13 @@ for legacy shared-token or OAuth2 Proxy setups.
 
 All setup modes are local-only. Plain `setup` runs the interactive wizard to write a fresh config. `setup --agent` prints a brief for a coding agent without writing a config. The brief describes the schema the installed version accepts.
 
-`setup --recipe NAME` prints only the named YAML fragment to stdout. Choose `implement-review`, `plan-only`, or the opt-in graph `implement-test-review`. Preview needs no terminal and does not read or edit the config, create tickets, or start work. Do not combine `--recipe` with `--agent` or `--config`.
+`setup --recipe NAME` prints only the named YAML fragment to stdout. Choose `implement-review`, `plan-only`, or an opt-in graph: `implement-test-review`, `review-pages` or `plan-page`. Preview needs no terminal and does not read or edit the config, create tickets, or start work. Do not combine `--recipe` with `--agent` or `--config`.
+
+`review-pages` generates a walkthrough and a recovery replay after review. Releasing its human wait allows a local commit. `plan-page` generates a plan and one proposal page, then stops at `human_review`. See [Artifacts](artifacts.md#add-two-pages-to-a-workflow) for the review branches and an example graph.
 
 Before merging `implement-test-review`, simulate or preflight with `--recipe`. After merging, preflight with `--config FILE --pipeline NAME`. Verify the real test command separately; neither mode runs it.
 
-Replace `YOUR_AGENT` with a configured agent name in each step or agent node. Create `stages:` or `pipelines:` if absent. Otherwise, copy only the recipe entries under each key. Keep existing entries and rename any colliding recipe entry, updating any references to renamed stages. Keep one YAML document and run `kaban doctor`. See [Adding a starter recipe](configuration.md#adding-a-starter-recipe).
+Replace `YOUR_AGENT` with a configured agent name in each step, agent node or artifact node. Create `stages:` or `pipelines:` if absent. Otherwise, copy only the recipe entries under each key. Keep existing entries and rename any colliding recipe entry, updating any references to renamed stages. Keep one YAML document and run `kaban doctor`. See [Adding a starter recipe](configuration.md#adding-a-starter-recipe).
 
 For `implement-test-review`, replace the `tests` node's fail-closed `exit 2` and the repair prompt's `YOUR_TEST_COMMAND` with the same trusted test command for the target repository. Use exit `0` for pass, `1` only for repairable test failures, and another nonzero exit for other failures. The recipe is not installed by the wizard or Docker and does not change any defaults. Create a draft from the target repository (or pass `--path`), explicitly selecting the pipeline or its new name:
 
@@ -1286,8 +1653,9 @@ kaban workflow-simulate --recipe implement-test-review --preflight
 kaban workflow-simulate --config /path/to/config.yaml --pipeline implement-test-review --preflight
 ```
 
-Choose the built-in graph recipe (validated with a synthetic agent) or an explicit,
-complete config and graph pipeline. Choose exactly one mode: `--scenario FILE` or
+Use `--recipe implement-test-review` to simulate the built-in graph with a synthetic agent.
+For `review-pages`, `plan-page` or your own graph, supply the merged config with
+`--config FILE --pipeline NAME`. Choose exactly one mode: `--scenario FILE` or
 `--preflight`. The command is offline even with `KABAN_URL` set. It never runs
 agents, checks, condition commands, hooks, or Git. It does not contact the daemon
 or create a config, tickets, worktrees, or logs. With `--config`, Kaban runs
@@ -1298,6 +1666,9 @@ A scenario is a JSON array of ordered events. Each event names an executable nod
 command condition, or declared wait in `node`. Event errors use a one-based index.
 Field names match regardless of case. Each field can appear only once per event.
 
+- An artifact event such as `{"node":"walkthrough"}` models a successful run.
+  Use `"outcome":"failed"` to model failure. The simulation does not build a page
+  and keeps the preceding work result for later conditions.
 - Agent and check events accept `outcome: complete` or `failed` and an integer
   `exit_code` from `0` to `255`. Checks require an exit code; agents default to
   zero. If omitted, `outcome` defaults to `complete` for zero and `failed` otherwise.
@@ -1309,10 +1680,15 @@ Field names match regardless of case. Each field can appear only once per event.
   if the node declares any. An agent event with `outcome: blocked` must omit
   `verdict`. It takes the `blocked` edge if configured. Otherwise the simulation
   stops at that node with status `paused` and exits nonzero.
-- Action events supply only `node` and an outgoing `port`.
-- Human and deployment wait events use `wait: released` or, when configured,
-  `wait: timeout`. Plugin wait events use any outgoing port, including `timeout`.
-  Omit completion fields for all wait events.
+- Action events use `node` and an outgoing `port`, for example `{"node":"package","port":"uploaded"}`.
+- Wait events use `wait`, not `port`. For a plugin wait, supply a declared port,
+  for example `{"node":"checks","wait":"pass"}`. For a human or deployment wait,
+  use `released`. Any wait with a timeout also accepts `timeout`.
+- Omit `outcome`, `exit_code` and `verdict` for actions and waits. A successful
+  agent, action or non-timeout plugin probe can include [delivery outputs](#delivery-outputs).
+- For an API 2 action or plugin wait, supply `data` on a port that declares
+  `produces`. Use a JSON object that matches the port's contract. Omit `data`
+  for a manual release or timeout. An explicit `null` is invalid.
 
 A command condition event supplies only `node` and `exit_code`, for example
 `{"node":"has-notes","exit_code":0}`. Do not supply `outcome`, `verdict`, or
@@ -1331,22 +1707,68 @@ For example, save this as `scenario.json` to try one repair and a human release:
 ]
 ```
 
-The trace prints ordered transitions and the final cursor. An end, an ordinary
-failure that pauses for lack of a failure edge, and a node missing its next
-event exit zero. A rejected transition, including an unexpected node or extra
-event after a pause or end, exits nonzero.
+For a plugin action followed by a wait that binds `delivery.commit`, supply the
+report on the action. The trace names the producer and the selected commit:
+
+```json
+[
+  {"node":"package", "port":"uploaded", "outputs":{
+    "commit":{"sha":"0123456789abcdef0123456789abcdef01234567", "subject":"Build package"}}},
+  {"node":"checks", "wait":"pass"}
+]
+```
+
+A probe's outputs belong to the wait transition. They do not replace the
+preceding work producer's report. To test missing evidence, omit `outputs` and
+stop the scenario after `package`. The graph pauses at `checks` before the probe.
+For a complete example, run `kaban skills show plugins 'Test a workflow action'`.
+
+For the [release example](plugin-development.md#configure-a-simulated-release),
+save this as `release.json`:
+
+```json
+[
+  {"node":"report", "outputs":{"commit":{
+    "sha":"0123456789abcdef0123456789abcdef01234567", "subject":"Build release"}}},
+  {"node":"ci", "wait":"pass", "data":{
+    "commit":"0123456789abcdef0123456789abcdef01234567", "check":"build", "url":"https://ci.example.org/42"}},
+  {"node":"approve", "wait":"approved", "data":{
+    "commit":"0123456789abcdef0123456789abcdef01234567", "wait_id":"wait-3", "expires":4102444800}},
+  {"node":"deploy", "port":"done"}
+]
+```
+
+```sh
+kaban workflow-simulate --config config.yaml --pipeline release --scenario release.json
+```
+
+Each `Binding` line names the producer, port and synthetic run or wait ID.
+The trace omits the contents of `data`. Simulation checks the contracts and
+routing. It does not check the deployment plugin's rules for approval or expiry.
+To model a manual release, remove `data` from `approve` and omit the `deploy`
+event. The graph pauses at `deploy` and names the missing `approval` binding.
+In a loop, an earlier approval cannot replace a missing result.
+
+Read the `Final:` line. An end, a wait, missing scenario input and a pause for
+missing evidence or an ordinary failure without a failure edge all exit zero.
+A rejected transition, including an unexpected node or extra event after a
+pause or end, exits nonzero.
 
 Preflight explores agent verdicts that can fit in a result file, ordinary agent
 failures, and configured `blocked` edges. It explores representative check exits
 in `0..255`, both command condition exits `0` and `1`, and declared release and
-timeout paths.
+timeout paths. For plugin `bindings`, preflight lists each source node and port.
+It assumes that the port supplies valid `data`. Use a scenario to test the values
+or their absence.
 Preflight reports incompatible condition inputs with the preceding result (if any)
 and a witness path from entry. It warns if a reached condition never takes one
 of its branches.
 
-For a fresh ticket, preflight assumes there is no checkout until an agent, check,
+For a fresh ticket, preflight assumes there is no checkout until an agent, artifact, check,
 or action completes. It warns with a witness path if a deployment wait or a plugin wait that
-needs `worktree` or `commit` can be reached before then. Preflight assumes each
+needs `worktree`, `commit` or `delivery.commit` can be reached before then.
+It can warn about a producer that cannot supply a required report, but cannot
+verify a real report or Git ancestry. Preflight assumes each
 earlier wait can release or time out. It does not look for a checkout. At runtime,
 an existing checkout can let the wait start; it does not release the wait.
 
@@ -1363,11 +1785,21 @@ configs the daemon accepts. For a migration example, see
 Checks the config, required tools (`git`, `tmux`), agent binaries, project repositories, Plannotator, plugin descriptors, and the web port. It also reports plugin reload errors if the local daemon's web API is available. Exits non-zero when a hard prerequisite fails. Missing directories and an occupied port are warnings. Local only.
 
 Doctor runs graph preflight. It warns when a path reaches a wait that needs a
-checkout before an agent, check, or action completes.
+checkout before an agent, artifact, check, or action completes.
+
+For each entry in [`remote_servers`](configuration.md#remote-servers), doctor
+connects to the server and checks its token and board ID. All these checks share
+a 5-second limit. A failure is a warning because the server can be asleep. Doctor
+also warns if other users can read the entry's token file.
 
 Pass `--run-plugin-doctor` only if you trust the config and its scripts. The flag lets plugin callbacks run local commands and make HTTP requests. Temporary `k.state` keeps plugin state separate from the daemon's state. It does not isolate other effects.
 
 ### `kaban plugin`
+
+Start with the [Lua plugin guide](plugin-guide.md). Run `kaban plugin -h` to browse commands by task. For one command, try `kaban help plugin new` or `kaban skills show cli 'kaban plugin new'`.
+
+With `KABAN_URL` set, the CLI rejects `plugin state` and the local store commands: `app`, `install`, `installed`, `dependencies`, `disable`, `uninstall`, `export`, `import` and `rollback`. Run them on the store host with `KABAN_URL` unset. Stage agents cannot use `app`, `install`, `disable`, `uninstall`, `export` or `import`, even locally.
+Use `plugin test` to execute Lua offline and `workflow-simulate` to check graph routing separately.
 
 | Command | What it does |
 |---------|--------------|
@@ -1376,18 +1808,95 @@ Pass `--run-plugin-doctor` only if you trust the config and its scripts. The fla
 | `kaban plugin describe NAME\|PATH` | Print the Lua descriptor as JSON. |
 | `kaban plugin check PATH` | Check the script and descriptor. Warn if a wait mode has `min_poll` below 10 seconds. |
 | `kaban plugin call NAME\|PATH METHOD` | Run `probe`, `action`, `deliver`, or `doctor` locally. Add `--fixture FILE` to run offline. `event` requires `--fixture`. |
-| `kaban plugin new [--wait\|--channel\|--action] PATH` | Write a starter `.lua` file. Defaults to a wait plugin. Refuses an existing file. |
+| `kaban plugin new --package DIR --template KIND` | Create an API 2 package and a working fixture. The directory must not exist. |
+| `kaban plugin new [--wait\|--channel\|--action] PATH` | Write a legacy `.lua` script. Defaults to a wait plugin. Refuses an existing file. |
+| `kaban plugin test DIR` | Run all `tests/**/*.json` fixtures in path order, including files directly under `tests/`. Each file starts with fresh state. An empty suite fails. |
+| `kaban plugin test PACKAGE FILE` | Run one offline [callback sequence](plugin-fixture-operations.md#callback-sequences) from a version 2 JSON fixture. |
+| `kaban plugin lint PACKAGE` | Validate the package and declarations without calling handlers. Warn about unrestricted execution and short poll intervals. |
+| `kaban plugin diff OLD NEW` | Compare two local packages. Exit with status 1 for potentially incompatible declarations. |
+| `kaban plugin schema [--lua] [NAME\|PATH]` | Print the API 2 schema or Lua language server definitions. Optionally include a package's public fields. |
+| `kaban plugin dev DIR` | Serve a disposable [fixture preview](plugin-development.md#preview-a-package-with-local-libraries) on loopback. Reload the page after edits. Stop with Ctrl+C. |
+| `kaban plugin state inspect DIR` | Print local state metadata, not values. Use the instance directory containing `state.json`. |
+| `kaban plugin state migrate DIR --from N --to N [--changes FILE]` | [Migrate offline](plugins.md#migrate-stored-state) after stopping the daemon. Print the backup path. |
+| `kaban plugin pack PATH --output FILE` | Check pinned local libraries, write a new archive and print its SHA-256. |
+| `kaban plugin verify FILE [--sha256 DIGEST]` | Check an archive and print its digest. |
+| `kaban plugin install FILE --sha256 DIGEST` | Install with an independently obtained digest. Set `--plugins-dir` to the daemon's absolute plugin directory if it differs from the default. |
+| `kaban plugin installed [--plugins-dir DIR] [--config FILE] [--json]` | Supply a store or config. Repeat `--config` to check saved references across a shared store. |
+| `kaban plugin app INSTANCE --config FILE --prefix PREFIX --project PROJECT --agent AGENT [--automations] [--apply DIGEST]` | Stop the daemon. [Preview additions](plugins.md#review-the-proposed-workflow) from an installed, digest-pinned instance. Repeat with the preview digest to back up and update the config. |
+| `kaban plugin dependencies NAME --config FILE [--json]` | List packaged libraries, configured providers, siblings and consumers without running Lua. |
+| `kaban plugin disable NAME --config FILE [--apply]` | Preview removal from the first config. Apply saves a private backup. Repeat `--config` for shared stores. |
+| `kaban plugin uninstall DIGEST --plugins-dir DIR --config FILE [--apply --exclusive --backup FILE]` | Stop every consumer and supply every config. Preview or remove one archive after backup. See [restore instructions](plugins.md#maintain-a-local-package-store). |
+| `kaban plugin export --config FILE --output FILE` | Write a new installation manifest and print its digest. |
+| `kaban plugin import FILE --archives-dir DIR --plugins-dir DIR --sha256 DIGEST` | Verify a trusted manifest and digest-named archives. Use a fresh unwatched store. Configure local credentials, grants and settings separately. |
+| `kaban plugin rollback DIGEST` | Verify a previously installed archive under `--plugins-dir`. Like `install`, this prints the `package` setting without changing config. |
 
-`plugin list` and `plugin reload` require a reachable daemon web API. Both
-support `--url` and `--token`. The other subcommands run locally. If `plugin list` shows `status: error`, read `last_error`.
+`plugin app` requires one saved config. It copies templates, stages and graph pipelines into operator-owned YAML. `--automations` also copies automations with automatic starts disabled. Manual and plugin starts remain possible. Review the prompts, executable steps and activation warnings. Assistant requires human approval even for a preview. Neither preview nor apply starts or reloads the daemon.
+
+### Test a package offline
+
+Choose `action`, [`application`](plugin-development.md#build-an-application), `channel`, `command`, `hook`, `schedule`, `subscription`, `view` or `wait` for `--template`. For example:
+
+```sh
+kaban plugin new --package ./report --template action
+kaban plugin lint ./report
+kaban plugin test ./report
+kaban plugin test ./report ./report/tests/action.json
+```
+
+`test`, `lint` and `diff` use local API 2 paths, including single Lua files. They ignore configured aliases and never contact the daemon. A single file needs an explicit fixture for `test`.
+
+Before upgrading, run `kaban plugin diff ./old ./new`. Review removed declarations, new permissions, changed fields and workflow ports. A new optional setting alone does not fail the comparison. The command compares declarations, not handler behavior. Neither `lint` nor `diff` checks your settings, grants, provider bindings, stored state or workflow routes.
+
+### Daemon plugin commands
+
+Use `--url` and `--token` or a local daemon connection for `list`, `reload` and the commands below. Set up authentication before running commands, recovering results or inspecting diagnostics and deliveries. An anonymous connection to an open board is insufficient.
+
+| Command | What it does |
+|---------|--------------|
+| `kaban plugin catalog [--ticket ID]` | Show the applied catalog for this client. Includes job launchers. Use the web board or connected TUI for paged and rich views. Include the exact primary ticket ID to get its revision. |
+| `kaban plugin run PLUGIN/COMMAND [--ticket ID] [--args JSON]` | Submit a command with an argument object. Check the effects before using `--confirm`. |
+| `kaban plugin request REQUEST_ID` | Read a saved outcome without dispatching the command again. |
+| `kaban plugin jobs` | List retained jobs on the owning daemon, newest first. |
+| `kaban plugin job JOB_ID` | Show status, attempt count and any progress or result. |
+| `kaban plugin cancel-job JOB_ID` | Cancel an unfinished job and print its status. A finished job keeps its result. |
+| `kaban plugin inspect [NAME]` | Show applied versions, permissions, grants, subscriptions, drops by queue, durable backlog and [runtime counters](api.md#plugin-diagnostics). |
+| `kaban plugin history NAME [--limit N] [--cursor CURSOR]` | List recent attempts for one configured plugin, newest first. |
+| `kaban plugin failures [--limit N] [--cursor CURSOR]` | List attempts with `failed: true` across all plugins, including refusals, retries and discarded results. |
+| `kaban plugin trace TRACE_ID` | Show timings and host operations for one exact `trace_id` from an attempt. |
+| `kaban plugin explain --ticket ID` | Compare the exact primary ticket's saved workflow state with recent attempts. |
+| `kaban plugin permissions NAME` | Compare the package's permission requests and effective grants. |
+| `kaban plugin logs NAME` | Show recent host diagnostics. These omit Lua output and raw callback errors. |
+| `kaban plugin deliveries` | List durable lifecycle, [topic and webhook](configuration.md#plugin-event-delivery) deliveries with attempt counts and states. Completed rows can disappear before the 24-hour retry window ends. |
+| `kaban plugin redeliver PLUGIN/SUBSCRIPTION EVENT_ID` | Retry an exhausted delivery. Check external effects first. |
+| `kaban plugin resolve-delivery PLUGIN/SUBSCRIPTION EVENT_ID --identity ID --confirm` | After reconciling a quarantine, copy its `identity` from `plugin deliveries`. Records cancellation without invoking the plugin. |
+
+`history`, `failures`, `trace` and `explain` are read-only and print JSON. `history` and `failures` accept `--limit` from 1 to 100 (default 50). For the next page, pass `next_cursor` to `--cursor` on the same command. If the cursor expires, start again without it. A daemon restart clears [attempt history](plugins.md#inspect-plugin-attempts).
+
+`explain` puts the saved ticket state in `saved`. `current_wait_history` is `matched`, `missing` or `no_plugin_wait`. Only probes matching both the execution ID and wait ID appear in `current_wait_attempts`. All other attempts go in `historical_attempts`. If `history_expired` is true, the CLI could not finish paging through history.
+
+For a [job launch](plugins.md#recover-a-job), `complete` on the command receipt means the daemon accepted the job. Pass `result.job_id` to `kaban plugin job`. After a lost reply or restart, look up the original request on the same daemon. After a lost cancellation reply, check the job before retrying.
+
+Stage agents cannot invoke `plugin run`, `plugin cancel-job`, `plugin redeliver` or `plugin resolve-delivery`, even for another ticket. Assistant requires human approval for resolution even in auto mode.
+
+Use `--revision` and `--target-revision` to require the catalog and ticket revisions you inspected. Omit `--target-revision` for board commands. To supply your own request ID, pass `--request-id ID`. Before dispatch, `run` prints the request ID and any revisions you omitted to stderr.
+
+After a disconnect, use `kaban plugin request REQUEST_ID` first. A `failed` receipt with `error.code: "refused"` gives the command's public reason for declining before any possible effect. An `uncertain` result means the provider might already have applied the effect. Check the provider before issuing a new request.
+
+For an identical retry, pass the original `--request-id`, `--revision` and, for ticket commands, `--target-revision`. Keep the command, ticket, arguments and confirmation unchanged. The daemon returns the saved outcome even after a ticket edit or plugin removal. If the daemon has no receipt, it rejects stale revisions. Inspect the catalog and ticket again before starting a new request.
+
+If `plugin list` shows `status: error`, read `last_error`.
 The daemon can still be serving the previous runtime. If a reload request times
 out, check `plugin list` before retrying. The daemon may have applied the change.
 
-For `describe` and `call`, use a configured name, a bundled name, or a script path. A configured name takes priority over a file with the same name. Use `./ci.lua` to select the file directly, including when the config is invalid.
+### Local plugin calls
+
+For `describe` and `call`, use a configured name, a bundled name, a package directory, or a script path. For single-file API 2 packages, pass `package:./ci.lua` to `check`, `describe` and `call`. A plain `.lua` path selects the trusted legacy loader. A configured name takes priority over a file with the same name. Use `./ci.lua` to select the file directly, including when the config is invalid.
 
 Only call scripts you trust. Callbacks can use host modules, including commands and HTTP. State is temporary unless you pass `--state-dir PATH`.
 
-For an offline call, pass `--fixture FILE` and name an embedded plugin or a `.lua` file. Fixture mode does not read config or resolve configured aliases. Do not combine `--fixture` with `--config`, `--input`, `--state-dir`, `--with`, or `--plugin-with`. See [Test a callback offline](plugin-development.md#test-a-callback-offline) for the fixture format.
+Test a [Pi evidence tool](plugin-development.md#explain-accepted-evidence) with `kaban plugin test docs/examples/plugins/forge-ci docs/examples/plugins/forge-ci/tests/explain.json`. `plugin run` cannot call a stage tool. Only the active Pi invocation receives its credential.
+
+For one offline call, pass `--fixture FILE` with a version 1 fixture and an explicit path or bundled plugin name. For API 2 callbacks that need grants, use `plugin test`. Fixture mode does not read config or resolve configured aliases. Do not combine `--fixture` with `--config`, `--input`, `--state-dir`, `--with`, or `--plugin-with`. See [Test a callback offline](plugin-development.md#test-a-callback-offline) for the fixture format.
 
 For an ordinary `plugin call`, `--plugin-with JSON` replaces the configured plugin-level settings. Descriptor defaults still apply. Use `--with JSON` for wait, action, or channel settings. With `doctor`, use either `--plugin-with` or its alias `--with`.
 
@@ -1398,7 +1907,7 @@ kaban plugin new --action ./example-action.lua
 kaban plugin call ./example-action.lua action
 ```
 
-An action returns a declared `port` and can include `summary` and `output`.
+An action returns a declared `port` and can include `summary` and `output`. API 2 actions and completed probes can also return structured `outputs`.
 
 A callback error prints a JSON error and exits 1. Argument, script-load, and
 fixture errors go to stderr and leave stdout empty. If the callback also
@@ -1458,14 +1967,16 @@ Reads Claude Code stream-json on stdin and prints it as readable text. Takes no 
 
 ### `kaban skills`
 
-Prints the reference topics embedded in the binary: `cli`, `tickets`, `pipelines`, `config`, and `plugins`. Use these topics offline for examples that match your installed version. Use the online guides for walkthroughs. `kaban skills -h` lists the topics and links to this page. The command reads neither the config file nor the ticket store, so it works in remote mode and before `kaban setup`.
+Prints the reference topics embedded in the binary: `cli`, `tickets`, `pipelines`, `config`, `plugins` and `artifacts`. Use these topics offline for examples that match your installed version. Use the online guides for walkthroughs. `kaban skills -h` lists the topics and links to this page. The command reads neither the config file nor the ticket store, so it works in remote mode and before `kaban setup`.
 
 ```bash
 kaban skills list                 # the topics, one line each
 kaban skills list cli             # that topic's section headings
 kaban skills show tickets         # the whole topic as markdown
+kaban skills show artifacts       # build and submit an offline page
 kaban skills show cli "kaban new"   # one section of it
-kaban skills show plugins             # plugin setup, authoring, and examples
+kaban skills show plugins 'Choose a plugin'
+kaban skills show plugins 'Test a workflow action'
 ```
 
 The section argument matches a `##` or `###` heading: exactly first, then as a unique case-insensitive substring, so `show cli "kaban new"` prints `## kaban new`. An ambiguous name prints the candidates and exits 1, as does an unknown topic. A bare `new` is ambiguous because it also matches `kaban automation new`.
@@ -1498,16 +2009,21 @@ Prints the version.
 
 ## Remote mode
 
-Setting `--url` or `KABAN_URL` points every client command at a daemon over HTTP instead of the local files. See [Remote access](remote.md) for daemon-side setup.
+Setting `--url` or `KABAN_URL` points supported client commands at a daemon over HTTP instead of the local files. See [Remote access](remote.md) for daemon-side setup.
 
 The HTTPS board hostname in native Pocket ID mode is for browsers. A daemon
 bearer token does not authenticate CLI requests there. Use the
 [local daemon connection](#local-daemon-connections) instead.
 
-Supported: `ls`, `view`, `new`, `init`, `update`, `delete`, `run`, `schedule`, `pause`, `retry`, `workflow-restart`, `release`, `cancel`, `done`, `move`, `skip`, `set-stage`, `note`, `summary`, `dep`, `undep`, `link`, `unlink`, `logs`, `activity`, `changes`, `stats`, all `ticket` and `automation` children, `review`, `annotate`, `config`, `attach`.
+Supported: `ls`, `view`, `new`, `init`, `update`, `delete`, `run`, `schedule`, `pause`, `retry`, `workflow-restart`, `release`, `cancel`, `done`, `move`, `skip`, `set-stage`, `note`, `summary`, `dep`, `undep`, `link`, `unlink`, `logs`, `activity`, `changes`, `stats`, all `ticket`, `template` and `automation` subcommands, `review`, `annotate`, `config`, `attach` and [daemon plugin commands](#daemon-plugin-commands), including `plugin list` and `plugin reload`. With `KABAN_URL` set, the CLI rejects [plugin state and store commands](#kaban-plugin). Other `plugin` commands run locally.
 
 Rejected, because they act on local files: `edit`, `search`, `archive`, `estimate-compaction`, `sessions`, `doctor`, `start`, `setup`.
 
-Unaffected, because they touch neither the daemon nor a config file: `fmt`, `skills`, `completion`, `version`, `help`, `phase-complete`, invocation-bound `result` and `wait`.
+Unaffected, because they touch neither the daemon nor a config file: `resource`, `fmt`, `skills`, `completion`, `version`, `help`, `phase-complete`, invocation-bound `result` and `wait`.
 
 Paths passed to `--path` name locations on the daemon host, not on the caller's machine.
+
+If the connection fails before the CLI sends a change, the error says that the
+daemon is not reachable. If the CLI sent the change but got no reply, the
+command fails with `The change may have been saved` and names what to check.
+Check the ticket or the board before you run the command again.

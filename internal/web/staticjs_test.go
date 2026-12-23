@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,11 +17,24 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kewtree1408/kaban/internal/artifact"
 )
 
 func TestStaticIndexJS(t *testing.T) {
 	cmd := nodeTest(t, "index_html.test.mjs")
-	cmd.Env = append(os.Environ(), "KABAN_BUNDLE="+writeBundle(t))
+	// The Stats tests call statsDerive without opening the screen. Use the
+	// development bundle, which includes the charts and needs no imports.
+	sources, err := fs.Sub(uiFS, "ui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := buildUIBundle(sources, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkUISourceMap(t, bundle.sourceMap, statsEntry)
+	cmd.Env = append(os.Environ(), "KABAN_BUNDLE="+saveBundle(t, bundle))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("node static JS tests failed:\n%s", out)
 	}
@@ -36,7 +50,7 @@ func TestDialogsJS(t *testing.T) {
 
 func TestSettingsJS(t *testing.T) {
 	bundle := writeBundle(t)
-	for _, name := range []string{"settings.test.mjs", "settings_agents.test.mjs", "settings_picker.test.mjs", "settings_routes.test.mjs", "automations.test.mjs", "graph.test.mjs", "workflow_layout.test.mjs", "wait_projection.test.mjs", "review_15_deployment_checkout_regression.test.mjs", "detail_view.test.mjs", "lifecycle.test.mjs", "run_confirm.test.mjs", "board_review.test.mjs", "intention.test.mjs", "pond.test.mjs", "dependency_refresh.test.mjs", "terminal.test.mjs", "evidence_data.test.mjs", "epic_management.test.mjs", "creation_navigation.test.mjs", "assistant_presentation.test.mjs", "prose_preferences.test.mjs", "assistant_ownership.test.mjs", "schedule_validation.test.mjs", "mobile_scoped_board.test.mjs"} {
+	for _, name := range []string{"settings.test.mjs", "settings_agents.test.mjs", "settings_picker.test.mjs", "settings_routes.test.mjs", "automations.test.mjs", "graph.test.mjs", "workflow_layout.test.mjs", "wait_projection.test.mjs", "review_15_deployment_checkout_regression.test.mjs", "detail_view.test.mjs", "lifecycle.test.mjs", "run_confirm.test.mjs", "board_review.test.mjs", "intention.test.mjs", "pond.test.mjs", "review_queue.test.mjs", "dependency_refresh.test.mjs", "terminal.test.mjs", "evidence_data.test.mjs", "epic_management.test.mjs", "creation_navigation.test.mjs", "create_composer.test.mjs", "follow_up.test.mjs", "result_files.test.mjs", "template_choices.test.mjs", "settings_templates.test.mjs", "assistant_presentation.test.mjs", "prose_preferences.test.mjs", "assistant_ownership.test.mjs", "schedule_validation.test.mjs", "mobile_scoped_board.test.mjs", "plugins.test.mjs", "plugin_views.test.mjs", "plugin_forms.test.mjs"} {
 		t.Run(name, func(t *testing.T) {
 			cmd := nodeTest(t, name)
 			cmd.Env = append(os.Environ(), "KABAN_BUNDLE="+bundle)
@@ -77,29 +91,77 @@ func TestMobileBrowserJS(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Fatal("Browser tests require Node.js 20 or later on PATH. Install Node.js, then run make test-browser-install.")
 	}
-	assets := serveBrowserAssets(t)
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
+	// Some suites already open four pages concurrently in one browser.
+	shards := min(3, max(1, runtime.GOMAXPROCS(0)/4))
+	if raw := os.Getenv("KABAN_BROWSER_SHARDS"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 16 {
+			t.Fatalf("KABAN_BROWSER_SHARDS must be between 1 and 16, got %q", raw)
+		}
+		shards = n
+	} else if os.Getenv("KABAN_MOBILE_CAPTURE_DIR") != "" || os.Getenv("KABAN_MOBILE_VIDEO_DIR") != "" {
+		shards = 1
 	}
+	first, last := 1, shards
+	if raw := os.Getenv("KABAN_BROWSER_SHARD"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > shards {
+			t.Fatalf("KABAN_BROWSER_SHARD must be between 1 and %d, got %q", shards, raw)
+		}
+		first, last = n, n
+	}
+	gallery, err := artifact.Gallery()
+	if err != nil {
+		t.Fatal(err)
+	}
+	galleryPath := filepath.Join(t.TempDir(), "gallery.html")
+	if err := os.WriteFile(galleryPath, gallery, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KABAN_TEST_GALLERY", galleryPath)
+	page, err := artifact.Build([]byte(`import React, {useState} from 'react';
+import {Panel} from '@kaban/artifacts';
+export default function Sample() {
+  const [count, setCount] = useState<number>(0);
+  return <Panel><button onClick={() => setCount(count + 1)}>Count {count}</button></Panel>;
+}`), "react", "blueprint")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(galleryPath), "counter.html"), page, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	assets := serveBrowserAssets(t)
 	for _, engine := range []string{"chromium", "webkit"} {
 		t.Run(engine, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Minute)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, "node", "--test",
-				filepath.Join(filepath.Dir(thisFile), "testdata", "mobile_browser.test.mjs"),
-				filepath.Join(filepath.Dir(thisFile), "testdata", "tooltips_browser.test.mjs"))
-			cmd.Env = append(cmd.Environ(), assets.env(engine)...)
-			out, runErr := cmd.CombinedOutput()
-			if runErr != nil {
-				if ctx.Err() != nil {
-					t.Fatalf("browser tests stopped (%v):\n%s", ctx.Err(), out)
-				}
-				t.Fatalf("browser tests failed (%v):\n%s", runErr, out)
+			for shard := first; shard <= last; shard++ {
+				t.Run("shard-"+strconv.Itoa(shard), func(t *testing.T) {
+					t.Parallel()
+					runBrowserShard(t, assets, engine, shard, shards)
+				})
 			}
-			t.Logf("%s", out)
 		})
 	}
+}
+
+func runBrowserShard(t *testing.T, assets browserAssets, engine string, shard, shards int) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Minute)
+	defer cancel()
+	args := []string{"--test", "testdata/mobile_browser.test.mjs"}
+	if shard == 1 {
+		args = append(args, "testdata/tooltips_browser.test.mjs")
+	}
+	cmd := exec.CommandContext(ctx, "node", args...)
+	cmd.Env = append(cmd.Environ(), assets.env(engine)...)
+	cmd.Env = append(cmd.Env, "KABAN_BROWSER_SHARD="+strconv.Itoa(shard), "KABAN_BROWSER_SHARDS="+strconv.Itoa(shards))
+	out, runErr := cmd.CombinedOutput()
+	if runErr != nil {
+		if ctx.Err() != nil {
+			t.Fatalf("browser tests stopped (%v):\n%s", ctx.Err(), out)
+		}
+		t.Fatalf("browser tests failed (%v):\n%s", runErr, out)
+	}
+	t.Logf("%s", out)
 }
 
 type browserAssets struct {
@@ -113,9 +175,8 @@ func (a browserAssets) env(engine string) []string {
 
 func serveBrowserAssets(t *testing.T) browserAssets {
 	t.Helper()
-	// Never use the developer overlay, a daemon, or a ticket store. This loopback
-	// server serves embedded assets and one fixed authentication redirect.
-	t.Setenv("KABAN_WEB_DIR", "")
+	// TestMain clears KABAN_WEB_DIR before the parallel browser tests start.
+	// This loopback server serves embedded assets and one fixed authentication redirect.
 	assets, err := buildAssets()
 	if err != nil {
 		t.Fatal(err)
@@ -175,6 +236,10 @@ func browserAssetHandler(s *Server, escaped *browserRequestLog) http.Handler {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
+		if r.URL.Path == "/api/artifact-viewer" {
+			serveArtifactViewer(w, r)
+			return
+		}
 		s.serveAsset(w, r)
 	}))
 	deny := securityMiddleware(nil, bbFrame{}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -187,7 +252,7 @@ func browserAssetHandler(s *Server, escaped *browserRequestLog) http.Handler {
 		}
 		query := r.URL.Query()
 		query.Del("v")
-		if r.Method == http.MethodGet && r.Header.Get("Upgrade") == "" && ((s.assets[name] != nil && len(query) == 0) ||
+		if r.Method == http.MethodGet && r.Header.Get("Upgrade") == "" && (((s.assets[name] != nil || name == "api/artifact-viewer") && len(query) == 0) ||
 			(r.URL.Path == "/" && r.URL.RawQuery == "token=fixture-token") ||
 			(r.URL.Path == browserEscapedRequestsPath && r.Header.Get("X-Kaban-Visual-Diagnostics") == "1")) {
 			secured.ServeHTTP(w, r)
@@ -259,6 +324,11 @@ func writeBundle(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("building the UI bundle: %v", err)
 	}
+	return saveBundle(t, bundle)
+}
+
+func saveBundle(t *testing.T, bundle uiBuild) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "app.js")
 	if err := os.WriteFile(path, bundle.js, 0o600); err != nil {
 		t.Fatal(err)

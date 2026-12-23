@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -45,12 +46,13 @@ func (d *Daemon) startWebServer(cfg config.Web, pocketID *web.PocketID) (func(),
 	if cfg.Enabled == nil || !*cfg.Enabled {
 		return func() {}, nil
 	}
-	if pocketID == nil && d.webToken == "" && !web.LoopbackHost(cfg.Host) {
+	hosts := cfg.BindHosts()
+	if pocketID == nil && d.webToken == "" && slices.ContainsFunc(hosts, func(host string) bool { return !web.LoopbackHost(host) }) {
 		// The origin checks stop a browser on another site and a rebound
 		// hostname. They do not stop a direct client on the network, and
 		// agents run with --dangerously-skip-permissions.
 		d.log.Warn("web server is reachable off this machine with no token; anyone who can reach it can start agents",
-			"host", cfg.Host, "port", cfg.Port)
+			"hosts", hosts, "port", cfg.Port)
 	}
 	if web.UnspecifiedHost(cfg.Host) && len(cfg.AllowedHosts) == 0 {
 		// A wildcard bind is not a name a client can send in Host, so it
@@ -59,10 +61,12 @@ func (d *Daemon) startWebServer(cfg config.Web, pocketID *web.PocketID) (func(),
 		d.log.Warn("web server binds every interface but answers only to loopback and this machine's hostname; list any other name or address you reach it by in web.allowed_hosts",
 			"host", cfg.Host)
 	}
-	options := []web.ServerOption{web.WithBBOrigin(cfg.BBOrigin), web.WithVersion(d.version)}
+	options := []web.ServerOption{web.WithBBOrigin(cfg.BBOrigin), web.WithTrustLoopback(cfg.TrustLoopback), web.WithVersion(d.version), web.WithListenHosts(hosts)}
 	if pocketID != nil {
 		options = append(options, web.WithPocketID(pocketID))
 	}
+	startup := d.config()
+	options = append(options, web.WithPeers(startup.RemoteAccess, startup.RemoteServers))
 	srv, err := web.New(d, d.broker, cfg.Host, cfg.Port, d.webListenerToken(), cfg.AllowedHosts, d.tmuxSession, d.log, options...)
 	if err != nil {
 		// Not transient: the UI baked into this binary does not compile,
@@ -71,26 +75,68 @@ func (d *Daemon) startWebServer(cfg config.Web, pocketID *web.PocketID) (func(),
 		// `kaban doctor` reports the free port as healthy.
 		return nil, fmt.Errorf("building the web UI: %w", err)
 	}
-	if err := srv.Start(); err != nil {
-		d.log.Warn("web server failed to listen, continuing without it", "err", err)
-		return func() {}, nil
-	}
-	addr := srv.Addr()
-	d.webAddr.Store(&addr)
-	d.log.Info("web server started", "addr", addr)
+	stopRemote := d.startRemoteServers(srv, startup.RemoteServers)
+	stopBinding := d.bindWebServer(srv)
 	return func() {
+		// Before the rest, so no late bind restores webAddr or outlives Shutdown.
+		stopBinding()
 		d.webAddr.Store(nil)
+		stopRemote()
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
 	}, nil
 }
 
+// bindWebServer binds the addresses that are available and retries the others
+// in the background. The returned function stops the retries and waits for them.
+func (d *Daemon) bindWebServer(srv *web.Server) func() {
+	ctx, cancel := context.WithCancel(context.Background())
+	started := make(map[string]bool)
+	bind := func() error {
+		err := srv.StartContext(ctx)
+		if addr := srv.Addr(); addr != "" {
+			d.webAddr.Store(&addr)
+			d.webBoundOnce.Do(func() { close(d.webBound) })
+		}
+		for _, addr := range srv.Addrs() {
+			if !started[addr] {
+				started[addr] = true
+				d.log.Info("web server started", "addr", addr)
+			}
+		}
+		return err
+	}
+	err := bind()
+	if err == nil {
+		return cancel
+	}
+	d.log.Warn("web server failed to listen, retrying in the background", "err", err)
+	var retries sync.WaitGroup
+	retries.Go(func() {
+		delay := time.Second
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(delay):
+			}
+			err := bind()
+			if err == nil {
+				return
+			}
+			delay = min(delay*2, 30*time.Second)
+			d.log.Debug("web server still cannot listen", "err", err, "retry_in", delay)
+		}
+	})
+	return func() { cancel(); retries.Wait() }
+}
+
 // RunningAgents returns the number of agents currently running.
 func (d *Daemon) RunningAgents() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return len(d.running) + int(d.automationActive.Load())
+	return len(d.running) + len(d.actionRuns) + len(d.retainedActionSlots) + int(d.automationActive.Load())
 }
 
 // ListTickets returns info for all tracked tickets.
@@ -115,7 +161,27 @@ func (d *Daemon) ListTickets(opts web.ListTicketsOptions) []web.TicketInfo {
 }
 
 // GetTicket returns detailed info for a single ticket, including the body.
+type ticketReadMode int
+
+const (
+	cachedTicket ticketReadMode = iota
+	exactTicket
+	overviewTicket
+)
+
 func (d *Daemon) GetTicket(id string) (web.TicketInfo, error) {
+	return d.getTicket(id, cachedTicket)
+}
+
+func (d *Daemon) GetTicketDetail(id string) (web.TicketInfo, error) {
+	return d.getTicket(id, exactTicket)
+}
+
+func (d *Daemon) GetTicketOverview(id string) (web.TicketInfo, error) {
+	return d.getTicket(id, overviewTicket)
+}
+
+func (d *Daemon) getTicket(id string, mode ticketReadMode) (web.TicketInfo, error) {
 	d.mu.Lock()
 	ts, ok := d.tickets[id]
 	if !ok {
@@ -123,8 +189,41 @@ func (d *Daemon) GetTicket(id string) (web.TicketInfo, error) {
 		return web.TicketInfo{}, web.ErrTicketNotFound
 	}
 	cfg := d.config()
-	info := d.buildTicketInfo(cfg, ts, true)
-	info.BodyHash = ticket.BodyHash(info.Body)
+	dir := expandTilde(cfg.TicketsDir)
+	var revision string
+	if mode != cachedTicket && ticket.IsSafeID(id) && filepath.Clean(ts.filePath) == filepath.Join(dir, id+".md") {
+		st, err := store.NewDiskRepo(dir).GetRegular(id)
+		if err != nil {
+			d.mu.Unlock()
+			if errors.Is(err, os.ErrNotExist) {
+				return web.TicketInfo{}, web.ErrTicketNotFound
+			}
+			return web.TicketInfo{}, err
+		}
+		ts = newTicketState(st.Ticket, st.FilePath)
+		revision = d.reviewRevisionLocked(dir, st.Ticket)
+	}
+	var info web.TicketInfo
+	t := ts.ticket
+	// Match the desktop landing tab. Other tickets need their document on the first read.
+	if mode == overviewTicket && !t.IsRunning() && t.Kind != ticket.KindEpic &&
+		(t.Status == ticket.StatusHumanReview || t.Status == ticket.StatusDone) && len(t.History) > 0 && t.Summary != "" {
+		info = d.projectTicketInfo(cfg, ts, app.BuildOverview(cfg, t), true)
+		info.DocumentDeferred = true
+		info.BodyHash = ticket.BodyHash(t.Body)
+		count := 0
+		for _, note := range ticket.ParseNotes(t.Body) {
+			if note.ParentID == "" {
+				count++
+			}
+		}
+		info.NoteCount = &count
+	} else {
+		info = d.buildTicketDetailLocked(cfg, ts)
+	}
+	info.ReviewRevision = revision
+	info.EditRevision = t.EditRevision()
+	d.setFollowUpLinkLocked(&info, t)
 	snapshot := runPreviewSnapshot(ts.ticket)
 	path := ts.filePath
 	d.mu.Unlock()
@@ -134,6 +233,33 @@ func (d *Daemon) GetTicket(id string) (web.TicketInfo, error) {
 	}
 	info.BotActions = d.botTicketActions(id)
 	return info, nil
+}
+
+func (d *Daemon) setFollowUpLinkLocked(info *web.TicketInfo, t *ticket.Ticket) {
+	if f := t.FollowUp; f != nil {
+		source := d.tickets[f.Ticket]
+		info.FollowUpLinkMissing = source != nil && (!slices.Contains(t.Links, f.Ticket) || !slices.Contains(source.ticket.Links, t.ID))
+	}
+}
+
+func (d *Daemon) buildTicketDetailLocked(cfg *config.Config, ts *ticketState) web.TicketInfo {
+	info := d.buildTicketInfo(cfg, ts, true)
+	if ts.ticket.Status == ticket.StatusTodo {
+		if notice := d.disk.notice.Load(); notice != nil {
+			info.LaunchDelay = *notice
+		}
+	}
+	info.BodyHash = ticket.BodyHash(info.Body)
+	return info
+}
+
+func (d *Daemon) reviewRevisionLocked(dir string, t *ticket.Ticket) string {
+	revision, err := app.ReviewRevision(t)
+	if err != nil || ticket.CheckBoardControl(dir) != nil ||
+		d.checkTransferAdmissionLocked(t.ID) != nil || d.checkReviewExecutionLocked(t) != nil {
+		return ""
+	}
+	return revision
 }
 
 func runPreviewSnapshot(t *ticket.Ticket) *ticket.Ticket {
@@ -148,35 +274,124 @@ func (d *Daemon) CreateTicket(req web.CreateTicketRequest) (web.TicketInfo, erro
 	return d.CreateTicketContext(context.Background(), req)
 }
 
-func (d *Daemon) CreateTicketContext(ctx context.Context, req web.CreateTicketRequest) (web.TicketInfo, error) {
-	return d.createTicket(ctx, req)
+// createTicket is the bot and plugin entry point. Its legacy request shape
+// shares operator fields but does not confer permission to set them.
+func (d *Daemon) createTicket(ctx context.Context, req web.CreateTicketRequest) (web.TicketInfo, error) {
+	if req.Fields != nil || req.SchemaRevision != "" {
+		return web.TicketInfo{}, invalidTicketInput("ticket fields require direct operator creation")
+	}
+	return d.CreateTicketContext(ctx, req)
 }
 
-func (d *Daemon) createTicket(ctx context.Context, req web.CreateTicketRequest) (web.TicketInfo, error) {
+func (d *Daemon) CreateTicketContext(ctx context.Context, req web.CreateTicketRequest) (web.TicketInfo, error) {
 	release, admissionErr := d.ordinaryMutationAdmissionContext(ctx, "")
 	if admissionErr != nil {
 		return web.TicketInfo{}, admissionErr
 	}
 	defer release()
 	cfg := d.config()
+	plan, err := planTicketCreation(ctx, cfg, req, d.findBranchHandover(cfg, ""))
+	if err != nil {
+		return web.TicketInfo{}, err
+	}
+	if err := plan.resolved.CheckRepository(); err != nil {
+		return web.TicketInfo{}, fmt.Errorf("creating ticket: %w", mapAppError(err))
+	}
+	if blocker := d.queuedCheckoutBlocker(ctx, plan); blocker != "" {
+		return web.TicketInfo{}, fmt.Errorf("%w: %s Save the ticket as a draft", web.ErrInvalidState, strings.TrimSuffix(blocker, "."))
+	}
+	return d.publishTicketCreation(ctx, plan)
+}
+
+// queueCheckoutCheck refuses to queue a draft whose pull request or branch
+// checkout is taken. Pickup and launch check again.
+func (d *Daemon) queueCheckoutCheck(ctx context.Context, cfg *config.Config, id string) error {
+	if err := lockWithContext(ctx, &d.mu); err != nil {
+		return err
+	}
+	var t *ticket.Ticket
+	if ts, ok := d.tickets[id]; ok && ts.ticket != nil && ts.ticket.Status == ticket.StatusOpen && ts.ticket.HasCheckoutInput() {
+		t = ts.ticket.Clone()
+	}
+	d.mu.Unlock()
+	if t == nil {
+		return nil
+	}
+	if invalid := validateWorkflowLaunchInputs(cfg, t); invalid != nil {
+		return nil //nolint:nilerr // The queue transition reports an invalid input with its own error.
+	}
+	if blocker := d.checkoutPreflight(ctx, cfg, t.Inputs, t.Path, id); blocker != "" {
+		return checkoutQueueRefusal{fmt.Errorf("%w: cannot queue ticket %s: %s", web.ErrInvalidState, id, blocker)}
+	}
+	return nil
+}
+
+// checkoutQueueRefusal marks a queue attempt that the checkout preflight
+// refused, so a move does not fall back to a retry that skips the check.
+type checkoutQueueRefusal struct{ err error }
+
+func (r checkoutQueueRefusal) Error() string { return r.err.Error() }
+func (r checkoutQueueRefusal) Unwrap() error { return r.err }
+
+// queuedCheckoutBlocker checks the checkout of a ticket created as todo.
+// A draft may name an occupied checkout; queueing it checks again.
+func (d *Daemon) queuedCheckoutBlocker(ctx context.Context, plan *ticketCreationPlan) string {
+	opts := plan.resolved.Opts()
+	if opts.Status != string(ticket.StatusTodo) {
+		return ""
+	}
+	return d.checkoutPreflight(ctx, plan.cfg, plan.inputs, opts.Path, "")
+}
+
+// ticketCreationPlan is a checked creation request before ID generation.
+// Building it reads the board, config and lookups but writes nothing.
+type ticketCreationPlan struct {
+	cfg      *config.Config
+	req      web.CreateTicketRequest
+	inputs   ticket.InputValues
+	uploads  map[string]string
+	resolved cli.ResolvedNewTicket
+	// followUp is written to the new ticket. precheck runs under the
+	// creation lock, before publication.
+	followUp *ticket.FollowUp
+	precheck func(app.MutationRepository) error
+}
+
+func planTicketCreation(ctx context.Context, cfg *config.Config, req web.CreateTicketRequest, handover branchHandover) (*ticketCreationPlan, error) {
 	// "none" is the opt-out sentinel, not a pipeline or agent name.
 	// Checking here keeps the API answering 400 instead of 500.
 	if req.Pipeline != "" && req.Pipeline != config.NoneSentinel {
 		if _, ok := cfg.Pipelines[req.Pipeline]; !ok {
-			return web.TicketInfo{}, fmt.Errorf("%w %q", web.ErrUnknownPipeline, req.Pipeline)
+			return nil, fmt.Errorf("%w %q", web.ErrUnknownPipeline, req.Pipeline)
 		}
 	}
 	if req.Agent != "" && req.Agent != config.NoneSentinel {
 		if _, ok := cfg.Agents[req.Agent]; !ok {
-			return web.TicketInfo{}, fmt.Errorf("%w %q", web.ErrUnknownAgent, req.Agent)
+			return nil, fmt.Errorf("%w %q", web.ErrUnknownAgent, req.Agent)
 		}
 	}
 
-	inputs, err := prepareCreateTicketInputs(ctx, cfg, &req)
-	if err != nil {
-		return web.TicketInfo{}, err
+	if req.Fields != nil || req.SchemaRevision != "" {
+		// Validate the full patch, including its encoded size, before issuing a
+		// preview token or allocating an ID. Keep only detached, typed values.
+		candidate, err := ticket.ParseBytes([]byte("---\n{}\n---\n"))
+		if err != nil {
+			return nil, err
+		}
+		if err := applyFieldPatch(candidate, cfg.TicketFields, creationFieldPatch(req)); err != nil {
+			return nil, err
+		}
+		values := fieldState(candidate, cfg.TicketFields).Fields
+		if len(values) != len(req.Fields) {
+			return nil, invalidTicketInput("cannot store all requested ticket fields")
+		}
+		req.Fields = values
 	}
-	prepared, err := cli.PrepareNewTicket(cfg, cli.NewOpts{
+	inputs, uploads, err := prepareCreateTicketInputs(ctx, cfg, &req, handover)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := cli.ResolveNewTicket(cfg, cli.NewOpts{
 		Path:           req.Path,
 		Pipeline:       req.Pipeline,
 		Agent:          req.Agent,
@@ -185,7 +400,7 @@ func (d *Daemon) createTicket(ctx context.Context, req web.CreateTicketRequest) 
 		Body:           req.Body,
 		Branch:         req.Branch,
 		BaseBranch:     req.BaseBranch,
-		RemoteBase:     inputs.PullRequest() != nil,
+		RemoteBase:     inputs.HasCheckoutInput(),
 		ScheduledAt:    req.ScheduledAt,
 		Kind:           req.Kind,
 		Parent:         req.Parent,
@@ -193,18 +408,50 @@ func (d *Daemon) createTicket(ctx context.Context, req web.CreateTicketRequest) 
 		NotifyChannels: req.NotifyChannels,
 	})
 	if err != nil {
+		return nil, fmt.Errorf("creating ticket: %w", mapAppError(err))
+	}
+	if err := validateRequiredInputs(cfg.Pipelines[resolved.Opts().Pipeline].Inputs, inputs); err != nil {
+		return nil, err
+	}
+	if req.Template != "" {
+		if err := checkTemplateProject(cfg, req.Template, resolved.Opts().Path); err != nil {
+			return nil, err
+		}
+	}
+	return &ticketCreationPlan{cfg: cfg, req: req, inputs: inputs, uploads: uploads, resolved: resolved}, nil
+}
+
+func (d *Daemon) publishTicketCreation(ctx context.Context, plan *ticketCreationPlan) (web.TicketInfo, error) {
+	cfg, req, inputs := plan.cfg, plan.req, plan.inputs
+	prepared, err := plan.resolved.Prepare(cfg)
+	if err != nil {
 		return web.TicketInfo{}, fmt.Errorf("creating ticket: %w", mapAppError(err))
 	}
 	t, err := ticket.ParseBytes(prepared.Data)
 	if err != nil {
 		return web.TicketInfo{}, fmt.Errorf("parsing prepared ticket: %w", err)
 	}
-	if err := validateRequiredInputs(cfg.Pipelines[t.Pipeline].Inputs, inputs); err != nil {
+	inputs, revokeFiles, err := d.publishTicketFiles(cfg, t, inputs, plan.uploads)
+	if err != nil {
 		return web.TicketInfo{}, err
 	}
+	published := false
+	defer func() {
+		if !published {
+			revokeFiles()
+		}
+	}()
 	chain := botTriggerChain(ctx)
-	if err := applyTicketCreationFields(t, req.Template, inputs, chain, &prepared); err != nil {
+	if err := applyTicketCreationFields(t, plan, inputs, chain, &prepared); err != nil {
 		return web.TicketInfo{}, err
+	}
+	if plan.followUp != nil {
+		if err := t.SetField("follow_up", plan.followUp); err != nil {
+			return web.TicketInfo{}, err
+		}
+		if prepared.Data, err = t.Marshal(); err != nil {
+			return web.TicketInfo{}, fmt.Errorf("serializing ticket: %w", err)
+		}
 	}
 	path := filepath.Join(config.ExpandTilde(cfg.TicketsDir), prepared.ID+".md")
 	var write event.PluginWrite
@@ -213,8 +460,13 @@ func (d *Daemon) createTicket(ctx context.Context, req web.CreateTicketRequest) 
 	}
 	var info web.TicketInfo
 	err = d.withTicketMutationScope(ctx, notify.OriginObserved, func(repo app.MutationRepository) error {
-		if (req.Template != "" || len(inputs) > 0) && d.config() != cfg {
+		if (req.Template != "" || len(inputs) > 0 || len(req.Fields) > 0) && d.config() != cfg {
 			return fmt.Errorf("%w: configuration changed during ticket creation; retry", web.ErrInvalidState)
+		}
+		if plan.precheck != nil {
+			if err := plan.precheck(repo); err != nil {
+				return err
+			}
 		}
 		if t.Parent != "" {
 			parent, err := repo.Get(t.Parent)
@@ -226,6 +478,7 @@ func (d *Daemon) createTicket(ctx context.Context, req web.CreateTicketRequest) 
 			}
 		}
 		ts, err := d.publishNewTicketLocked(ctx, t, path, prepared.Data, notify.OriginObserved, write)
+		published = err == nil || errors.Is(err, ticket.ErrPublished)
 		if err != nil {
 			return err
 		}
@@ -242,6 +495,10 @@ func (d *Daemon) createTicket(ctx context.Context, req web.CreateTicketRequest) 
 			d.rederiveParentEpicLocked(t, change)
 		}
 		info = d.buildTicketInfo(cfg, ts, false)
+		if ctx.Value(pluginTicketWriteKey{}) != nil {
+			// Capture the creation revision before a queued run can claim the ticket.
+			info.Revision = pluginTicketRevision(ts.ticket)
+		}
 		d.broadcastTicketUpdate(t.ID)
 		d.signalSchedule()
 		return nil
@@ -252,10 +509,25 @@ func (d *Daemon) createTicket(ctx context.Context, req web.CreateTicketRequest) 
 	return info, nil
 }
 
-func applyTicketCreationFields(t *ticket.Ticket, template string, inputs ticket.InputValues, chain []string, prepared *cli.PreparedNewTicket) error {
+func creationFieldPatch(req web.CreateTicketRequest) web.TicketFieldPatch {
+	return web.TicketFieldPatch{Set: req.Fields, SchemaRevision: req.SchemaRevision}
+}
+
+func applyTicketCreationFields(t *ticket.Ticket, plan *ticketCreationPlan, inputs ticket.InputValues, chain []string, prepared *cli.PreparedNewTicket) error {
 	at, scheduled := t.Schedule()
-	if template == "" && len(inputs) == 0 && (!scheduled || len(chain) == 0) {
+	queued := t.Status == ticket.StatusTodo && len(chain) > 0
+	template := plan.req.Template
+	if len(plan.req.Fields) > 0 {
+		if err := applyFieldPatch(t, plan.cfg.TicketFields, creationFieldPatch(plan.req)); err != nil {
+			return err
+		}
+	} else if template == "" && len(inputs) == 0 && !queued && (!scheduled || len(chain) == 0) {
 		return nil
+	}
+	if queued {
+		if err := setTicketRunTrigger(t, chain); err != nil {
+			return err
+		}
 	}
 	if scheduled && len(chain) > 0 {
 		if err := t.SetScheduleWithTriggerChain(at, chain); err != nil {
@@ -328,7 +600,7 @@ func (d *Daemon) UploadTicket(content []byte) (web.TicketInfo, error) {
 		return web.TicketInfo{}, fmt.Errorf("clearing %s: %w", ticket.FieldScheduledAt, err)
 	}
 
-	for _, field := range []string{"graph_state", "stage", "attempt", "started_at", "completed_at", "claimed_by", "invocation_id", "last_log", "last_error", "annotation_return_status", "running_status", "supervisor_state"} {
+	for _, field := range []string{"graph_state", "stage", "attempt", "started_at", "completed_at", "claimed_by", "invocation_id", "last_log", "last_error", "annotation_return_status", "running_status", "supervisor_state", ticket.FieldRunTrigger} {
 		if err := t.DeleteField(field); err != nil {
 			return web.TicketInfo{}, fmt.Errorf("clearing %s: %w", field, err)
 		}
@@ -365,6 +637,7 @@ func (d *Daemon) createTicketFile(t *ticket.Ticket, path string) (web.TicketInfo
 		if err != nil {
 			return err
 		}
+		d.rederiveParentEpicLocked(t, epicPluginChange{})
 		info = d.buildTicketInfo(d.config(), ts, false)
 		d.broadcastTicketUpdate(t.ID)
 		d.signalSchedule()
@@ -398,14 +671,22 @@ func (d *Daemon) publishNewTicketLocked(ctx context.Context, t *ticket.Ticket, p
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	d.recordSelfWrite(path, data)
-	if err := ticket.PublishNew(path, data, 0o644); err != nil {
-		d.forgetSelfWrite(path)
+	attribution := ticketWrite{plugin: write, triggerChain: botTriggerChain(ctx)}
+	deltas, err := d.replacePluginTicket(t, path, data, true, attribution, func() error {
+		d.recordSelfWrite(path, data)
+		err := ticket.PublishNew(path, data, 0o644)
+		if err != nil {
+			d.forgetSelfWrite(path)
+		}
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	ts := newTicketState(t, path)
-	d.tickets[t.ID] = ts
-	d.observeTicket(t, origin, ticketWrite{plugin: write, triggerChain: botTriggerChain(ctx)})
+	d.installTicketLocked(t.ID, ts)
+	d.observeTicket(t, origin, attribution, deltas)
+	d.reconcileDependentsLocked(t.ID)
 	return ts, nil
 }
 
@@ -544,16 +825,18 @@ func (d *Daemon) GetConfig() web.ConfigInfo {
 		pipeline := cfg.Pipelines[name]
 		steps := pipeline.Legacy
 		stageNames := make([]string, len(steps))
+		stageAgents := make([]string, len(steps))
 		maxRetries := make([]int, len(steps))
 		for j, s := range steps {
 			stageNames[j] = s.Stage
+			stageAgents[j] = s.Agent
 			maxRetries[j] = s.MaxRetries
 		}
 		var defaultAgent string
 		if len(steps) > 0 {
 			defaultAgent = steps[0].Agent
 		}
-		infos[i] = web.PipelineInfo{Name: name, Stages: stageNames, MaxRetries: maxRetries, DefaultAgent: defaultAgent,
+		infos[i] = web.PipelineInfo{Name: name, Stages: stageNames, StageAgents: stageAgents, MaxRetries: maxRetries, DefaultAgent: defaultAgent,
 			Inputs: append([]config.InputDefinition{}, pipeline.Inputs...), Pushes: pipeline.Pushes,
 			GraphDefinition: app.BuildGraphDefinitionWithCatalog(pipeline.Graph, catalog)}
 	}
@@ -612,7 +895,13 @@ func (d *Daemon) GetConfig() web.ConfigInfo {
 		settings.AssistantStream = new(cfg.Assistant.StreamEnabled())
 	}
 	hostname, _ := os.Hostname()
+	var fieldRevision string
+	if len(cfg.TicketFields) > 0 {
+		fieldRevision = cfg.TicketFields.Revision()
+	}
 	return web.ConfigInfo{
+		TicketFields:          cfg.TicketFields.Clone(),
+		TicketFieldRevision:   fieldRevision,
 		InstanceNameSynthetic: d.instanceNameSynthetic,
 		Hostname:              hostname,
 		InstanceColor:         cfg.InstanceColor,
@@ -646,6 +935,7 @@ func (d *Daemon) GetConfig() web.ConfigInfo {
 		ChannelTypes:    channelTypes,
 		WaitModes:       waitModes,
 		ActionModes:     actionModes,
+		WebViews:        cfg.PluginWebViews(),
 	}
 }
 
@@ -680,21 +970,7 @@ func (d *Daemon) ordinaryMutationAdmission(id string) (func(), error) {
 }
 
 func (d *Daemon) ordinaryMutationAdmissionContext(ctx context.Context, id string) (func(), error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	release, err := ticket.LockOrdinaryRouting(expandTilde(d.config().TicketsDir))
-	if errors.Is(err, ticket.ErrManaged) {
-		return nil, fmt.Errorf("%w: %w", web.ErrInvalidState, err)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := d.ordinaryMutationAllowedContext(ctx, id); err != nil {
-		release()
-		return nil, err
-	}
-	return release, nil
+	return d.lockOrdinaryMutation(ctx, id, ticket.LockOrdinaryRouting)
 }
 
 // DeleteTicket removes the ticket markdown file without triggering worktree cleanup.
@@ -728,6 +1004,9 @@ func (d *Daemon) deleteTicket(ctx context.Context, id string) error {
 		} else if !errors.Is(err, app.ErrNotFound) {
 			return err
 		}
+		if err := errors.Join(refuseActionRun(ts.ticket, "delete"), refuseActionRun(current, "delete")); err != nil {
+			return err
+		}
 		if ts.ticket.HasWorkflowWaitAuthority() || current.HasWorkflowWaitAuthority() || d.workflowProbeActiveLocked(id) {
 			return fmt.Errorf("%w: cancel the active workflow wait before deleting ticket %s", web.ErrInvalidState, id)
 		}
@@ -759,14 +1038,16 @@ func (d *Daemon) deleteTicket(ctx context.Context, id string) error {
 			deleted.ticket = current
 		}
 		d.broadcastTicketDeleted(&deleted)
-		delete(d.tickets, id)
+		d.removeTicketLocked(id)
 		d.forgetNotifyLocked(id)
+		d.reconcileDependentsLocked(id)
 		if current.Parent != "" {
 			d.rederiveEpicLocked(current.Parent, "", epicPluginChange{triggerChain: botTriggerChain(ctx)})
 		}
 		if err := os.Remove(sidecar); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+		d.revokeTicketFiles(d.config(), id)
 		return nil
 	})
 	if errors.Is(err, ticket.ErrManaged) {
@@ -847,7 +1128,7 @@ func (d *Daemon) PauseTicket(id string) error {
 }
 
 func (d *Daemon) pauseTicketRequest(ctx context.Context, id string) error {
-	release, admissionErr := d.ordinaryMutationAdmissionContext(ctx, id)
+	release, admissionErr := d.ordinaryMutationPreflight(ctx, id)
 	if admissionErr != nil {
 		return admissionErr
 	}
@@ -917,7 +1198,7 @@ func (d *Daemon) retryTicket(ctx context.Context, id string) error {
 }
 
 func (d *Daemon) prepareActiveEpicRun(svc *app.Service, cfg *config.Config, id string) (*app.PreparedExecutionSettings, error) {
-	initial, err := store.NewDiskRepo(cfg.TicketsDir).Get(id)
+	initial, err := store.NewDiskRepo(cfg.TicketsDir).GetRegular(id)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, web.ErrTicketNotFound
 	}
@@ -925,11 +1206,15 @@ func (d *Daemon) prepareActiveEpicRun(svc *app.Service, cfg *config.Config, id s
 		return nil, err
 	}
 	t := initial.Ticket
-	if t.ID != id {
-		return nil, fmt.Errorf("ticket id does not match destination")
+	if err := ticket.RejectImportedOwnership(t); err != nil {
+		return nil, err
 	}
 	if !t.IsAgentEpic() || (t.Status != ticket.StatusOpen && t.Status != ticket.StatusTodo) {
 		return nil, nil
+	}
+	// Epic preparation reads other tickets before the mutation lock.
+	if err := ticket.CheckOrdinaryWrite(expandTilde(cfg.TicketsDir)); err != nil {
+		return nil, err
 	}
 	return svc.PrepareExecutionSettings(t)
 }
@@ -945,12 +1230,15 @@ func (d *Daemon) RunTicket(id string) error {
 }
 
 func (d *Daemon) runTicketRequest(ctx context.Context, id string) error {
-	release, admissionErr := d.ordinaryMutationAdmissionContext(ctx, id)
+	release, admissionErr := d.ordinaryMutationPreflight(ctx, id)
 	if admissionErr != nil {
 		return admissionErr
 	}
 	defer release()
 	initialCfg := d.config()
+	if err := d.queueCheckoutCheck(ctx, initialCfg, id); err != nil {
+		return err
+	}
 	// Resolve Git identities outside the mutation lock. Validate the snapshot
 	// inside the lock before retargeting children.
 	svc := d.buildServiceContext(ctx)
@@ -960,7 +1248,8 @@ func (d *Daemon) runTicketRequest(ctx context.Context, id string) error {
 	}
 	activateEpic := false
 	var retargeted []string
-	err = d.withTicketMutationContext(ctx, func(repo app.MutationRepository) error {
+	write := &workflowRunWrite{}
+	err = d.withTicketMutationContext(context.WithValue(ctx, workflowRunWriteKey{}, write), func(repo app.MutationRepository) error {
 		st, err := repo.Get(id)
 		if err != nil {
 			return err
@@ -971,6 +1260,10 @@ func (d *Daemon) runTicketRequest(ctx context.Context, id string) error {
 		}
 		if !t.Kaban {
 			return fmt.Errorf("%w: ticket is not initialized", web.ErrInvalidState)
+		}
+		cfg := d.config()
+		if err := d.settleOpenWorkflowInvocationLocked(cfg, repo, st, write); err != nil {
+			return err
 		}
 		// d.running is registered when the scheduler claims the ticket, before the
 		// file says in_progress. Without this the run is enqueued a second time
@@ -986,7 +1279,6 @@ func (d *Daemon) runTicketRequest(ctx context.Context, id string) error {
 			activateEpic = true
 			return nil
 		}
-		cfg := d.config()
 		if err := validateTicketRunRequest(cfg, t); err != nil {
 			return err
 		}
@@ -998,21 +1290,9 @@ func (d *Daemon) runTicketRequest(ctx context.Context, id string) error {
 				return err
 			}
 		}
-		changed, err := app.ApplyNotifyDefaults(cfg, t)
+		changed, err := applyTicketRunRequest(cfg, t, botTriggerChain(ctx))
 		if err != nil {
 			return err
-		}
-		if t.Status == ticket.StatusOpen || t.ScheduledAt != "" {
-			changed = true
-			if err := t.SetField("status", string(ticket.StatusTodo)); err != nil {
-				return err
-			}
-			if err := t.SetField("last_error", ""); err != nil {
-				return err
-			}
-			if err := t.ClearSchedule(); err != nil {
-				return err
-			}
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -1044,6 +1324,31 @@ func (d *Daemon) runTicketRequest(ctx context.Context, id string) error {
 	d.broadcastTicketUpdateLocking(id)
 	d.signalSchedule()
 	return nil
+}
+
+func applyTicketRunRequest(cfg *config.Config, t *ticket.Ticket, chain []string) (bool, error) {
+	changed, err := app.ApplyNotifyDefaults(cfg, t)
+	if err != nil {
+		return false, err
+	}
+	// An explicit plugin run can claim an already queued ticket without
+	// changing its status. Save its ancestry before the scheduler sees it.
+	if t.Status == ticket.StatusTodo && len(chain) != 0 {
+		if err := setTicketRunTrigger(t, chain); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	if t.Status != ticket.StatusOpen && t.ScheduledAt == "" {
+		return changed, nil
+	}
+	if err := t.SetField("status", string(ticket.StatusTodo)); err != nil {
+		return false, err
+	}
+	if err := t.SetField("last_error", ""); err != nil {
+		return false, err
+	}
+	return true, t.ClearSchedule()
 }
 
 func validateTicketRunRequest(cfg *config.Config, t *ticket.Ticket) error {
@@ -1157,7 +1462,7 @@ func (d *Daemon) MoveTicket(id string, newStatus string) error {
 }
 
 func (d *Daemon) moveTicket(ctx context.Context, id string, newStatus string) error {
-	release, admissionErr := d.ordinaryMutationAdmissionContext(ctx, id)
+	release, admissionErr := d.ordinaryMutationPreflight(ctx, id)
 	if admissionErr != nil {
 		return admissionErr
 	}
@@ -1167,11 +1472,7 @@ func (d *Daemon) moveTicket(ctx context.Context, id string, newStatus string) er
 	}
 	ts, known := d.tickets[id]
 	isEpic := known && ts.ticket.IsPassiveEpic()
-	hasWait := known && ts.ticket.GraphState != nil && ts.ticket.GraphState.Wait != nil
 	d.mu.Unlock()
-	if hasWait && (newStatus == "todo" || newStatus == "in_progress") {
-		return fmt.Errorf("%w: use retry to re-arm the workflow wait", web.ErrInvalidState)
-	}
 	if isEpic {
 		return fmt.Errorf("%w: %s is an epic, its status is derived from its children", web.ErrInvalidState, id)
 	}
@@ -1180,13 +1481,21 @@ func (d *Daemon) moveTicket(ctx context.Context, id string, newStatus string) er
 	case "paused":
 		return d.pauseTicketRequest(ctx, id)
 	case "todo", "in_progress":
-		// RunTicket handles open/todo tickets; RetryTicket handles paused/done/cancelled.
-		// The daemon itself transitions todo→in_progress when it spawns the agent.
-		if err := d.runTicketRequest(ctx, id); err == nil {
-			return nil
-		}
-		if err := ctx.Err(); err != nil {
+		t, err := d.readTicketForMove(ctx, id)
+		if err != nil {
 			return err
+		}
+		if workflowWait(t) != nil {
+			return fmt.Errorf("%w: use retry to re-arm the workflow wait", web.ErrInvalidState)
+		}
+		if t.Status == ticket.StatusOpen || t.Status == ticket.StatusTodo {
+			return d.runTicketRequest(ctx, id)
+		}
+		// Retry reads related tickets before it takes the mutation lock.
+		if t.IsAgentEpic() || t.Parent != "" {
+			if err := ticket.CheckOrdinaryWrite(expandTilde(d.config().TicketsDir)); err != nil {
+				return mapAppError(err)
+			}
 		}
 		return d.retryTicketRequest(ctx, id, false)
 	default:
@@ -1207,53 +1516,64 @@ func (d *Daemon) moveTicket(ctx context.Context, id string, newStatus string) er
 	}
 }
 
+func (d *Daemon) CompleteReview(ctx context.Context, id string, req web.ReviewCompleteRequest) (web.TicketInfo, error) {
+	if !ticket.IsSafeID(id) {
+		return web.TicketInfo{}, fmt.Errorf("%w: invalid ticket ID", web.ErrInvalidConfig)
+	}
+	if err := req.Validate(); err != nil {
+		return web.TicketInfo{}, fmt.Errorf("%w: %v", web.ErrInvalidConfig, err)
+	}
+	ctx = context.WithValue(ctx, terminalTransitionKey{}, id)
+	var info web.TicketInfo
+	repo := store.NewDaemonRepo(store.DaemonRepoCallbacks{
+		WithMutation: func(complete func(app.MutationRepository) error) error {
+			return d.withTicketMutationContext(ctx, func(scoped app.MutationRepository) error {
+				if err := complete(scoped); err != nil {
+					return err
+				}
+				// Confirm the saved transition even if another request moves the ticket next.
+				info = d.buildTicketDetailLocked(d.config(), d.tickets[id])
+				return nil
+			})
+		},
+	})
+	svc := app.New(d.config, repo, &daemonRuntime{d: d})
+	_, err := svc.CompleteReview(id, req.ReviewRevision, d.checkReviewExecutionLocked)
+	switch {
+	case errors.Is(err, app.ErrNotFound):
+		return web.TicketInfo{}, fmt.Errorf("%w: ticket %s is no longer on the primary board", web.ErrInvalidState, id)
+	case errors.Is(err, ticket.ErrManaged):
+		return web.TicketInfo{}, fmt.Errorf("%w: %w", web.ErrInvalidState, err)
+	case err != nil:
+		return web.TicketInfo{}, mapAppError(err)
+	}
+	info.BotActions = d.botTicketActions(id)
+	return info, nil
+}
+
+func (d *Daemon) checkReviewExecutionLocked(t *ticket.Ticket) error {
+	id := t.ID
+	_, running := d.running[id]
+	_, live := d.liveRuns[id]
+	_, recovering := d.recoveredReservations[id]
+	_, waiting := d.waiting[id]
+	_, reviewing := d.plannotator[id]
+	cfg := d.config()
+	if d.claimedElsewhere(t) || running || live || recovering || waiting || reviewing || d.executions[id] != nil ||
+		d.workflowProbeActiveLocked(id) || d.workflowPluginPolls[id] != nil || d.workflowProbeRecoveryPendingLocked(id) ||
+		workflowConditionJournalExists(cfg, id) || workflowControlPending(cfg, id) {
+		return fmt.Errorf("%w: execution or a wait still owns ticket %s", web.ErrInvalidState, id)
+	}
+	if _, err := os.Lstat(executionPath(cfg, id)); !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%w: ticket %s has an unresolved invocation", web.ErrInvalidState, id)
+	}
+	return nil
+}
+
 // ListArchivedTickets returns every primary archived ticket in no particular order.
 func (d *Daemon) ListArchivedTickets() []web.ArchivedTicketInfo {
 	rows, _ := d.listArchivedTickets(context.Background())
 	return rows
-}
-
-func (d *Daemon) listArchivedTickets(ctx context.Context) ([]web.ArchivedTicketInfo, error) {
-	if err := lockWithContext(ctx, &d.mu); err != nil {
-		return nil, err
-	}
-	defer d.mu.Unlock()
-
-	cfg := d.config()
-	rows := make([]web.ArchivedTicketInfo, 0)
-	for _, ts := range d.tickets {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		t := ts.ticket
-		if t.ID == "" || t.Status != ticket.StatusArchived {
-			continue
-		}
-		project, _, _ := cfg.ProjectFor(t.Path)
-		row := web.ArchivedTicketInfo{
-			ID:       t.ID,
-			Title:    t.Title(),
-			Project:  project,
-			Pipeline: t.Pipeline,
-			// The agent is resolved, not read: a ticket with no agent field
-			// takes its pipeline step's, or the configured default.
-			Agent:       app.ResolveViewAgent(cfg, t),
-			Branch:      t.Branch,
-			Path:        t.Path,
-			Status:      string(t.ArchivedFrom),
-			WallSeconds: historyWallSeconds(t.History),
-			ArchivedAt:  t.ArchivedAt,
-			ArchivedBy:  t.ArchivedBy,
-		}
-		// A ticket archived before the stamp existed still needs a date to sort
-		// and render by; the file mtime is what the sweep's own cutoff uses.
-		if row.ArchivedAt == nil && !ts.modTime.IsZero() {
-			mt := ts.modTime
-			row.ArchivedAt = &mt
-		}
-		rows = append(rows, row)
-	}
-	return rows, ctx.Err()
 }
 
 // historyWallSeconds is the interval from the first run that started to the
@@ -1320,7 +1640,7 @@ func (d *Daemon) AddNote(id string, req web.AddNoteRequest) error {
 }
 
 func (d *Daemon) addNote(ctx context.Context, id string, req web.AddNoteRequest) error {
-	release, admissionErr := d.ordinaryMutationAdmissionContext(ctx, id)
+	release, admissionErr := d.ordinaryMutationPreflight(ctx, id)
 	if admissionErr != nil {
 		return admissionErr
 	}
@@ -1346,7 +1666,7 @@ func (d *Daemon) EditNote(id, noteID, text string) error {
 }
 
 func (d *Daemon) editNote(ctx context.Context, id, noteID, text string) error {
-	release, admissionErr := d.ordinaryMutationAdmissionContext(ctx, id)
+	release, admissionErr := d.ordinaryMutationPreflight(ctx, id)
 	if admissionErr != nil {
 		return admissionErr
 	}
@@ -1363,7 +1683,7 @@ func (d *Daemon) DeleteNote(id, noteID string) error {
 }
 
 func (d *Daemon) deleteNote(ctx context.Context, id, noteID string) error {
-	release, admissionErr := d.ordinaryMutationAdmissionContext(ctx, id)
+	release, admissionErr := d.ordinaryMutationPreflight(ctx, id)
 	if admissionErr != nil {
 		return admissionErr
 	}
@@ -1425,7 +1745,7 @@ func (d *Daemon) SetSummary(id string, text string) error {
 }
 
 func (d *Daemon) setSummary(ctx context.Context, id, text string) error {
-	release, admissionErr := d.ordinaryMutationAdmissionContext(ctx, id)
+	release, admissionErr := d.ordinaryMutationPreflight(ctx, id)
 	if admissionErr != nil {
 		return admissionErr
 	}
@@ -1450,11 +1770,15 @@ func (d *Daemon) initTicket(ctx context.Context, id string, req web.InitTicketRe
 	if err := validateNotifyFields(d.config(), req.Notify, req.NotifyChannels); err != nil {
 		return err
 	}
+	if err := d.settleOpenWorkflowInvocation(ctx, id); err != nil {
+		return mapAppError(err)
+	}
 	_, err := d.buildServiceContext(ctx).Init(id, app.InitRequest{
 		Pipeline:       req.Pipeline,
 		Path:           req.Path,
 		Agent:          req.Agent,
 		Branch:         req.Branch,
+		BaseBranch:     req.BaseBranch,
 		Status:         req.Status,
 		Notify:         req.Notify,
 		NotifyChannels: req.NotifyChannels,
@@ -1588,48 +1912,84 @@ func (d *Daemon) UpdateTicketContext(ctx context.Context, id string, req web.Upd
 }
 
 func (d *Daemon) updateTicket(ctx context.Context, id string, req web.UpdateTicketRequest) error {
-	_, err := d.updateTicketWithinMutation(ctx, id, req, "")
+	_, err := d.updateTicketWithinMutation(ctx, id, req, updateGuard{})
 	return err
+}
+
+type updateGuard struct {
+	bodyHash     string
+	editRevision string
+}
+
+func checkEditRevision(t *ticket.Ticket, expected string) error {
+	if expected != "" && expected != t.EditRevision() {
+		return fmt.Errorf("%w: ticket changed; reload before editing", web.ErrInvalidState)
+	}
+	return nil
+}
+
+func (d *Daemon) EditTicket(ctx context.Context, id string, edit web.EditTicketRequest) (web.TicketInfo, error) {
+	req, err := edit.Update()
+	if err != nil {
+		return web.TicketInfo{}, fmt.Errorf("%w: %v", web.ErrInvalidConfig, err)
+	}
+	return d.updateTicketWithinMutation(ctx, id, req, updateGuard{editRevision: edit.ExpectedEditRevision})
 }
 
 func (d *Daemon) ReplaceTicketBody(ctx context.Context, id string, req web.TicketBodyReplacementRequest) (web.TicketBodyReplacement, error) {
 	if err := req.Validate(); err != nil {
 		return web.TicketBodyReplacement{}, fmt.Errorf("%w: %v", web.ErrInvalidConfig, err)
 	}
-	hash, err := d.updateTicketWithinMutation(ctx, id, web.UpdateTicketRequest{Body: req.Body}, req.ExpectedBodyHash)
+	info, err := d.updateTicketWithinMutation(ctx, id, web.UpdateTicketRequest{Body: req.Body}, updateGuard{bodyHash: req.ExpectedBodyHash})
 	if err != nil {
 		return web.TicketBodyReplacement{}, err
 	}
-	return web.TicketBodyReplacement{ID: id, BodyHash: hash}, nil
+	return web.TicketBodyReplacement{ID: id, BodyHash: info.BodyHash}, nil
 }
 
-func (d *Daemon) updateTicketWithinMutation(ctx context.Context, id string, req web.UpdateTicketRequest, expectedBodyHash string) (string, error) {
-	if err := req.ValidateDescription(); err != nil {
-		return "", err
+func checkEditableTicket(cfg *config.Config, t *ticket.Ticket, req web.UpdateTicketRequest) error {
+	if !t.IsPassiveEpic() && (t.IsRunning() || !cfg.StatusAllowsEdit(string(t.Status))) {
+		return fmt.Errorf("%w: cannot edit ticket %s in status %s", web.ErrInvalidState, t.ID, t.Status)
 	}
-	release, admissionErr := d.ordinaryMutationAdmissionContext(ctx, id)
+	if req.Pipeline != nil || req.Path != nil || req.Agent != nil || req.Branch != nil || req.BaseBranch != nil || req.Inputs != nil {
+		return refuseActionRun(t, "change the workflow, checkout or inputs of")
+	}
+	return nil
+}
+
+func (d *Daemon) updateTicketWithinMutation(ctx context.Context, id string, req web.UpdateTicketRequest, guard updateGuard) (web.TicketInfo, error) {
+	if err := req.ValidateDescription(); err != nil {
+		return web.TicketInfo{}, err
+	}
+	release, admissionErr := d.ordinaryMutationPreflight(ctx, id)
 	if admissionErr != nil {
-		return "", admissionErr
+		return web.TicketInfo{}, admissionErr
 	}
 	defer release()
 	cfg := d.config()
-	prepared, inputUpdate, err := d.prepareTicketUpdate(ctx, cfg, id, req)
+	prepared, inputUpdate, err := d.prepareTicketUpdate(ctx, cfg, id, req, guard.editRevision)
 	if err != nil {
-		return "", err
+		return web.TicketInfo{}, err
 	}
-	var savedBodyHash string
+	var info web.TicketInfo
+	var preview *ticket.Ticket
+	var path string
 	err = d.withTicketMutationContext(ctx, func(repo app.MutationRepository) error {
 		st, err := repo.Get(id)
 		if err != nil {
 			return err
 		}
 		t := st.Ticket
-		if expectedBodyHash != "" && ticket.BodyHash(t.Body) != expectedBodyHash {
+		if guard.bodyHash != "" && ticket.BodyHash(t.Body) != guard.bodyHash {
 			return ticket.ErrBodyChanged
 		}
+		if err := checkEditRevision(t, guard.editRevision); err != nil {
+			return err
+		}
+		st.GuardFile = guard.editRevision != ""
 		liveCfg := d.config() // Reload publishes under the same d.mu held by this mutation.
-		if !t.IsPassiveEpic() && (t.IsRunning() || !liveCfg.StatusAllowsEdit(string(t.Status))) {
-			return fmt.Errorf("%w: cannot edit ticket %s in status %s", web.ErrInvalidState, id, t.Status)
+		if err := checkEditableTicket(liveCfg, t, req); err != nil {
+			return err
 		}
 		if (inputUpdate != nil || req.Pipeline != nil) && liveCfg != cfg {
 			return fmt.Errorf("%w: configuration changed during ticket edit; retry", web.ErrInvalidState)
@@ -1653,19 +2013,33 @@ func (d *Daemon) updateTicketWithinMutation(ctx context.Context, id string, req 
 		if err := repo.Save(st); err != nil {
 			return err
 		}
-		if expectedBodyHash != "" {
-			savedBodyHash = ticket.BodyHash(t.Body)
+		if guard.bodyHash != "" {
+			info.BodyHash = ticket.BodyHash(t.Body)
+		}
+		if guard.editRevision != "" {
+			saved := d.tickets[id]
+			info = d.buildTicketDetailLocked(liveCfg, saved)
+			info.EditRevision = saved.ticket.EditRevision()
+			info.ReviewRevision = d.reviewRevisionLocked(expandTilde(liveCfg.TicketsDir), saved.ticket)
+			d.setFollowUpLinkLocked(&info, saved.ticket)
+			preview, path, cfg = runPreviewSnapshot(saved.ticket), saved.filePath, liveCfg
 		}
 		return nil
 	})
 	if err != nil {
-		return "", mapAppError(err)
+		return web.TicketInfo{}, mapAppError(err)
 	}
 	d.broadcastTicketUpdateLocking(id)
-	return savedBodyHash, nil
+	if preview != nil {
+		info.RunPreview = d.buildRunPreview(cfg, preview, path)
+	}
+	if guard.editRevision != "" {
+		info.BotActions = d.botTicketActions(id)
+	}
+	return info, nil
 }
 
-func (d *Daemon) prepareTicketUpdate(ctx context.Context, cfg *config.Config, id string, req web.UpdateTicketRequest) (*app.PreparedExecutionSettings, *preparedInputUpdate, error) {
+func (d *Daemon) prepareTicketUpdate(ctx context.Context, cfg *config.Config, id string, req web.UpdateTicketRequest, expectedEditRevision string) (*app.PreparedExecutionSettings, *preparedInputUpdate, error) {
 	if req.Path == nil && req.Branch == nil && req.Inputs == nil && req.Pipeline == nil {
 		return nil, nil, nil
 	}
@@ -1679,11 +2053,27 @@ func (d *Daemon) prepareTicketUpdate(ctx context.Context, cfg *config.Config, id
 	}
 	path := ts.filePath
 	d.mu.Unlock()
-	before, err := ticket.ParseFile(path)
+	st, err := store.NewDiskRepo(cfg.TicketsDir).GetRegular(id)
 	if err != nil {
 		return nil, nil, err
 	}
-	inputUpdate, err := prepareInputUpdate(ctx, cfg, before, req)
+	if filepath.Clean(path) != filepath.Clean(st.FilePath) {
+		return nil, nil, fmt.Errorf("ticket path changed")
+	}
+	before := st.Ticket
+	if err := ticket.RejectImportedOwnership(before); err != nil {
+		return nil, nil, mapAppError(err)
+	}
+	if err := checkEditRevision(before, expectedEditRevision); err != nil {
+		return nil, nil, err
+	}
+	// Check the board before remote input lookups or reads of related tickets.
+	if needsInputUpdate(cfg, before, req) || before.IsAgentEpic() || before.Parent != "" {
+		if err := ticket.CheckOrdinaryWrite(expandTilde(cfg.TicketsDir)); err != nil {
+			return nil, nil, mapAppError(err)
+		}
+	}
+	inputUpdate, err := prepareInputUpdate(ctx, cfg, before, req, d.findBranchHandover(cfg, before.ID))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1693,6 +2083,12 @@ func (d *Daemon) prepareTicketUpdate(ctx context.Context, cfg *config.Config, id
 	proposal := before.Clone()
 	if err := inputUpdate.apply(cfg, proposal, req); err != nil {
 		return nil, nil, mapAppError(err)
+	}
+	// A queued ticket keeps the queue's promise: its checkout is free.
+	if before.Status == ticket.StatusTodo && proposal.HasCheckoutInput() {
+		if blocker := d.checkoutPreflight(ctx, cfg, proposal.Inputs, proposal.Path, id); blocker != "" {
+			return nil, nil, fmt.Errorf("%w: ticket %s is queued: %s Move it to open before you change its checkout", web.ErrInvalidState, id, blocker)
+		}
 	}
 	prepared, err := d.buildServiceContext(ctx).PrepareExecutionSettings(proposal)
 	return prepared, inputUpdate, mapAppError(err)
@@ -1712,6 +2108,9 @@ func applyTicketUpdate(cfg *config.Config, t2 *ticket.Ticket, req web.UpdateTick
 		pipeline := config.ClearNone(*req.Pipeline)
 		if pipeline != t2.Pipeline {
 			if err := app.ValidatePipelineEdit(cfg, t2, pipeline); err != nil {
+				return err
+			}
+			if err := checkoutDeclarationConflict(cfg.Pipelines[pipeline].Inputs, t2.Inputs); err != nil {
 				return err
 			}
 			if err := validateRequiredInputs(cfg.Pipelines[pipeline].Inputs, t2.Inputs); err != nil {
@@ -1762,9 +2161,8 @@ func applyTicketUpdate(cfg *config.Config, t2 *ticket.Ticket, req web.UpdateTick
 }
 
 func validatePullRequestSettings(t *ticket.Ticket, path, branch, baseBranch *string) error {
-	if t.PullRequest() != nil && (path != nil && *path != t.Path ||
-		branch != nil && *branch != t.Branch || baseBranch != nil && *baseBranch != t.BaseBranch) {
-		return fmt.Errorf("%w: path, branch and base branch follow the pull request; edit the pull request input", web.ErrInvalidState)
+	if app.ValidateCheckoutFields(t, path, branch, baseBranch) != nil {
+		return fmt.Errorf("%w: path, branch and base branch follow the pull request or branch input; edit that input", web.ErrInvalidState)
 	}
 	return nil
 }
@@ -1927,6 +2325,7 @@ func (d *Daemon) GetActivity(q web.ActivityQuery) (web.ActivityInfo, error) {
 	live := q.Stage != "" && (snapshot.liveMatch || (!snapshot.registered && snapshot.stageRunning && q.Run == snapshot.nextRun))
 	if snapshot.liveMatch {
 		if info, ok := d.liveActivity(q, snapshot.liveRun); ok {
+			info.TrimEvents(q)
 			return info, nil
 		}
 	}
@@ -1987,7 +2386,7 @@ func (d *Daemon) recordedActivity(q web.ActivityQuery, live, fallbackStale bool,
 		return web.ActivityInfo{NotModified: true, ETag: info.ETag}, nil
 	}
 	if a.Source == "events" {
-		info.Tape, err = a.Tape()
+		err = d.activityIndexes.read(a, q, &info)
 	} else {
 		info.Content, info.ContentStart, info.ContentSize, err = a.Content(q.LogTailBytes)
 		info.ContentTruncated = info.ContentStart > 0
@@ -2029,17 +2428,17 @@ func (d *Daemon) liveActivity(q web.ActivityQuery, lr liveRun) (web.ActivityInfo
 	}
 
 	tape, version, err := d.transcripts.readConditional(path, isPi, func(version string) bool {
-		return q.IfNoneMatch != "" && activityETag(version, q, info, transcriptETagSuffix) == q.IfNoneMatch
+		return q.IfNoneMatch != "" && activityETag(version, q, info, transcriptSuffix(version)) == q.IfNoneMatch
 	})
 	if err != nil {
 		return web.ActivityInfo{}, false
 	}
-	info.ETag = activityETag(version, q, info, transcriptETagSuffix)
+	info.ETag = activityETag(version, q, info, transcriptSuffix(version))
 	if info.ETag != "" && info.ETag == q.IfNoneMatch {
 		return web.ActivityInfo{NotModified: true, ETag: info.ETag}, true
 	}
 	info.Tape = &tape
-	info.Offset = tape.SliceAt(transcriptAfter(q.After, q.IfNoneMatch))
+	info.Offset = tape.SliceAt(transcriptAfter(q.After, q.IfNoneMatch, version))
 	return info, true
 }
 
@@ -2120,24 +2519,41 @@ func (d *Daemon) GetChain(id string) (web.ChainInfo, error) {
 	return info, nil
 }
 
-// GetChanges reports the commits and changed files on a ticket's branch
-// relative to the ticket's base branch, or the repository's default branch
-// when the ticket sets none, computed at request time so the data stays
-// available after the worktree is removed. An empty branch field or a branch
-// that no longer exists yields an empty payload rather than an error: the
-// branch may have been merged and deleted.
+// GetChanges compares a ticket's branch with its base or the repository's
+// default branch. A missing branch returns no changes because the user may
+// have deleted the branch after merging it.
 func (d *Daemon) GetChanges(id string) (web.ChangesInfo, error) {
+	result, err := d.ticketChanges(id, false)
+	return result.ChangesInfo, err
+}
+
+func (d *Daemon) GetOpeningChanges(id string) (web.OpeningChanges, error) {
+	return d.ticketChanges(id, true)
+}
+
+func (d *Daemon) ticketChanges(id string, opening bool) (web.OpeningChanges, error) {
 	d.mu.Lock()
 	ts, ok := d.tickets[id]
 	if !ok {
 		d.mu.Unlock()
-		return web.ChangesInfo{}, web.ErrTicketNotFound
+		return web.OpeningChanges{}, web.ErrTicketNotFound
 	}
-	branch := ts.ticket.Branch
-	ticketPath := ts.ticket.Path
-	base := ticketBase(ts.ticket)
+	t := ts.ticket
+	// The browser has not yet learned whether this link redirects to Archive.
+	if opening && t.Status == ticket.StatusArchived {
+		d.mu.Unlock()
+		return web.OpeningChanges{}, nil
+	}
+	result := web.OpeningChanges{ID: id, Path: t.Path, BaseBranch: t.BaseBranch}
+	branch, base := t.Branch, ticketBase(t)
 	d.mu.Unlock()
 
+	var err error
+	result.ChangesInfo, err = d.compareBranches(result.Path, branch, base)
+	return result, err
+}
+
+func (d *Daemon) compareBranches(ticketPath, branch, base string) (web.ChangesInfo, error) {
 	info := web.ChangesInfo{
 		Branch:  branch,
 		Commits: []web.CommitInfo{},
@@ -2156,23 +2572,42 @@ func (d *Daemon) GetChanges(id string) (web.ChangesInfo, error) {
 		base = baseRef
 	}
 	info.Base = base
-	info.Remote = gitRemoteURL(repoPath)
+	remote := make(chan string, 1)
+	go func() { remote <- gitRemoteURL(repoPath) }()
 
-	if !gitBranchExists(repoPath, branch) {
-		return info, nil
+	// A replacement or a shallow boundary can change the comparison without
+	// moving either branch. Ask Git about both while resolving the tips.
+	out, err := runGit(repoPath, "rev-parse", "--path-format=absolute", "--git-common-dir",
+		"--glob=refs/replace/*", "--is-shallow-repository", "--revs-only", "--end-of-options",
+		baseRef+"^{commit}", "refs/heads/"+branch+"^{commit}", "--")
+	info.Remote = <-remote
+	if err != nil {
+		if !gitBranchExists(repoPath, branch) {
+			return info, nil
+		}
+		return web.ChangesInfo{}, err
 	}
-
-	commits, err := gitCommits(repoPath, baseRef, branch)
+	commonDir, revisions, _ := strings.Cut(out, "\n")
+	fields := strings.Fields(revisions)
+	// The shallow flag separates any replacement refs from the two tips.
+	n := len(fields)
+	if n < 3 || (fields[n-3] != "false" && fields[n-3] != "true") {
+		return web.ChangesInfo{}, errors.New("git rev-parse: expected a shallow flag and two commits")
+	}
+	key := changesKey{repoPath: repoPath, commonDir: commonDir, baseCommit: fields[n-2], branchCommit: fields[n-1]}
+	var comparison *cachedChanges
+	if n == 3 && fields[0] == "false" && key.canShare() {
+		comparison, err = d.changes.get(key, func() (*cachedChanges, error) {
+			return key.compare(runPlainChangesGit)
+		})
+	} else {
+		comparison, err = key.compare(runGit)
+	}
 	if err != nil {
 		return web.ChangesInfo{}, err
 	}
-	info.Commits = commits
-
-	files, err := gitNumstat(repoPath, baseRef, branch)
-	if err != nil {
-		return web.ChangesInfo{}, err
-	}
-	info.Files = files
+	info.Commits = slices.Clone(comparison.commits)
+	info.Files = slices.Clone(comparison.files)
 	return info, nil
 }
 
@@ -2260,36 +2695,22 @@ func looksLikeHost(s string) bool {
 	return true
 }
 
-// gitCommits lists the commits on branch that are not on base, newest first.
-func gitCommits(repoPath, base, branch string) ([]web.CommitInfo, error) {
-	cmd := exec.Command("git", "log", "--no-merges", "--format=%h%x09%s", base+".."+branch)
-	cmd.Dir = repoPath
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("git log: %s: %w", strings.TrimSpace(string(out)), err)
-	}
+func parseGitCommits(out string) []web.CommitInfo {
 	commits := []web.CommitInfo{}
-	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
 		sha, subject, ok := strings.Cut(line, "\t")
 		if !ok {
 			continue
 		}
 		commits = append(commits, web.CommitInfo{SHA: sha, Subject: subject})
 	}
-	return commits, nil
+	return commits
 }
 
-// gitNumstat lists per-file added/deleted line counts for branch relative to
-// its merge base with base. Binary files report zero counts.
-func gitNumstat(repoPath, base, branch string) ([]web.FileChangeInfo, error) {
-	cmd := exec.Command("git", "diff", "--numstat", base+"..."+branch)
-	cmd.Dir = repoPath
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("git diff: %s: %w", strings.TrimSpace(string(out)), err)
-	}
+// Binary files report zero counts.
+func parseGitNumstat(out string) []web.FileChangeInfo {
 	files := []web.FileChangeInfo{}
-	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
 		parts := strings.SplitN(line, "\t", 3)
 		if len(parts) != 3 {
 			continue
@@ -2298,7 +2719,7 @@ func gitNumstat(repoPath, base, branch string) ([]web.FileChangeInfo, error) {
 		deleted, _ := strconv.Atoi(parts[1])
 		files = append(files, web.FileChangeInfo{Path: parts[2], Added: added, Deleted: deleted})
 	}
-	return files, nil
+	return files
 }
 
 // GetRawConfig returns the daemon's on-disk config file contents.
@@ -2377,11 +2798,12 @@ func (d *Daemon) Subscribe() (<-chan web.TicketEvent, func()) {
 func (d *Daemon) broadcastTicketUpdate(id string) {
 	d.signalAutomations()
 	d.wakeCompanion()
-	d.wakeMergeStates()
+	d.wakeTicketMergeStateLocked(id)
 	d.publishTicketSnapshotLocked(id)
 }
 
 func (d *Daemon) publishTicketSnapshotLocked(id string) {
+	d.pluginViews.invalidateTicket(id)
 	if d.broker == nil {
 		return
 	}
@@ -2391,8 +2813,7 @@ func (d *Daemon) publishTicketSnapshotLocked(id string) {
 	}
 	info := d.buildTicketInfo(d.config(), ts, true)
 	// No subscriber renders the body off this event: the board never shows it
-	// and both detail views fetch their own copy. It is the largest field by
-	// far, and the event stream is excluded from gzip.
+	// and both detail views fetch their own copy. The event stream is excluded from gzip.
 	info.Body = ""
 	info.Description = nil
 	info.DescriptionTail = nil
@@ -2424,6 +2845,9 @@ func (d *Daemon) broadcastTicketRestored(id string) {
 // broadcastTicketDeleted sends a ticket_deleted event for the given ticket.
 // Must be called with d.mu held.
 func (d *Daemon) broadcastTicketDeleted(ts *ticketState) {
+	if ts != nil {
+		d.pluginViews.invalidateTicket(ts.ticket.ID)
+	}
 	d.signalAutomations()
 	d.wakeCompanion()
 	if d.broker == nil || ts == nil {
@@ -2457,8 +2881,12 @@ func (d *Daemon) broadcastTerminalReady(id string) {
 // Workflow card progress comes from the claim's pickup config instead.
 // Must be called with d.mu held.
 func (d *Daemon) buildTicketInfo(cfg *config.Config, ts *ticketState, includeBody bool) web.TicketInfo {
-	v := app.BuildView(cfg, ts.ticket, includeBody)
+	return d.projectTicketInfo(cfg, ts, app.BuildView(cfg, ts.ticket, includeBody), includeBody)
+}
+
+func (d *Daemon) projectTicketInfo(cfg *config.Config, ts *ticketState, v app.View, detail bool) web.TicketInfo {
 	info := web.TicketInfoFromView(v)
+	info.PauseHint = pauseHint(ts.ticket)
 	info.WorkflowCardProgress = d.workflowCardProgressLocked(ts)
 	if info.Supervisor = supervisorInfo(ts.ticket); info.Supervisor != nil {
 		info.Supervisor.Branch = epicBranch(cfg, ts.ticket)
@@ -2490,7 +2918,7 @@ func (d *Daemon) buildTicketInfo(cfg *config.Config, ts *ticketState, includeBod
 	}
 	// Relations are resolved for the detail projection only. A board card shows
 	// the ids it already has; the rail is what names the other ticket.
-	if includeBody {
+	if detail {
 		for i := range info.Deps {
 			ref := &info.Deps[i]
 			if prerequisite, source := d.dependencyLocked(ref.ID); prerequisite != nil {
@@ -2514,20 +2942,25 @@ func (d *Daemon) workflowCardProgressLocked(ts *ticketState) *web.WorkflowCardPr
 	}
 	t := ts.ticket
 	claim := d.executions[t.ID]
-	if claim == nil || claim.cardProgress.Total == 0 || !t.IsRunning() || t.HasOwnershipMetadata() || d.tickets[t.ID] != ts {
+	cached := d.tickets[t.ID]
+	if claim == nil || claim.cardProgress.Total == 0 || !t.IsRunning() || t.HasOwnershipMetadata() || cached == nil || cached.filePath != ts.filePath {
 		return nil
 	}
 	if _, recovering := d.recoveredReservations[t.ID]; recovering || claim.expected != executionOf(t) {
 		return nil
 	}
 	progress := claim.cardProgress
+	progress.Done = slices.Clone(progress.Done)
 	return &progress
 }
 
 func ticketModTime(ts *ticketState) *time.Time {
-	mt := ts.modTime
-	if mt.IsZero() && ts.filePath != "" {
-		if st, err := os.Stat(ts.filePath); err == nil {
+	return resolveTicketModTime(ts.modTime, ts.filePath)
+}
+
+func resolveTicketModTime(mt time.Time, path string) *time.Time {
+	if mt.IsZero() && path != "" {
+		if st, err := os.Stat(path); err == nil {
 			mt = st.ModTime()
 		}
 	}
@@ -2537,20 +2970,47 @@ func ticketModTime(ts *ticketState) *time.Time {
 	return &mt
 }
 
-func (d *Daemon) pluginReleaseInfo(cfg *config.Config, t *ticket.Ticket) *web.PluginReleaseInfo {
+type pluginReleaseFacts struct {
+	pipeline, path, agent, claimant, fingerprint string
+	deadline                                     time.Time
+	ticketFields                                 map[string]ticket.WorkflowField
+}
+
+func newPluginReleaseFacts(t *ticket.Ticket) *pluginReleaseFacts {
+	if t.Status != ticket.StatusPaused || t.HasOwnershipMetadata() {
+		return nil
+	}
 	w := workflowWait(t)
-	if w == nil || !ticket.IsPluginWaitKind(w.Kind) || w.Disarmed || w.Phase != "pending" || w.Deadline.IsZero() ||
-		t.Status != ticket.StatusPaused || t.ClaimedBy != d.instanceName {
+	if w == nil || !ticket.IsPluginWaitKind(w.Kind) || w.Disarmed || w.Phase != "pending" || w.Deadline.IsZero() {
+		return nil
+	}
+	return &pluginReleaseFacts{pipeline: t.Pipeline, path: t.Path, agent: t.Agent, claimant: t.ClaimedBy,
+		fingerprint: t.GraphState.DefinitionFingerprint, deadline: w.Deadline, ticketFields: maps.Clone(t.GraphState.TicketFields)}
+}
+
+func (f *pluginReleaseFacts) info(cfg *config.Config, owner string, revision int64, now time.Time) *web.PluginReleaseInfo {
+	if f == nil || f.claimant != owner {
+		return nil
+	}
+	ms := f.deadline.Sub(now).Milliseconds()
+	if ms <= 0 {
 		return nil
 	}
 	// Reload publishes the new graph before wait reconciliation can disarm the old wait.
-	if _, err := validatedWaitGraph(cfg, t); err != nil {
+	t := ticket.Ticket{Pipeline: f.pipeline, Path: f.path, Agent: f.agent,
+		GraphState: &ticket.GraphState{DefinitionFingerprint: f.fingerprint, TicketFields: f.ticketFields}}
+	if _, err := validatedWaitGraph(cfg, &t); err != nil {
 		return nil
 	}
-	if ms := w.Deadline.Sub(d.waitNow()).Milliseconds(); ms > 0 {
-		return &web.PluginReleaseInfo{ConfigRevision: d.configRevision(cfg), RemainingMS: ms}
+	return &web.PluginReleaseInfo{ConfigRevision: revision, RemainingMS: ms}
+}
+
+func (d *Daemon) pluginReleaseInfo(cfg *config.Config, t *ticket.Ticket) *web.PluginReleaseInfo {
+	f := newPluginReleaseFacts(t)
+	if f == nil || f.claimant != d.instanceName {
+		return nil
 	}
-	return nil
+	return f.info(cfg, d.instanceName, d.configRevision(cfg), d.waitNow())
 }
 
 // decorateNotes fills in what the body alone cannot say: the author's kind,
@@ -2607,28 +3067,30 @@ func (d *Daemon) resolveRefLocked(ref *web.TicketRef) {
 	ref.Status = string(ts.ticket.Status)
 }
 
-// relatedLocked reads the two reverse edges off the store in one pass: the
-// tickets whose deps name id (what this one holds up) and the tickets whose
-// parent names it (its sub-tickets). Neither edge is stored on this ticket, so
-// both have to be read off every other one, and this runs on every detail build
-// and every SSE broadcast — hence one loop rather than two. Both are sorted by
-// id, because a map is not.
+// relatedLocked projects reverse dependencies and children from all primary
+// tickets, including archived ones. Detail omits self-edges and sorts by ID.
 // Must be called with d.mu held.
 func (d *Daemon) relatedLocked(cfg *config.Config, id string) (blocks []web.TicketRef, children []web.TicketChild) {
-	for otherID, ts := range d.tickets {
+	dependents := d.ticketIndexes.dependents[id]
+	for otherID := range dependents {
 		if otherID == id {
 			continue
 		}
-		if slices.Contains(ts.ticket.Deps, id) {
-			blocks = append(blocks, web.TicketRef{
-				ID:     otherID,
-				Title:  ts.ticket.Title(),
-				Status: string(ts.ticket.Status),
-			})
+		if blocks == nil {
+			blocks = make([]web.TicketRef, 0, len(dependents))
 		}
-		if ts.ticket.Parent == id {
-			children = append(children, childInfo(cfg, ts.ticket))
+		t := d.tickets[otherID].ticket
+		blocks = append(blocks, web.TicketRef{ID: otherID, Title: t.Title(), Status: string(t.Status)})
+	}
+	parented := d.ticketIndexes.children[id]
+	for childID := range parented {
+		if childID == id {
+			continue
 		}
+		if children == nil {
+			children = make([]web.TicketChild, 0, len(parented))
+		}
+		children = append(children, childInfo(cfg, d.tickets[childID].ticket))
 	}
 	slices.SortFunc(blocks, func(a, b web.TicketRef) int { return strings.Compare(a.ID, b.ID) })
 	slices.SortFunc(children, func(a, b web.TicketChild) int { return strings.Compare(a.ID, b.ID) })
@@ -2689,6 +3151,9 @@ func (e *mappedError) Is(target error) bool {
 func mapAppError(err error) error {
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, ticket.ErrManaged) && !errors.Is(err, web.ErrInvalidState) {
+		return fmt.Errorf("%w: %w", web.ErrInvalidState, err)
 	}
 	for _, m := range []struct{ from, to error }{
 		{app.ErrNotFound, web.ErrTicketNotFound},

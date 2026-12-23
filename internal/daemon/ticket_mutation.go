@@ -15,6 +15,7 @@ import (
 	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/kewtree1408/kaban/internal/ticket/app"
 	"github.com/kewtree1408/kaban/internal/ticket/store"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 func lockWithContext(ctx context.Context, mu *sync.Mutex) error {
@@ -53,6 +54,66 @@ func (d *Daemon) withTicketMutationContext(ctx context.Context, fn func(app.Muta
 	return d.withTicketMutationScope(ctx, notify.OriginRequest, fn)
 }
 
+func (d *Daemon) lockTicketAdmission(ctx context.Context) (func(), error) {
+	unlockBot, err := d.lockBotMutation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockWithContext(ctx, &d.mu); err != nil {
+		unlockBot()
+		return nil, err
+	}
+	return func() {
+		d.mu.Unlock()
+		unlockBot()
+	}, nil
+}
+
+type peerTransitionKey struct{}
+
+func (d *Daemon) MovePeerTicket(ctx context.Context, id, status string) error {
+	return d.moveTicket(context.WithValue(ctx, peerTransitionKey{}, id), id, status)
+}
+
+func (d *Daemon) SkipPeerStage(ctx context.Context, id, expectedKind string) (web.TicketInfo, error) {
+	return d.changeTicketStage(context.WithValue(ctx, peerTransitionKey{}, id), id, nil, expectedKind)
+}
+
+// A graph can start at a control node that leads straight to Done.
+func (d *Daemon) RestartPeerWorkflow(ctx context.Context, id string) error {
+	return d.workflowRestart(context.WithValue(ctx, peerTransitionKey{}, id), id)
+}
+
+func (d *Daemon) RestartPeerWorkflowFrom(ctx context.Context, id string, req web.WorkflowRestartFromRequest) (web.TicketInfo, error) {
+	return d.workflowRestartFrom(context.WithValue(ctx, peerTransitionKey{}, id), id, req)
+}
+
+// Move chooses Run or Retry from disk, even when the watcher has not caught up.
+// Wait for any writer and check the caller's revision before preparing either
+// operation. The selected mutation checks the entire board and rereads the ticket.
+func (d *Daemon) readTicketForMove(ctx context.Context, id string) (*ticket.Ticket, error) {
+	dir := expandTilde(d.config().TicketsDir)
+	var t *ticket.Ticket
+	err := ticket.WithBoardMutationContext(ctx, dir, func() error {
+		if err := ticket.CheckBoardControl(dir); err != nil {
+			return err
+		}
+		unlock, err := d.lockTicketAdmission(ctx)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		pluginWrite, _ := ctx.Value(pluginTicketWriteKey{}).(*pluginTicketWrite)
+		st, err := d.readMutationTicketLocked(store.NewDiskRepo(dir), pluginWrite, id)
+		if err != nil {
+			return err
+		}
+		t = st.Ticket
+		return nil
+	})
+	return t, mapAppError(err)
+}
+
 // Lock order is the board mutation lock, its routing admission, automationMu
 // (only for bot calls), then d.mu. Callbacks must use the scoped repository,
 // not public daemon methods.
@@ -60,18 +121,19 @@ func (d *Daemon) withTicketMutationScope(ctx context.Context, origin notify.Orig
 	dir := expandTilde(d.config().TicketsDir)
 	var restored string
 	err := ticket.WithOfflineWriteContext(ctx, dir, func() error {
-		unlock, err := d.lockBotMutation(ctx)
+		unlock, err := d.lockTicketAdmission(ctx)
 		if err != nil {
 			return err
 		}
 		defer unlock()
-		if err := lockWithContext(ctx, &d.mu); err != nil {
-			return err
-		}
-		defer d.mu.Unlock()
 		repo := &daemonMutationRepository{d: d, disk: store.NewDiskRepo(dir), dir: dir, origin: origin, ctx: ctx}
+		repo.pluginWrite, _ = ctx.Value(pluginTicketWriteKey{}).(*pluginTicketWrite)
 		mutationErr := fn(repo)
 		restored = repo.restoredAfterMutation
+		if mutationErr != nil && repo.pluginWrite != nil && repo.wrote {
+			// A link can fail on its second ticket after the first was saved.
+			return fmt.Errorf("%w: %w", ticket.ErrPublished, mutationErr)
+		}
 		return mutationErr
 	})
 	if restored != "" {
@@ -125,10 +187,35 @@ func (r *daemonServiceRepository) List() ([]*app.StoredTicket, error) {
 	return result, nil
 }
 
-// ticketWrite carries independent attribution for the lifecycle observation of a write.
+// ticketWrite carries event details that the ticket diff cannot supply.
 type ticketWrite struct {
 	plugin       event.PluginWrite
 	triggerChain []string
+	simpleExit   *simpleStageExit
+}
+
+type simpleStageExitKey struct{}
+
+type simpleStageExit struct {
+	run    int
+	failed bool
+}
+
+// Ordinary runs have no invocation history. Only the guarded exit write
+// can distinguish a finished stage from an operator changing the status.
+func withSimpleStageExit(ctx context.Context, t *ticket.Ticket, run agentRun, index int, hookErr error) context.Context {
+	if run.Execution != nil || t.IsAgentEpic() {
+		return ctx
+	}
+	exit := simpleStageExit{run: index, failed: run.Result.ExitCode != 0 || run.pauses() || hookErr != nil}
+	return context.WithValue(ctx, simpleStageExitKey{}, exit)
+}
+
+func setTicketRunTrigger(t *ticket.Ticket, chain []string) error {
+	if !continuesTicketRun(t) && !isTerminalOverride(t.Status) {
+		chain = nil
+	}
+	return t.SetRunTriggerChain(chain)
 }
 
 // Archive and restore dispatch their ticket events and dependency reconciliation after the mutation.
@@ -140,6 +227,7 @@ type daemonMutationRepository struct {
 	dir                   string
 	origin                notify.Origin
 	ctx                   context.Context
+	pluginWrite           *pluginTicketWrite
 	wrote                 bool
 	restoredAfterMutation string
 }
@@ -152,14 +240,31 @@ func (r *daemonMutationRepository) Resolve(id string) (string, error) {
 }
 
 func (r *daemonMutationRepository) Get(id string) (*app.StoredTicket, error) {
-	if err := r.d.checkTransferAdmissionLocked(id); err != nil {
+	return r.d.readMutationTicketLocked(r.disk, r.pluginWrite, id)
+}
+
+func (d *Daemon) readMutationTicketLocked(disk *store.DiskRepo, pluginWrite *pluginTicketWrite, id string) (*app.StoredTicket, error) {
+	if err := d.checkTransferAdmissionLocked(id); err != nil {
 		return nil, err
 	}
-	st, err := r.disk.GetRegular(id)
+	st, err := disk.GetRegular(id)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, app.ErrNotFound
 	}
-	return st, err
+	if err != nil {
+		return nil, err
+	}
+	// Save reads the file again through Get. Run and workflow release can
+	// accept a request without saving a ticket, so check the first read too.
+	if err := ticket.RejectImportedOwnership(st.Ticket); err != nil {
+		return nil, err
+	}
+	if pluginWrite != nil {
+		if err := pluginWrite.check(d, st.Ticket); err != nil {
+			return nil, err
+		}
+	}
+	return st, nil
 }
 
 func (r *daemonMutationRepository) List() ([]*app.StoredTicket, error) {
@@ -188,6 +293,14 @@ func (d *Daemon) guardParentChangeLocked(t *ticket.Ticket) error {
 	return nil
 }
 
+func (r *daemonMutationRepository) checkReviewTransition(current *ticket.Ticket, proposed *app.StoredTicket) error {
+	// Move, Skip and a workflow restart can finish a review. Only review-complete checks the revision the peer inspected.
+	if current.Status == ticket.StatusHumanReview && proposed.Ticket.Status == ticket.StatusDone && r.ctx.Value(peerTransitionKey{}) == current.ID {
+		return fmt.Errorf("%w: inspect the Final Outcome and use review-complete to finish Human review", app.ErrInvalidState)
+	}
+	return proposed.CheckReviewPrecondition(current)
+}
+
 func (r *daemonMutationRepository) Save(st *app.StoredTicket) error {
 	if st == nil || st.Ticket == nil {
 		return fmt.Errorf("missing ticket")
@@ -202,7 +315,10 @@ func (r *daemonMutationRepository) Save(st *app.StoredTicket) error {
 	if err != nil {
 		return err
 	}
-	if err := ticket.RejectImportedOwnership(current.Ticket); err != nil {
+	if err := st.CheckFilePrecondition(current); err != nil {
+		return err
+	}
+	if err := r.checkReviewTransition(current.Ticket, st); err != nil {
 		return err
 	}
 	if cached, ok := r.d.tickets[st.Ticket.ID]; ok && filepath.Clean(cached.filePath) != filepath.Clean(st.FilePath) {
@@ -221,6 +337,10 @@ func (r *daemonMutationRepository) Save(st *app.StoredTicket) error {
 		}
 	}
 	if err := r.pauseParkedContinuation(current.Ticket, st.Ticket); err != nil {
+		return err
+	}
+	write := r.attribution(current.Ticket, st.Ticket)
+	if err := prepareRunTrigger(current.Ticket, st.Ticket, write.triggerChain); err != nil {
 		return err
 	}
 	data, err := st.Ticket.Marshal()
@@ -243,20 +363,61 @@ func (r *daemonMutationRepository) Save(st *app.StoredTicket) error {
 			return err
 		}
 	}
-	write := ticketWrite{triggerChain: botTriggerChain(r.ctx)}
-	if name := pluginWriter(r.ctx); name != "" && current.Ticket.Status != t.Status {
-		write.plugin = event.PluginWrite{Name: name, Kind: event.StatusChanged}
-	}
 	modTime, err := r.d.writeOrdinaryTicketFile(t, st.FilePath, r.origin, write)
 	if err != nil {
 		return err
 	}
 	r.wrote = true
+	if r.pluginWrite != nil {
+		r.pluginWrite.revisions[t.ID] = pluginTicketRevision(t)
+	}
 	if guarded {
 		workflowWrite.expect(&app.StoredTicket{Ticket: t, FilePath: st.FilePath})
 	}
-	r.updateSavedTicket(current.Ticket, &ticketState{ticket: t, filePath: st.FilePath, modTime: modTime}, write)
+	next := &ticketState{ticket: t, filePath: st.FilePath, modTime: modTime}
+	if continuesTicketRun(t) {
+		next.triggerChain = t.RunTriggerChain()
+	}
+	r.updateSavedTicket(current.Ticket, next, write)
 	return nil
+}
+
+func prepareRunTrigger(before, after *ticket.Ticket, chain []string) error {
+	if before.Status != after.Status || continuesTicketRun(before) != continuesTicketRun(after) ||
+		len(chain) != 0 && graphExecutionChanged(before, after) {
+		return setTicketRunTrigger(after, chain)
+	}
+	return nil
+}
+
+func (r *daemonMutationRepository) attribution(before, after *ticket.Ticket) ticketWrite {
+	write := ticketWrite{triggerChain: botTriggerChain(r.ctx)}
+	if exit, ok := r.ctx.Value(simpleStageExitKey{}).(simpleStageExit); ok {
+		write.simpleExit = &exit
+	}
+	if r.ctx.Value(schedulePromotionKey{}) != nil {
+		// Even an empty schedule chain supersedes the cached run's ancestry.
+		write.triggerChain = before.ScheduleTriggerChain()
+	} else if len(write.triggerChain) == 0 && (r.origin == notify.OriginDaemon || r.origin == notify.OriginObserved) {
+		if prior := r.d.tickets[after.ID]; prior != nil {
+			write.triggerChain = prior.triggerChain
+		} else if continuesTicketRun(before) {
+			// Startup can recover a renamed instance's claim before the board scan.
+			write.triggerChain = before.RunTriggerChain()
+		}
+	}
+	if name := pluginWriter(r.ctx); name != "" {
+		// An unseen status change on disk does not belong to the plugin.
+		write.plugin = event.PluginWrite{Name: name, Kind: event.TicketUpdated}
+		if before.Status != after.Status {
+			write.plugin.Kind = event.StatusChanged
+		}
+	}
+	return write
+}
+
+func continuesTicketRun(t *ticket.Ticket) bool {
+	return t.Status == ticket.StatusTodo || t.IsRunning() || t.GraphState != nil && t.GraphState.Wait != nil && !t.GraphState.Wait.Disarmed
 }
 
 func (r *daemonMutationRepository) updateSavedTicket(current *ticket.Ticket, next *ticketState, write ticketWrite) {
@@ -265,7 +426,7 @@ func (r *daemonMutationRepository) updateSavedTicket(current *ticket.Ticket, nex
 	var cached *ticketState
 	if archiveTransition {
 		cached = r.d.tickets[t.ID]
-		r.d.tickets[t.ID] = next
+		r.d.installTicketLocked(t.ID, next)
 		if cached != nil && cached.ticket.Status == ticket.StatusArchived && t.Status != ticket.StatusArchived {
 			r.restoredAfterMutation = t.ID
 		}

@@ -1,16 +1,29 @@
+import { deliverablesMarkup } from './deliverables.js';
+
 const TRACE_TEXT = 'whitespace-pre-wrap break-words';
 
-const RUN_ROWS = rows => `
+const ARTIFACT_LINK = `
+  <button type="button" class="workflow-link text-left font-semibold underline underline-offset-2 [overflow-wrap:anywhere]"
+          :class="isMobile && 'inline-flex min-h-11 items-center'"
+          :data-artifact-open="page.node" :data-artifact-invocation="page.invocation"
+          @click="openArtifact(page, { node: page.node, trigger: $event.currentTarget })" x-text="page.title"></button>
+  <span class="workflow-muted" x-text="'Run ' + page.run"></span>`;
+
+const RUN_ROWS = (rows, { artifacts = false } = {}) => `
   <ul>
     <template x-for="row in ${rows}" :key="row.key">
-      <li class="py-1">
+      <li class="py-1" data-workflow-run>
         <span x-text="row.label"></span>
         <span x-show="row.history.run_outcome" x-text="' · ' + runOutcomeLabel(row.history)"></span>
         <span x-show="Number.isInteger(row.history.exit_code)" x-text="' · exit ' + row.history.exit_code"></span>
         <span x-show="row.history.verdict" x-text="' · verdict ' + row.history.verdict"></span>
         <button type="button" x-show="workflowCanOpenRun(selectedTicket, row)" @click="openWorkflowRun(row)"
                 class="text-accent underline" :aria-label="'Open Activity: ' + row.label">Activity</button>
+        ${artifacts ? `<template x-for="page in [workflowRunArtifact(row)].filter(Boolean)" :key="page.key">
+          <div>${ARTIFACT_LINK}</div>
+        </template>` : ''}
         <p x-show="row.history.outcome_reason" x-text="row.history.outcome_reason"></p>
+        ${deliverablesMarkup('isMobile ? runDeliverables(row) : []', { heading: 'h4', showSource: false })}
       </li>
     </template>
   </ul>`;
@@ -21,6 +34,7 @@ const PREVIOUS_RUNS = () => `
       <summary x-text="'Previous execution: ' + workflowShortID(previous.execution_id) + (previous.start_node ? ' · started at ' + previous.start_node : '')" :title="previous.execution_id"></summary>
       <pre class="${TRACE_TEXT}" x-text="workflowTraceText(previous)"></pre>
       <pre x-show="previous.wait" class="${TRACE_TEXT}" x-text="workflowWaitText(previous.wait, 'Retained wait')"></pre>
+      ${deliverablesMarkup('waitDeliverables(previous)', { heading: 'h4' })}
       ${RUN_ROWS('workflowRunRows(selectedTicket, previous)')}
     </details>
   </template>`;
@@ -30,7 +44,8 @@ const EXECUTION_HISTORY = `
       <details>
         <summary>Full trace and runs</summary>
         <pre class="${TRACE_TEXT}" x-text="workflowTraceText(selectedTicket?.graph_execution) || 'No transitions recorded.'"></pre>
-        ${RUN_ROWS('workflowRunRows(selectedTicket, selectedTicket?.graph_execution)')}
+        ${deliverablesMarkup('isMobile ? waitDeliverables(selectedTicket?.graph_execution) : []', { heading: 'h4' })}
+        ${RUN_ROWS('workflowRunRows(selectedTicket, selectedTicket?.graph_execution)', { artifacts: true })}
         ${PREVIOUS_RUNS()}
       </details>
     </template>`;
@@ -44,7 +59,7 @@ const RESTART_FROM_CONFIRM = node => `
       <p x-show="p.error" role="alert" class="text-warn" x-text="p.error"></p>
       <template x-if="p.preview">
         <div class="workflow-restart-preview">
-          <p class="font-bold text-tx-hi" x-text="'Start a new execution at ' + p.preview.node"></p>
+          <p class="font-bold text-tx-hi" x-text="'Start a new execution at ' + p.preview.node + (isServer(selectedTicket) ? ' on ' + sourceName(selectedTicket) : '')"></p>
           <p x-text="'Configured exits: ' + workflowRestartExitsText(p.preview)"></p>
           <p x-show="p.preview.first && p.preview.first !== p.preview.node" x-text="'First to run: ' + p.preview.first"></p>
           <template x-for="warning in p.preview.warnings || []" :key="warning">
@@ -70,7 +85,7 @@ const PLUGIN_RELEASE_RECIPE = (when = 'true') => `
       <div x-data="workflowPluginReleaseExpiry()" x-effect="setExpiry(recipe.expiresAt)">
         <template x-if="!expired">
           <div>
-            <p>Release from the CLI</p>
+            <p x-text="recipe.machine ? 'On ' + recipe.machine + ', run:' : 'Release from the CLI'"></p>
             <pre class="${TRACE_TEXT}" x-text="recipe.command"></pre>
             <p>Replace <code>PORT</code> with one quoted port as shown:</p>
             <ul>
@@ -97,7 +112,7 @@ export const DETAIL_WORKFLOW_TRACE = `
         <p class="font-bold" x-text="'Waiting: ' + selectedTicket?.graph_execution?.wait?.kind"></p>
         <p x-show="selectedTicket?.graph_execution?.wait?.deadline" x-text="'Deadline: ' + selectedTicket?.graph_execution?.wait?.deadline"></p>
         <p x-show="selectedTicket?.graph_execution?.wait?.next" x-text="selectedTicket?.graph_execution?.wait?.next"></p>
-        <p x-show="selectedTicket && selectedTicket.status !== 'archived' && !isSecondary(selectedTicket) && !workflowInspectedWait()" class="${TRACE_TEXT}" x-text="workflowReleaseInstructions(selectedTicket)"></p>
+        <p x-show="selectedTicket && selectedTicket.status !== 'archived' && !isFolder(selectedTicket) && !workflowInspectedWait()" class="${TRACE_TEXT}" x-text="workflowReleaseInstructions(selectedTicket)"></p>
         ${PLUGIN_RELEASE_RECIPE()}
         <details :open="workflowWaitEvidenceOpen()">
           <summary @click="workflowClickWaitEvidence(selectedTicket?.graph_execution?.wait, $event)">Wait details and probe evidence</summary>
@@ -161,7 +176,7 @@ export const DETAIL_WORKFLOW_RELEASE = `
           <input type="text" required aria-label="Release reason" placeholder="Reason, e.g. checked the diff locally"
                  x-model="reason" :disabled="lifecycleBusy(selectedTicket)">
           <button type="submit" class="workflow-release-submit" :disabled="!reason.trim() || lifecycleBusy(selectedTicket)"
-                  x-text="band.state === 'pending' ? 'Releasing…' : 'Release wait'"></button>
+                  x-text="band.state === 'pending' ? 'Releasing…' : 'Release wait' + (band.machine ? ' on ' + band.machine : '')"></button>
           <span class="workflow-release-help"><template x-if="band.target"><span>Continues to <code x-text="band.target"></code>. </span></template>Doesn't approve the diff.</span>
           <button type="button" class="workflow-release-copy" :disabled="lifecycleBusy(selectedTicket)" @click="workflowCopyReleaseCommand(band.command)"
                   x-text="workflowCopiedCommand === band.command ? '✓ copied' : '⧉ copy CLI command'"></button>
@@ -336,7 +351,8 @@ export const DETAIL_WORKFLOW = `
         <p x-show="selectedTicket?._graphDetailPending" x-text="ticketDetailRefreshError ? 'Execution detail unavailable.' : 'Recorded execution details have not loaded yet'"></p>
         <p x-show="!graph.nodes.length">No graph is configured for this pipeline.</p>
         <template x-for="node in [inspectedNode].filter(Boolean)" :key="node.id">
-          <div class="workflow-inspector-content" :data-state="node.state" :data-live="node.live">
+          <div class="workflow-inspector-content" :data-state="node.state" :data-live="node.live"
+               x-data="{ get latestPage() { return nodeArtifact(node) } }">
             <header class="workflow-inspector-header">
               <h3 x-text="node.id"></h3><span class="workflow-type" x-text="node.typeLabel"></span>
               <span class="waiting-chip"><span class="waiting-dot" aria-hidden="true"></span><span x-text="node.live ? 'running' : node.statusLabel.replaceAll('_', ' ')"></span></span>
@@ -355,6 +371,13 @@ export const DETAIL_WORKFLOW = `
               <div><h4 class="side-label">Outcome</h4><p class="workflow-outcome" x-text="node.last.reason"></p></div>
             </template>
             <p x-show="!node.last?.reason && (!node.live || !graph.trace.workingOn)" x-text="node.description"></p>
+            <template x-for="page in [latestPage].filter(Boolean)" :key="page.key">
+              <div>
+                <h4 class="side-label" x-text="node.last?.row?.history.invocation_id === page.invocation ? 'Artifact' : 'Last successful artifact'"></h4>
+                ${ARTIFACT_LINK}
+              </div>
+            </template>
+            ${deliverablesMarkup('nodeDeliverables(node)', { heading: 'h4' })}
             ${FACTS('node.facts')}
             <section x-show="node.ports.length" class="workflow-port-section" aria-label="Exits">
               <h4 class="side-label">Exits</h4>
@@ -380,7 +403,7 @@ export const DETAIL_WORKFLOW = `
               <div class="workflow-restart-from">${RESTART_FROM_CONFIRM('node.id')}</div>
             </template>
             <div class="workflow-inspector-records" x-show="!selectedTicket?._graphDetailPending && (node.showVisits || node.decisions.length || !node.visits.length)">
-              <p x-show="node.current && currentView !== 'archive' && !isSecondary(selectedTicket) && selectedTicket?.graph_execution?.wait?.kind !== 'human' && selectedTicket?.graph_execution?.wait"
+              <p x-show="node.current && currentView !== 'archive' && !isFolder(selectedTicket) && selectedTicket?.graph_execution?.wait?.kind !== 'human' && selectedTicket?.graph_execution?.wait"
                  x-text="workflowReleaseInstructions(selectedTicket)"></p>
               ${PLUGIN_RELEASE_RECIPE('node.current')}
               <h4 class="side-label" x-show="node.showVisits" x-text="node.visits.length + (node.visits.length === 1 ? ' visit' : ' visits')"></h4>
@@ -396,6 +419,9 @@ export const DETAIL_WORKFLOW = `
                         <button type="button" x-show="a.row && workflowCanOpenRun(selectedTicket, a.row)" @click="openWorkflowRun(a.row)"
                                 :aria-label="a.row ? 'Open Activity: ' + a.row.label : null">activity ↗</button>
                       </div>
+                      <template x-for="page in [latestPage && a.row && a.row.history.invocation_id !== latestPage.invocation && workflowRunArtifact(a.row)].filter(Boolean)" :key="page.key">
+                        <div>${ARTIFACT_LINK}</div>
+                      </template>
                       <p x-show="a.reason" x-text="a.reason"></p>
                       <template x-if="a.evidence.length">
                         <details class="workflow-wait-evidence" :open="workflowWaitEvidenceOpen(a.wait)">

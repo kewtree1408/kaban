@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
+import { cardStateKey } from '../ui/card_state.js';
 
 const progressStatuses = ['in_progress', 'paused', 'todo'];
 const builtinStatuses = ['open', ...progressStatuses, 'human_review', 'done', 'cancelled'];
@@ -9,11 +10,12 @@ const facetKeys = ['project', 'agent', 'epic', 'machine'];
 const flags = ['needs-input', 'unmerged', 'retry', 'scheduled'];
 const folderOf = t => t.source || 'primary';
 const primary = t => folderOf(t) === 'primary';
+const executionSource = t => primary(t) || folderOf(t).startsWith('server-');
 const compareIdentity = (a, b) => order(folderOf(a), folderOf(b)) || order(a.id, b.id);
 const passive = t => primary(t) && t.kind === 'epic' && t.epic_execution !== 'agent';
 const active = t => !passive(t) && (t.execution_active ?? t.status === 'in_progress');
-const waiting = t => primary(t) && t.kaban && t.waiting_for_input && active(t) && !passive(t);
-const mergeRank = t => t.merge_state === 'unmerged' ? 0 : t.merge_state === 'merged' ? 2 : 1;
+const waiting = t => executionSource(t) && t.kaban && t.waiting_for_input && active(t) && !passive(t);
+const sectionRank = { waiting: -1, running: 0, queued: 1, paused: 2, idle: 3, unmerged: 0, done: 1, merged: 2 };
 const millis = value => Date.parse(value) || 0;
 const order = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const rankProgress = t => progressStatuses.includes(t.status) ? progressStatuses.indexOf(t.status) : 99;
@@ -37,10 +39,18 @@ function checkActivityRange(range) {
     (to_ms == null || Number.isInteger(to_ms)) && (from_ms ?? -Infinity) <= (to_ms ?? Infinity));
 }
 
-function listSort(rows, { review = false, merge = false, ranked = false } = {}) {
-  const time = t => millis(review ? reviewTime(t) : (active(t) && t.started_at) || t.created_at);
-  return rows.sort((a, b) => (merge ? mergeRank(a) - mergeRank(b) : 0) ||
-    (ranked ? rankProgress(a) - rankProgress(b) : 0) || time(b) - time(a) ||
+function listSort(rows, column, states) {
+  const time = t => millis(column === 'human_review' ? reviewTime(t) : (active(t) && t.started_at) || t.created_at);
+  const waitTime = t => t.waiting_since ? Date.parse(t.waiting_since) : Infinity;
+  const sectionOrder = (a, b) => {
+    if (!states || (column !== 'in_progress' && column !== 'done')) return 0;
+    const left = states.get(a), right = states.get(b);
+    if (left !== right) return sectionRank[left] - sectionRank[right];
+    if (left === 'waiting') return order(waitTime(a), waitTime(b)) || rankProgress(a) - rankProgress(b);
+    return 0;
+  };
+  return rows.sort((a, b) => sectionOrder(a, b) ||
+    (!states && column === 'in_progress' ? rankProgress(a) - rankProgress(b) : 0) || time(b) - time(a) ||
     order(a.title, b.title) || order(a.id, b.id) || order(folderOf(a), folderOf(b)));
 }
 
@@ -55,7 +65,7 @@ function flagMatch(ticket, flag) {
     case 'waiting': return primary(ticket) && (waiting(ticket) || ticket.status === 'human_review' || ticket.workflow_wait?.outcome === 'blocked');
     case 'scheduled-today': return primary(ticket) && ticket.status === 'open' && inToday(ticket.scheduled_at) && ticket.scheduled_at > '2026-12-09T16:08:00Z';
     case 'failed-today': return primary(ticket) && (ticket.history || []).some(run => inToday(run.completed_at) && (run.exit_code > 0 || ['failed', 'protocol_error'].includes(run.run_outcome)));
-    case 'running': return primary(ticket) && active(ticket);
+    case 'running': return executionSource(ticket) && (primary(ticket) || ticket.kaban) && active(ticket);
     default: assert.fail(`Unknown fixture query flag: ${flag}`);
   }
 }
@@ -162,9 +172,9 @@ export function scopedQueries({ records, sources, config, projectName, projectFo
       project: projectForPath(path)?.name, parent: parent ? { id: parent.id } : undefined, execution_active: active(t) };
   };
 
-  function board(query) {
+  function board(query, now = Date.now()) {
     checkFields(query, ['view', 'text', 'activity', 'activity_facets', ...facetKeys, 'flags', 'source', 'column', 'project_pick', 'agent_pick',
-      'needs_input', 'group_by', 'day', 'time_zone', 'retry', 'excluded', 'windows']);
+      'needs_input', 'state_pick', 'group_by', 'day', 'time_zone', 'retry', 'excluded', 'windows', 'projection']);
     assert.ok(['desktop', 'phone-home', 'phone-column'].includes(query.view));
     const grouped = query.view === 'phone-column';
     if (grouped) assert.ok(query.column && ['day', 'project'].includes(query.group_by));
@@ -194,26 +204,32 @@ export function scopedQueries({ records, sources, config, projectName, projectFo
     const inColumn = all.filter(t => !primary(t) || active(t) || menuStatuses.includes(t.status));
     for (const t of inColumn) {
       inc(sourceCounts, folderOf(t));
-      if (primary(t) && t.kaban) {
-        if (active(t)) { inc(statusCounts, 'in_progress'); if (t.agent) inc(agentRunning, t.agent); }
+      if (executionSource(t) && t.kaban) {
+        if (active(t)) { inc(statusCounts, 'in_progress'); if (primary(t) && t.agent) inc(agentRunning, t.agent); }
         else if (['todo', 'paused', 'done'].includes(t.status)) inc(statusCounts, t.status);
         if (t.waiting_for_input) inc(statusCounts, 'needsInput');
       }
       if (waiting(t)) globalNeedsInput++;
     }
     const inSource = inColumn.filter(t => !query.source || query.source === folderOf(t));
-    const inView = t => (!query.column || query.column.startsWith(':') || columnOf(t) === query.column) &&
+    const helpers = { executionActive: active, needsLiveInput: waiting, reviewFinishedAt: reviewTime, now };
+    const inView = t => (!query.state_pick || cardStateKey(t, helpers) === query.state_pick) &&
+      (!query.column || query.column.startsWith(':') || columnOf(t) === query.column) &&
       (!query.agent_pick || lower(t.agent) === lower(query.agent_pick));
     const withoutProject = inSource.filter(t => inView(t) && (!query.needs_input || waiting(t)) && matches(t, query, facetValue));
     const picked = t => !query.project_pick || projectName(t) === query.project_pick;
     const matched = withoutProject.filter(picked);
-    const byColumn = Object.fromEntries(columns.map(col => [col, listSort(matched.filter(t => columnOf(t) === col), {
-      review: col === 'human_review', merge: col === 'done' && query.view === 'desktop', ranked: col === 'in_progress',
-    })]));
+    const states = query.view === 'desktop' ? new Map(matched.map(t => [t, cardStateKey(t, helpers)])) : null;
+    const byColumn = Object.fromEntries(columns.map(col => [col, listSort(matched.filter(t => columnOf(t) === col), col, states)]));
     const columnCounts = Object.fromEntries(columns.map(col => {
       const rows = byColumn[col];
+      const counts = counter();
+      if (query.view === 'phone-home' || (states && ['open', 'in_progress', 'human_review', 'done'].includes(col))) {
+        for (const t of rows) inc(counts, cardStateKey(t, helpers));
+      }
       const oldest = col === 'human_review' ? Math.min(...rows.map(t => Date.parse(reviewTime(t))).filter(Number.isFinite)) : Infinity;
       return [col, { total: rows.length, unfiltered: inSource.filter(t => columnOf(t) === col).length,
+        ...(Object.keys(counts).length ? { states: counts } : {}),
         ...(col === 'done' ? { unmerged: rows.filter(t => t.merge_state === 'unmerged').length } : {}),
         ...(Number.isFinite(oldest) ? { oldest: new Date(oldest).toISOString() } : {}) }];
     }));
@@ -255,24 +271,47 @@ export function scopedQueries({ records, sources, config, projectName, projectFo
     }
     for (const t of withoutProject) if (projectName(t)) inc(facets.project_pick, projectName(t));
 
-    const attention = query.view === 'phone-home' ? matched.filter(t => progressStatuses.includes(t.status) || (primary(t) && active(t))) : [];
-    const attentionRank = t => waiting(t) ? 0 : primary(t) && active(t) ? 1 : t.status === 'paused' ? 2 : t.status === 'todo' ? 3 : 4;
+    const attention = query.view === 'phone-home' ? matched.filter(t => progressStatuses.includes(t.status) || (executionSource(t) && active(t))) : [];
+    const attentionRank = t => waiting(t) ? 0 : active(t) ? 1 : t.status === 'paused' ? 2 : t.status === 'todo' ? 3 : 4;
     attention.sort((a, b) => attentionRank(a) - attentionRank(b) ||
       (attentionRank(a) < 2 ? millis(b.started_at) - millis(a.started_at) : 0) || compareIdentity(a, b));
     const rowsInColumn = key => Object.hasOwn(byColumn, key) ? byColumn[key] : [];
     const eligible = (grouped ? rowsInColumn(query.column) : []).filter(t => primary(t) && t.kaban === true && t.can_control !== false && !active(t) &&
       (t.status === 'open' ? !t.scheduled_at && t.kind !== 'epic' : t.status === 'human_review' && !passive(t)));
-    const groups = new Map();
+    const groups = new Map(), ticketGroups = new Map();
     if (grouped) {
       const groupOf = query.group_by === 'day' ? dayGrouper(query.day, query.time_zone, query.column) : t => [`project:${projectName(t)}`, 0];
       for (const t of rowsInColumn(query.column)) {
         const [key, order] = groupOf(t);
+        ticketGroups.set(t, key);
         if (!groups.has(key)) groups.set(key, { key, order, rows: [] });
         groups.get(key).rows.push(t);
       }
     }
     const groupLabel = key => lower(key.replace(/^project:/, '')) || 'no project';
     const sortedGroups = [...groups.values()].sort((a, b) => b.order - a.order || order(groupLabel(a.key), groupLabel(b.key)) || order(a.key, b.key));
+    if (query.projection != null) {
+      assert.equal(query.projection, 'review_ids');
+      assert.ok(query.view === 'desktop' || grouped);
+      assert.ok(!query.column || query.column === 'human_review');
+      assert.ok(!query.windows?.length && !query.retry && !query.excluded?.length && !activityFacets);
+      const ids = [], reviewGroups = [];
+      let bytes = 0;
+      for (const { key, order, rows } of grouped ? sortedGroups : [{ rows: rowsInColumn('human_review') }]) {
+        const start = ids.length;
+        for (const t of rows) {
+          if (!primary(t) || !t.id) continue;
+          ids.push(t.id);
+          bytes += Buffer.byteLength(t.id);
+        }
+        if (grouped && ids.length > start) {
+          reviewGroups.push({ key, order, count: ids.length - start });
+          bytes += Buffer.byteLength(key);
+        }
+        if (ids.length > 10_000 || bytes > (1 << 20)) return { paged: true };
+      }
+      return { review_ids: ids, ...(reviewGroups.length && { groups: reviewGroups }) };
+    }
     const special = { ':input': attention.filter(waiting), ':progress': attention.filter(t => !waiting(t)),
       ':results': columns.flatMap(col => byColumn[col]), ':eligible': eligible };
     const seen = new Set();
@@ -289,10 +328,14 @@ export function scopedQueries({ records, sources, config, projectName, projectFo
       const rows = group ? candidates.filter(t => groups.get(resolved)?.rows.includes(t)) : candidates;
       const key = pageKey(query, column, group);
       const offset = pageOffset(window.continue, key);
-      const snapshot = createHash('sha256').update(stableJSON([resolved || '', rows.map(t => [folderOf(t), t.id])])).digest();
+      const includeGroups = grouped && column === query.column && !group;
+      const snapshot = createHash('sha256').update(stableJSON([resolved || '', rows.map(t =>
+        includeGroups ? [folderOf(t), t.id, ticketGroups.get(t)] : [folderOf(t), t.id])])).digest();
       stale ||= !!window.continue && window.continue !== continuation(key, offset, snapshot);
+      const page = rows.slice(offset, offset + limit);
       return { column, ...(group ? { group } : {}), total: rows.length,
-        tickets: rows.slice(offset, offset + limit).map(projectSnapshot),
+        tickets: page.map(projectSnapshot),
+        ...(includeGroups && page.length ? { ticket_groups: page.map(t => ticketGroups.get(t)) } : {}),
         ...(offset + limit < rows.length ? { continue: continuation(key, offset + limit, snapshot) } : {}) };
     });
     if (stale) return { stale };
@@ -316,7 +359,7 @@ export function scopedQueries({ records, sources, config, projectName, projectFo
   });
 
   function archive(query) {
-    checkFields(query, ['text', 'tokens', 'status', 'project', 'pipeline', 'agent', 'cutoff_ms', 'sort_key', 'sort_dir', 'offset', 'limit']);
+    checkFields(query, ['text', 'tokens', 'status', 'project', 'pipeline', 'agent', 'cutoff_ms', 'sort_key', 'sort_dir', 'offset', 'limit', 'pages', 'revisions', 'snapshot']);
     const { offset = 0, limit = 100, sort_key = 'archived', sort_dir = 'desc' } = query;
     assert.ok(Number.isInteger(offset) && offset >= 0 && Number.isInteger(limit) && limit >= 0 && limit <= 100);
     const rows = archiveRows();
@@ -331,7 +374,23 @@ export function scopedQueries({ records, sources, config, projectName, projectFo
       includesText([row.id, row.title, row.branch, row.project, row.agent], query.text));
     const sortValue = row => sort_key === 'archived' ? millis(row.archived_at) : sort_key === 'wall' ? row.wall_seconds : lower(field(row, sort_key));
     filtered.sort((a, b) => (sort_dir === 'asc' ? 1 : -1) * order(sortValue(a), sortValue(b)) || order(lower(a.id), lower(b.id)));
-    return { tickets: filtered.slice(offset, offset + (limit || 100)), total: rows.length, shown: filtered.length, facets };
+    const meta = { total: rows.length, shown: filtered.length, facets };
+    if (!query.pages) return { tickets: filtered.slice(offset, offset + (limit || 100)), ...meta };
+    assert.ok(Number.isInteger(query.pages) && query.pages >= 1 && query.pages <= 20 && offset % 100 === 0 && limit === 100);
+    if (query.revisions) assert.equal(query.revisions.length, query.pages);
+    const { pages: count, revisions, snapshot: expected, offset: start, ...scope } = query;
+    const hash = value => createHash('sha256').update(stableJSON(value)).digest('hex');
+    const snapshot = hash([scope, meta, filtered]);
+    if (expected && expected !== snapshot) return { stale: true };
+    const pages = [];
+    let next = start;
+    while (next < filtered.length && pages.length < count) {
+      const tickets = filtered.slice(next, next + 100);
+      const revision = hash([scope, next, tickets]);
+      pages.push({ offset: next, revision, ...(revisions?.[pages.length] === revision ? { unchanged: true } : { tickets }) });
+      next += tickets.length;
+    }
+    return { ...meta, snapshot, pages, next_offset: next < filtered.length ? next : 0 };
   }
 
   function lookup(query) {

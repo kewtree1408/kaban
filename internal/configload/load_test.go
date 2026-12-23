@@ -14,6 +14,8 @@ import (
 	"github.com/kewtree1408/kaban/internal/config"
 	"github.com/kewtree1408/kaban/internal/plugin/catalog"
 	"github.com/kewtree1408/kaban/internal/plugin/lua"
+	"github.com/kewtree1408/kaban/internal/plugin/packagefs"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
 	"github.com/kewtree1408/kaban/internal/pluginwire"
 )
 
@@ -190,6 +192,177 @@ func TestLoadScripts(t *testing.T) {
 			require.NotNil(t, plugins["ci"].Runtime)
 		})
 	}
+}
+
+func TestConfiguredArchiveLease(t *testing.T) {
+	dir := t.TempDir()
+	plugins := filepath.Join(dir, "plugins")
+	source := filepath.Join(dir, "ci.lua")
+	archive := filepath.Join(dir, "ci.tar")
+	const script = `local k = require('kaban')
+return k.plugin{name='ci', api_version=2, permissions={'provider.exec:checks'},
+  doctor=function()
+    k.exec{profile='checks',args={'inspect'}}
+    return {}
+  end}`
+	require.NoError(t, os.WriteFile(source, []byte(script), 0o600))
+	digest, err := packagefs.Pack(source, archive)
+	require.NoError(t, err)
+	relative, err := packagefs.Install(archive, digest, plugins)
+	require.NoError(t, err)
+	path := filepath.Join(plugins, relative)
+	entry := config.Plugin{Package: relative}
+	_, err = LoadConfigured(t.Context(), "ci", path, entry, lua.Options{})
+	require.ErrorContains(t, err, "no provider binding")
+	require.NoError(t, packagefs.Uninstall(plugins, digest, ""), "failed validation leaked a lease")
+	entry.Providers.Exec = map[string]pluginwire.ExecProfile{"checks": {Binary: "/opt/checks", Args: [][]string{{"inspect"}}}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = LoadConfigured(ctx, "ci", path, entry, lua.Options{})
+	require.ErrorIs(t, err, context.Canceled)
+	require.NoError(t, packagefs.Uninstall(plugins, digest, ""), "failed worker load leaked a lease")
+
+	started, resume := make(chan struct{}), make(chan struct{})
+	plugin, err := LoadConfigured(t.Context(), "ci", path, entry, lua.Options{
+		Exec: func(context.Context, lua.ExecRequest) (lua.ExecResult, error) {
+			close(started)
+			<-resume
+			return lua.ExecResult{}, nil
+		},
+	})
+	require.NoError(t, err)
+	r := registry.New(t.Context(), "test", "dev", "", nil, nil)
+	defer r.Close(context.Background())
+	require.True(t, r.Replace(map[string]registry.Spec{"ci": plugin.Spec(entry)}))
+	sibling, err := LoadConfigured(t.Context(), "other", path, entry, lua.Options{})
+	require.NoError(t, err)
+	require.NoError(t, sibling.Runtime.Close(t.Context()))
+	require.ErrorIs(t, packagefs.Uninstall(plugins, digest, ""), syscall.EWOULDBLOCK)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.Doctor(t.Context(), "ci")
+		done <- err
+	}()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("doctor returned before provider call: %v", err)
+	}
+	replaced := r.Replace(nil)
+	backup := filepath.Join(dir, "backup.tar")
+	err = packagefs.Uninstall(plugins, digest, backup)
+	close(resume)
+	require.True(t, replaced)
+	require.ErrorIs(t, err, syscall.EWOULDBLOCK, "retirement must not release a running generation")
+	require.NoError(t, r.Close(t.Context()))
+	require.NoError(t, packagefs.Uninstall(plugins, digest, backup))
+	require.NoFileExists(t, path)
+}
+
+func TestConfiguredProviderBindings(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ci.lua")
+	const source = `local k = require('kaban')
+return k.plugin{name='ci', api_version=2, permissions={'provider.exec:checks'},
+  doctor=function()
+    local r = k.exec{profile='checks',args={'inspect','owner/repo'}}
+    return {{level='ok',name='Checks',detail=r.stdout}}
+  end}`
+	require.NoError(t, os.WriteFile(path, []byte(source), 0o600))
+	const binding = `exec: {checks: {binary: /opt/checks, args: [[inspect, "{repo}"]], env: {MODE: quiet}}}`
+	for _, tc := range []struct{ name, policy, wantErr string }{
+		{"missing", "", "no provider binding for provider.exec:checks"},
+		{"wrong name", strings.Replace(binding, "checks:", "other:", 1), "no provider binding for provider.exec:checks"},
+		{"extra", binding + ", http: {ci: {origin: https://ci.example.org, methods: [GET]}}", `unrequested HTTP provider "ci"`},
+		{"matching", binding, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := fmt.Sprintf("agents: {claude: {binary: claude}}\nplugins_dir: %q\nplugins: {demo: {package: ci.lua, providers: {%s}}}\n", dir, tc.policy)
+			cfg, err := LoadReader(strings.NewReader(input))
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				var failure *catalog.ScriptError
+				require.ErrorAs(t, err, &failure)
+				require.Equal(t, "demo", failure.Name)
+				return
+			}
+			require.NoError(t, err)
+			entry := cfg.Plugins["demo"]
+			require.Empty(t, entry.Grants)
+			plugin, err := LoadConfigured(t.Context(), "demo", path, entry, lua.Options{
+				Exec: func(_ context.Context, req lua.ExecRequest) (lua.ExecResult, error) {
+					if strings.Join(req.Args, " ") != "/opt/checks inspect owner/repo" || req.Env["MODE"] != "quiet" {
+						return lua.ExecResult{}, fmt.Errorf("unexpected executable profile")
+					}
+					return lua.ExecResult{Stdout: "ready"}, nil
+				},
+			})
+			require.NoError(t, err)
+			defer plugin.Runtime.Close(context.Background())
+			require.NotEmpty(t, plugin.Descriptor.PackageIdentity)
+			require.Equal(t, plugin.Spec(entry).PackageIdentity(), plugin.Descriptor.PackageIdentity)
+			entry.Providers.Exec["checks"].Env["MODE"] = "edited"
+			replacement, err := LoadConfigured(t.Context(), "demo", path, entry, lua.Options{})
+			require.NoError(t, err)
+			require.NoError(t, replacement.Runtime.Close(t.Context()))
+			require.NotEqual(t, plugin.Descriptor.PackageIdentity, replacement.Descriptor.PackageIdentity)
+			require.Equal(t, []string{"provider.exec:checks"}, plugin.Grants)
+			require.Equal(t, "quiet", plugin.Providers.Exec["checks"].Env["MODE"])
+			rows, err := plugin.Runtime.Doctor(t.Context(), pluginwire.PluginContext{})
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			require.Equal(t, "ready", rows[0].Detail)
+		})
+	}
+	entry := config.Plugin{Package: path, Grants: []string{"provider.exec:checks"}}
+	_, err := LoadConfigured(t.Context(), "demo", path, entry, lua.Options{})
+	require.ErrorContains(t, err, "bind named providers")
+	local, err := LoadConfigured(t.Context(), "", path, config.Plugin{Package: path}, lua.Options{})
+	require.NoError(t, err, "offline author tools can inspect an unbound package")
+	require.NoError(t, local.Runtime.Close(t.Context()))
+}
+
+func TestLoadPluginWebViews(t *testing.T) {
+	dir := t.TempDir()
+	const source = `return require('kaban').plugin {
+  name = 'script-name', version = '1',
+  web_views = {
+    {id='review-ci', kind='human_review_queue', label='Review CI'},
+    {id='review', kind='human_review_queue', label='Review outcomes'},
+  },
+}`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "review.lua"), []byte(source), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "none.lua"), []byte(validScript), 0o600))
+	path := filepath.Join(dir, "config.yaml")
+	input := fmt.Sprintf(`agents: {claude: {binary: claude}}
+plugins_dir: %q
+plugins:
+  z-review: {path: review.lua}
+  a-review: {path: review.lua}
+  b-none: {path: none.lua}
+`, dir)
+	require.NoError(t, os.WriteFile(path, []byte(input), 0o600))
+	cfg, plugins, err := (Loader{}).LoadPlugins(t.Context(), path)
+	require.NoError(t, err)
+	t.Cleanup(plugins.Close)
+
+	const kind = pluginwire.WebViewKindHumanReviewQueue
+	want := []config.PluginWebViewInfo{
+		{Plugin: "a-review", ID: "review", Kind: kind, Label: "Review outcomes"},
+		{Plugin: "a-review", ID: "review-ci", Kind: kind, Label: "Review CI"},
+		{Plugin: "z-review", ID: "review", Kind: kind, Label: "Review outcomes"},
+		{Plugin: "z-review", ID: "review-ci", Kind: kind, Label: "Review CI"},
+	}
+	views := cfg.PluginWebViews()
+	require.Equal(t, want, views)
+	views[0].Label = "Not applied"
+	plugins["a-review"].Descriptor.WebViews[1].Label = "Not applied either"
+	require.Equal(t, want, cfg.PluginWebViews())
+
+	draft, err := LoadRemoteDraft(strings.NewReader(input))
+	require.NoError(t, err)
+	require.Equal(t, []config.PluginWebViewInfo{}, draft.PluginWebViews())
 }
 
 const stateScript = `local k = require('kaban')

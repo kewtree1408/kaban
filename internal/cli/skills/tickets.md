@@ -66,6 +66,25 @@ must match the saved input and project. Edit the input to change the pull reques
 Any field not listed here is preserved through a round trip. The daemon does
 not remove or overwrite fields it does not recognise.
 
+## Plugin ticket fields
+
+Use `kaban view --fields --json ID` on the owning daemon's primary board.
+An API 2 field such as `triage/priority` is public ticket metadata, not a
+secret or a scheduling instruction. It never adopts a top-level `priority`.
+The versioned `plugin_fields` block in Markdown stores each instance's schema
+identity, version and values. Offline edits preserve it. Disabling a package
+hides the values until the same instance has a compatible declaration again.
+
+Set values before pickup with `kaban new --field triage/priority=urgent` and
+a title. For an editable ticket use a separate `kaban update --field` or
+`--unset-field` patch. False, zero and an allowed empty string are not absence.
+Do not patch running or managed tickets. On a conflict, compare the latest
+fields with your draft. For incompatible data, restore the matching declaration
+or explicitly migrate the data. Never overwrite an unknown `plugin_fields` key.
+
+Use `kaban skills show cli 'kaban ls'` for filter and sort options. The
+board and Stats reflect current values, not the values when work ran.
+
 ## Scheduled pickup
 
 `scheduled_at` is the instant an `open` ticket becomes `todo`:
@@ -91,9 +110,9 @@ Schedules are rebuilt from the ticket files at startup, so one whose deadline
 passed while the daemon was down is promoted when it comes back. A value the
 RFC 3339 parser rejects is left alone, so a typo leaves the ticket open.
 
-`kaban run` on a scheduled ticket clears the timestamp and queues it now. So
-does every other move off `open`: `retry`, `skip`, `move`, an `init` that queues
-the ticket, and parking it for an annotation run. An uploaded `.md` file loses
+`kaban run` clears the timestamp and queues the ticket if its dependencies allow it.
+Other moves off `open` also clear the timestamp: `retry`, `skip`, `move`, an
+`init` that queues the ticket, and parking it for an annotation run. An uploaded `.md` file loses
 any `scheduled_at` it carries.
 
 ## Daemon-managed fields
@@ -207,7 +226,14 @@ merge it.
 `links` is a symmetric "related" list and means nothing to the scheduler.
 `parent` names the epic that groups a ticket. Create a child with
 `kaban new --parent EPIC_ID`. To move an existing ticket into or out of an
-epic, use the web UI or the parent API. There are no CLI parent/unparent verbs.
+epic, use the daemon and full IDs:
+
+```sh
+kaban ticket reparent --source primary TICKET_ID EPIC_ID
+kaban ticket unparent --source primary --expected-parent EPIC_ID TICKET_ID
+```
+
+`unparent` refuses to clear a different parent.
 
 `blocks` is the reverse of `deps`. Child membership is the reverse of `parent`.
 Both are derived on read. The epic's stored `children` list controls display
@@ -215,8 +241,10 @@ order only: it does not add members or set execution order. Use `deps` for
 execution prerequisites.
 
 Readiness is derived on every read. It is not a status: there is no `blocked`
-status, and a ticket waiting on a dependency stays `todo`. Closing a dependency
-queues every ticket that waited on it, with no edit to their files.
+status, and a ticket waiting on a dependency stays `todo`. With `auto_pick_up: true`,
+closing the last dependency queues the waiting ticket. With `auto_pick_up: false`,
+repeat a blocked `kaban run TICKET_ID` after the last dependency clears.
+Saved graph continuations still queue automatically.
 
 A cycle never starts an agent: every ticket on it waits on one that is not
 closed. `kaban dep` refuses to create a new cycle.
@@ -278,7 +306,8 @@ Its brief stays editable in every status through
 restoring through the web UI resumes it.
 
 Activate the epic with `kaban run EPIC_ID`, the dashboard's Run action, or
-explicit `kaban init EPIC_ID --status todo`. Activation writes
+explicit `kaban init EPIC_ID --status todo`. Remote `init` also requires
+`--path` with the repository path on the daemon host. Activation writes
 `epic_execution: agent` and queues a supervisor. Creation and draft edits never
 activate it. The epic and every child must use the same Git repository.
 Linked worktrees and symlink paths to that repository are allowed. Passive
@@ -426,9 +455,11 @@ missing check, where it will run, and the exact commit or tree it verifies. A dr
 pull request is a verification handoff, not acceptance. Missing checks remain
 unverified until matching results exist.
 
-Supervisor turns submit the version 4 result above. Their actual children must
-submit an invocation-bound `complete` or `blocked` result for the current stage, including resumed and rework execution,
-independently of a custom `system_prompt`. Stage completion is not whole-ticket
+Supervisor turns submit the version 4 result above. Children must submit a
+result allowed by the current invocation, including on resume and rework,
+regardless of a custom `system_prompt`. Supervised list steps and graph agents
+can report `failed` to apply the stage’s failure policy. Use `blocked` when
+you need intervention. Stage completion is not whole-ticket
 acceptance. Missing/invalid reports after clean execution pause the same stage;
 notes and exit zero are not substitutes. Unrelated tickets, passive-epic children,
 annotations, and assistant-only runs retain their existing requirements. See

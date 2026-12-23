@@ -11,7 +11,10 @@ const dialogStates = [
   ['delete', 'deleteModal'],
   ['init', 'initModal'],
   ['move-run', 'moveRunModal'],
+  ['run-confirm', 'runConfirmBoardTicket'],
   ['archive-mobile', 'archiveMobilePicker'],
+  ['review-queue', 'reviewQueueOpen'],
+  ['plugin-command', 'pluginCommandOpen'],
   ['whats-new', 'whatsNewOpen'],
 ];
 const tabbable = 'a[href], button, input, select, textarea, [tabindex], [contenteditable="true"]';
@@ -242,6 +245,8 @@ export function kabanDialogs() {
               case 'automation-delete': this.automationsCloseDelete(); break;
               case 'archive': this.closeArchivePrompt(); break;
               case 'archive-mobile': this.archiveMobileClosePicker(); break;
+              case 'review-queue': this.closeReviewQueue(); break;
+              case 'plugin-command': this.pluginCloseCommand(); break;
               case 'settings': if (!this.settingsSaving) this.settingsGuardKeepEditing(); break;
               case 'palette': this.paletteEscape(); break;
               case 'workflow-inputs': this.cancelTicketInputDraft(); break;
@@ -249,6 +254,7 @@ export function kabanDialogs() {
               case 'delete': this.closeDeleteModal(); break;
               case 'init': this.closeInitModal(); break;
               case 'move-run': if (!this.claimSubmitting) this.closeMoveRun(true); break;
+              case 'run-confirm': this.closeRunConfirm(true); break;
               case 'whats-new': this.whatsNewClose(); break;
               // Sign-in has no cancel action.
             }

@@ -146,7 +146,7 @@ func ValidateWaitRequest(w WaitRequest) error {
 // ValidateWaitResult validates the version-3 payload and graph verdict contract.
 // Use ValidateInvocationResult to also enforce captured invocation capabilities.
 func ValidateWaitResult(result Result, verdicts []string) error {
-	if err := validateResult(result); err != nil {
+	if err := (Invocation{Version: WaitResultVersion}).validateVersionResult(result); err != nil {
 		return err
 	}
 	return validateGraphVerdict(result, verdicts)
@@ -156,7 +156,10 @@ func ValidateWaitResult(result Result, verdicts []string) error {
 // capabilities. Wake allowance exhaustion is checked against persisted state by
 // the daemon, not by model-supplied data.
 func ValidateInvocationResult(result Result, inv Invocation) error {
-	if err := validateVersionResult(result, inv.Version); err != nil {
+	if err := inv.validateVersionResult(result); err != nil {
+		return err
+	}
+	if err := inv.validateInvocationOutputs(result); err != nil {
 		return err
 	}
 	if inv.Version != WaitResultVersion && (inv.WakeMax != 0 || inv.CheckTimeout != 0) {
@@ -171,9 +174,6 @@ func ValidateInvocationResult(result Result, inv Invocation) error {
 		}
 		return nil
 	}
-	if result.Outputs != nil && (!inv.AllowOutputs || inv.AutomationID != "" || inv.RunNumber != 0 || !safeInvocationComponent(inv.TicketID)) {
-		return fmt.Errorf("outputs require a graph agent invocation")
-	}
 	if inv.Version == WaitResultVersion {
 		if inv.WakeMax <= 0 || inv.CheckTimeout <= 0 || inv.AutomationID != "" || inv.RunNumber != 0 || !safeInvocationComponent(inv.TicketID) {
 			return fmt.Errorf("version 3 requires ticket graph wait capabilities")
@@ -187,7 +187,8 @@ func ValidateInvocationResult(result Result, inv Invocation) error {
 	return validateGraphVerdict(result, inv.Verdicts)
 }
 
-func validateVersionResult(result Result, version int) error {
+func (inv Invocation) validateVersionResult(result Result) error {
+	version := inv.Version
 	if _, err := resultVersion([]int{version}); err != nil {
 		return err
 	}
@@ -195,12 +196,15 @@ func validateVersionResult(result Result, version int) error {
 		if (version != GraphResultVersion && version != WaitResultVersion) || result.Outcome != "complete" {
 			return fmt.Errorf("outputs require a complete graph result (version 2 or 3)")
 		}
-		if err := validateOutputs(result.Outputs); err != nil {
+		if err := ValidateOutputs(result.Outputs); err != nil {
 			return err
 		}
 	}
 	if version == SupervisorResultVersion {
 		return validateSupervisorResult(result)
+	}
+	if result.Outcome == "failed" && (!inv.AllowStageFailure || inv.AutomationID != "" || inv.RunNumber != 0 || !safeInvocationComponent(inv.TicketID)) {
+		return fmt.Errorf("this invocation cannot report a stage failure")
 	}
 	if result.Question != nil || result.Children != nil || result.Evidence != nil {
 		return fmt.Errorf("question, children and evidence require result version 4")

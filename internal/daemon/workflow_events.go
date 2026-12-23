@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/kewtree1408/kaban/internal/config"
 	"github.com/kewtree1408/kaban/internal/notify"
 	"github.com/kewtree1408/kaban/internal/pipeline"
 	"github.com/kewtree1408/kaban/internal/ticket"
@@ -265,16 +266,20 @@ func (d *Daemon) releaseApplication(t *ticket.Ticket, path string, receipt *tick
 	}
 	w := s.Wait
 	plugin := ticket.IsPluginWaitKind(w.Kind)
+	cfg := d.config()
+	graph := cfg.Pipelines[t.Pipeline].Graph
+	if err := config.ValidateWorkflowFields(graph, s); err != nil {
+		return nil, workflowReleaseConflict(err.Error())
+	}
+	if err := app.ValidateWorkflowWaitEvidence(graph, t, s); err != nil {
+		return nil, workflowReleaseConflict(err.Error())
+	}
 	if !plugin {
-		if workflowControlPending(d.config(), t.ID) {
-			return nil, d.workflowControlJournalConflict(t.ID)
-		}
-		if err := d.checkAcceptedWaitRelease(t, path, receipt.ID); err != nil {
+		if err := d.checkNonPluginReleaseAuthority(cfg, t, path, receipt.ID); err != nil {
 			return nil, err
 		}
 	}
-	if w.Phase != "pending" || w.Disarmed || (!plugin && w.Kind != "human" && w.Kind != "deployment") ||
-		w.ExecutionID != s.ExecutionID || w.NodeID != t.Stage || w.VisitID != s.VisitID || w.InvocationID != "" {
+	if !waitReadyForRelease(t, plugin) {
 		return nil, workflowReleaseConflict("wait is disarmed, stale or requires recovery")
 	}
 	if !plugin {
@@ -283,13 +288,11 @@ func (d *Daemon) releaseApplication(t *ticket.Ticket, path string, receipt *tick
 	if !w.Deadline.IsZero() && !d.waitNow().Before(w.Deadline) {
 		return nil, workflowReleaseConflict("wait deadline has elapsed")
 	}
-	cfg := d.config()
 	if plugin {
 		if err := d.checkPluginReleaseAuthority(t); err != nil {
 			return nil, err
 		}
 	}
-	graph := cfg.Pipelines[t.Pipeline].Graph
 	fingerprint, err := workflowFingerprint(cfg, t, graph)
 	if err != nil || fingerprint != s.DefinitionFingerprint {
 		return nil, workflowReleaseConflict("workflow definition changed")
@@ -321,17 +324,33 @@ func (d *Daemon) releaseApplication(t *ticket.Ticket, path string, receipt *tick
 	return &workflowEventApplication{workflowReleaseSource: source, After: after}, nil
 }
 
-func (d *Daemon) prepareReleaseDestination(t *ticket.Ticket, after *pipeline.GraphAdvance, freeze bool) error {
+func waitReadyForRelease(t *ticket.Ticket, plugin bool) bool {
+	s := t.GraphState
+	w := s.Wait
+	return w.Phase == "pending" && !w.Disarmed && (plugin || w.Kind == "human" || w.Kind == "deployment") &&
+		w.ExecutionID == s.ExecutionID && w.NodeID == t.Stage && w.VisitID == s.VisitID && w.InvocationID == ""
+}
+
+func (d *Daemon) prepareReleaseDestination(t *ticket.Ticket, after *pipeline.GraphAdvance, freezeWait bool) error {
 	if after.Wait == nil {
+		// Replay can run after HEAD moves. Save the action inputs with the accepted release.
+		prepareActionAdvance(d.config(), t, after, false)
 		return nil
 	}
-	if freeze {
+	if freezeWait {
 		return d.prepareControlWait(t, after)
 	}
 	// Human and deployment destinations freeze their wait evidence at application.
 	proposed := *after
 	proposed.State = after.State.Clone()
 	return d.prepareControlWait(t, &proposed)
+}
+
+func (d *Daemon) checkNonPluginReleaseAuthority(cfg *config.Config, t *ticket.Ticket, path, receiptID string) error {
+	if workflowControlPending(cfg, t.ID) {
+		return d.workflowControlJournalConflict(t.ID)
+	}
+	return d.checkAcceptedWaitRelease(t, path, receiptID)
 }
 
 func (d *Daemon) checkPluginReleaseAuthority(t *ticket.Ticket) error {
@@ -366,7 +385,7 @@ func setReleaseWake(after *pipeline.GraphAdvance, w *ticket.WorkflowWait, port s
 		return
 	}
 	after.State.Continuation = true
-	if after.Condition != nil || after.Next.Type == "agent" || !ticket.IsPluginWaitKind(w.Kind) {
+	if after.Condition != nil || after.Next.RunsAgent() || !ticket.IsPluginWaitKind(w.Kind) {
 		after.State.Wake = &ticket.WakeContext{Reason: port, WaitID: w.ID, Receipt: receipt.Clone()}
 	}
 }
@@ -744,23 +763,38 @@ func (d *Daemon) applyWorkflowEvent(event *workflowEvent, application *workflowE
 	if len(event.TriggerChain) != 0 {
 		ctx = context.WithValue(ctx, botTriggerChainKey{}, event.TriggerChain)
 	}
-	saved, err := d.patchWorkflowWaitContext(ctx, t, path, func(current *ticket.Ticket) error {
-		if current.Status != ticket.StatusPaused || current.GraphState.Wait.Disarmed || current.GraphState.Wait.Phase != "pending" {
+	saved, err := d.patchWorkflowWaitGraphContext(ctx, t, path, func(current *ticket.Ticket, graph *config.WorkflowGraph) error {
+		w := current.GraphState.Wait
+		if current.Status != ticket.StatusPaused || w.Disarmed || w.Phase != "pending" {
 			return errExecutionChanged
 		}
-		if err := validateReleaseWorkspace(current, current.GraphState.Wait); err != nil {
+		if err := app.ValidateWorkflowWaitEvidence(graph, current, current.GraphState); err != nil {
+			return err
+		}
+		if err := validateReleaseWorkspace(current, w); err != nil {
 			return err
 		}
 		after := application.After
 		after.State = after.State.Clone()
-		if w := after.State.Wait; after.Wait != nil && w != nil {
+		if err := validateWaitReplayInputs(graph, current, after.State, after.Stage, after.Status); err != nil {
+			return err
+		}
+		if after.Wait != nil && after.State.Wait == nil {
+			// The receipt stores the selected values. Only the matching graph has their contracts.
+			node, ok := graph.Node(after.Stage)
+			if !ok || node.Type != "wait" || node.ID != after.Wait.ID || node.Mode != after.Wait.Mode {
+				return errors.New("saved workflow release does not match the destination wait")
+			}
+			after.Wait = &node
+		}
+		if w := after.State.Wait; after.Wait != nil && w != nil && !w.Disarmed {
 			if err := validateWaitWorkspaceProgress(current, w); err != nil {
 				return fmt.Errorf("arm workflow wait %q: %w", w.NodeID, err)
 			}
 		}
 		// Register the next control wait / completion cleanup marker inside the
 		// same fresh ticket mutation, never after enqueueing or acknowledging it.
-		return d.finishControlAdvance(current, after)
+		return d.installControlAdvance(current, after)
 	})
 	if err != nil {
 		return err

@@ -56,7 +56,7 @@ func ReportResult(subjectID, inputFile string, stdin io.Reader, out io.Writer, g
 	if err != nil {
 		return fmt.Errorf("reading result input: %w", err)
 	}
-	result, err := session.DecodeResult(data, inv.Version)
+	result, err := inv.DecodeResult(data)
 	if err != nil {
 		return err
 	}
@@ -85,7 +85,17 @@ func publishInvocationResult(inv session.Invocation, result session.Result, out 
 	if err := session.ValidateInvocationResult(result, inv); err != nil {
 		return err
 	}
-	if _, err := session.PublishResult(inv.ResultPath, result, inv.Version); err != nil {
+	// Copy before publication: the daemon may remove the checkout or artifact
+	// scratch directory as soon as the invocation finishes.
+	var captured int
+	if result.Outputs != nil {
+		var err error
+		captured, err = session.CaptureOutputs(inv, result.Outputs)
+		if err != nil {
+			return err
+		}
+	}
+	if _, err := inv.PublishResult(result); err != nil {
 		return err
 	}
 	return json.NewEncoder(out).Encode(struct {
@@ -93,5 +103,6 @@ func publishInvocationResult(inv session.Invocation, result session.Result, out 
 		InvocationID string `json:"invocation_id"`
 		Outcome      string `json:"outcome"`
 		Verdict      string `json:"verdict,omitempty"`
-	}{Accepted: true, InvocationID: inv.ID, Outcome: result.Outcome, Verdict: result.Verdict})
+		Captured     int    `json:"captured_files,omitempty"`
+	}{Accepted: true, InvocationID: inv.ID, Outcome: result.Outcome, Verdict: result.Verdict, Captured: captured})
 }

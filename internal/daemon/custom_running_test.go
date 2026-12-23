@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/kewtree1408/kaban/internal/config"
-	"github.com/kewtree1408/kaban/internal/notify"
 	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/kewtree1408/kaban/internal/watcher"
@@ -145,8 +144,8 @@ func TestCustomRunningCollectWaitAnalyze(t *testing.T) {
 	stop()
 	events := recorder.sends(t)
 	require.Len(t, events, 1)
+	assert.Equal(t, active.ID, events[0].TicketID)
 	assert.Equal(t, string(awaitingData), events[0].To)
-	assert.Equal(t, notify.OriginDaemon, recorder.lastFor(t, active.ID).Origin)
 }
 
 func TestCustomRunningWatcherIdentity(t *testing.T) {
@@ -156,7 +155,7 @@ func TestCustomRunningWatcherIdentity(t *testing.T) {
 			customRunningPipeline(h, "one-stage")
 			path := h.writeTicket("tst-watch.md", h.taskMD("tst-watch", "todo", "one-stage"))
 			d := h.newDaemon(h.cfg)
-			d.tickets["tst-watch"] = newTicketState(h.readTask("tst-watch.md"), path)
+			d.installTicketLocked("tst-watch", newTicketState(h.readTask("tst-watch.md"), path))
 			ctx, cancel, snapshot, filePath, branch, err := d.claimExecution(context.Background(), h.cfg, "tst-watch", testLogger(t))
 			require.NoError(t, err)
 			defer d.finishOrdinaryRun(ctx, cancel, snapshot.ID, branch, filePath, testLogger(t))
@@ -244,7 +243,7 @@ func TestCustomRunningExitPolicies(t *testing.T) {
 				}
 				return result, nil
 			}))
-			d.tickets["tst-exit"] = newTicketState(h.readTask("tst-exit.md"), path)
+			d.installTicketLocked("tst-exit", newTicketState(h.readTask("tst-exit.md"), path))
 			d.runTicket(context.Background(), "tst-exit")
 			got := h.readTask("tst-exit.md")
 			switch outcome {
@@ -575,7 +574,7 @@ func TestCustomRunningReloadCapturedPolicy(t *testing.T) {
 				now := time.Now()
 				return process.Result{StartedAt: now, ExitedAt: now}, nil
 			}))
-			d.tickets["tst-reload-custom"] = newTicketState(h.readTask("tst-reload-custom.md"), path)
+			d.installTicketLocked("tst-reload-custom", newTicketState(h.readTask("tst-reload-custom.md"), path))
 			d.runTicket(context.Background(), "tst-reload-custom")
 			got := h.readTask("tst-reload-custom.md")
 			assert.Equal(t, ticket.StatusTodo, got.Status, "captured on_success next survives replacement")
@@ -618,7 +617,7 @@ func TestCustomRunningSupervisedFinalization(t *testing.T) {
 				return process.Result{StartedAt: now, ExitedAt: now, Termination: process.TerminationWindowGone}, nil
 			}))
 			d.windows.list = func(string) ([]string, error) { return nil, nil }
-			d.tickets[f.tkt.ID] = newTicketState(f.tkt, f.path)
+			d.installTicketLocked(f.tkt.ID, newTicketState(f.tkt, f.path))
 			d.runTicket(context.Background(), f.tkt.ID)
 			if failedWrite {
 				got := f.h.readTask(resultTicketID + ".md")
@@ -685,7 +684,7 @@ func TestCustomRunningDefaultsForSpecialClaims(t *testing.T) {
 			}
 			saveCustomTestTicket(t, tk, path)
 			d := h.newDaemon(h.cfg)
-			d.tickets[tk.ID] = newTicketState(tk, path)
+			d.installTicketLocked(tk.ID, newTicketState(tk, path))
 			ctx, cancel, snapshot, filePath, branch, err := d.claimExecution(context.Background(), h.cfg, tk.ID, testLogger(t))
 			require.NoError(t, err)
 			defer d.finishOrdinaryRun(ctx, cancel, tk.ID, branch, filePath, testLogger(t))
@@ -719,7 +718,7 @@ func TestCustomRunningOperatorAndProjectionProtections(t *testing.T) {
 			customRunningPipeline(h, "two-stage")
 			path := h.writeTicket("tst-protected.md", h.taskMD("tst-protected", "todo", "two-stage"))
 			d := h.newDaemon(h.cfg)
-			d.tickets["tst-protected"] = newTicketState(h.readTask("tst-protected.md"), path)
+			d.installTicketLocked("tst-protected", newTicketState(h.readTask("tst-protected.md"), path))
 			ctx, cancel, snapshot, filePath, branch, err := d.claimExecution(context.Background(), h.cfg, "tst-protected", testLogger(t))
 			require.NoError(t, err)
 			defer d.finishOrdinaryRun(ctx, cancel, snapshot.ID, branch, filePath, testLogger(t))
@@ -753,7 +752,7 @@ func TestCustomRunningOperatorAndProjectionProtections(t *testing.T) {
 	tk := h.readTask("tst-visible.md")
 	require.NoError(t, tk.SetRunningStatus(awaitingData))
 	d := h.newDaemon(h.cfg)
-	d.tickets[tk.ID] = newTicketState(tk, path)
+	d.installTicketLocked(tk.ID, newTicketState(tk, path))
 	next := *h.cfg
 	next.Statuses = nil
 	d.cfg.Store(&next)
@@ -812,8 +811,8 @@ func TestCustomRunningPassiveEpicAndParkedSibling(t *testing.T) {
 	saveCustomTestTicket(t, tk, path)
 	d := h.newDaemon(h.cfg)
 	// Avoid recovery: this test derives the passive epic against the live snapshot.
-	d.tickets[tk.ID] = newTicketState(tk, path)
-	d.tickets["epc-custom"] = newTicketState(h.readTask("epc-custom.md"), filepath.Join(h.tasksDir, "epc-custom.md"))
+	d.installTicketLocked(tk.ID, newTicketState(tk, path))
+	d.installTicketLocked("epc-custom", newTicketState(h.readTask("epc-custom.md"), filepath.Join(h.tasksDir, "epc-custom.md")))
 	d.mu.Lock()
 	d.rederiveAllEpicsLocked()
 	d.mu.Unlock()
@@ -824,7 +823,7 @@ func TestCustomRunningPassiveEpicAndParkedSibling(t *testing.T) {
 	require.Len(t, epic.Children, 1)
 	assert.True(t, epic.Children[0].ExecutionActive)
 	require.NoError(t, tk.SetField("status", string(awaitingData)))
-	d.tickets[tk.ID] = newTicketState(tk, path)
+	d.installTicketLocked(tk.ID, newTicketState(tk, path))
 	d.mu.Lock()
 	d.rederiveAllEpicsLocked()
 	d.mu.Unlock()

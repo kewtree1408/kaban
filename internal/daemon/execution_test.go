@@ -43,7 +43,7 @@ func TestExecutionClaimRespectsDiskCancellation(t *testing.T) {
 			data, err := tk.Marshal()
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(path, data, 0o644))
-			d.tickets[tk.ID] = newTicketState(tk, path)
+			d.installTicketLocked(tk.ID, newTicketState(tk, path))
 			require.NoError(t, cli.Cancel(h.cfg, tk.ID))
 			d.runTicket(context.Background(), tk.ID)
 			got := h.readTask("tst-claim.md")
@@ -98,7 +98,7 @@ func TestExecutionExceptionalFailuresPreserveMutations(t *testing.T) {
 					}
 					return result, errors.New("runner broke")
 				}))
-				d.tickets["tst-failure"] = newTicketState(h.readTask("tst-failure.md"), path)
+				d.installTicketLocked("tst-failure", newTicketState(h.readTask("tst-failure.md"), path))
 				d.runTicket(context.Background(), "tst-failure")
 				got := h.readTask("tst-failure.md")
 				want := ticket.StatusPaused
@@ -133,7 +133,7 @@ func TestExecutionResultRejectsChangedIdentity(t *testing.T) {
 				now := time.Now()
 				return process.Result{StartedAt: now, ExitedAt: now}, nil
 			}))
-			d.tickets["tst-stale"] = newTicketState(h.readTask("tst-stale.md"), path)
+			d.installTicketLocked("tst-stale", newTicketState(h.readTask("tst-stale.md"), path))
 			d.runTicket(context.Background(), "tst-stale")
 			got := h.readTask("tst-stale.md")
 			assert.Empty(t, got.History)
@@ -177,7 +177,7 @@ func TestExecutionPreparationOwnership(t *testing.T) {
 				}
 				return tc.err
 			}))
-			d.tickets["tst-preflight"] = newTicketState(h.readTask("tst-preflight.md"), path)
+			d.installTicketLocked("tst-preflight", newTicketState(h.readTask("tst-preflight.md"), path))
 			d.runTicket(context.Background(), "tst-preflight")
 			assert.False(t, launched)
 			got := h.readTask("tst-preflight.md")
@@ -194,22 +194,57 @@ func TestExecutionPreparationOwnership(t *testing.T) {
 	}
 }
 
-func TestExecutionClaimRejectsStaleWatcherSnapshot(t *testing.T) {
-	h := newHarness(t)
-	path := h.writeTicket("tst-observed.md", h.taskMD("tst-observed", "todo", "one-stage"))
-	before := h.readTask("tst-observed.md")
-	observed, err := os.Stat(path)
-	require.NoError(t, err)
-	d := h.newDaemon(h.cfg)
-	d.tickets[before.ID] = newTicketState(before, path)
-	ctx, cancel, claimed, filePath, branchKey, err := d.claimExecution(context.Background(), h.cfg, before.ID, testLogger(t))
-	require.NoError(t, err)
-	defer d.finishOrdinaryRun(ctx, cancel, before.ID, branchKey, filePath, testLogger(t))
-	d.adoptObservedTicket(before, path, observed)
-	assert.NoError(t, ctx.Err(), "an obsolete watcher read cannot cancel the newly claimed execution")
-	assert.Equal(t, ticket.StatusInProgress, d.tickets[before.ID].ticket.Status)
-	assert.Equal(t, claimed.Branch, d.tickets[before.ID].ticket.Branch)
-	assert.Empty(t, d.queued)
+func TestExecutionClaimWatcherSnapshot(t *testing.T) {
+	cases := []struct {
+		name          string
+		stale         bool
+		external      bool
+		wantStatus    ticket.Status
+		wantCancelled bool
+	}{
+		{name: "stale snapshot", stale: true, wantStatus: ticket.StatusInProgress},
+		{name: "daemon completion", wantStatus: ticket.StatusHumanReview},
+		{name: "external status change", external: true, wantStatus: ticket.StatusHumanReview, wantCancelled: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			const id = "tst-observed"
+			path := h.writeTicket(id+".md", h.taskMD(id, "todo", "one-stage"))
+			snapshot := func() (os.FileInfo, []byte) {
+				info, err := os.Stat(path)
+				require.NoError(t, err)
+				data, err := os.ReadFile(path)
+				require.NoError(t, err)
+				return info, data
+			}
+			observed, data := snapshot()
+			d := h.newDaemon(h.cfg)
+			d.installTicketLocked(id, newTicketState(h.readTask(id+".md"), path))
+			ctx, cancel, claimed, filePath, branchKey, err := d.claimExecution(t.Context(), h.cfg, id, testLogger(t))
+			require.NoError(t, err)
+			defer d.finishOrdinaryRun(ctx, cancel, id, branchKey, filePath, testLogger(t))
+			if !tc.stale {
+				setReview := func(t *ticket.Ticket) error { return t.SetField("status", string(ticket.StatusHumanReview)) }
+				if tc.external {
+					changed := claimed.Clone()
+					require.NoError(t, setReview(changed))
+					data, err := changed.Marshal()
+					require.NoError(t, err)
+					require.NoError(t, atomicWriteFile(path, data, 0o644))
+				} else {
+					_, err := d.patchExecution(ctx, claimed, path, setReview)
+					require.NoError(t, err)
+				}
+				observed, data = snapshot()
+			}
+			require.NoError(t, d.adoptObservedTicket(path, observed, data, true))
+			assert.Equal(t, tc.wantCancelled, errors.Is(ctx.Err(), context.Canceled))
+			assert.Equal(t, tc.wantStatus, d.tickets[id].ticket.Status)
+			assert.Equal(t, claimed.Branch, d.tickets[id].ticket.Branch)
+			assert.Empty(t, d.queued)
+		})
+	}
 }
 
 func TestExecutionClaimRejectsFreshDependency(t *testing.T) {
@@ -221,7 +256,7 @@ func TestExecutionClaimRejectsFreshDependency(t *testing.T) {
 		launched = true
 		return process.Result{}, nil
 	}))
-	d.tickets["tst-dependent"] = newTicketState(h.readTask("tst-dependent.md"), path)
+	d.installTicketLocked("tst-dependent", newTicketState(h.readTask("tst-dependent.md"), path))
 	current := h.readTask("tst-dependent.md")
 	require.NoError(t, current.SetField("deps", []string{"tst-prereq"}))
 	data, err := current.Marshal()

@@ -58,8 +58,8 @@ export function registerWhatsNewTests(test, withPage) {
   });
 
   test("What's new opens after a daemon upgrade without reloading the board", async t => {
-    const since = '0.42.0';
-    const version = '0.43.0';
+    const since = '0.44.0';
+    const version = '0.45.0';
     const release = bundledReleases.find(release => release.version === version);
     await withPage(t, 1280, 'dark', async (page, fixture) => {
       await expect.poll(() => getStored(page, seenKey)).toBe(since);
@@ -137,9 +137,9 @@ export function registerWhatsNewTests(test, withPage) {
     test(`What's new respects ${authRequired ? 'sign-in' : 'a non-board route'}`, async t => {
       await withPage(t, 1280, 'light', async (page, fixture) => {
         await expect(popup(page)).toBeHidden();
+        assert.ok(!fixture.requests.includes('GET /api/whats-new'));
         if (authRequired) {
           await expect(page.locator('[data-dialog-layer="auth"]')).toBeVisible();
-          assert.ok(!fixture.requests.includes('GET /api/whats-new'));
         } else {
           await routeTo(page, '#/');
           await expect(popup(page)).toBeVisible();

@@ -265,6 +265,8 @@ func TestWaiting_TimeoutNamesTheQuestion(t *testing.T) {
 	assert.Contains(t, tkt.LastError, "runner failed: context deadline exceeded")
 	assert.Contains(t, tkt.LastError, "ask_user_question")
 	assert.Contains(t, tkt.LastError, "Should I drop the column?")
+	assert.Contains(t, tkt.LastError, "total waiting ")
+	assert.Contains(t, tkt.LastError, ", active ")
 	assert.Contains(t, tkt.Body, "runner failed: context deadline exceeded", "the pause reason is appended as a note")
 	assert.Contains(t, tkt.Body, "Should I drop the column?")
 	assert.NoFileExists(t, stageWaitPath(cfg, "tst-tmo", "step1"))
@@ -326,7 +328,7 @@ func TestWorkflowQuestionAtRunnerStop(t *testing.T) {
 				return result, nil
 			}))
 			path := h.writeTicket(id+".md", h.taskMD(id, "todo", "graph"))
-			d.tickets[id] = newTicketState(h.readTask(id+".md"), path)
+			d.installTicketLocked(id, newTicketState(h.readTask(id+".md"), path))
 			d.runTicket(context.Background(), id)
 			got := h.readTask(id + ".md")
 			require.Equal(t, 1, calls)
@@ -348,6 +350,8 @@ func TestWorkflowQuestionAtRunnerStop(t *testing.T) {
 			require.Empty(t, got.GraphState.Transitions)
 			require.Contains(t, got.LastError, "agent was waiting on question")
 			require.Contains(t, got.LastError, tc.question)
+			require.Contains(t, got.LastError, "total waiting ")
+			require.Contains(t, got.LastError, ", active ")
 			if tc.uncertain {
 				require.Contains(t, got.LastError, "cannot confirm")
 			} else if tc.timeout {

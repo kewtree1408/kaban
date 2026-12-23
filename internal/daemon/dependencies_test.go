@@ -4,6 +4,7 @@ import (
 	"container/heap"
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -243,8 +244,10 @@ func TestDependencyReconciliation(t *testing.T) {
 					"dep-b.md": h.depTaskMD("dep-b", "done", "2026-01-01T00:00:00Z"),
 				}
 			},
-			change: func(_ *testing.T, h *testHarness, d *Daemon) {
-				d.handleFileRemoved(h.taskPath("dep-b.md"))
+			change: func(t *testing.T, h *testHarness, d *Daemon) {
+				require.NoError(t, os.Remove(h.taskPath("dep-b.md")))
+				d.reconcileRegisteredRemovals()
+				d.recheckWatchedTickets(time.Now().Add(ticketRemovalGrace))
 			},
 			wantQueued: nil,
 		},
@@ -292,7 +295,7 @@ func TestDependencyRecheckedAtPickup(t *testing.T) {
 	// hand edit would, so nothing removes the ticket from the heap.
 	h.writeTicket("dep-a.md", h.depTaskMD("dep-a", "todo", "2026-01-02T00:00:00Z", "dep-b"))
 	d.mu.Lock()
-	d.tickets["dep-a"] = newTicketState(h.readTask("dep-a.md"), h.taskPath("dep-a.md"))
+	d.installTicketLocked("dep-a", newTicketState(h.readTask("dep-a.md"), h.taskPath("dep-a.md")))
 	d.mu.Unlock()
 
 	d.runTicket(context.Background(), "dep-a")

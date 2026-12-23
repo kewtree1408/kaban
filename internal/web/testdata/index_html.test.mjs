@@ -8,13 +8,15 @@ import { fileURLToPath } from "node:url";
 import { kabanDetailMarkup } from '../ui/detail_markup.js';
 import { assistantBotWorkspaceMarkup, kabanAssistantMarkup } from '../ui/assistant_markup.js';
 import { kabanActivityMarkup } from '../ui/activity_markup.js';
+import { ARCHIVE_DETAIL } from '../ui/archive_markup.js';
+import { kabanEpics } from '../ui/epics.js';
+import { createSettingsCodec } from '../ui/settings_codec.js';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const htmlPath = path.join(dirname, "../static/index.html");
 const tipsPath = path.join(dirname, "../static/tips.js");
 const uiDir = path.join(dirname, "../ui");
 const statsPath = path.join(uiDir, "stats.js");
-const settingsPath = path.join(uiDir, "settings.js");
 // The UI modules as one string. The assertions that read source rather than
 // drive the component are about what the code says, not which module says it.
 const uiSource = fs
@@ -28,9 +30,9 @@ const uiSource = fs
 // Expand the shared, constant fragments at their actual mounting sites for
 // source assertions about both responsive shells and the bot workspace.
 function indexMarkup() {
-  const fragments = { ...kabanDetailMarkup(), ...kabanAssistantMarkup(), ...kabanActivityMarkup(), assistantBotWorkspaceMarkup };
+  const fragments = { ...kabanDetailMarkup(), ...kabanAssistantMarkup(), ...kabanActivityMarkup(), ...kabanEpics(), assistantBotWorkspaceMarkup };
   return fs.readFileSync(htmlPath, 'utf8').replace(
-    /x-html="((?:detail|assistant|activity)\w+Markup)"><\/div>/g,
+    /x-html="((?:detail|assistant|activity|epic)\w+Markup)"><\/div>/g,
     (_, name) => `>${fragments[name]}</div>`,
   );
 }
@@ -79,7 +81,8 @@ function fakeBoard(colKeys) {
   }
 
   function nodesFromHTML(html) {
-    return [...html.matchAll(/data-ticket-id="([^"]+)"|class="col-divider"[^>]*>([^<]*)/g)].map(([, id, text]) => node(id, text));
+    const rows = /data-ticket-id="([^"]+)"|class="col-divider kt-section" aria-hidden="true"><span>([^<]+)<\/span><span class="kt-section-count">(\d+)<\/span>/g;
+    return [...html.matchAll(rows)].map(([, id, label, count]) => node(id, id ? '' : `${label} ${count}`));
   }
 
   function element(key) {
@@ -100,7 +103,7 @@ function fakeBoard(colKeys) {
         this.children.forEach((n) => { n.parent = el; });
       },
       insertBefore(n, ref) {
-        ops.push(`insert:${n.dataset.ticketId}`);
+        ops.push(`insert:${n.dataset.ticketId || 'divider'}`);
         detach(n);
         const at = ref ? this.children.indexOf(ref) : -1;
         this.children.splice(at < 0 ? this.children.length : at, 0, n);
@@ -141,6 +144,7 @@ function fakeBoard(colKeys) {
 
   return {
     ops,
+    get cardOps() { return ops.filter(op => !op.endsWith(':divider')); },
     els,
     node,
     nodesFromHTML,
@@ -161,9 +165,10 @@ function fakeBoard(colKeys) {
       addEventListener(type) { documentEvents.push(type); },
       documentElement: { style: {} },
     },
-    // Card ids currently in a column, in DOM order.
-    ids(key) { return els[`col-${key}`].children.map((c) => c.dataset.ticketId).filter(Boolean); },
-    uids(key) { return els[`col-${key}`].children.map((c) => c.uid); },
+    rows(key) { return els[`col-${key}`].children.map(c => c.dataset.ticketId || c.textContent); },
+    cards(key) { return els[`col-${key}`].children.filter(c => c.dataset.ticketId); },
+    ids(key) { return this.cards(key).map(c => c.dataset.ticketId); },
+    uids(key) { return this.cards(key).map(c => c.uid); },
   };
 }
 
@@ -931,7 +936,7 @@ test("closing the detail panel drops the stream and keeps the terminal", async (
   assert.equal(term.disposed, false);
 });
 
-test("toggling read-write reconnects the stream but keeps the terminal", async () => {
+test("toggling read-write before connection keeps the pending stream and terminal", async () => {
   const { ctx, state } = await liveTerminal();
   const term = ctx.termState.term;
   const webgl = ctx.termState.webgl;
@@ -942,8 +947,10 @@ test("toggling read-write reconnects the stream but keeps the terminal", async (
   assert.equal(ctx.termState.term, term);
   assert.equal(ctx.termState.webgl, webgl, "same WebGL context");
   assert.equal(term.disposed, false);
-  assert.equal(firstWs.closed, true);
-  assert.match(ctx.termState.ws.url, /rw=1/);
+  assert.equal(ctx.termState.ws, firstWs);
+  assert.deepEqual(firstWs.sent, []);
+  firstWs.onopen();
+  assert.deepEqual(firstWs.sent, [{ type: 'mode', rw: true }]);
   assert.equal(term.options.cursorBlink, true, "cursor follows the mode");
 });
 
@@ -955,8 +962,8 @@ for (const mobile of [false, true]) {
     assert.equal(ctx.termState.ws, ro, 'repeated RO does not reconnect');
     state.setTerminalRW(true);
     const rw = ctx.termState.ws;
-    assert.notEqual(rw, ro);
-    assert.equal(ro.closed, true);
+    assert.equal(rw, ro);
+    assert.equal(ro.closed, false);
     state.setTerminalRW(true);
     assert.equal(ctx.termState.ws, rw, 'repeated RW does not reconnect while connecting');
     rw.onopen();
@@ -967,8 +974,9 @@ for (const mobile of [false, true]) {
     assert.equal(state.terminalConnected, true);
     state.setTerminalRW(false);
     const next = ctx.termState.ws;
-    assert.notEqual(next, rw);
-    assert.equal(rw.closed, true);
+    assert.equal(next, rw);
+    assert.equal(rw.closed, false);
+    assert.deepEqual(rw.sent, [{ type: 'mode', rw: true }, { type: 'mode', rw: false }]);
     state.setTerminalRW(false);
     assert.equal(ctx.termState.ws, next);
     assert.equal(ctx.termState.term, term);
@@ -1000,6 +1008,7 @@ test("terminal key bar uses the current read-write stream without focus", async 
     const ws = ctx.termState.ws;
     ws.send = frame => sent.push(JSON.parse(frame));
     if (mode !== 'connecting') ws.onopen();
+    sent.length = 0;
     if (mode === 'stale-socket') ctx.termState.ws = {};
     if (mode === 'stale-generation') state._terminalSeq++;
     if (mode === 'closed-socket') ws.readyState = 3;
@@ -1019,6 +1028,7 @@ test("compose strips controls and sends Enter only to the captured session", asy
     { name: 'multiline', text: 'первая\nвторая', clean: 'первая\rвторая' },
     { name: 'controls', text: 'a\x1b[201~b\x00\x03\x7f\x85\r\t\n', clean: 'a[201~b\t\r' },
     { name: 'socket replaced', replace: 'socket', noEnter: true },
+    { name: 'permission toggled twice', replace: 'toggle', noEnter: true },
     { name: 'terminal replaced', replace: 'terminal', noEnter: true },
     { name: 'input disabled', replace: 'read-only', noEnter: true },
     { name: 'disconnected', replace: 'disconnected', noEnter: true },
@@ -1034,7 +1044,7 @@ test("compose strips controls and sends Enter only to the captured session", asy
     const { ctx, state } = await openedTerminal({ setTimeout(fn, ms) { timers.push({ fn, ms }); } }, { mobile: true });
     state.toggleTerminalRW();
     const ws = ctx.termState.ws;
-    ws.send = frame => sent.push(JSON.parse(frame));
+    ws.send = frame => { const msg = JSON.parse(frame); if (msg.type === 'input') sent.push(msg); };
     if (tc.before !== 'connecting') ws.onopen();
     if (tc.before === 'read-only') state.toggleTerminalRW();
     timers.length = 0;
@@ -1044,9 +1054,13 @@ test("compose strips controls and sends Enter only to the captured session", asy
     if (tc.noSend) { assert.equal(timers.length, 0, tc.name); continue; }
     assert.equal(timers.length, 1, tc.name);
     assert.equal(timers[0].ms, 150, tc.name);
+    if (tc.replace === 'toggle') {
+      state.toggleTerminalRW();
+      state.toggleTerminalRW();
+      assert.equal(ctx.termState.ws, ws);
+    }
     if (tc.replace === 'socket') {
-      state.toggleTerminalRW();
-      state.toggleTerminalRW();
+      state._connectWs(state._terminalSeq);
       ctx.termState.ws.send = frame => sent.push(JSON.parse(frame));
       ctx.termState.ws.onopen();
       assert.notEqual(ctx.termState.ws, ws);
@@ -1148,6 +1162,93 @@ test('terminal history presentation follows parsed buffers and never exposes hid
     assert.deepEqual([state.terminalBufferType, state.terminalHasHistory, state.terminalHistoryReviewing], [null, false, false]);
     state.destroy();
   }
+});
+
+function countHistoryPublishes(state) {
+  const calls = { count: 0 };
+  const sync = state._syncTerminalHistory;
+  state._syncTerminalHistory = function(term) {
+    calls.count++;
+    return sync.call(this, term);
+  };
+  return calls;
+}
+
+test('terminal history publishes only transitions during an output burst', async () => {
+  for (const mobile of [false, true]) {
+    const { ctx, state } = await openedTerminal({}, { mobile });
+    const term = ctx.termState.term;
+    const calls = countHistoryPublishes(state);
+    for (let line = 1; line <= 5000; line++) {
+      Object.assign(term.buffer.active, { baseY: line, viewportY: line });
+      term.emitHistory('scroll');
+      if (line % 100 === 0) term.emitHistory('parsed');
+    }
+    assert.equal(calls.count, 1, `${mobile}: one publish for the move into history`);
+    assert.deepEqual([state.terminalHasHistory, state.terminalHistoryReviewing], [true, false]);
+    term.buffer.active.viewportY = 4990;
+    term.emitHistory('scroll');
+    term.emitHistory('parsed');
+    assert.equal(calls.count, 2);
+    assert.equal(state.terminalHistoryReviewing, true, 'a scroll publishes before the next event');
+    state.destroy();
+  }
+});
+
+for (const jumpToLive of [false, true]) {
+  test(`a reset in the same task as a history scroll uses the latest review state: jumpToLive=${jumpToLive}`, async () => {
+    const { ctx, state } = await openedTerminal({}, { mobile: true });
+    const { term, ws } = ctx.termState;
+    ws.onopen();
+    term.rows = 24;
+    term.screenHeight = 240;
+    retainedTerminalHistory(term);
+    terminalTouch(term, 'touchstart', [[100, 100]]);
+    terminalTouch(term, 'touchmove', [[100, 140]]);
+    assert.equal(ctx.termState.historyGesture.active, true);
+    if (jumpToLive) {
+      terminalTouch(term, 'touchend');
+      state.scrollLogToEnd();
+    }
+    ws.onmessage({ data: '{"type":"reset","cols":80,"rows":24}' });
+    assert.equal(ctx.termState.historyGesture, null);
+    assert.equal(state.terminalHistoryNotice, jumpToLive ? '' : 'Terminal view refreshed. Local history was replaced.');
+    await flushMicrotasks();
+    assert.deepEqual([state.terminalHasHistory, state.terminalHistoryReviewing], [false, false]);
+    state.destroy();
+  });
+}
+
+test('terminal history republishes after reset, close and terminal replacement', async () => {
+  const { ctx, state } = await openedTerminal();
+  const term = ctx.termState.term;
+  const calls = countHistoryPublishes(state);
+  ctx.termState.ws.onopen();
+  ctx.termState.ws.onmessage({ data: '{"type":"reset","cols":80,"rows":24}' });
+  await flushMicrotasks();
+  assert.equal(calls.count, 1, 'an applied reset publishes an unchanged state');
+  assert.equal(state.terminalBufferType, 'normal');
+
+  state.closeTerminal();
+  assert.equal(state.terminalBufferType, null);
+  term.emitHistory('parsed');
+  assert.equal(calls.count, 1, 'a closed terminal does not publish');
+  await state.openTerminal();
+  await flushMicrotasks();
+  assert.equal(ctx.termState.term, term);
+  assert.equal(state.terminalBufferType, 'normal', 'reopening republishes the retained terminal');
+
+  const host = term.element.parentNode;
+  state._destroyTerminal();
+  assert.equal(state.terminalBufferType, null);
+  state._createTerminal(host);
+  assert.notEqual(ctx.termState.term, term);
+  assert.equal(state.terminalBufferType, 'normal', 'a replacement terminal publishes its first state');
+  const published = calls.count;
+  term.buffer.active.baseY = 50;
+  term.emitHistory('parsed');
+  assert.equal(calls.count, published, 'the replaced terminal no longer publishes');
+  state.destroy();
 });
 
 for (const mouseTrackingMode of ['none', 'vt200']) {
@@ -1433,7 +1534,10 @@ test('current terminal Activity targets runningRun instead of an older explicit 
 test("terminal sockets opt into the pane stream in both input modes", async () => {
   const { ctx, state } = await liveTerminal();
   for (const rw of [false, true]) {
-    if (rw) state.toggleTerminalRW();
+    if (rw) {
+      state.toggleTerminalRW();
+      state._connectWs(state._terminalSeq);
+    }
     const url = new URL(ctx.termState.ws.url);
     assert.equal(url.pathname, '/ws/terminal/tst-001');
     assert.deepEqual(Object.fromEntries(url.searchParams), {
@@ -1637,7 +1741,7 @@ test("unknown and malformed text frames leave the fitted grid unchanged", async 
   state.destroy();
 });
 
-for (const action of ['toggle', 'ticket', 'reopen', 'disconnect']) {
+for (const action of ['stream', 'ticket', 'reopen', 'disconnect']) {
   test(`old write callbacks cannot apply queued frames after ${action}`, async () => {
     const { ctx, state } = await liveTerminal();
     const { term, ws: old } = ctx.termState;
@@ -1648,7 +1752,7 @@ for (const action of ['toggle', 'ticket', 'reopen', 'disconnect']) {
     old.onmessage({ data: new TextEncoder().encode('obsolete').buffer });
     const resets = term.resets;
     switch (action) {
-      case 'toggle': state.toggleTerminalRW(); break;
+      case 'stream': state._connectWs(state._terminalSeq); break;
       case 'ticket': await state.selectTicket({ id: 'tst-002', status: 'in_progress' }); break;
       case 'reopen': state.closeTerminal(); await state.openTerminal(); break;
       case 'disconnect': old.onclose(); state.reconnectTerminal(); break;
@@ -1684,7 +1788,7 @@ for (const mobile of [false, true]) for (const rw of [false, true]) {
       viewer.ctx.termState.ws.onopen();
       viewers.push(viewer);
     }
-    const pending = viewers.flatMap(viewer => viewer.ctx.termState.ws.sent.splice(0));
+    const pending = viewers.flatMap(viewer => viewer.ctx.termState.ws.sent.splice(0)).filter(m => m.type === 'resize');
     let requests = 0;
     while (pending.length && requests < 10) {
       const frame = pending.shift();
@@ -1716,6 +1820,7 @@ for (const mobile of [false, true]) for (const rw of [false, true]) {
     if (rw) state.setTerminalRW(true);
     const { term, fit, ws } = ctx.termState;
     ws.onopen();
+    ws.sent.length = 0;
     term.resize(80, 44);
     fit.dimensions = { cols: 80, rows: 45 };
     state.refitTerminal();
@@ -1808,14 +1913,15 @@ test("reply suppression is registered once and survives terminal reuse", async (
   const { ctx, state } = await liveTerminal();
   const term = ctx.termState.term;
   const handlers = term.parserHandlers;
-  assert.deepEqual(handlers.filter(h => h.kind === 'csi').map(h => h.id), [
+  const queries = handlers.filter(h => h.id.final !== 'J');
+  assert.deepEqual(queries.filter(h => h.kind === 'csi').map(h => h.id), [
     { final: 'c' }, { prefix: '>', final: 'c' },
     { final: 'n' }, { prefix: '?', final: 'n' },
     { intermediates: '$', final: 'p' }, { prefix: '?', intermediates: '$', final: 'p' },
   ]);
   assert.deepEqual(handlers.filter(h => h.kind === 'dcs').map(h => h.id), [{ intermediates: '$', final: 'q' }]);
   assert.deepEqual(handlers.filter(h => h.kind === 'osc').map(h => h.id), [4, 10, 11, 12]);
-  for (const h of handlers.filter(h => h.kind !== 'osc')) assert.equal(h.handler(), true);
+  for (const h of queries.filter(h => h.kind !== 'osc')) assert.equal(h.handler(), true);
   for (const h of handlers.filter(h => h.kind === 'osc')) {
     const cases = h.id === 4 ? [
       ['0;?', true], ['0;?;15;?', true], ['0;rgb:ff/00/00', false],
@@ -1829,7 +1935,7 @@ test("reply suppression is registered once and survives terminal reuse", async (
   ctx.termState.ws.onmessage({ data: '{"type":"reset","cols":80,"rows":24}' });
   await flushMicrotasks();
   assert.equal(ctx.termState.term, term);
-  assert.equal(term.parserHandlers.length, 11, 'reconnects and resets cannot add handlers');
+  assert.equal(term.parserHandlers.length, 12, 'reconnects and resets cannot add handlers');
   const ws = ctx.termState.ws;
   ws.onopen();
   term.inputListeners.at(-1).handler('\x1b[I');
@@ -1870,6 +1976,71 @@ test("a lost webgl context is retried once before falling back", async () => {
 
   assert.equal(second.disposed, true);
   assert.equal(ctx.termState.webgl, null, "second loss falls back to the DOM renderer");
+});
+
+function rendererStorage(initial = {}) {
+  const values = { ...initial };
+  return { values, getItem: key => values[key] ?? null, setItem: (key, value) => { values[key] = String(value); } };
+}
+
+test('the terminal renderer preference is browser-local and applies on the next open', async () => {
+  const localStorage = rendererStorage();
+  const { ctx, state } = await openedTerminal({ localStorage });
+  assert.equal(state.terminalRenderer, 'auto');
+  const term = ctx.termState.term;
+  const webgl = ctx.termState.webgl;
+  assert.ok(webgl, 'Auto starts with WebGL');
+  const ws = ctx.termState.ws;
+
+  state.setTerminalRenderer('dom');
+  state.setTerminalRenderer('invalid');
+  assert.deepEqual(localStorage.values, { 'kaban-terminal-renderer': 'dom' });
+  assert.equal(state.terminalRenderer, 'dom');
+  assert.equal(ctx.termState.webgl, webgl, 'an open terminal keeps its renderer');
+  assert.equal(ctx.termState.ws, ws);
+
+  state.closeTerminal();
+  await state.openTerminal();
+  assert.equal(ctx.termState.term, term, 'the retained terminal is reused');
+  assert.equal(webgl.disposed, true, 'DOM releases the WebGL context');
+  assert.equal(ctx.termState.webgl, null);
+  state.closeTerminal();
+  await state.openTerminal();
+  assert.equal(ctx.termState.webgl, null, 'an unchanged DOM preference does not rebuild');
+
+  state.setTerminalRenderer('auto');
+  state.closeTerminal();
+  await state.openTerminal();
+  const restored = ctx.termState.webgl;
+  assert.ok(restored && restored !== webgl, 'Auto loads WebGL again');
+  state.closeTerminal();
+  await state.openTerminal();
+  assert.equal(ctx.termState.webgl, restored, 'an unchanged Auto preference keeps the context');
+  restored.loseContext();
+  const retried = ctx.termState.webgl;
+  assert.ok(retried, 'Auto still retries a lost context once');
+  retried.loseContext();
+  assert.equal(ctx.termState.webgl, null);
+  assert.equal(ctx.termState.term.unicode.activeVersion, '11', 'the DOM fallback keeps Unicode 11');
+  state.destroy();
+});
+
+test('a stored DOM preference never creates a WebGL addon', async () => {
+  let created = 0;
+  const localStorage = rendererStorage({ 'kaban-terminal-renderer': 'dom' });
+  const { ctx, state } = await openedTerminal({ localStorage });
+  const Addon = ctx.termState.WebglAddon;
+  ctx.termState.WebglAddon = class extends Addon { constructor() { super(); created++; } };
+  assert.equal(state.terminalRenderer, 'dom');
+  assert.equal(ctx.termState.webgl, null);
+  const host = ctx.termState.term.element.parentNode;
+  state._destroyTerminal();
+  state._createTerminal(host);
+  state.closeTerminal();
+  await state.openTerminal();
+  assert.equal(created, 0);
+  assert.equal(ctx.termState.webgl, null);
+  state.destroy();
 });
 
 test("the cursor stops blinking when the next stream is read-only", async () => {
@@ -1953,28 +2124,97 @@ test("desktop ticket sessions send Escape to the agent without releasing control
   }
 });
 
-test("a read-write toggle racing the first connect leaves one socket", async () => {
-  // _connectTerminal builds the terminal now and connects a frame later, so the
-  // read-write button is live for a frame before the first socket exists.
-  const frames = [];
-  const { ctx, state } = await openedTerminal({
-    requestAnimationFrame(callback) {
-      frames.push(callback);
-      return frames.length;
-    },
+for (const delivered of [false, true]) {
+  test(`a read-write toggle racing the first connect opens one socket: delivered=${delivered}`, async () => {
+    // _connectTerminal builds the terminal now and connects a frame later, so the
+    // read-write button is live for a frame before the first socket exists.
+    const frames = [];
+    const sockets = [];
+    const { ctx, state } = await openedTerminal({
+      requestAnimationFrame(callback) {
+        frames.push(callback);
+        return frames.length;
+      },
+    });
+    const Socket = ctx.WebSocket;
+    ctx.WebSocket = class extends Socket {
+      constructor(url) {
+        super(url);
+        sockets.push(this);
+      }
+    };
+    assert.equal(ctx.termState.ws, null, "the connect is still queued");
+
+    state.toggleTerminalRW();
+    const raced = ctx.termState.ws;
+    assert.ok(raced, "the toggle opened a stream of its own");
+    assert.match(raced.url, /rw=1/);
+    const { term, fit } = ctx.termState;
+    fit.dimensions = { cols: 120, rows: 40 };
+    if (delivered) {
+      raced.onopen();
+      raced.onmessage({ data: '{"type":"reset","cols":100,"rows":30}' });
+      await flushMicrotasks();
+    }
+    const fits = fit.fits;
+
+    frames.splice(0).forEach((frame) => frame());
+
+    assert.equal(sockets.length, 1, "the frame does not replace the writable stream");
+    assert.equal(ctx.termState.ws, raced);
+    assert.equal(raced.closed, false);
+    assert.equal(fit.fits, delivered ? fits : fits + 1, "a grid supplied by the stream is kept");
+    assert.deepEqual([term.cols, term.rows], delivered ? [100, 30] : [120, 40]);
+    state.destroy();
   });
-  assert.equal(ctx.termState.ws, null, "the connect is still queued");
+}
 
-  state.toggleTerminalRW();
-  const raced = ctx.termState.ws;
-  assert.ok(raced, "the toggle opened a stream of its own");
+for (const mobile of [false, true]) {
+  test(`a reconnect requests the host size instead of a peer grid: mobile=${mobile}`, async () => {
+    const frames = [];
+    const { ctx, state } = await openedTerminal({ requestAnimationFrame: callback => { frames.push(callback); return frames.length; } }, { mobile });
+    frames.shift()();
+    const { term, fit, ws } = ctx.termState;
+    fit.dimensions = { cols: 120, rows: 40 };
+    ws.onopen();
+    assert.deepEqual(ws.sent, [{ type: 'resize', cols: 120, rows: 40 }]);
+    ws.onmessage({ data: '{"type":"reset","cols":120,"rows":40}' });
+    await flushMicrotasks();
+    frames.splice(0).forEach(frame => frame());
+    // A peer takes the shared pane to its own size.
+    ws.onmessage({ data: '{"type":"reset","cols":40,"rows":25}' });
+    await flushMicrotasks();
+    frames.splice(0).forEach(frame => frame());
+    assert.deepEqual([term.cols, term.rows], [40, 25]);
+    assert.equal(ws.sent.length, 1, 'a stationary viewer does not answer a peer resize');
 
-  frames.forEach((frame) => frame());
+    state.toggleTerminalRW();
+    assert.equal(ctx.termState.ws, ws);
+    assert.deepEqual(ws.sent.at(-1), { type: 'mode', rw: true });
+    state._connectWs(state._terminalSeq);
+    const next = ctx.termState.ws;
+    assert.notEqual(next, ws);
+    assert.match(next.url, /cols=120&rows=40/, 'the reconnect asks for the measurable host size');
+    next.onopen();
+    assert.deepEqual(next.sent, [], 'an unchanged size is not requested again on open');
 
-  assert.equal(raced.closed, true, "no orphaned kaban-view session");
-  assert.notEqual(ctx.termState.ws, raced);
-  assert.equal(ctx.termState.ws.closed, false);
-});
+    term.element.clientWidth = 0;
+    state._connectWs(state._terminalSeq);
+    const unmeasured = ctx.termState.ws;
+    assert.match(unmeasured.url, /cols=40&rows=25/, 'an unmeasurable host falls back to the current grid');
+    unmeasured.onopen();
+    assert.deepEqual(unmeasured.sent, []);
+    term.element.clientWidth = 800;
+    fit.dimensions = { cols: 90, rows: 30 };
+    state._connectWs(state._terminalSeq);
+    const moved = ctx.termState.ws;
+    assert.match(moved.url, /cols=90&rows=30/);
+    fit.dimensions = { cols: 95, rows: 30 };
+    moved.onopen();
+    assert.deepEqual(moved.sent, [{ type: 'resize', cols: 95, rows: 30 }], 'open rechecks a host that changed while connecting');
+    state.destroy();
+  });
+}
 
 test("a terminal with no container closes instead of stranding the tab", async () => {
   const { ctx, state } = await liveTerminal();
@@ -2030,13 +2270,13 @@ for (const mobile of [false, true]) {
         assert.deepEqual(ws.sent, [], `${tc.name}: nothing sent while connecting`);
         ws.readyState = WebSocket.OPEN;
         ws.onopen();
-        assert.deepEqual(ws.sent, tc.want, `${tc.name}: latest size sent on open`);
+        assert.deepEqual(ws.sent, rw ? [...tc.want, { type: 'mode', rw: true }] : tc.want, `${tc.name}: latest size sent on open`);
 
         ctx.termState.fit.dimensions = { cols: 130, rows: 45 };
         state.refitTerminal();
         assert.deepEqual(ws.sent.at(-1), { type: 'resize', cols: 130, rows: 45 }, `${tc.name}: connected resize`);
         const sent = ws.sent.length;
-        state.toggleTerminalRW();
+        state._connectWs(state._terminalSeq);
         term.cols = 140;
         ws.readyState = WebSocket.OPEN;
         ws.onopen();
@@ -2166,7 +2406,7 @@ for (const subject of ['ticket', 'epic']) {
     assert.equal(dom.document.activeElement, composer, 'opening a socket cannot blur the native composer');
     assert.equal(composer.focuses.length, 1, 'opening a socket cannot focus the composer again');
     assert.equal(textarea.focuses.length, 0, 'opening a socket cannot focus xterm');
-    assert.deepEqual(rw.sent, []);
+    assert.deepEqual(rw.sent, [{ type: 'mode', rw: true }]);
     state.mobileBeginTerminalCompose(composer);
     state.mobileBeginTerminalDirect();
     assert.notEqual(dom.document.activeElement, composer, 'direct entry releases the native composer');
@@ -2213,7 +2453,7 @@ for (const subject of ['ticket', 'epic']) {
     assert.equal(state.mobileComposeDraft, 'local\ntext');
     state.terminalSubjectKey = key;
     assert.equal(state.submitComposeMobile(), true);
-    assert.deepEqual(ws.sent, [{ type: 'input', data: '\x1b[200~local\rtext\x1b[201~' }]);
+    assert.deepEqual(ws.sent, [{ type: 'mode', rw: true }, { type: 'input', data: '\x1b[200~local\rtext\x1b[201~' }]);
     assert.equal(state.mobileComposeDraft, '');
     assert.equal(state.mobileComposeDrafts[other], 'Other subject draft');
     assert.equal(composer.style.height, '44px');
@@ -2279,14 +2519,10 @@ for (const subject of ['ticket', 'epic']) {
     const term = ctx.termState.term;
     assert.equal(term.options.disableStdin, true, 'RO terminal cannot accept input');
     assert.equal(term.textarea.readOnly, true, 'RO taps cannot open the keyboard');
-    sockets[0].readyState = 1;
-    sockets[0].onopen();
-    assert.equal(term.textarea.readOnly, true, 'RO readiness does not enable input');
-
     state.toggleTerminalRW();
     const rw = ctx.termState.ws;
     const listener = term.inputListeners.at(-1);
-    assert.match(rw.url, /rw=1/);
+    assert.equal(rw, sockets[0]);
     assert.equal(term.options.disableStdin, true, 'connecting is still read-only');
     assert.equal(term.textarea.readOnly, true);
     listener.handler('before open');
@@ -2301,7 +2537,7 @@ for (const subject of ['ticket', 'epic']) {
     assert.equal(term.options.disableStdin, false);
     assert.equal(term.textarea.readOnly, false, 'the next terminal tap can open the keyboard');
     assert.equal(term.textarea.focuses, 1, 'socket readiness cannot focus the textarea');
-    assert.deepEqual(rw.sent, [], 'input typed before readiness is not replayed');
+    assert.deepEqual(rw.sent.splice(0), [{ type: 'mode', rw: true }], 'input typed before readiness is not replayed');
     listener.handler('ready');
     assert.deepEqual(rw.sent, [{ type: 'input', data: 'ready' }]);
 
@@ -2309,17 +2545,15 @@ for (const subject of ['ticket', 'epic']) {
     const blurs = term.textarea.blurs;
     state.toggleTerminalRW();
     assert.equal(state.terminalRW, false);
-    assert.equal(listener.disposed, true);
+    assert.equal(listener.disposed, false);
     assert.ok(term.textarea.blurs > blurs, 'ending input dismisses the keyboard');
     assert.equal(term.options.disableStdin, true);
     assert.equal(term.textarea.readOnly, true);
-    assert.doesNotMatch(ctx.termState.ws.url, /rw=1/);
-    rw.readyState = 1;
+    assert.equal(ctx.termState.ws, rw);
     listener.handler('late input');
-    rw.onopen();
     assert.equal(term.textarea.readOnly, true);
-    assert.equal(state.terminalConnected, false);
-    assert.equal(rw.sent.length, 1);
+    assert.equal(state.terminalConnected, true);
+    assert.deepEqual(rw.sent, [{ type: 'input', data: 'ready' }, { type: 'mode', rw: false }]);
     state.destroy();
   });
 
@@ -2334,6 +2568,7 @@ for (const subject of ['ticket', 'epic']) {
       const rw = ctx.termState.ws;
       rw.readyState = 1;
       rw.onopen();
+      assert.deepEqual(rw.sent.splice(0), [{ type: 'mode', rw: true }]);
       const listener = term.inputListeners.at(-1);
       term.focus();
       const blurs = term.textarea.blurs;
@@ -2380,6 +2615,14 @@ for (const subject of ['ticket', 'epic']) {
       assert.equal(term.textarea.readOnly, true);
       assert.equal(term.options.disableStdin, true);
       assert.ok(term.textarea.blurs > blurs);
+      if (action === 'escape' || action === 'composer Escape') {
+        assert.equal(ctx.termState.ws, rw);
+        assert.equal(state.terminalConnected, true);
+        listener.handler('late input');
+        assert.deepEqual(rw.sent, [{ type: 'mode', rw: false }]);
+        state.destroy();
+        return;
+      }
       assert.equal(listener.disposed, true, 'old input listener is disposed');
       const connected = state.terminalConnected;
       const writes = term.writes.length;
@@ -2405,8 +2648,7 @@ for (const subject of ['ticket', 'epic']) {
     const first = ctx.termState.ws;
     const term = ctx.termState.term;
     const listener = term.inputListeners.at(-1);
-    state.toggleTerminalRW();
-    state.toggleTerminalRW();
+    state._connectWs(state._terminalSeq);
     const current = ctx.termState.ws;
     state.mobileBeginTerminalDirect();
     assert.equal(ctx.termState.ws, current, 'ownership changes do not replace the RW stream');
@@ -2890,6 +3132,7 @@ test("columns and agents named after Object.prototype members stay data", () => 
   state.recomputeBoard();
 
   assert.deepEqual(board.ids("constructor"), ["kon-a"]);
+  assert.equal(state.colSummary('constructor'), null);
   assert.equal(state.agentRunningCount("constructor"), 1);
 
   // The cached render state has to be readable back, not a function.
@@ -3497,12 +3740,15 @@ test("_escapeHtml escapes the five HTML-significant characters", () => {
 
 test("_cardHTML neutralizes HTML in interpolated text (no XSS)", () => {
   const state = loadKabanState();
+  const unsafe = '<img src=x onerror=alert(1)>';
+  state.ticketSources = [{ id: 'team', path: '/mnt/team', name: unsafe }];
   const html = state._cardHTML(
-    { id: "sta-1", title: "<img src=x onerror=alert(1)>", status: "todo", created_at: "2026-05-19T08:00:00Z", kaban: true, pipeline: "kaban" },
-    { key: "open" },
+    { id: 'sta-1', title: unsafe, status: 'paused', kaban: true, source: 'team', path: '/work/' + unsafe,
+      stage: unsafe, agent: unsafe, pipeline: unsafe, created_at: unsafe },
+    { key: 'in_progress' },
   );
 
-  assert.equal(html.includes("<img src=x"), false);
+  assert.doesNotMatch(html, /<img/);
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
 });
 
@@ -3562,7 +3808,7 @@ for (const c of CARD_PROGRESS_CASES) {
     const html = state._cardHTML(ticket, { key: "in_progress" });
     if (c.label === undefined) {
       assert.equal(progress, null);
-      assert.doesNotMatch(html, /class="card-stage-track"/);
+      assert.doesNotMatch(html, /card-stage-track/);
       assert.deepEqual(cardSegmentStates(html), []);
       return;
     }
@@ -3570,12 +3816,12 @@ for (const c of CARD_PROGRESS_CASES) {
     const total = c.total ?? ticket.stages.length;
     const segments = c.segments ?? [...Array(index).fill('done'), 'current', ...Array(total - index - 1).fill('next')];
     assert.deepEqual({ ...progress, segments: [...progress.segments] }, { index, total, segments, label: c.label });
-    const track = html.match(/<span class="card-stage-track"[^>]*>/)?.[0];
+    const track = html.match(/<div class="card-stage-track kt-track"[^>]*>/)?.[0];
     assert.ok(track);
     assert.match(track, /role="img"/);
     assert.ok(track.includes(`aria-label="${c.label}"`));
     assert.ok(track.includes(`title="${c.label}"`));
-    assert.ok(html.includes(`>${index + 1}/${total}</span>`));
+    assert.ok(html.includes(`>${ticket.stage} · ${index + 1}/${total}</span>`));
     assert.deepEqual(cardSegmentStates(html), segments);
   });
 }
@@ -3598,10 +3844,73 @@ test("_cardHTML uses the progress helper and escapes its accessible stage label"
   assert.match(shared, /aria-label="Shared progress"/);
   assert.deepEqual(cardSegmentStates(shared), ['done', 'current', 'next', 'next', 'next']);
   state.cardStageProgress = () => null;
-  assert.doesNotMatch(state._cardHTML(ticket, { key: "in_progress" }), /class="card-stage-track"/);
+  assert.doesNotMatch(state._cardHTML(ticket, { key: "in_progress" }), /card-stage-track/);
 });
 
-test("_cardHTML renders an in-progress card with selection, glyph, bars, and a live duration span", () => {
+test("_cardHTML shows one state before the title and dims only paused, merged and cancelled cards", () => {
+  const state = loadKabanState();
+  state.now = Date.parse('2026-05-19T11:00:00Z');
+  const merge = { branch: 'work', merge_target: 'main' };
+  const scheduled = { scheduled_at: '2026-05-20T01:00:00Z' };
+  const chip = state.scheduleChip(scheduled);
+  for (const [status, patch, key, label, detail = ''] of [
+    ['open', {}, 'open', 'Open'],
+    ['open', scheduled, 'scheduled', 'Scheduled', `${chip.abs} · ${chip.rel}`],
+    ['in_progress', { waiting_for_input: true }, 'waiting', 'Needs input', 'code · 2/3'],
+    ['in_progress', {}, 'running', 'Running', 'code · 2/3'],
+    ['in_progress', { execution_active: false }, 'idle', 'Not running', 'no agent attached'],
+    ['todo', {}, 'queued', 'Queued', 'next: code'],
+    ['paused', {}, 'paused', 'Paused', 'at code'],
+    ['human_review', { finished_at: '2026-05-19T10:00:00Z' }, 'review', 'In review'],
+    ['human_review', { finished_at: '2026-05-01T10:00:00Z' }, 'stale', 'Stale review'],
+    ['done', { ...merge, merge_state: 'unmerged' }, 'unmerged', 'Unmerged', '→ main'],
+    ['done', { ...merge, merge_state: 'merged' }, 'merged', 'Merged', '→ main'],
+    ['done', { execution_active: true }, 'done', 'Done'],
+    ['cancelled', { execution_active: true }, 'cancelled', 'Cancelled'],
+    ['qa', {}, 'other', 'Quality check'],
+  ]) {
+    const ticket = { ...CARD_PROGRESS_TICKET, status, ...patch };
+    const col = status === 'qa' ? { key: status, label } : state._columnForStatus(status);
+    const card = state.cardState(ticket, col);
+    assert.deepEqual([card.key, card.label, card.detail], [key, label, detail], key);
+    const html = state._cardHTML(ticket, col);
+    const root = html.slice(0, html.indexOf('>'));
+    const tier = key === 'waiting' ? 'attention' : ['running', 'unmerged'].includes(key) ? 'active' : 'rest';
+    assert.ok(root.includes(`data-state="${key}"`), key);
+    assert.ok(root.includes(`data-tier="${tier}"`), key);
+    assert.equal(root.includes('data-dim'), ['paused', 'merged', 'cancelled'].includes(key), key);
+    assert.equal(html.match(/class="kt-state"/g)?.length, 1, key);
+    const line = elementAt(html, html.indexOf('class="kt-state-line"'));
+    assert.ok(html.indexOf(line) < html.indexOf('class="card-title'), key);
+    assert.ok(line.includes(`>${label}</span>`), key);
+    if (detail) assert.ok(line.includes(`>${detail}</span>`), key);
+    assert.equal(html.includes('card-duck'), key === 'running', key);
+    assert.equal(html.includes('card-stage-track'), ['running', 'waiting'].includes(key), key);
+    assert.doesNotMatch(html, /opacity-60|sched-chip|merge-chip|merged-mark/);
+  }
+});
+
+test('a local question takes precedence over a live run, and a live run over stored status', () => {
+  const state = loadKabanState();
+  const col = { key: 'in_progress' };
+  const ticket = { ...CARD_PROGRESS_TICKET, status: 'paused', execution_active: true };
+  const question = { ...ticket, waiting_for_input: true };
+  assert.equal(state.cardState(ticket, col).key, 'running');
+  assert.equal(state.cardState(question, col).key, 'waiting');
+  assert.equal(state.cardState({ ...question, source: 'team' }, col).key, 'running');
+});
+
+test('a retry alone does not mark a paused card as failed', () => {
+  const state = loadKabanState();
+  const ticket = { ...CARD_PROGRESS_TICKET, status: 'paused', attempt: 2 };
+  const col = { key: 'in_progress' };
+  assert.equal(state.cardState(ticket, col).key, 'paused');
+  state.ticketFailed = t => t === ticket;
+  assert.equal(state.cardState(ticket, col).key, 'failed');
+  assert.match(state._cardHTML(ticket, col), /data-state="failed"/);
+});
+
+test("_cardHTML renders a selected running card with progress and a live duration", () => {
   const state = loadKabanState();
   state.selectedTicket = { id: "sta-2" };
   const html = state._cardHTML(
@@ -3614,10 +3923,13 @@ test("_cardHTML renders an in-progress card with selection, glyph, bars, and a l
 
   assert.match(html, /class="[^"]*\bis-selected\b/);
   assert.match(html, /class="[^"]*\bcard-state-running\b/);
-  assert.match(html, /card-glyph-running/);
+  assert.match(html, /data-state="running"/);
+  assert.match(html, /aria-label="Ticket sta-2, Running, code · 2\/2, retry 2: Run it"/);
+  assert.match(html, /class="kt-state">.*>Running<\/span>/);
+  assert.match(html, /class="card-title[^>]*>Run it<\/p>.*class="card-stage-track kt-track"/);
   assert.deepEqual(cardSegmentStates(html), ['done', 'current']);
-  assert.match(html, /data-since="2026-05-19T10:00:00Z"/);
-  assert.match(html, /retry 2/);
+  assert.match(html, /class="kt-state-time is-tinted"[^>]*data-since="2026-05-19T10:00:00Z"/);
+  assert.match(html, /class="kt-state-retry">retry 2</);
   assert.match(html, /data-ticket-id="sta-2"/);
   assert.match(html, /data-pipe-color="[a-z]+"/);
 });
@@ -3643,74 +3955,78 @@ test("a card's id carries a hover card only when the frontmatter names a relatio
   assert.match(html, /data-tip-e-body="under sta-epic · waits on sta-blk, sta-blk2 · related to sta-rel2"/);
 });
 
-test("_cardHTML meta line: id · project · [pipeline] · age, chips on their own row", () => {
-  const projects = [{ name: 'duckdb-aws', path: '/work/duckdb-aws', resolved_path: '/work/duckdb-aws', pipeline: 'astra' }];
+test("_cardHTML separates machine, project, title and pipeline", () => {
   const cases = [
-    { name: 'pipeline equals the project default: no badge', pipeline: 'astra', badge: false },
-    { name: 'pipeline differs from the project default: badge', pipeline: 'commit-no-push', badge: true },
-    { name: 'badges off: never a badge', pipeline: 'commit-no-push', hidePipeline: true, badge: false },
-    { name: 'config not loaded yet: treat unknown default as no badge', pipeline: 'commit-no-push', noConfig: true, badge: false },
-    { name: 'badges off, agent meta on: no badge, meta ends with the agent', pipeline: 'commit-no-push', hidePipeline: true, agent: 'codex', badge: false },
+    { name: 'explicit project', title: '[api] Check it', project: 'api', pipeline: 'default' },
+    { name: 'repo fallback', title: 'Check it', project: 'repo', pipeline: 'default' },
+    { name: 'pipeline labels off', title: '[api] Check it', project: 'api', hidePipeline: true },
+    { name: 'supervisor label', title: 'Check it', project: 'repo', pipeline: 'supervisor', fields: { kind: 'epic', epic_execution: 'agent' } },
+    { name: 'secondary folder', title: 'Check it', project: 'repo', pipeline: 'push-pr', fields: { source: 'team', pipeline: 'push-pr' } },
+    { name: 'secondary without other badges', title: 'Check it', hidePipeline: true, fields: { source: 'team', path: '' } },
   ];
   for (const c of cases) {
     const state = loadKabanState();
+    state.configCache = { default_pipeline: 'other', projects: [] };
     state.showPipelineBadges = !c.hidePipeline;
-    state.showAgentMeta = !!c.agent;
-    state.configCache = c.noConfig ? null : { projects, default_pipeline: 'standard' };
-    const ticket = { id: 'duc-xl4f', title: '[duckdb-aws] Define Redshift database selection behavior', status: 'open',
-      path: '/work/duckdb-aws', pipeline: c.pipeline, agent: c.agent, kaban: true, created_at: '2026-05-19T08:00:00Z' };
+    state.ticketSources = [{ id: 'team', path: '/mnt/team', name: 'studio' }];
+    const ticket = { id: 'sta-card', title: c.title, status: 'open', path: '/work/repo', pipeline: 'default', kaban: true, ...c.fields };
     const html = state._cardHTML(ticket, { key: 'open' });
-    assert.doesNotMatch(html, /card-row1/, c.name);
-    const meta = html.match(/<div class="card-meta\b[^>]*>([\s\S]*?)<\/div>\s*(?:<div|<\/div>)/)?.[1] ?? html;
-    assert.match(html, /<p class="card-title font-serif\b[^>]*>Define Redshift database selection behavior<\/p>/, c.name);
-    assert.match(meta, />duc-xl4f<\/span>/, c.name);
-    assert.match(meta, />duckdb-aws<\/span>/, c.name + ': project sits in the meta line');
-    if (c.badge) assert.ok(meta.includes('class="card-pipe" title="Workflow">' + c.pipeline + '</span>'), c.name);
-    else assert.doesNotMatch(html, /card-pipe/, c.name);
-    if (c.agent) {
-      const segments = [...meta.matchAll(/<span[^>]*>([^<]+)<\/span>/g)].map((m) => m[1]).filter((s) => s !== '·');
-      assert.equal(segments[segments.length - 1], c.agent, c.name + ': agent closes the meta line');
+    const row = html.match(/<div class="card-footer kt-foot">(.*?)<\/div>/)?.[1];
+    assert.ok(row, c.name);
+    if (c.project) {
+      assert.ok(row.includes(`data-pipe-color="${state.pipelineColorByName(c.project)}"`), c.name);
+      assert.ok(row.includes(`>${c.project}</span>`), c.name);
     }
-    assert.match(html, /data-ago="2026-05-19T08:00:00Z"/, c.name + ': age keeps its slot');
+    assert.match(html, /<p class="card-title\b[^>]*>Check it<\/p>/, c.name);
+    if (c.pipeline) {
+      assert.ok(row.includes(`aria-label="${c.pipeline} workflow"`), c.name);
+      assert.ok(row.includes(`title="${c.pipeline} workflow"`), c.name);
+    } else assert.doesNotMatch(row, /kt-foot-flow/, c.name);
+    const idClasses = row.match(/class="kt-foot-id"><span class="([^"]+)"[^>]*>sta-card<\/span>/)?.[1].split(/\s+/);
+    assert.ok(idClasses?.includes('shrink-0'), c.name);
+    assert.ok(!idClasses.includes('truncate'), c.name);
+    if (ticket.source) {
+      assert.match(row, /<button[^>]*class="kt-foot-machine machine-tag"[^>]*title="From \/mnt\/team\.[^"]*"[^>]*>.*>studio<\/span>/, c.name);
+      assert.match(row, /aria-label="Filter by machine studio"/, c.name);
+    } else assert.doesNotMatch(row, /machine-tag/, c.name);
+    assert.doesNotMatch(html, /card-source/, c.name);
   }
 });
 
-test("_cardHTML supervisor badge and machine chip keep working in the new layout", () => {
+test('notebook cards retain workflow badge choices and running ducklings with upstream states', () => {
+  const cases = [
+    { pipeline: 'standard', badge: false },
+    { pipeline: 'commit-no-push', badge: true },
+    { pipeline: 'commit-no-push', hidePipeline: true, badge: false },
+    { pipeline: 'commit-no-push', noConfig: true, badge: false },
+  ];
+  for (const c of cases) {
+    const state = loadKabanState();
+    state.configCache = c.noConfig ? null : { default_pipeline: 'standard', projects: [] };
+    state.showPipelineBadges = !c.hidePipeline;
+    state.now = Date.parse('2026-05-19T10:12:00Z');
+    const html = state._cardHTML({ id: 'kab-working', title: 'Review the change', status: 'in_progress',
+      kaban: true, pipeline: c.pipeline, stage: 'review', started_at: '2026-05-19T10:00:00Z' }, { key: 'in_progress' });
+    assert.equal(html.includes('class="kt-foot-flow"'), c.badge);
+    assert.match(html, /class="card-duck"/);
+    assert.match(html, /class="kt-state">.*>Running<\/span>/);
+    assert.match(html, /class="card-title font-serif\b/);
+    assert.match(html, /data-since="2026-05-19T10:00:00Z"[^>]*>12m<\/span>/);
+  }
+});
+
+test('the card footer shows a remote run owner instead of a filter for the source machine', () => {
   const state = loadKabanState();
+  state.configCache = { instance_name: 'local' };
   state.ticketSources = [{ id: 'team', path: '/mnt/team', name: 'studio' }];
-  const supervisor = state._cardHTML(
-    { id: 'sta-sup', title: 'Check it', status: 'in_progress', kaban: true, kind: 'epic', epic_execution: 'agent', pipeline: 'default' },
-    { key: 'in_progress' },
-  );
-  assert.ok(supervisor.includes('class="card-pipe" title="Workflow">supervisor</span>'), 'supervisor badge always carries');
-
-  const secondary = state._cardHTML(
-    { id: 'sta-sec', title: 'Check it', status: 'open', source: 'team', kaban: true },
-    { key: 'open' },
-  );
-  assert.match(secondary, /class="machine-tag"[^>]*title="From \/mnt\/team\.[^"]*"/, 'machine chip moved to the chips row');
-  assert.match(secondary, />studio<\/span>/);
+  const ticket = { ...CARD_PROGRESS_TICKET, agent: 'worker', source: 'team', claimed_by: 'builder', _boardStale: true };
+  const html = state._cardHTML(ticket, { key: 'in_progress' });
+  const footer = elementAt(html, html.indexOf('class="card-footer kt-foot"'));
+  assert.match(footer, /class="kt-foot-agent">· worker</);
+  assert.match(footer, /class="kt-foot-machine"[^>]*title="[^"]*\/mnt\/team[^"]*"[^>]*>.*>builder<\/span>/);
+  assert.match(footer, />Stale</);
+  assert.doesNotMatch(footer, /machine-tag|>studio</);
 });
-
-test("_cardHTML running card meta: duckling, stage, elapsed; no project, no age", () => {
-  const state = loadKabanState();
-  state.configCache = { projects: [{ name: 'duckdb-httpfs', path: '/work/duckdb-httpfs', resolved_path: '/work/duckdb-httpfs', pipeline: 'standard' }] };
-  state.now = Date.parse('2026-05-19T10:12:00Z');
-  const html = state._cardHTML(
-    { id: 'duc-ca0b', title: '[duckdb-httpfs] Trace DuckDB system calls', status: 'in_progress', kaban: true,
-      path: '/work/duckdb-httpfs', pipeline: 'standard', stage: 'self-review', started_at: '2026-05-19T10:00:00Z',
-      created_at: '2026-03-01T08:00:00Z' },
-    { key: 'in_progress' },
-  );
-  assert.match(html, /class="card-duck"/, 'the duckling glyph marks the running card');
-  assert.match(html, /" title="self-review">self-review<\/span>/);
-  assert.match(html, /data-since="2026-05-19T10:00:00Z"[^>]*>12m<\/span>/, 'elapsed time keeps data-since for the 30s tick');
-  assert.equal(html.includes('>duckdb-httpfs</span>'), false, 'no project name on a running card');
-  assert.doesNotMatch(html, /data-ago=/, 'no age on a running card');
-  assert.doesNotMatch(html, /data-finished=/);
-  assert.match(html, /class="[^"]*\bcard-state-running\b/);
-});
-
 
 test("_cardHTML shows compact review age and updates it as time passes", () => {
   const finished = '2026-05-19T09:00:00Z';
@@ -3731,17 +4047,58 @@ test("_cardHTML shows compact review age and updates it as time passes", () => {
   }
 });
 
-test("_cardHTML uses data-ago for non-running cards and omits is-selected when unselected", () => {
+test('the timer marks a review stale only after seven days without replacing the card', () => {
+  const board = fakeBoard(['human_review']);
+  const state = loadKabanState({ document: board.document });
+  const ticket = { id: 'review-1', title: 'Check it', status: 'human_review', kaban: true, finished_at: '2026-05-12T09:00:00Z' };
+  state.now = Date.parse('2026-05-19T09:00:00Z');
+  state.tickets = [ticket];
+  state._boardInit = true;
+  state.recomputeBoard();
+  const [card] = board.cards('human_review');
+  const html = board.els['col-human_review'].innerHTML;
+  assert.match(html, /data-state="review"/);
+  assert.match(html, /class="kt-state-time"[^>]*data-finished=/);
+  const pill = { innerHTML: '' };
+  const timer = { classList: { toggle(name, on) { this[name] = on; } } };
+  card.dataset.state = 'review';
+  card.querySelector = selector => ({ '.kt-state': pill, '.kt-state-time': timer })[selector];
+  card.setAttribute = (name, value) => { card[name] = value; };
+  board.document.querySelectorAll = selector => selector.includes(`.kt-card[data-state="${card.dataset.state}"]`) ? [card] : [];
+  board.ops.length = 0;
+  state._updateCardTimers();
+  assert.equal(card.dataset.state, 'review');
+  state.now += 30_000;
+  state._updateCardTimers();
+  assert.equal(card.dataset.state, 'stale');
+  assert.match(pill.innerHTML, /Stale review/);
+  assert.equal(timer.classList['is-tinted'], true);
+  assert.equal(card['aria-label'], 'Ticket review-1, Stale review: Check it');
+  state.recomputeBoard();
+  assert.strictEqual(board.cards('human_review')[0], card);
+  assert.deepEqual(board.ops, []);
+});
+
+test('_cardHTML shows the stage, retry and age on an unselected queued card', () => {
   const state = loadKabanState();
   state.selectedTicket = null;
   const html = state._cardHTML(
-    { id: "sta-3", title: "Plain", status: "todo", created_at: "2026-05-19T08:00:00Z", kaban: true, pipeline: "kaban" },
+    { id: "sta-3", title: "Plain", status: "todo", stage: "plan", attempt: 1, created_at: "2026-05-19T08:00:00Z", kaban: true, pipeline: "kaban" },
     { key: "in_progress" },
   );
 
   assert.equal(/\bis-selected\b/.test(html), false);
-  assert.match(html, /data-ago="2026-05-19T08:00:00Z"/);
-  assert.match(html, /◌<\/span><span>Queued<\/span>/);
+  const line = elementAt(html, html.indexOf('class="kt-state-line"'));
+  assert.match(line, /class="kt-state">.*>Queued<.*>next: plan<.*>retry 1<.*class="kt-state-time"[^>]*data-ago="2026-05-19T08:00:00Z"/);
+});
+
+test('closed cards hide the retry count', () => {
+  const state = loadKabanState();
+  for (const status of ['done', 'cancelled']) {
+    const closed = { id: 'closed', status, kaban: true, attempt: 2 };
+    assert.equal(state.cardState(closed, { key: status }).retry, 0);
+    assert.doesNotMatch(state._cardHTML(closed, { key: status }), /retry 2/);
+  }
 });
 
 test("_cardHTML ships the menu button but no menu", () => {
@@ -3758,7 +4115,7 @@ test("_cardHTML ships the menu button but no menu", () => {
   assert.equal(html.includes("card-menu-item"), false);
   assert.equal(/class="card-menu /.test(html), false);
   // Text glyph instead of a three-circle SVG (4 fewer nodes per card).
-  assert.equal(html.includes("<svg"), false);
+  assert.match(html, /<button[^>]*class="card-menu-btn[^>]*>⋯<\/button>/);
 });
 
 test("_cardMenuHTML separates execution actions from status destinations", () => {
@@ -4098,7 +4455,7 @@ test("Done groups merge states without changing the phone order", () => {
     ['m1', 'merged'], ['u1', 'unmerged'], ['p1', ''], ['m2', 'merged'],
     ['u2', 'unmerged'], ['u3', 'unmerged'],
   ].map(([id, merge_state], i) => ({
-    id, title: id, status: 'done', merge_state, created_at: `2026-05-19T0${i}:00:00Z`,
+    id, title: id, status: 'done', branch: 'work/' + id, merge_target: 'main', merge_state, created_at: `2026-05-19T0${i}:00:00Z`,
   }));
   state.recomputeBoard();
   assert.deepEqual(bt(state, 'done').map(t => t.id), ['u3', 'u2', 'u1', 'p1', 'm2', 'm1']);
@@ -4111,25 +4468,113 @@ test("Done groups merge states without changing the phone order", () => {
   }
 });
 
-test("Done divider follows merge state changes without rebuilding unchanged cards", () => {
+test('In progress groups desktop cards by state and keeps the newest run first', () => {
+  const { board, state } = renderedBoard([
+    { id: 'idle', status: 'in_progress', execution_active: false },
+    { id: 'paused', status: 'paused' },
+    { id: 'older', status: 'in_progress', started_at: '2026-05-19T08:00:00Z' },
+    { id: 'queued', status: 'todo' },
+    { id: 'newer', status: 'in_progress', started_at: '2026-05-19T09:00:00Z' },
+    { id: 'draft', status: 'open' },
+    waitingTicket(),
+  ]);
+  assert.deepEqual(board.rows('open'), ['draft']);
+  assert.deepEqual(board.rows('in_progress'), [
+    'Needs input 1', 'kon-wait', 'Running 2', 'newer', 'older', 'Queued 1', 'queued',
+    'Paused 1', 'paused', 'Not running 1', 'idle',
+  ]);
+  state.tickets.at(-1).waiting_for_input = false;
+  state.recomputeBoard();
+  assert.deepEqual(board.rows('in_progress'), [
+    'Running 3', 'kon-wait', 'newer', 'older', 'Queued 1', 'queued', 'Paused 1', 'paused', 'Not running 1', 'idle',
+  ]);
+});
+
+test('column summaries count local cards and use server counts for partially loaded columns', () => {
+  const state = loadKabanState();
+  state.tickets = ['paused', 'in_progress', 'paused', 'in_progress', 'in_progress'].map((status, i) => ({ id: `row-${i}`, status }));
+  state.tickets.push({ id: 'idle', status: 'in_progress', execution_active: false });
+  state.recomputeBoard();
+  const legend = key => Array.from(state.colSummary(key).items, i => [i.text, i.filter]);
+  assert.deepEqual(legend('in_progress'), [['3 running', 'running'], ['2 paused', null], ['1 not running', null]]);
+  assert.equal(state.colSummary('cancelled'), null);
+  state.boardScoped = true;
+  assert.equal(state.colSummary('in_progress'), null, 'a page of cards cannot supply totals');
+  state.scopedBoard = { columns: {
+    open: { states: { open: 5, scheduled: 1 } },
+    in_progress: { states: { running: 9, waiting: 1, paused: 0 } },
+    human_review: { states: { review: 4, stale: 2 } },
+    done: { states: { merged: 271, unmerged: 8 } },
+    cancelled: { states: { cancelled: 3 } },
+  } };
+  assert.deepEqual(legend('open'), [['1 scheduled', 'scheduled'], ['5 drafts', null]]);
+  assert.deepEqual(legend('in_progress'), [['1 needs input', 'needs-input'], ['9 running', 'running']]);
+  assert.deepEqual(legend('human_review'), [['2 stale', null], ['4 in review', null]]);
+  assert.deepEqual(legend('done'), [['8 unmerged', 'unmerged'], ['271 merged', null]]);
+  assert.equal(state.colSummary('cancelled'), null);
+  state.scopedBoard.columns.in_progress.states.waiting = 2;
+  assert.equal(legend('in_progress')[0][0], '2 need input');
+  assert.deepEqual(vmValue(state.colSummary('in_progress').segments), [{ key: 'waiting', grow: 2 }, { key: 'running', grow: 9 }]);
+});
+
+test('the legend button toggles its is: filter and reports whether it is pressed', () => {
+  const board = elementWithId(htmlNoComments(), 'board-cols');
+  const button = board.match(/<button[^>]*class="kt-legend"[^>]*>/)?.[0];
+  assert.ok(button);
+  const click = button.match(/@click="([^"]+)"/)[1];
+  const pressed = button.match(/:aria-pressed="([^"]+)"/)[1];
+  const state = loadKabanState();
+  state.tickets = [waitingTicket(), { id: 'queued', status: 'todo' }];
+  state.recomputeBoard();
+  const [item] = state.colSummary('in_progress').items;
+  const bindings = { item, boardFlagOn: state.boardFlagOn.bind(state), boardFilterEdit: state.boardFilterEdit.bind(state) };
+  assert.equal(vm.runInNewContext(pressed, bindings), 'false');
+  vm.runInNewContext(click, bindings);
+  assert.equal(state.boardFilterTokens, 'is:needs-input');
+  assert.equal(vm.runInNewContext(pressed, bindings), 'true');
+  vm.runInNewContext(click, bindings);
+  assert.equal(state.boardFilterTokens, '');
+  assert.equal(vm.runInNewContext(pressed, bindings), 'false');
+});
+
+test('a scoped section count can change without rebuilding the loaded cards', () => {
+  const { board, state, answer } = scopedDesktopBoard();
+  const original = board.uids('in_progress');
+  state.scopedBoard = { columns: { in_progress: { states: {} } } };
+  for (const count of [71, 72]) {
+    state.scopedBoard.columns.in_progress.states.queued = count;
+    answer();
+    assert.equal(board.rows('in_progress')[0], `Queued ${count}`);
+    assert.deepEqual(board.uids('in_progress'), original);
+  }
+});
+
+test('section labels escape the count from the server', () => {
+  const state = loadKabanState();
+  state.boardScoped = true;
+  state.scopedBoard = { columns: { in_progress: { states: { queued: '<img src=x>' } } } };
+  const [section] = state._sectionSplits([{ status: 'todo' }], { key: 'in_progress' });
+  assert.doesNotMatch(section.html, /<img/);
+});
+
+test("Done sections follow merge state changes without rebuilding unchanged cards", () => {
   const { board, state } = renderedBoard([
     ['u1', 'unmerged'], ['p1', ''], ['m1', 'merged'], ['m2', 'merged'],
   ].map(([id, merge_state], i) => ({
     id, title: id, status: 'done', branch: 'kaban/' + id, merge_target: 'main', merge_state,
     created_at: `2026-05-19T0${4 - i}:00:00Z`,
   })));
-  const rows = () => board.els['col-done'].children.map(n => n.dataset.ticketId || n.textContent);
-  assert.deepEqual(rows(), ['u1', 'p1', 'merged · 2', 'm1', 'm2']);
+  assert.deepEqual(board.rows('done'), ['Unmerged 1', 'u1', 'Done 1', 'p1', 'Merged 2', 'm1', 'm2']);
   assert.deepEqual(board.ids('done'), ['u1', 'p1', 'm1', 'm2']);
   const nodeBefore = board.els['col-done'].children.at(-1);
   state.tickets[0].merge_state = 'merged';
   state.recomputeBoard();
-  assert.deepEqual(rows(), ['p1', 'merged · 3', 'u1', 'm1', 'm2']);
+  assert.deepEqual(board.rows('done'), ['Done 1', 'p1', 'Merged 3', 'u1', 'm1', 'm2']);
   assert.strictEqual(board.els['col-done'].children.at(-1), nodeBefore);
-  for (const merge_state of ['merged', '']) {
+  for (const [merge_state, label] of [['merged', 'Merged 4'], ['', 'Done 4']]) {
     state.tickets = state.tickets.map(t => ({ ...t, merge_state }));
     state.recomputeBoard();
-    assert.deepEqual(rows(), ['u1', 'p1', 'm1', 'm2']);
+    assert.deepEqual(board.rows('done'), [label, 'u1', 'p1', 'm1', 'm2']);
   }
 });
 
@@ -4150,7 +4595,7 @@ test("renderColumn fills expanded columns but clears collapsed rails", () => {
   const open = state._rendered["open"];
   assert.equal(open.empty, false);
   assert.deepEqual([...open.ids], ["kon-open"]);
-  assert.deepEqual({ ...open.sigs }, { "kon-open": state._cardSig(state.tickets[0], { key: "open" }) });
+  assert.deepEqual({ ...open.sigs }, { "kon-open": state._cardSig(state.tickets[0], state._columnForStatus('open')) });
 
   // Collapsed rail: any node Sortable dropped in is removed, no cards rendered.
   state.renderColumn("cancelled");
@@ -4255,23 +4700,25 @@ test("_cardSig follows the review finish time", () => {
 test("_cardHTML shows merge state only on Done cards with branch and target", () => {
   const state = loadKabanState();
   const base = { id: 'm', title: 'Merge state', status: 'done', kaban: true, branch: 'kaban/work', merge_target: 'main', merge_state: 'unmerged' };
-  for (const [key, patch, marker, label] of [
-    ['done', {}, /class="merge-chip" data-state="open"[^>]*>.*→ main/, ', not merged into main'],
-    ['done', { merge_state: 'merged' }, /class="merged-mark">.*merged → main/, ', merged into main'],
-    ['done', { merge_state: 'merged', merge_via_epic: true }, /class="merged-mark">.*merged via epic → main/, ', merged via epic into main'],
+  for (const [key, patch, label, detail] of [
+    ['done', {}, 'Unmerged', '→ main'],
+    ['done', { merge_state: 'merged' }, 'Merged', '→ main'],
+    ['done', { merge_state: 'merged', merge_via_epic: true }, 'Merged', 'via epic → main'],
     ['done', { branch: '' }],
     ['done', { merge_state: '' }],
     ['done', { merge_target: '' }],
-    ['done', { branch: 'a"<b>', merge_target: '<main>' }, /title="Branch a&quot;&lt;b&gt; is not in &lt;main&gt; yet"/, ', not merged into &lt;main&gt;'],
+    ['done', { branch: 'a"<b>', merge_target: '<main>' }, 'Unmerged', '→ &lt;main&gt;'],
     ...['open', 'in_progress', 'human_review', 'cancelled'].map(key => [key, {}]),
   ]) {
     const t = { ...base, status: key, ...patch };
     const html = state._cardHTML(t, { key });
-    if (marker) {
-      assert.match(html, marker);
-      assert.ok(html.includes('aria-label="Ticket m: Merge state' + label + '"'));
+    if (label) {
+      assert.ok(html.includes(`data-state="${t.merge_state}"`));
+      assert.ok(html.includes(`>${detail}</span>`));
+      assert.ok(html.includes(`aria-label="Ticket m, ${label}, ${detail}: Merge state"`));
     } else {
-      assert.doesNotMatch(html, /merge-chip|merged-mark|merged into/);
+      assert.doesNotMatch(html, /data-state="(?:unmerged|merged)"|→ main/);
+      if (key === 'done') assert.match(html, /data-state="done"/);
     }
     assert.equal(/\bis-merged\b/.test(html), key === 'done' && t.merge_state === 'merged');
   }
@@ -4367,8 +4814,8 @@ test("_cardHTML board state is tracked by the signature or patched in place", ()
   const { stateReads: signatureReads } = cardRenderReads("_cardSig");
 
   // now: the 30s clock, patched in place by _updateCardTimers.
-  // selectedTicket: a class toggle applied by _markSelectedCard.
-  const patchedInPlace = new Set(["now", "selectedTicket"]);
+  // selectedTicket and selectedEpic: a class toggle applied by _markSelectedCard.
+  const patchedInPlace = new Set(["now", "selectedTicket", "selectedEpic"]);
   const untracked = [...stateReads].filter((s) => !patchedInPlace.has(s) && !signatureReads.has(s));
   assert.deepEqual(untracked, [], `_cardSig must track, or _updateCardTimers must patch: ${untracked.join(", ")}`);
 
@@ -4389,7 +4836,7 @@ test("one changed ticket patches one card and leaves the rest of the board alone
   state.recomputeBoard();
 
   assert.deepEqual(built, ["kon-b"]);
-  assert.deepEqual(board.ops, ["replace:kon-b"]);
+  assert.deepEqual(board.cardOps, ["replace:kon-b"]);
   assert.deepEqual(board.ids("in_progress"), ["kon-c", "kon-b", "kon-a"]);
   // The two untouched cards keep their nodes; only the changed one is new.
   const after = board.uids("in_progress");
@@ -4449,7 +4896,7 @@ test("a ticket that changes column moves node-for-node and spares the others", (
   state.recomputeBoard();
 
   assert.deepEqual(built, ["kon-b"]);
-  assert.deepEqual(board.ops, ["remove:kon-b", "insert:kon-b"]);
+  assert.deepEqual(board.cardOps, ["remove:kon-b", "insert:kon-b"]);
   assert.deepEqual(board.ids("in_progress"), ["kon-a"]);
   assert.deepEqual(board.ids("human_review"), ["kon-b", "rev-old"]);
   assert.equal(board.uids("in_progress")[0], keptInProgress);
@@ -4467,7 +4914,7 @@ test("a search query removes only the cards that stopped matching", () => {
   state.recomputeBoard();
 
   assert.deepEqual(built, []);
-  assert.deepEqual(board.ops, ["innerHTML:open", "remove:kon-beta", "innerHTML:human_review", "innerHTML:done"]);
+  assert.deepEqual(board.cardOps, ["innerHTML:open", "remove:kon-beta", "innerHTML:human_review", "innerHTML:done"]);
   assert.match(board.els['col-open'].innerHTML, /nothing matches these filters/);
   assert.deepEqual(board.ids("in_progress"), ["kon-alpha"]);
   assert.equal(board.uids("in_progress")[0], kept);
@@ -4639,7 +5086,7 @@ test("a drop into a busy column rebuilds only the card that moved", async () => 
 
   // The drop Sortable has already made when onEnd runs: the card node sits in
   // the middle of the target column, above where the sort will put it.
-  const card = board.els["col-in_progress"].children[0];
+  const card = board.cards("in_progress")[0];
   board.els["col-human_review"].insertBefore(card, board.els["col-human_review"].children[1]);
   board.ops.length = 0;
   opts.onEnd({
@@ -4652,7 +5099,7 @@ test("a drop into a busy column rebuilds only the card that moved", async () => 
   // The moved card is the only one rebuilt: the cards already in the column are
   // moved into sorted order node-for-node, not re-rendered from board data.
   assert.deepEqual(built, ["kon-move"]);
-  assert.deepEqual(board.ops, ["insert:rev-2", "insert:rev-3", "replace:kon-move"]);
+  assert.deepEqual(board.cardOps, ["insert:rev-2", "insert:rev-3", "replace:kon-move"]);
   assert.deepEqual(board.ids("human_review"), ["rev-1", "rev-2", "rev-3", "kon-move"]);
   assert.deepEqual(board.ids("in_progress"), ["kon-stay"]);
   assert.deepEqual(board.uids("human_review").slice(0, 3), keptReview);
@@ -4669,7 +5116,7 @@ test("an update during a drag lands when the drag ends", async () => {
   );
   state.initSortable(board.els["col-in_progress"]);
   const dragged = { dataset: { dropStatus: "todo" }, closest: () => null };
-  opts.onStart({ from: dragged, item: board.els['col-in_progress'].children[0] });
+  opts.onStart({ from: dragged, item: board.cards('in_progress')[0] });
 
   // An SSE update mid-drag: the board data takes it, but the cards do not, or
   // the reconcile could pull the node out from under the cursor.
@@ -4683,7 +5130,7 @@ test("an update during a drag lands when the drag ends", async () => {
   await flushMicrotasks();
 
   assert.deepEqual(built, ["rev-1"]);
-  assert.deepEqual(board.ops, ["replace:rev-1"]);
+  assert.deepEqual(board.cardOps, ["replace:rev-1"]);
 });
 
 test("ticket updates during a drag update the model without touching card DOM", async () => {
@@ -4697,7 +5144,7 @@ test("ticket updates during a drag update the model without touching card DOM", 
   );
   state.initSortable(board.els["col-in_progress"]);
   const dragged = { dataset: { dropStatus: "todo" }, closest: () => null };
-  opts.onStart({ from: dragged, item: board.els['col-in_progress'].children[0] });
+  opts.onStart({ from: dragged, item: board.cards('in_progress')[0] });
   const query = board.document.querySelectorAll;
   board.document.querySelectorAll = () => { throw new Error('drag-owned card access'); };
   state._markSelectedCard();
@@ -4714,7 +5161,7 @@ test("ticket updates during a drag update the model without touching card DOM", 
 
   assert.equal(state.tickets[1].title, "R1 renamed");
   assert.deepEqual(built, ["rev-1"]);
-  assert.deepEqual(board.ops, ["replace:rev-1"]);
+  assert.deepEqual(board.cardOps, ["replace:rev-1"]);
   assert.equal(state._boardDirty, false);
 });
 
@@ -4771,7 +5218,7 @@ test("display toggles invalidate the rendered-card cache and drop card sections"
     { id: "sta-9", title: "T", status: "open", created_at: "2026-05-19T08:00:00Z", kaban: true, pipeline: "kaban" },
     { key: "open" },
   );
-  assert.doesNotMatch(noBadge, /class="card-pipe"/);
+  assert.doesNotMatch(noBadge, /kt-foot-flow/);
 
   state.toggleShowAgentMeta();
   assert.equal(state.showAgentMeta, false);
@@ -4819,7 +5266,7 @@ test("index.html shares routed pages and builds board layers exclusively", () =>
   const mobile = html.slice(html.indexOf('class="mobile-detail detail-enter"'), html.indexOf('<!-- action bar -->'));
   assert.ok(mobile.indexOf('aria-label="Back"') < mobile.indexOf('class="mobile-detail-body"'));
   assert.match(mobile, /class="mobile-detail-content" :style="\{ visibility: detailLoading \? 'hidden' : 'visible' \}"/);
-  assert.match(mobile, /x-show="!isSecondary\(selectedTicket\) && detailTab==='terminal'" class="mobile-terminal-pane"/);
+  assert.match(mobile, /x-show="hasLiveTerminal\(selectedTicket\) && detailTab==='terminal'" class="mobile-terminal-pane"/);
   assert.match(mobile, /<div id="terminal-container-mobile" class="mobile-terminal-host"><\/div>/);
   const pendingContent = mobile.slice(mobile.indexOf('class="mobile-detail-content"'));
   assert.doesNotMatch(pendingContent, /x-(?:if|show)="[^"]*detailLoading/);
@@ -4832,7 +5279,7 @@ test("index.html shares routed pages and builds board layers exclusively", () =>
 });
 
 function mobileRowsHTML(html = fs.readFileSync(htmlPath, 'utf8')) {
-  const loop = '<template x-for="ticket in group.rows" :key="ticketKey(ticket)">';
+  const loop = '<template x-for="(ticket, index) in group.rows" :key="ticketKey(ticket)">';
   const start = html.indexOf(loop);
   const end = html.indexOf('</li>', start);
   assert.ok(start >= 0 && end > start, 'mobile rows use a source-qualified key');
@@ -4851,7 +5298,7 @@ test('mobile rows keep their identity, content, and action hooks', () => {
   assert.match(row, /:class="\{ 'is-selected': mobileSelecting && mobileIsSelected\(ticket\) \}"/);
   assert.match(row, /class="mobile-ios-selection-circle"[^>]*x-text="mobileIsSelected\(ticket\) \? '✓' : ''"/);
   assert.match(row, /class="mobile-card-row mobile-ios-meta"/);
-  const title = row.slice(row.indexOf('<span class="mobile-card-title"'), row.indexOf('<span class="mobile-card-row'));
+  const title = row.match(/<span class="mobile-card-title"[^>]*>[^<]*<\/span>/)[0];
   assert.doesNotMatch(title, /class="title-tag"/);
   assert.match(title, /<span\b[^>]*x-text="parseTitleTag\(ticket\)\.rest \|\| ticket\.id"/);
   assert.doesNotMatch(title, /x-html=|x-text="ticket\.title"/);
@@ -4864,8 +5311,8 @@ test('mobile rows keep their identity, content, and action hooks', () => {
 
 test('mobile rows show accessible per-stage progress only for eligible active runs', () => {
   const row = mobileRowsHTML();
-  const stage = row.match(/<template x-if="executionActive\(ticket\)">\s*<span class="mobile-ios-stage">([\s\S]*?)<\/template>\s*<\/button>/)?.[1];
-  assert.ok(stage, 'inactive rows do not mount stage progress');
+  const stage = row.match(/<template x-if="executionActive\(ticket\) && !serverOffline\(ticket\)">\s*<span class="mobile-ios-stage">([\s\S]*?)<\/template>\s*<\/button>/)?.[1];
+  assert.ok(stage, 'inactive and offline rows do not mount stage progress');
   assert.match(stage, /x-show="cardStageProgress\(ticket\)" class="mobile-ios-segments" role="img" :aria-label="cardStageProgress\(ticket\)\?\.label"/);
   assert.match(stage, /x-for="\(segment, i\) in \(cardStageProgress\(ticket\)\?\.segments \|\| \[\]\)"/);
   assert.match(stage, /'is-complete': segment === 'done', 'is-current': segment === 'current'/);
@@ -4880,7 +5327,7 @@ test("mobile sheets retain their dialog heading and actions without repeated tit
   assert.match(sheets, /role="dialog" aria-modal="true" aria-labelledby="mobile-sheet-title"/);
   assert.match(sheets, /<h2 id="mobile-sheet-title"[^>]*x-text="[^"]*schedule: 'Start later'[^"]*new: 'New ticket'/);
   assert.match(sheets, /@click="closeSheet\(\)" class="mobile-sheet-close" data-mobile-sheet-initial-focus>Close<\/button>/);
-  const creation = html.slice(html.indexOf('id="new-view"'), html.indexOf('<!-- Live YAML frontmatter preview -->'));
+  const creation = html.slice(html.indexOf('id="new-view"'), html.indexOf('<!-- The layout is cut to fit 1080px'));
   const schedule = sheets.split('<template x-if="sheet.type===\'schedule\' && ticketCanControl(sheet.ticket)">')[1]
     ?.split('<!-- assistant sheet')[0];
   assert.ok(creation);
@@ -4946,7 +5393,8 @@ test('focused phone description uses the shared editor and acknowledgement state
   assert.match(html, /'mobile-editor-focus': mobileDescriptionFocused\(\)/);
   assert.match(html, /x-show="mobileDescriptionFocused\(\)" class="mobile-editor-bar"/);
   assert.match(html, /role="status" x-text="editSubmitting \? 'Saving…' : \(editSaved \? 'Saved' : ''\)"/);
-  assert.match(html, /role="alert" class="mobile-editor-error" x-text="error"/);
+  assert.match(html, /role="alert" class="mobile-editor-error" x-text="editorFailure\(\) \|\| error"/);
+  assert.match(html, /x-if="selectedTicket && editorFailure\(\)"[^>]*>\s*<div[^>]*x-html="editorRecoveryMarkup"/);
 });
 
 test("mobile typography, focus and motion contracts stay phone-scoped", () => {
@@ -4960,7 +5408,7 @@ test("mobile typography, focus and motion contracts stay phone-scoped", () => {
   const mobile = [...css.matchAll(/@media \(max-width:767px\) \{((?:[^{}]|\{[^{}]*\})*)\}/g)]
     .map(([, rules]) => rules).join('\n');
   assert.ok(mobile);
-  assert.match(mobile, /\.mobile-chrome, \.mobile-board-layer, \.mobile-sheet-panel \{[^}]*font-family:var\(--font-body\)/);
+  assert.match(mobile, /\.mobile-board-layer, \.mobile-sheet-panel \{[^}]*font-family:var\(--font-body\)/);
   assert.match(mobile, /\.mobile-board-layer \.mobile-technical[^{}]*\{[^}]*font-family:var\(--font-technical\)/);
   assert.match(mobile, /\.mobile-board-layer \.ticket-prose :is\(code,pre\) \{[^}]*font-family:var\(--font-technical\)/);
   assert.match(mobile, /\.mobile-tab \{[^}]*flex:none;[^}]*white-space:nowrap;[^}]*var\(--font-body\)/);
@@ -4968,7 +5416,7 @@ test("mobile typography, focus and motion contracts stay phone-scoped", () => {
   assert.match(mobile, /\.mobile-stage-control \{[^}]*font:[^}]*padding:[^}]*border-radius:/);
   assert.match(mobile, /\.mobile-card-row \{[^}]*flex-wrap:wrap;[^}]*min-width:0/);
   assert.match(mobile, /\.mobile-card :is\(span,p\) \{[^}]*overflow-wrap:anywhere/);
-  const focus = mobile.match(/([^{}]*\.mobile-chrome[^{}]*:focus-visible[^{}]*)\{([^}]*)\}/);
+  const focus = mobile.match(/([^{}]*\.mobile-board-layer[^{}]*:focus-visible[^{}]*)\{([^}]*)\}/);
   assert.ok(focus);
   assert.match(focus[1], /\.mobile-board-layer[^{}]*:focus-visible/);
   assert.match(focus[1], /\.mobile-sheet-panel[^{}]*:focus-visible/);
@@ -4977,11 +5425,11 @@ test("mobile typography, focus and motion contracts stay phone-scoped", () => {
   assert.match(mobile, /\.mobile-board-layer button:disabled[^{}]*\{[^}]*opacity:[^}]*cursor:not-allowed/);
   assert.match(mobile, /\.mobile-detail button[^{}]*\{[^}]*min-width:44px;[^}]*min-height:44px/);
   assert.match(mobile, /input:not\(\.xterm-helper-textarea\)[^{}]*\{[^}]*font-size:16px !important/);
-  assert.match(mobile, /\.mobile-chrome \.pulse-dot[^{}]*\.mobile-board-layer \.pulse-dot[^{}]*\{[^}]*animation:none/);
+  assert.match(mobile, /\.mobile-board-layer \.pulse-dot[^{}]*\{[^}]*animation:none/);
   assert.match(mobile, /\.mobile-board-layer \.detail-enter[^{}]*\{[^}]*animation-duration:var\(--mobile-duration\)/);
   const reduced = css.match(/@media \(max-width:767px\) and \(prefers-reduced-motion:reduce\) \{((?:[^{}]|\{[^{}]*\})*)\}/)?.[1];
   assert.ok(reduced);
-  assert.match(reduced, /\.mobile-chrome \*[^{}]*\.mobile-board-layer \*[^{}]*\.mobile-sheet-panel \*[^{}]*\{[^}]*animation:none !important;[^}]*transition:none !important;[^}]*scroll-behavior:auto/);
+  assert.match(reduced, /\.mobile-board-layer \*[^{}]*\.mobile-sheet-panel \*[^{}]*\{[^}]*animation:none !important;[^}]*transition:none !important;[^}]*scroll-behavior:auto/);
 });
 
 test("_mountBoard rebuilds the board and binds the delegated handler per mount", () => {
@@ -5129,7 +5577,7 @@ test("desktop and mobile empty states distinguish no tickets from no matches", (
   const boardArea = elementAt(html, html.indexOf(':inert="!!selectedTicket || !!selectedEpic"'));
   assert.ok(boardArea.includes('id="board-cols"'), "panel and columns share the board area");
 
-  const boardView = elementAt(html, html.indexOf(`x-show="!loading && currentView === 'board'"`));
+  const boardView = elementAt(html, html.indexOf(`x-show="!loading && (currentView === 'board' || currentView === 'new')"`));
   assert.ok(boardView.includes('id="board-empty-desktop"'), "desktop panel sits under the !loading board view");
   const mobileView = elementAt(html, html.indexOf('class="mobile-board-layer"'));
   assert.match(mobileView, /^<div x-show="!loading && currentView === 'board'"/);
@@ -5231,6 +5679,51 @@ test("renderMarkdown passes GFM blocks and reference links through the sanitizer
   assert.match(html, /<p><a href="\/docs">Read more<\/a><\/p>\n$/);
   assert.doesNotMatch(html, /\[ref\]/);
 });
+
+for (const mode of ['progressive', 'replace', 'hide', 'scroll', 'html']) {
+  test(`long phone descriptions preserve complete Markdown blocks: ${mode}`, () => {
+    const marked = realMarked();
+    const frames = new Map(), sanitized = [];
+    let next = 0;
+    const state = loadKabanState({ marked,
+      DOMPurify: { sanitize(html) { sanitized.push(html); return html.replaceAll('unsafe', 'safe'); } },
+      requestAnimationFrame(fn) { frames.set(++next, fn); return next; },
+      cancelAnimationFrame(id) { frames.delete(id); },
+    });
+    const body = '[Read more][end]\n\n' + '## Build\n\n- [x] **Build**\n- [ ] Review\n\n```go\nunsafe\n```\n\n'.repeat(410) +
+      (mode === 'html' ? '<b>HTML</b>\n\n' : '') + 'Last line\n\n[end]: /docs';
+    Object.assign(state, { selectedTicket: { id: 'preview', body }, detailTab: 'ticket',
+      mobileCanEditDescription: () => false, hasSavedDescriptionScroll: () => mode === 'scroll' });
+    const el = { isConnected: true, innerHTML: '', hasChildNodes() { return !!this.innerHTML; },
+      insertAdjacentHTML(where, html) { assert.equal(where, 'beforeend'); this.innerHTML += html; } };
+    state.setMobileDescription(el);
+    assert.match(el.innerHTML, /href="\/docs"/);
+    if (mode === 'html' || mode === 'scroll') {
+      assert.equal(frames.size, 0);
+      assert.equal(sanitized.length, 1);
+    } else {
+      assert.doesNotMatch(el.innerHTML, /Last line/);
+      state.setMobileDescription(el);
+      assert.equal(frames.size, 1);
+    }
+    if (mode === 'replace') state.selectedTicket = { id: 'other', body: 'Other document' };
+    if (mode === 'hide') state.detailTab = 'activity';
+    state.setMobileDescription(el);
+    if (mode === 'hide') {
+      assert.equal(frames.size, 0);
+      state.detailTab = 'ticket';
+      state.setMobileDescription(el);
+    }
+    for (const [id, fn] of frames) { frames.delete(id); fn(); }
+    assert.equal(el.innerHTML, marked.parse(state.selectedTicket.body).replaceAll('unsafe', 'safe'));
+    if (mode === 'progressive') {
+      assert.ok(sanitized.length > 1);
+      const count = sanitized.length;
+      assert.equal(state.renderMarkdown(body), el.innerHTML);
+      assert.equal(sanitized.length, count);
+    }
+  });
+}
 
 test("renderMarkdown keeps whitespace between raw HTML blocks", () => {
   const state = loadKabanState({ marked: realMarked() });
@@ -5527,8 +6020,19 @@ test("leaving edit mode puts the caret's block back at the same screen position"
   }
 });
 
+// The editor must not use the source's Claim revision.
+const editRevision = 'opaque:base/+=';
+const savedRevision = n => `opaque:saved/${n}+=`;
+
+function editedTicket(ticket, request, revision) {
+  const { expected_edit_revision, ...changes } = request;
+  const updated = { ...ticket, ...changes, edit_revision: revision };
+  if (Object.hasOwn(changes, 'description')) updated.body = changes.description + (ticket.description_tail || '');
+  return updated;
+}
+
 test("a save that lands after the panel closed does not reopen it", async () => {
-  const updated = { id: "kon-1", title: "One", status: "paused", kaban: true, body: "typed" };
+  const updated = { id: "kon-1", title: "One", status: "paused", kaban: true, body: "typed", description: "typed", edit_revision: savedRevision(1) };
   let sent = null;
   const state = loadKabanState({
     fetch: async (url, options) => {
@@ -5537,7 +6041,7 @@ test("a save that lands after the panel closed does not reopen it", async () => 
     },
   });
   state.tickets = [{ id: "kon-1", title: "One", status: "todo", kaban: true }];
-  state.selectedTicket = { id: "kon-1", title: "One", status: "todo", kaban: true, body: "old" };
+  state.selectedTicket = { id: "kon-1", title: "One", status: "todo", kaban: true, body: "old", edit_revision: editRevision };
   state.configCache = {};
   state.$nextTick = async () => {};
   await state.startEditing();
@@ -5553,14 +6057,14 @@ test("a save that lands after the panel closed does not reopen it", async () => 
 
   assert.equal(state.selectedTicket, null);
   assert.equal(state.editSubmitting, false);
-  assert.equal(sent.description, "typed");
+  assert.deepEqual(sent, { expected_edit_revision: editRevision, description: 'typed' });
   assert.equal(state._editorSaves['kon-1'].ack.description, 'typed');
 });
 
 function descriptionEditorUI(kind = '', id = 'kon-desc', source = '') {
   let stored = {
     ...(source ? { source, revision: 'reviewed', can_edit: true, can_claim: true, can_control: false } : {}),
-    id, title: 'Description', status: 'open', kaban: true, kind,
+    id, title: 'Description', status: 'open', kaban: true, kind, edit_revision: editRevision,
     description: '# Description\n\n',
     description_tail: '## Notes\r\n\r\n**custom · person · a1b2**\r\nkeep raw\r\n\r\n## Later\r\nkeep later\r\n',
     notes: [{ id: 'a1b2', text: 'keep raw' }],
@@ -5576,15 +6080,13 @@ function descriptionEditorUI(kind = '', id = 'kon-desc', source = '') {
       if (opts?.method === 'PUT') {
         const request = JSON.parse(opts.body);
         writes.push(request);
-        if (!await intercept(request, writes.length)) return { ok: false, json: async () => ({ error: 'save rejected' }) };
-        stored = { ...stored, ...request };
-        if (Object.hasOwn(request, 'body')) {
-          const prefix = request.body.split(/^[^\S\n]*## Notes[^\S\n]*$/m)[0];
-          stored.description = prefix;
-          stored.description_tail = request.body.slice(prefix.length);
-          stored.notes = stored.notes.filter(note => request.body.includes(note.text));
+        const base = stored.source ? `/api/sources/${stored.source}` : '/api';
+        if (url !== `${base}/tickets/${stored.id}/edit`) return { ok: false, status: 404 };
+        if (!await intercept(request, writes.length)) return { ok: false, status: 400, json: async () => ({ error: 'save rejected' }) };
+        if (request.expected_edit_revision !== stored.edit_revision) {
+          return { ok: false, status: 409, json: async () => ({ error: 'edit conflict' }) };
         }
-        stored.body = stored.description + stored.description_tail;
+        stored = editedTicket(stored, request, savedRevision(writes.length));
       } else if (opts?.method === 'POST' && url.endsWith('/note')) {
         const note = { id: 'c3d4', text: JSON.parse(opts.body).text };
         stored = { ...stored, notes: [...stored.notes, note], description_tail: stored.description_tail + '\n' + note.text };
@@ -5652,6 +6154,8 @@ for (const mobile of [false, true]) {
       assert.equal(state.editorCanEdit({ ...state.selectedTicket, status, execution_active: true }), true, 'secondary editing remains independent of lifecycle');
     }
     assert.ok(ui.requests.every(r => r.url.startsWith('/api/sources/team/tickets/same')));
+    assert.equal(ui.requests.find(r => r.opts?.method === 'PUT').url, '/api/sources/team/tickets/same/edit');
+    assert.deepEqual(ui.writes, [{ expected_edit_revision: editRevision, description: '# Secondary draft' }]);
     state.applyTicketUpdate({ id: 'same', title: 'Changed primary', status: 'open' });
     assert.equal(state.selectedTicket.source, 'team');
     assert.equal(state.editForm.body, '# Secondary draft');
@@ -5694,7 +6198,8 @@ test('combined secondary statuses never count as primary execution', () => {
   state.searchQuery = '';
   state.mobileColumnKey = 'archived';
   assert.equal(state.mobileColumnCount(), '0 tickets in loaded tickets');
-  assert.match(htmlNoComments(), /!ticketsLoadError && !mobileColumnTotal\(\)[^>]*mobileColumnIncomplete\(\) \? 'No matches from available folders.'/);
+  assert.equal(state.mobileAvailableSources(), 'available folders');
+  assert.match(htmlNoComments(), /!ticketsLoadError && !mobileColumnTotal\(\)[^>]*mobileColumnIncomplete\(\) \? 'No matches from ' \+ mobileAvailableSources\(\)/);
   state.sourceFilter = 'primary';
   state.recomputeBoard();
   assert.equal(state.colCount('archived'), 0);
@@ -5995,7 +6500,7 @@ for (const source of ['', 'team', 'other']) {
       assert.equal(state._editorGeneration, generation);
       state.editForm.body = 'Source draft after scheduling';
       await state.saveEdit();
-      assert.equal(ui.requests.at(-1).url, `/api/sources/${source}/tickets/same`);
+      assert.equal(ui.requests.at(-1).url, `/api/sources/${source}/tickets/same/edit`);
       assert.equal(state.tickets[0].description, undefined);
     } else {
       assert.equal(state.selectedTicket.scheduled_at, undefined);
@@ -6023,7 +6528,7 @@ test('a schedule started before navigating to a secondary namesake cannot change
   assert.equal(state.selectedTicket.source, 'team');
   assert.equal(state._editorGeneration, generation);
   await state.saveEdit();
-  assert.equal(ui.requests.at(-1).url, '/api/sources/team/tickets/same');
+  assert.equal(ui.requests.at(-1).url, '/api/sources/team/tickets/same/edit');
   assert.equal(ui.writes.at(-1).description, 'Secondary input while primary schedule waits');
 });
 
@@ -6172,9 +6677,19 @@ for (const mobile of [false, true]) {
       state.isMobile = mobile;
       const claimed = deferred();
       const primary = { ...ui.stored(), source: undefined, can_control: true };
-      const other = { ...ui.stored(), id: 'other-ticket', source: source || undefined, description: 'Other body' };
-      ui.respond(async (url, _opts, full) => url.endsWith('/claim') ? claimed.promise
-        : { ok: true, json: async () => url.endsWith('/other-ticket') ? other : full });
+      const other = { ...ui.stored(), id: 'other-ticket', source: source || undefined, description: 'Other body', edit_revision: 'other:base' };
+      other.body = other.description + other.description_tail;
+      const address = source ? '/api/sources/other/tickets/other-ticket' : '/api/tickets/other-ticket';
+      const fetch = ui.ctx.fetch, writes = [];
+      ui.ctx.fetch = async (url, opts) => {
+        if (url === address) return { ok: true, json: async () => other };
+        if (url === address + '/edit' && opts?.method === 'PUT') {
+          const request = JSON.parse(opts.body);
+          writes.push(request);
+          return { ok: true, json: async () => editedTicket(other, request, 'other:saved') };
+        }
+        return url.endsWith('/claim') ? claimed.promise : fetch(url, opts);
+      };
       const pending = state.claimTicket();
       await flushMicrotasks();
       if (mobile) await state.openMobileTicket(other);
@@ -6192,8 +6707,8 @@ for (const mobile of [false, true]) {
       assert.equal(state._editDebounce, timer);
       clearTimeout(timer);
       assert.equal(await state.flushEditSave(), true);
-      assert.equal(ui.requests.at(-1).url, source ? '/api/sources/other/tickets/other-ticket' : '/api/tickets/other-ticket');
-      assert.equal(ui.writes.at(-1).description, 'Unrelated pending input');
+      assert.deepEqual(writes, [{ expected_edit_revision: 'other:base', description: 'Unrelated pending input' }]);
+      assert.deepEqual(ui.writes, [], 'the claimed ticket was not edited');
     });
   }
 }
@@ -6289,7 +6804,11 @@ for (const mode of ['ordinary', 'epic', 'mobile']) {
     }
     assert.equal(ui.stored().description, '# Newer typing\n\n');
     assert.equal(ui.stored().description_tail, tail);
-    assert.ok(ui.writes.every(request => !Object.hasOwn(request, 'body')));
+    assert.deepEqual(ui.writes, [
+      { expected_edit_revision: editRevision, description: '# Submitted\n\n' },
+      { expected_edit_revision: savedRevision(1), description: '# Newer typing\n\n' },
+    ]);
+    assert.ok(ui.requests.filter(r => r.opts?.method === 'PUT').every(r => r.url === '/api/tickets/kon-desc/edit'));
     await ui.close();
   });
 
@@ -6315,7 +6834,7 @@ for (const mode of ['ordinary', 'epic', 'mobile']) {
     await ui.close();
   });
 
-  test(`failed description draft can be retried without replacing newer text: ${mode}`, async () => {
+  test(`description validation rejection allows a corrected draft on the same revision: ${mode}`, async () => {
     const ui = editorUI();
     await ui.open();
     ui.intercept(async () => false);
@@ -6330,8 +6849,10 @@ for (const mode of ['ordinary', 'epic', 'mobile']) {
       assert.equal(ui.state.editForm.body, '# Recover me\n');
     }
     ui.intercept(async () => true);
+    ui.state.editForm.body = '# Corrected\n';
     assert.equal(await ui.save(), true);
-    assert.equal(ui.stored().description, '# Recover me\n');
+    assert.deepEqual(ui.writes.at(-1), { expected_edit_revision: editRevision, description: '# Corrected\n' });
+    assert.equal(ui.stored().description, '# Corrected\n');
     await ui.close();
   });
 }
@@ -6363,7 +6884,7 @@ test('mobile paused-with-history description starts an editor and focuses withou
   assert.equal(ui.stored().description, '# Phone draft\n');
   assert.equal(ui.stored().description_tail, tail);
   assert.deepEqual(vmValue(ui.stored().notes), notes);
-  assert.deepEqual(ui.writes, [{ description: '# Phone draft\n' }]);
+  assert.deepEqual(ui.writes, [{ expected_edit_revision: editRevision, description: '# Phone draft\n' }]);
   ui.close();
 });
 
@@ -6414,8 +6935,8 @@ test('phone description editing permits a successfully loaded empty description'
 for (const boundary of ['breakpoint', 'navigation', 'destroy']) {
   test(`Archive selection cannot submit another ticket's editor on ${boundary}`, async () => {
     const writes = [];
-    const a = { id: 'kon-a', title: 'A', status: 'open', description: '# A\n', path: '/repo' };
-    const b = { id: 'kon-b', title: 'B', status: 'done', kind: 'epic', epic_mode: 'passive', description: '# B\n', path: '/repo', can_edit: true };
+    const a = { id: 'kon-a', title: 'A', status: 'open', description: '# A\n', path: '/repo', edit_revision: editRevision };
+    const b = { id: 'kon-b', title: 'B', status: 'done', kind: 'epic', epic_mode: 'passive', description: '# B\n', path: '/repo', can_edit: true, edit_revision: editRevision };
     const state = loadKabanState({ fetch: async (url, opts = {}) => {
       const record = url.endsWith('/kon-b') ? b : a;
       if (opts.method === 'PUT') {
@@ -6520,7 +7041,7 @@ for (const boundary of ['tab', 'close', 'selection', 'breakpoint']) {
     state.startEditing = () => assert.fail('a boundary must flush, not restart the editor');
     state._mountBoard = () => {};
     const other = { id: 'next', status: 'in_progress', body: 'Other ticket' };
-    ui.respond(async (url, _opts, full) => ({ ok: true, json: async () => url.endsWith('/next') ? other : full }));
+    ui.respond(async (url, _opts, full) => ({ ok: true, json: async () => url.endsWith('/next?view=compact') ? other : full }));
     if (boundary === 'tab') state.mobileSwitchTab('logs');
     if (boundary === 'close') state.closeDetail(false);
     if (boundary === 'selection') await state.selectTicket(other);
@@ -6530,7 +7051,7 @@ for (const boundary of ['tab', 'close', 'selection', 'breakpoint']) {
     if (['close', 'selection'].includes(boundary)) assert.equal(state.editForm.body, '');
     else assert.equal(state.editForm, form);
     await flushMicrotasks();
-    assert.deepEqual(ui.writes, [{ description: '# Flush this draft\n' }]);
+    assert.deepEqual(ui.writes, [{ expected_edit_revision: editRevision, description: '# Flush this draft\n' }]);
     pending.resolve();
     await state._waitEditorSaves('kon-desc');
     assert.equal(ui.stored().description, '# Flush this draft\n');
@@ -6630,7 +7151,7 @@ for (const outcome of ['pending', 'http', 'json', 'identity']) {
     ui.respond(async (_url, opts, full) => {
       if (opts?.method !== 'PUT') return { ok: true, json: async () => full };
       if (outcome === 'pending') await wait.promise;
-      return { ok: outcome !== 'http', json: async () => {
+      return { ok: outcome !== 'http', status: outcome === 'http' ? 503 : 200, json: async () => {
         if (outcome === 'json') throw new Error('broken body');
         return outcome === 'identity' ? {} : full;
       } };
@@ -6651,8 +7172,11 @@ for (const outcome of ['pending', 'http', 'json', 'identity']) {
     if (outcome !== 'pending') {
       await ui.open();
       assert.equal(state.editForm.body, '# Recover me\n');
-      ui.respond(async (_url, _opts, full) => ({ ok: true, json: async () => full }));
-      await ui.save();
+      assert.ok(state.editorFailure());
+      await state.reviewEditorDraft();
+      assert.equal(state.editorReview.rows.length, 0, 'the server already stored this draft');
+      assert.equal(await state.confirmEditorReview(), true);
+      assert.equal(ui.writes.length, 1, 'acceptance does not replay a possibly committed edit');
       await ui.close();
     }
   });
@@ -6665,10 +7189,13 @@ for (const { failure, kind } of ['http', 'json', 'identity'].flatMap(failure =>
     await ui.open();
     const { state } = ui;
     const original = state.editForm.body;
-    ui.respond(async (_url, opts, full) => ({ ok: opts?.method !== 'PUT' || failure !== 'http', json: async () => {
-      if (opts?.method === 'PUT' && failure === 'json') throw new Error('bad body');
-      return opts?.method === 'PUT' && failure === 'identity' ? {} : full;
-    } }));
+    ui.respond(async (_url, opts, full) => {
+      if (opts?.method !== 'PUT') return { ok: true, json: async () => full };
+      return { ok: failure !== 'http', status: failure === 'http' ? 503 : 200, json: async () => {
+        if (failure === 'json') throw new Error('bad body');
+        return failure === 'identity' ? {} : full;
+      } };
+    });
     state.editForm.body = '# Unknown server result\n';
     assert.equal(await ui.save(), false);
     state.editForm.body = original;
@@ -6684,7 +7211,13 @@ for (const { failure, kind } of ['http', 'json', 'identity'].flatMap(failure =>
     assert.equal(state._editorSaves['kon-desc'].draft.description, original);
     if (kind !== 'epic') await ui.open();
     ui.respond(async (_url, _opts, full) => ({ ok: true, json: async () => full }));
-    assert.equal(await ui.save(), true);
+    assert.equal(await ui.save(), false);
+    await state.reviewEditorDraft();
+    assert.equal(state.editorReview.rows[0].current, '# Unknown server result\n');
+    assert.equal(state.editorReview.rows[0].draft, original);
+    assert.equal(ui.writes.length, 1);
+    assert.equal(await state.confirmEditorReview(), true);
+    assert.deepEqual(ui.writes[1], { expected_edit_revision: savedRevision(1), description: original });
     assert.equal(ui.stored().description, original);
     await ui.close();
     await flushMicrotasks();
@@ -6699,7 +7232,7 @@ for (const { failure, kind } of ['http', 'json', 'identity'].flatMap(failure =>
 for (const active of ['ticket', 'epic', 'claim', 'replacement', 'continuation']) {
   test(`editor retirement rechecks ${active} ownership and the latest queue tail`, async () => {
     const state = loadKabanState();
-    const ticket = { id: 'constructor', description: 'body', status: 'open' };
+    const ticket = { id: 'constructor', description: 'body', status: 'open', edit_revision: editRevision };
     const first = state._loadEditorDraft(ticket, { description: 'body' });
     state._retireEditorState(ticket.id);
     let replacement;
@@ -6835,6 +7368,101 @@ test('description queues accept ticket IDs that match Object.prototype names', a
   }
 });
 
+test('a missing edit revision cannot be replaced with a Claim revision or an unconditional write', async () => {
+  const ui = descriptionEditorUI('', 'same', 'team');
+  delete ui.stored().edit_revision;
+  await ui.open();
+  const { state } = ui;
+  state.editForm.body = 'Retain until I decide';
+  assert.equal(await ui.save(), false);
+  assert.equal(state.editForm.body, 'Retain until I decide');
+  assert.ok(state.editorFailure());
+  ui.stored().edit_revision = 'available-again';
+  await state.reviewEditorDraft(true);
+  assert.equal(state.editForm.body, 'Retain until I decide');
+  assert.equal(await state.confirmEditorReview(), true);
+  assert.equal(state.editForm.body, ui.stored().description);
+  await ui.close();
+  assert.deepEqual(ui.writes, []);
+});
+
+for (const source of ['', 'team']) {
+  for (const outcome of ['409', 'lost response', 'missing revision']) {
+    test(`edit queue stops after ${outcome} until explicit review: ${source || 'primary'}`, async () => {
+      const ui = descriptionEditorUI('', 'same', source);
+      await ui.open();
+      const { state } = ui;
+      const gate = deferred();
+      ui.intercept(async () => { await gate.promise; return true; });
+      ui.respond(async (_url, opts, full) => {
+        if (opts?.method === 'PUT' && ui.writes.length === 1) {
+          if (outcome === 'lost response') throw new Error('offline');
+          if (outcome === 'missing revision') delete full.edit_revision;
+        }
+        return { ok: true, json: async () => full };
+      });
+      state.editForm.body = 'First draft';
+      const first = ui.save();
+      await flushMicrotasks();
+      state.editForm.body = 'Queued draft';
+      const second = ui.save();
+      if (outcome === '409') {
+        Object.assign(ui.stored(), { edit_revision: 'external:version', description: 'Elsewhere',
+          body: 'Elsewhere' + ui.stored().description_tail, branch: 'external-branch' });
+      }
+      gate.resolve();
+      assert.deepEqual(await Promise.all([first, second]), [false, false]);
+      assert.deepEqual(ui.writes, [{ expected_edit_revision: editRevision, description: 'First draft' }]);
+      assert.equal(state.editSaved, false);
+      assert.ok(state.editorFailure());
+      assert.equal(state.editForm.body, 'Queued draft');
+      await ui.close();
+      await ui.open();
+      assert.equal(state.editForm.body, 'Queued draft');
+      assert.equal(await state.flushEditSave(), false);
+      await state.reviewEditorDraft();
+      assert.equal(state.editorReview.rows[0].current, outcome === '409' ? 'Elsewhere' : 'First draft');
+      assert.equal(state.editorReview.rows[0].draft, 'Queued draft');
+      assert.equal(ui.writes.length, 1, 'neither reopen nor review retries a blocked save');
+      const reviewed = ui.stored().edit_revision;
+      assert.equal(await state.confirmEditorReview(), true);
+      assert.deepEqual(ui.writes.slice(1), [{ expected_edit_revision: reviewed, description: 'Queued draft' }]);
+      if (outcome === '409') assert.equal(ui.stored().branch, 'external-branch');
+      assert.equal(ui.stored().description, 'Queued draft');
+      await ui.close();
+    });
+  }
+}
+
+test('a refresh after SSE cannot authorize a queued edit against another writer’s revision', async () => {
+  const ui = descriptionEditorUI();
+  await ui.open();
+  const { state } = ui;
+  const gate = deferred();
+  ui.respond(async (_url, opts, full) => {
+    if (opts?.method === 'PUT' && ui.writes.length === 1) {
+      Object.assign(ui.stored(), { edit_revision: 'external', description: 'External edit',
+        body: 'External edit' + full.description_tail });
+      state.applyTicketUpdate(state.boardEntry(ui.stored()));
+      await gate.promise;
+    }
+    return { ok: true, json: async () => full };
+  });
+  state.editForm.body = 'First';
+  const first = ui.save();
+  await flushMicrotasks();
+  state.editForm.body = 'Second';
+  const second = ui.save();
+  gate.resolve();
+  assert.deepEqual(await Promise.all([first, second]), [true, false]);
+  assert.equal(state.selectedTicket.description, 'External edit');
+  assert.deepEqual(ui.writes[1], { expected_edit_revision: savedRevision(1), description: 'Second' });
+  assert.equal(ui.stored().description, 'External edit');
+  assert.equal(state.editForm.body, 'Second');
+  assert.ok(state.editorFailure());
+  await ui.close();
+});
+
 test('editor re-entry keeps changed saves and queued reverts in order', async () => {
   const ui = descriptionEditorUI();
   await ui.open();
@@ -6860,7 +7488,11 @@ test('editor re-entry keeps changed saves and queued reverts in order', async ()
   assert.equal(ui.writes.length, 1, 're-entry must not create a parallel queue');
   pending.resolve();
   assert.deepEqual(await Promise.all([changed, reverted, latest]), [true, true, true]);
-  assert.deepEqual(ui.writes.map(write => write.description), ['# Change\n', '# Description\n\n', '# Latest\n']);
+  assert.deepEqual(ui.writes, [
+    { expected_edit_revision: editRevision, description: '# Change\n' },
+    { expected_edit_revision: savedRevision(1), description: '# Description\n\n' },
+    { expected_edit_revision: savedRevision(2), description: '# Latest\n' },
+  ]);
   assert.equal(ui.stored().description, '# Latest\n');
   assert.equal(state.editForm.body, '# Latest\n');
   assert.equal(state._editorSaves['kon-desc'].ack.description, '# Latest\n');
@@ -6868,7 +7500,7 @@ test('editor re-entry keeps changed saves and queued reverts in order', async ()
 });
 
 for (const kind of ['', 'epic']) {
-  for (const failure of ['truncated', 'missing identity']) {
+  for (const failure of ['truncated', 'missing identity', 'missing revision', 'non-string revision', 'projection']) {
     test(`successful description response must decode a ticket: ${kind || 'ordinary'}, ${failure}`, async () => {
       const ui = descriptionEditorUI(kind);
       await ui.open();
@@ -6878,7 +7510,10 @@ for (const kind of ['', 'epic']) {
         json: async () => {
           if (opts?.method !== 'PUT') return full;
           if (failure === 'truncated') throw new Error('terminated');
-          return {};
+          if (failure === 'missing revision') delete full.edit_revision;
+          if (failure === 'non-string revision') full.edit_revision = 42;
+          if (failure === 'projection') return { id: full.id, edit_revision: full.edit_revision };
+          return failure === 'missing identity' ? {} : full;
         },
       }));
       ui.state.editForm.body = '# Persisted but unacknowledged\n';
@@ -6889,8 +7524,11 @@ for (const kind of ['', 'epic']) {
       assert.equal(ui.state._editorSaves[original.id].ack.description, '# Description\n\n');
       assert.equal(ui.state.editForm.body, '# Persisted but unacknowledged\n');
       assert.ok(ui.state.error);
-      ui.respond(async (_url, _opts, full) => ({ ok: true, json: async () => full }));
-      assert.equal(await ui.save(), true);
+      assert.equal(await ui.save(), false);
+      await ui.state.reviewEditorDraft();
+      assert.equal(ui.state.editorReview.rows.length, 0);
+      assert.equal(await ui.state.confirmEditorReview(), true);
+      assert.equal(ui.writes.length, 1);
       await ui.close();
     });
   }
@@ -6980,12 +7618,10 @@ test('description projections stay off browser board entries and protected tails
   const entry = state.boardEntry({ id: 'a', body: 'all', notes: [], description: '', description_tail: '## Notes' });
   assert.deepEqual(vmValue(entry), { id: 'a' });
   const html = fs.readFileSync(htmlPath, 'utf8');
-  for (const subject of ['selectedTicket', 'selectedEpic']) {
-    assert.ok(html.includes('setProse($el, descriptionTail(' + subject + '))'));
-  }
-  const mobileBrief = html.slice(html.indexOf('aria-label="Epic brief"'), html.indexOf('<div x-show="epicTab === \'notes\'"'));
-  assert.ok(mobileBrief.includes('setProse($el, descriptionTail(selectedEpic))'));
-  assert.match(mobileBrief, /Notes and later sections are read only here/);
+  assert.ok(html.includes('setProse($el, descriptionTail(selectedTicket))'));
+  assert.equal(html.match(/x-show="descriptionTail\(selectedEpic\)"[^>]+x-html="epicBriefTailMarkup"/g).length, 2);
+  assert.match(state.epicBriefTailMarkup, /Sections after the brief are read-only here\./);
+  assert.ok(state.epicBriefTailMarkup.includes('setProse($el, descriptionTail(selectedEpic))'));
 });
 
 test("flushEditSave cancels the pending debounce and saves once", () => {
@@ -7020,12 +7656,12 @@ test("the editor hides the newline the frontmatter left on the body", async () =
     const state = loadKabanState({
       fetch: async (url, options) => {
         sent = JSON.parse(options.body);
-        return { ok: true, json: async () => ({ id: "kon-1", status: "open", body: c.body + "typed" }) };
+        return { ok: true, json: async () => editedTicket(state.selectedTicket, sent, savedRevision(1)) };
       },
     });
     state.configCache = { projects: [], pipelines: [], agents: [] };
     state.$nextTick = async () => {};
-    state.selectedTicket = { id: "kon-1", status: "open", body: c.body };
+    state.selectedTicket = { id: "kon-1", status: "open", body: c.body, edit_revision: editRevision };
     state.tickets = [{ id: "kon-1", status: "open" }];
 
     await state.startEditing();
@@ -7037,9 +7673,8 @@ test("the editor hides the newline the frontmatter left on the body", async () =
     assert.equal(sent, null, c.name);
 
     state.editForm.body += "typed";
-    await state.saveEdit();
-    assert.equal(sent.description, c.body + "typed", c.name);
-    assert.equal(Object.hasOwn(sent, 'body'), false, c.name);
+    assert.equal(await state.saveEdit(), true, c.name);
+    assert.deepEqual(sent, { expected_edit_revision: editRevision, description: c.body + 'typed' }, c.name);
   }
 });
 
@@ -7240,7 +7875,8 @@ test("create and init pipeline choices keep preview strings separate from reques
     }
     assert.equal(state.createForm.pipeline, c.preview, JSON.stringify(c));
     assert.equal(state.createPipelineDefaults().pipelineSource, c.source);
-    assert.equal(state.createPreviewYaml.includes('pipeline: ' + c.preview), !!c.preview);
+    const pipeline = state.createPreviewYaml.match(/^pipeline: (.+)$/m)?.[1];
+    assert.equal(pipeline?.replace(/^"|"$/g, '') || '', c.preview);
     state.tickets.push({ ...ticket, epic_child: false });
     await state.openInitModal({ ...ticket, epic_child: false });
     state.initForm.pipelineChoice = c.choice;
@@ -7269,7 +7905,7 @@ test("create and init pipeline choices keep preview strings separate from reques
     }
   }
   const html = fs.readFileSync(htmlPath, 'utf8');
-  assert.equal((html.match(/x-model="createForm.pipelineChoice"/g) || []).length, 1, 'desktop and mobile share the full form');
+  assert.equal((html.match(/createChooseWorkflow\(item\.value\)/g) || []).length, 1, 'desktop and mobile share the workflow picker');
   assert.match(html, /x-model="initForm.pipelineChoice" @change="onInitPipelineChange\(\)"/);
 });
 
@@ -7277,11 +7913,12 @@ test("init refreshes child membership on relevant events without changing explic
   for (const choice of ['inherit', 'none', 'pipeline:child']) {
     const listeners = {};
     const requests = [];
-    let fresh = { id: 'kon-child', status: 'open', path: '/repo', pipeline: '', description: '', parent: { id: 'kon-parent' }, epic_child: true };
+    let fresh = { id: 'kon-child', status: 'open', path: '/repo', pipeline: '', description: '', edit_revision: editRevision, parent: { id: 'kon-parent' }, epic_child: true };
     const state = loadKabanState({
       EventSource: class { addEventListener(name, fn) { listeners[name] = fn; } close() {} },
       fetch: async (url, options = {}) => {
         requests.push({ url, ...options });
+        if (options.method === 'PUT') fresh = editedTicket(fresh, JSON.parse(options.body), savedRevision(1));
         return { ok: true, json: async () => ({ ...fresh }) };
       },
     });
@@ -7313,10 +7950,10 @@ test("init refreshes child membership on relevant events without changing explic
       assert.equal(state.editForm.pipeline, '', event);
       assert.equal(state.selectedTicket.pipeline, '', event);
     }
-    await state.saveEdit();
+    assert.equal(await state.saveEdit(), true);
     const put = requests.find(r => r.method === 'PUT');
-    assert.ok(put);
-    assert.equal(Object.hasOwn(JSON.parse(put.body), 'pipeline'), false, 'body autosave does not write the preview');
+    assert.equal(put.url, '/api/tickets/kon-child/edit');
+    assert.deepEqual(JSON.parse(put.body), { expected_edit_revision: editRevision, description: 'local body' }, 'body autosave does not write the preview');
     listeners.ticket_deleted({ data: JSON.stringify({ id: 'kon-child' }) });
     assert.equal(state.initModal, false, 'deleting the child closes its start form');
   }
@@ -7466,11 +8103,11 @@ test("edit path requests preserve pipelines, omit empty branches and send custom
     const state = loadKabanState({
       fetch: async (_url, options) => {
         sent = JSON.parse(options.body);
-        return { ok: true, json: async () => ({ id: "kon-1", path: "~/projects/widget-api", branch: c.edited, pipeline: c.pipeline || '' }) };
+        return { ok: true, json: async () => editedTicket(state.selectedTicket, sent, savedRevision(1)) };
       },
     });
     state.configCache = { projects: EDIT_PROJECTS };
-    state.selectedTicket = { id: "kon-1", status: 'open', description: '', path: "~/projects/kaban", branch: c.selected, pipeline: c.pipeline || '' };
+    state.selectedTicket = { id: "kon-1", status: 'open', description: '', edit_revision: editRevision, path: "~/projects/kaban", branch: c.selected, pipeline: c.pipeline || '' };
     state.$nextTick = async () => {};
     await state.startEditing();
     state.editForm = {
@@ -7483,15 +8120,11 @@ test("edit path requests preserve pipelines, omit empty branches and send custom
     };
     state.tickets = [];
 
-    await state.onEditPathChange();
-
-    assert.ok(sent, c.name);
-    assert.equal(Object.hasOwn(sent, 'pipeline'), false, c.name);
-    if (c.wantBranch) {
-      assert.equal(sent.branch, c.wantBranch, c.name);
-    } else {
-      assert.equal(Object.hasOwn(sent, "branch"), false, c.name);
-    }
+    assert.equal(await state.onEditPathChange(), true, c.name);
+    assert.deepEqual(sent, {
+      expected_edit_revision: editRevision, path: '~/projects/widget-api', agent: 'pi-opus',
+      ...(c.wantBranch ? { branch: c.wantBranch } : {}),
+    }, c.name);
   }
 });
 
@@ -7501,7 +8134,7 @@ test("index.html applies project defaults and leaves branch naming to the daemon
   assert.match(html, /<input type="text" aria-label="Path" x-model="editForm\.path" @change="onEditPathChange\(\)"/);
   // The create form has no ticket ID yet, so it is the only branch field that
   // states the rule instead of naming the branch.
-  assert.equal((html.match(/placeholder="daemon assigns branch when run starts"/g) || []).length, 1);
+  assert.match(html, /id="new-branch"[\s\S]{0,400}placeholder="Assigned on first run"/);
   // The init modal states the rule in its placeholder and shows the resolved
   // name in a preview row of its own instead.
   assert.match(html, /placeholder="override the automatic name"/);
@@ -7945,15 +8578,15 @@ test("opening another ticket never writes the previous body onto it", async () =
       fetch: async (url, options) => {
         if (options?.method === "PUT") {
           puts.push({ url, body: JSON.parse(options.body) });
-          return { ok: true, json: async () => ({ id: url.split("/").pop() }) };
+          return { ok: true, json: async () => editedTicket(state.tickets[0], puts.at(-1).body, savedRevision(1)) };
         }
         return { ok: true, json: async () => other };
       },
     });
     state.closeTerminal = () => {};
     state.openTerminal = () => {};
-    state.tickets = [{ id: "kon-1", title: "One", status: "todo", kaban: true, body: "old" }, other];
-    state.selectedTicket = state.tickets[0];
+    state.tickets = [{ id: "kon-1", title: "One", status: "todo", kaban: true }, other];
+    state.selectedTicket = { ...state.tickets[0], body: 'old', edit_revision: editRevision };
     state.configCache = {};
     state.$nextTick = async () => {};
     await state.startEditing();
@@ -7965,7 +8598,7 @@ test("opening another ticket never writes the previous body onto it", async () =
     c.act(state);
     await new Promise((resolve) => setTimeout(resolve, c.wait));
 
-    assert.deepEqual(puts, [{ url: "/api/tickets/kon-1", body: { description: "typed" } }], c.name);
+    assert.deepEqual(puts, [{ url: '/api/tickets/kon-1/edit', body: { expected_edit_revision: editRevision, description: 'typed' } }], c.name);
     assert.equal(state._editDebounce, null, c.name);
     assert.equal(state.editing, false, c.name);
     assert.equal(state.editingBody, false, c.name);
@@ -8041,8 +8674,12 @@ test("index.html renders every prose block through the idempotent write", () => 
   // both its brief and its own notes the same way in both layouts. The
   // read-only Description renders the sections after Notes on their own, and
   // the Overview renders a hand-set ticket summary apart from the picked run.
-  assert.equal(html.match(/x-effect="setProse\(\$el, /g).length, 26);
+  assert.equal(html.match(/x-effect="(?:if \([^"]+\) )?setProse\(\$el, /g).length, 24);
+  assert.equal(html.match(/x-effect="setMobileDescription\(\$el\)"/g).length, 1);
   assert.equal(html.match(/setSummaryProse\(\$el, /g).length, 3);
+  assert.match(ARCHIVE_DETAIL, /x-effect="setProse\(\$el, archiveDescription\(\)\)"/);
+  assert.match(ARCHIVE_DETAIL, /x-effect="setProse\(\$el, archiveDescriptionTail\(\)\)"/);
+  assert.doesNotMatch(ARCHIVE_DETAIL, /x-html="renderMarkdown/);
   assert.match(html, /card\.imported \? setProse\(\$el, card\.summary\) : setSummaryProse/);
   // Nothing in the markup writes a note as plain text any more: the rail block
   // that did is gone and the notes tab renders markdown.
@@ -8193,10 +8830,10 @@ test("the count line reports the shown total beside the archived total", () => {
     archiveRow({ id: "kon-002", project: "web-sdk" }),
     archiveRow({ id: "kon-003", project: "api" }),
   ];
-  assert.equal(state.archiveCountLine(), "3 archived · 3 shown");
+  assert.equal(state.archiveListCount(), "3 tickets");
 
   state.archiveQuery = "project:=web";
-  assert.equal(state.archiveCountLine(), "3 archived · 1 shown");
+  assert.equal(state.archiveListCount(), "1 of 3 tickets");
   assert.deepEqual(state.archiveView().rows.map(r => r.id), ["kon-001"]);
 });
 
@@ -8229,17 +8866,17 @@ test("closing the ticket page disconnects the stream before removing the pane", 
 
 test("the archive list draws its window, and offers the rest behind show more", () => {
   const html = fs.readFileSync(htmlPath, "utf8");
-  assert.match(html, /x-for="row in archiveVisibleRows\(\)"/);
+  assert.match(html, /in archiveChunks\(archiveVisibleRows\(\)\)/);
   assert.equal(html.includes('x-for="row in archiveView().rows"'), false, "the whole list is never drawn");
   assert.match(html, /@click="archiveShowMore\(\)"/);
   assert.match(html, /x-show="archiveHiddenCount\(\) > 0"/);
 
-  // One click binding for the row and its three buttons, not four.
-  const rowStart = html.indexOf('x-for="row in archiveVisibleRows()"');
+  // The two icon buttons delegate to the row's click handler.
+  const rowStart = html.indexOf('x-for="row in spacer ? [] : chunk"', html.indexOf('in archiveChunks(archiveVisibleRows())'));
   const row = html.slice(rowStart, html.indexOf("</template>", rowStart));
   assert.match(row, /@click="archiveRowClick\(row, \$event\)"/);
   assert.equal((row.match(/@click="/g) || []).length, 1, "the action buttons carry data-act, not a binding");
-  assert.equal((row.match(/data-act="/g) || []).length, 3);
+  assert.equal((row.match(/data-act="/g) || []).length, 2);
 });
 
 // Rendering the whole archive is what made the page cost hundreds of megabytes:
@@ -8253,7 +8890,7 @@ test("the list renders a window of the filtered rows and grows it a page at a ti
   assert.equal(state.archiveView().shown, 250, "every row is still filtered and counted");
   assert.equal(state.archiveVisibleRows().length, 100, "only the window is drawn");
   assert.equal(state.archiveHiddenCount(), 150);
-  assert.equal(state.archiveCountLine(), "250 archived · 250 shown · 100 drawn");
+  assert.equal(state.archiveListCount(), "250 tickets");
 
   state.archiveShowMore();
   assert.equal(state.archiveVisibleRows().length, 200);
@@ -8262,7 +8899,7 @@ test("the list renders a window of the filtered rows and grows it a page at a ti
   state.archiveShowMore();
   assert.equal(state.archiveVisibleRows().length, 250, "the window never runs past the list");
   assert.equal(state.archiveHiddenCount(), 0);
-  assert.equal(state.archiveCountLine(), "250 archived · 250 shown", "no drawn count once it all is");
+  assert.equal(state.archiveListCount(), "250 tickets", "pagination does not change the result count");
 });
 
 test("every change that re-derives the archive puts the window back", () => {
@@ -8304,22 +8941,19 @@ test("leaving the archive drops the rows and the list derived from them", () => 
   assert.equal(state.archiveView().total, 0);
 });
 
-test("one row click serves the row and its three action buttons", () => {
+test("one Archive row click serves the row and its two icon buttons", () => {
   const state = loadKabanState();
   const calls = [];
   state.archiveOpenRow = row => calls.push(["open", row.id]);
   state.archiveRestore = id => calls.push(["restore", id]);
-  state.archiveCopyRow = row => calls.push(["copy", row.id]);
   const row = archiveRow({ id: "kon-001" });
 
-  // The buttons carry a data-act rather than a click binding of their own.
   const click = act => ({ target: { closest: sel => (sel === "[data-act]" && act ? { getAttribute: () => act } : null) } });
   state.archiveRowClick(row, click(null));
   state.archiveRowClick(row, click("restore"));
-  state.archiveRowClick(row, click("copy"));
   state.archiveRowClick(row, click("open"));
 
-  assert.deepEqual(calls, [["open", "kon-001"], ["restore", "kon-001"], ["copy", "kon-001"], ["open", "kon-001"]]);
+  assert.deepEqual(calls, [["open", "kon-001"], ["restore", "kon-001"], ["open", "kon-001"]]);
 });
 
 test("the pipeline dot binds its colour and its presence together, and hides with no pipeline", () => {
@@ -8570,11 +9204,15 @@ agents:
     args:
 `;
 
-// A Settings view with the fixture parsed, using the real vendored yaml module
-// in place of the dynamic import() the browser resolves.
+// The VM does not fetch the Settings screen or the vendored YAML module.
+async function loadSettingsModules(state) {
+  state._settingsCodec(createSettingsCodec);
+  state._settingsYAML = await import(yamlPath);
+}
+
 async function settingsState(text = SETTINGS_FIXTURE, overrides = {}) {
   const state = loadKabanState({ URL, ...overrides });
-  state._settingsYAML = await import(yamlPath);
+  await loadSettingsModules(state);
   await state._settingsParse(text);
   return state;
 }
@@ -8682,7 +9320,7 @@ test("settings loads the fixture clean and defaults to General", async () => {
 test("the whole edit cycle runs on Alpine's reactive proxy", async () => {
   const daemon = settingsFetch();
   const state = settingsReactive(loadKabanState({ fetch: daemon.fetch }));
-  state._settingsYAML = await import(yamlPath);
+  await loadSettingsModules(state);
 
   await state._settingsParse(SETTINGS_FIXTURE);
   assert.equal(state.settingsState, "ok");
@@ -9570,7 +10208,7 @@ test("a reload during the initial Settings load supersedes the old read", async 
     fetch: async () => ++reads === 1 ? gate.promise :
       { ok: true, status: 200, json: async () => ({ content: "instance_name: newest\n" }) },
   });
-  state._settingsYAML = await import(yamlPath);
+  await loadSettingsModules(state);
   const open = state.openSettings();
   await state._settingsRefreshForm();
   gate.resolve({ ok: true, status: 200, json: async () => ({ content: "instance_name: oldest\n" }) });
@@ -9943,7 +10581,7 @@ test("index.html renders every settings section the rail lists", () => {
   const html = fs.readFileSync(htmlPath, "utf8");
   const rail = [...loadKabanState().settingsSections].map(section => section.key);
   assert.deepEqual(rail, [
-    "general", "environment", "agents", "stages", "pipelines", "statuses",
+    "general", "environment", "agents", "stages", "pipelines", "templates", "statuses",
     "projects", "web", "assistant", "plannotator", "notifications", "display",
   ]);
   for (const key of rail) {
@@ -10027,6 +10665,7 @@ test("the rail summarizes each section from the loaded config", async () => {
       agents: "default claude · 1 claude, 1 pi",
       stages: "3 prompt templates",
       pipelines: "1 workflow",
+      templates: "0 ticket templates",
       projects: "1 repository",
       web: "127.0.0.1:8080 · YAML token unset",
       assistant: "disabled",
@@ -10314,7 +10953,7 @@ test("a channel written under Alpine's proxy reaches the daemon as YAML", async 
   // check, and stringify then throws instead of writing the file.
   const daemon = settingsFetch({ raw: SETTINGS_NOTIFY_FIXTURE });
   const state = settingsReactive(loadKabanState({ fetch: daemon.fetch }));
-  state._settingsYAML = await import(yamlPath);
+  await loadSettingsModules(state);
   await state._settingsParse(SETTINGS_NOTIFY_FIXTURE);
 
   state.settingsNewChannelName = "mm";
@@ -10880,6 +11519,10 @@ test('phone home projects prioritized runs, a four-ticket Open preview, and list
   state.searchQuery = '   ';
   assert.equal(state.mobileHomeFiltered(), false, 'whitespace does not replace the home projection');
   assert.equal(state.mobileListGroups().find(group => group.key === 'open').rows.length, 4);
+  assert.deepEqual(Array.from(state.mobileStateCounts(), item => [item.key, item.count]),
+    [['running', 2], ['paused', 1], ['queued', 1], ['idle', 1]]);
+  state.mobileStatusFilter = ':state:running';
+  assert.deepEqual(Array.from(state.mobileTicketList().rows, t => t.id).sort(), ['active-new', 'active-old']);
   state.mobileStatusFilter = ':all';
   assert.equal(state.mobileHomeFiltered(), true, 'All statuses switches from home to grouped results');
   assert.deepEqual(Array.from(state.mobileListGroups()[0].rows, ticket => ticket.id),
@@ -11148,7 +11791,7 @@ test("a no-pipeline picker names the standalone default without mentioning stage
   const { state } = pickerState();
   state.createForm.pipeline = "";
 
-  assert.equal(state.agentPickerBlankLabel("create"), "default agent");
+  assert.equal(state.agentPickerBlankLabel("create"), "Default agent");
   assert.equal(state.agentPickerInheritMeta("create"), "single run → claude");
   assert.equal(state.agentPickerHint("create"), "single run → claude");
 });
@@ -11256,7 +11899,7 @@ test("init and detail edit the stored agent override, not the resolved agent", a
 
   state.selectedTicket = {
     id: "kon-edit", status: "open", path: "/work/other", pipeline: "default",
-    agent: "claude", body: "",
+    agent: "claude", body: "", edit_revision: editRevision,
   };
   await state.startEditing();
   assert.equal(state.editForm.agent, "");
@@ -11295,7 +11938,7 @@ test("path changes preserve an explicit override equal to the old project defaul
 
   state.selectedTicket = {
     id: "kon-edit", status: "open", path: "/work/old", pipeline: "default",
-    agent: "claude", agent_override: true, body: "",
+    agent: "claude", agent_override: true, body: "", edit_revision: editRevision,
   };
   await state.startEditing();
   state.editForm.path = "/work/new";
@@ -11304,7 +11947,7 @@ test("path changes preserve an explicit override equal to the old project defaul
 
   state.selectedTicket = {
     id: "kon-inherit", status: "open", path: "/work/old", pipeline: "default",
-    agent: "claude", body: "",
+    agent: "claude", body: "", edit_revision: editRevision,
   };
   await state.startEditing();
   state.editForm.path = "/work/new";
@@ -11339,7 +11982,7 @@ test("detail saves adding or clearing an override even when the resolved name is
           ok: true,
           json: async () => ({
             id: "kon-edit", status: "open", path: "/work/repo", pipeline: "default",
-            agent: agent || "claude", agent_override: !!agent, body: "",
+            agent: agent || "claude", agent_override: !!agent, body: "", edit_revision: savedRevision(requests.length),
           }),
         };
       },
@@ -11348,21 +11991,21 @@ test("detail saves adding or clearing an override even when the resolved name is
   state.tickets = [];
   state.selectedTicket = {
     id: "kon-edit", status: "open", path: "/work/repo", pipeline: "default",
-    agent: "claude", body: "",
+    agent: "claude", body: "", edit_revision: editRevision,
   };
   await state.startEditing();
   state.editForm.agent = "claude";
-  await state.saveEdit();
-  assert.equal(requests[0].agent, "claude");
+  assert.equal(await state.saveEdit(), true);
+  assert.deepEqual(requests[0], { expected_edit_revision: editRevision, agent: 'claude' });
 
   state.selectedTicket = {
     id: "kon-edit", status: "open", path: "/work/repo", pipeline: "default",
-    agent: "codex", agent_override: true, body: "",
+    agent: "codex", agent_override: true, body: "", edit_revision: 'fresh:codex',
   };
   await state.startEditing();
   state.editForm.agent = "";
-  await state.saveEdit();
-  assert.equal(requests[1].agent, "");
+  assert.equal(await state.saveEdit(), true);
+  assert.deepEqual(requests[1], { expected_edit_revision: 'fresh:codex', agent: '' });
 });
 
 test("agent picker keyboard movement wraps and scrolls with list scrollTop", () => {
@@ -11388,39 +12031,54 @@ test("agent picker keyboard movement wraps and scrolls with list scrollTop", () 
   assert.equal(list.scrollTop, 30);
 });
 
-test("agent picker setup closes on outside mouse and host scrolling", () => {
-  const listeners = {};
-  let hidden = 0;
-  const panel = { hidePopover() { hidden += 1; } };
-  const document = {
-    getElementById(id) { return id === "agent-picker-create" ? panel : null; },
-    querySelector: () => null,
-    documentElement: { style: {} },
-    addEventListener(type, handler) { listeners[type] = handler; },
-  };
-  const { state } = pickerState({
-    overrides: {
-      document,
-      window: { innerWidth: 600, innerHeight: 500, addEventListener() {} },
-    },
+for (const [host, selector] of [
+  ['create', '#new-view .nt-layer'],
+  ['automations', '#automations-view .automations-editor-layout'],
+]) {
+  test(`agent picker follows its visible trigger in the ${host} form`, () => {
+    const dom = mobileLifecycleDOM();
+    const { state } = pickerState({ overrides: dom.overrides });
+    let trigger = { top: 100, bottom: 140 };
+    const scrollport = {
+      closest: () => null,
+      matches: css => css === selector,
+      getBoundingClientRect: () => ({ top: 0, bottom: 400 }),
+    };
+    dom.elements[state.agentPickerTriggerID(host)] = { getBoundingClientRect: () => trigger };
+    let hidden = 0, positioned = 0;
+    dom.elements[state.agentPickerPanelID(host)] = { hidePopover() { hidden += 1; } };
+    state.positionAgentPicker = () => { positioned += 1; };
+    const open = () => {
+      state._agentPickerOpenHost = host;
+      state.agentPickerState(host).open = true;
+    };
+    state.setupAgentPicker();
+    open();
+
+    dom.document.emit('mousedown', { target: { closest: () => ({}) } });
+    assert.equal(state.agentPickerIsOpen(host), true);
+    dom.document.emit('scroll', { target: scrollport });
+    dom.runFrame();
+    assert.equal(state.agentPickerIsOpen(host), true);
+    assert.equal(positioned, 1);
+    assert.equal(hidden, 0);
+
+    trigger = { top: -50, bottom: -10 };
+    dom.document.emit('scroll', { target: scrollport });
+    assert.equal(state.agentPickerIsOpen(host), false);
+    assert.equal(hidden, 1);
+
+    open();
+    dom.document.emit('scroll', { target: { closest: () => null } });
+    assert.equal(state.agentPickerIsOpen(host), false);
+    assert.equal(hidden, 2);
+
+    open();
+    dom.document.emit('mousedown', { target: { closest: () => null } });
+    assert.equal(state.agentPickerIsOpen(host), false);
+    assert.equal(hidden, 3);
   });
-  state.setupAgentPicker();
-  state._agentPickerOpenHost = "create";
-  state.agentPickerState("create").open = true;
-
-  listeners.mousedown({ target: { closest: () => ({}) } });
-  assert.equal(state.agentPickerIsOpen("create"), true);
-
-  listeners.scroll({ target: { closest: () => null } });
-  assert.equal(state.agentPickerIsOpen("create"), false);
-  assert.equal(hidden, 1);
-
-  state._agentPickerOpenHost = "create";
-  state.agentPickerState("create").open = true;
-  listeners.mousedown({ target: { closest: () => null } });
-  assert.equal(state.agentPickerIsOpen("create"), false);
-  assert.equal(hidden, 2);
-});
+}
 
 test("filtering resets scroll and repositions an above-trigger picker", () => {
   const { state } = pickerState();
@@ -11727,9 +12385,10 @@ test("the shared picker markup wires all hosts, ARIA, Popover, and fallback beha
   assert.match(uiSource, /:aria-activedescendant="agentPickerActiveID\(pickerHost\)"/);
   assert.match(uiSource, /:aria-labelledby="agentPickerLabelID\(pickerHost\) \+ ' ' \+ agentPickerValueID\(pickerHost\)"/);
   assert.match(uiSource, /x-show="!_agentPickerPopoverSupported"/);
-  assert.match(uiSource, /<div x-show="_agentPickerPopoverSupported" :id="agentPickerPanelID/);
+  assert.match(uiSource, /<div x-show="_agentPickerPopoverSupported \|\| \(pickerHost === 'create' && agentPickerIsOpen\(pickerHost\)\)"\s+:id="agentPickerPanelID/);
   assert.match(uiSource, /typeof HTMLElement\.prototype\.showPopover === 'function'/);
-  assert.equal((html.match(/:for="_agentPickerPopoverSupported \? agentPickerTriggerID/g) || []).length, hosts.length);
+  assert.equal((html.match(/:for="_agentPickerPopoverSupported \? agentPickerTriggerID/g) || []).length, hosts.length - 1);
+  assert.match(elementWithId(html, 'new-agent-label'), /:for="agentPickerTriggerID\('create'\)"/);
   assert.equal(/x-model="(?:initForm|editForm|createForm|moveRunDraft)\.agent"/.test(html), false);
   assert.match(html, /\.agent-picker-pop \{ animation: agent-picker-pop 0\.12s ease-out; \}/);
   assert.match(html, /\.agent-picker-pop \{ animation: none; \}/);
@@ -11916,9 +12575,9 @@ test('typed filter suggestions prefer prefixes and keep at most four rows', () =
 
 test('project values share the board filter and open the list with the value highlighted', async () => {
   const state = paletteState([
-    { id: 'kab-1', title: 'Project docs', status: 'open', path: '/kaban' },
-    { id: 'kab-2', title: 'Implement palette', status: 'in_progress', path: '/kaban' },
-    { id: 'kab-3', title: 'Review palette', status: 'human_review', path: '/kaban' },
+    { id: 'kon-1', title: 'Project docs', status: 'open', path: '/kaban' },
+    { id: 'kon-2', title: 'Implement palette', status: 'in_progress', path: '/kaban' },
+    { id: 'kon-3', title: 'Review palette', status: 'human_review', path: '/kaban' },
   ]);
   state.configCache = { projects: [{ name: 'Clear tools', path: '/tools' }] };
   paletteQuery(state, 'project:kab');
@@ -13181,7 +13840,7 @@ test('automation history, strip, logs and meters use returned run data, not tick
   ui.behavior.available = true; await createAutomation(ui);
   assert.equal(state.automationsHistory.length, 24); assert.equal(state.automationsHistoryTotal, 29);
   assert.deepEqual([...state.automationsStrip()].map(run => run.n), ui.history.slice(0, 24).map(run => run.n).reverse());
-  assert.equal(state.automationsStripSummary(), '8 complete · 8 failed · 8 skipped');
+  assert.equal(state.automationsStripLegend().map(item => item.label).join(' · '), '8 complete · 8 failed · 8 skipped');
   assert.equal(state.automationsRow().runs_total, 214); assert.equal(state.automationsRow().success_rate, 95); assert.equal(state.automationsDuration(state.automationsRow().avg_wall), '4m 12s'); assert.equal(state.automationsCost(state.automationsRow().spend_30d), '$12.34');
   assert.equal(state.automationsWall(state.automationsHistory[0]), '4m 12s'); assert.equal(state.automationsCost(null), '—');
   await state.automationsOpenRun(state.automationsHistory[0]); assert.deepEqual(vmValue(state.automationsLog), ui.lines);
@@ -13220,8 +13879,9 @@ function archiveRouteUI(hash = '#/archive/t/kon-history', hook) {
   const requests = [];
   const archived = { id: 'kon-history', source: 'primary', status: 'archived', archived_from: 'done', title: 'Historical ticket', description: '# Archived body', body: '# Archived body', history: [] };
   const live = { id: 'kon-visible', source: 'primary', status: 'open', title: 'Visible ticket', history: [] };
-  const { state, location } = routerState(hash, { fetch: async (url, options) => {
-    requests.push(url);
+  const { state, location } = routerState(hash, { fetch: async (request, options) => {
+    requests.push(request);
+    const url = request.replace(/\?view=(overview|compact)$/, '');
     const result = await hook?.(url, options);
     if (result) return result;
     if (url === '/api/tickets/archived') return { ok: true, json: async () => ({ tickets: [] }) };
@@ -13245,6 +13905,7 @@ test('primary history lookup opens an addressable read-only archive without inhe
   assert.equal(state.editing, false);
   assert.equal(location.hash, '#/archive/t/kon-history');
   assert.equal(state.selectedTicket.body, '# Archived body');
+  assert.equal(ui.requests.filter(url => url.startsWith('/api/tickets/kon-history')).length, 1, 'reuse the exact lookup on redirect');
   state.applyTicketUpdate({ ...ui.archived, title: 'Updated through SSE', body: undefined });
   assert.equal(state.selectedTicket.title, 'Updated through SSE');
   assert.equal(state.selectedTicket.body, '# Archived body');
@@ -13380,8 +14041,8 @@ test("changing or closing the selected ticket clears Run confirmation", async ()
 });
 
 for (const { hash, id, url } of [
-  { hash: '#/t/ghost', id: 'ghost', url: '/api/tickets/ghost' },
-  { hash: '#/t/%', id: '%', url: '/api/tickets/%25' },
+  { hash: '#/t/ghost', id: 'ghost', url: '/api/tickets/ghost?view=overview' },
+  { hash: '#/t/%', id: '%', url: '/api/tickets/%25?view=overview' },
 ]) {
   test(`an exact 404 for ${hash} falls back to the board`, async () => {
     const requests = [];
@@ -13406,7 +14067,7 @@ for (const { hash, id, url } of [
 for (const failure of ['network error', 'HTTP 503']) {
   test(`an exact ticket lookup ${failure} preserves the deep link for retry`, async () => {
     const hash = '#/t/kon-off-page';
-    const url = '/api/tickets/kon-off-page';
+    const url = '/api/tickets/kon-off-page?view=overview';
     const ticket = { id: 'kon-off-page', status: 'open', body: 'Full detail' };
     const requests = [];
     const { state, location } = routerState(hash, { fetch: async (url, options) => {
@@ -13439,7 +14100,7 @@ for (const row of [
   { name: 'completed phone', mobile: true, status: 'done', activity: 1 },
   { name: 'summary phone', mobile: true, status: 'done', summary: 'Result' },
   { name: 'completed desktop', mobile: false, status: 'done', activity: 1 },
-  { name: 'summary desktop', mobile: false, status: 'done', summary: 'Result', activity: 1 },
+  { name: 'summary desktop', mobile: false, status: 'done', summary: 'Result' },
   { name: 'running phone', mobile: true, status: 'in_progress', pane: 'ticket' },
   { name: 'running desktop', mobile: false, status: 'in_progress', pane: 'terminal', terminal: 1 },
   { name: 'open phone', mobile: true, status: 'open', history: [] },
@@ -13469,6 +14130,12 @@ for (const row of [
     assert.equal(requests.filter(url => /\/logs(?:\?|$)/.test(url)).length, row.logs || 0);
     assert.equal(terminals, row.terminal || 0);
     if (row.pane) assert.equal(state.detailTab, row.pane);
+    if (row.summary) {
+      if (row.mobile) state.mobileSwitchTab('activity');
+      else state.switchTab('activity');
+      await flushMicrotasks();
+      assert.equal(requests.filter(url => url.includes('/activity?stage=code&run=0')).length, 1);
+    }
     state.closeDetail(false);
   });
 }
@@ -13850,7 +14517,7 @@ test('mobile draft progress is noninteractive and does not mark stages before th
   const strip = mobile.split('aria-label="Workflow stage progress"')[1].split('</div>')[0];
   assert.match(strip, /x-for="seg in mobileTicketProgress\.stages"/);
   assert.doesNotMatch(strip, /<button|@click/);
-  assert.match(mobile, /!mobileRunningOverview\(\) && !isSecondary\(selectedTicket\) && !epicIsAgent\(selectedTicket\)/);
+  assert.match(mobile, /!mobileRunningOverview\(\) && !isFolder\(selectedTicket\) && !serverOffline\(selectedTicket\) && !epicIsAgent\(selectedTicket\)/);
   const state = pageState({ id: 'kon-suffix', status: 'open', stage: 'code', stages: ['plan', 'code', 'test'] });
   assert.deepEqual(Array.from(state.mobileTicketProgress.stages, seg => seg.state), ['queued', 'start', 'queued']);
   assert.equal(state.mobileTicketProgress.runs, 0);
@@ -14130,7 +14797,7 @@ test("archive meters include complete and measured-zero estimates", () => {
   const state = pageState({ id: "kon-archive", status: "archived", stages: [] });
   state.ticketCost = { id: "kon-archive", cost_usd: "0.000000", priced_runs: 1, tracked_runs: 1, stages: [] };
 
-  const estimate = state.archiveMeters().find((meter) => meter.k === "estimate");
+  const estimate = state.archiveMeters().find((meter) => meter.k === "cost");
   assert.equal(estimate.v, "$0.00");
   assert.match(estimate.title, /Estimated using the bundled snapshot of standard model rates/);
 });
@@ -14244,6 +14911,43 @@ test("a tape at the event cap mounts only its newest window", () => {
   assert.deepEqual(shown, Array.from({ length: size }, (_, i) => 5000 - size + i));
   assert.equal(state.hiddenTapeEventCount(), 5000 - size);
   assert.equal(state.activityRows()[0].ev, state.tapeEvents()[5000 - size], "a row uses the event at its own index");
+});
+
+test('Activity reuses unchanged pages across appends, earlier events and corrected tool results', () => {
+  const state = tapeState(800);
+  state.activity.live = true;
+  state.logFollow = false;
+  const list = state.activityList();
+  const refresh = () => list.syncActivityRows(state.activitySteps());
+  refresh();
+  const old = list.pages[1];
+  state.loadEarlierTapeEvents();
+  refresh();
+  assert.equal(list.pages.find(page => page.key === old.key), old);
+  state._mergeActivity({ live: true, offset: 800, tape: { events: [{ kind: 'text', text: 'Now running' }] } });
+  refresh();
+  assert.equal(list.pages.find(page => page.key === old.key), old);
+  assert.equal(list.pages.at(-1).items.at(-1).ev.text, 'Now running');
+  const idx = old.items[0].tools[0].idx;
+  const replacement = { ...state.tapeEvents()[idx], result: 'Corrected result' };
+  state._mergeActivity({ live: true, offset: idx, tape: { events: [replacement] } });
+  refresh();
+  assert.notEqual(list.pages.at(-1), old);
+  assert.equal(list.pages.at(-1).items.at(-1).tools[0].ev.result, 'Corrected result');
+});
+
+test('run projection follows the history snapshot and never includes the live row', () => {
+  const state = tapeState(0);
+  state.selectedTicket = { id: 'run-test', status: 'in_progress', stage: 'code', history: [{ stage: 'code' }] };
+  const rows = state.historyArtifactRuns();
+  assert.equal(rows, state.historyArtifactRuns());
+  assert.deepEqual(vmValue(state.outputRuns().map(row => row.key)), ['code#1', 'code#0']);
+  assert.equal(rows.length, 1);
+  state.selectedTicket.history = [{ stage: 'review', imported: true }];
+  assert.equal(state.importedRun('review', 0), true);
+  assert.equal(state.historyArtifactRuns()[0].key, 'review#0');
+  state.selectedTicket.history.push({ stage: 'review' });
+  assert.equal(state.historyArtifactRuns()[1].key, 'review#1');
 });
 
 test("a tape shorter than the window renders whole", () => {
@@ -14447,8 +15151,8 @@ test("index.html binds the transcript to the windowed tail", () => {
   const html = indexMarkup();
   const { activityTapeMarkup: fragment } = kabanActivityMarkup();
   assert.equal(html.split(fragment).length - 1, 4);
-  assert.match(fragment, /x-for="step in steps" :key="step.key"/);
-  assert.match(fragment, /x-for="row in step.tools" :key="row.key"/);
+  assert.match(fragment, /x-for="step in page.items" :key="step.key"/);
+  assert.match(fragment, /x-for="row in page.items" :key="row.key"/);
   assert.match(fragment, /@click="toggleTool\(row.ev, row.idx, row.groupKey, step.key\)"/);
   assert.match(fragment, /<template x-if="chainOpen && activityCaptureExpanded\(row.ev, row.idx\)">/);
   assert.match(fragment, /<template x-if="hiddenTapeEventCount\(\) > 0">/);
@@ -14474,7 +15178,7 @@ test("index.html marks a live run and holds back the finished-run states", () =>
   // so once for both the structured and the plaintext source.
   assert.match(html, /x-if="!activityLoading && activity\?\.live && !tapeEvents\(\)\.length && !activity\.content"/);
   assert.equal((html.match(/Waiting for the agent's first step/g) || []).length, 4);
-  assert.match(indexMarkup(), /x-if="!steps\.length && !activity\.live"/);
+  assert.match(indexMarkup(), /x-if="!pages\.length && !activity\.live"/);
 });
 
 test("error styling is suppressed when the tape cannot verify it", () => {
@@ -14596,14 +15300,14 @@ function activityHarness(responses, ticket = RUNNING_TICKET) {
   const timers = new Map();
   const held = [];
   let nextTimer = 1;
-  const state = loadKabanState({
+  const { ctx, state } = loadKabanContext({
     setTimeout: (fn, ms) => {
       timers.set(nextTimer, { fn, ms });
       return nextTimer++;
     },
     clearTimeout: (id) => timers.delete(id),
     fetch: async (url, init = {}) => {
-      calls.push({ url, ifNoneMatch: ((init && init.headers) || {})["If-None-Match"] || null });
+      calls.push({ url, ifNoneMatch: init.headers?.['If-None-Match'] || null, ifMatch: init.headers?.['If-Match'] });
       const [status, body, etag, hold] = responses.shift() || [500, {}, null];
       const response = {
         ok: status >= 200 && status < 300,
@@ -14627,6 +15331,7 @@ function activityHarness(responses, ticket = RUNNING_TICKET) {
   return {
     state,
     calls,
+    document: ctx.document,
     // Whether a poll is armed, and how far out.
     pending: () => (state._activityPoll === null ? 0 : 1),
     delay: () => timers.get(state._activityPoll).ms,
@@ -14648,6 +15353,143 @@ function activityHarness(responses, ticket = RUNNING_TICKET) {
   };
 }
 
+for (const mobile of [false, true]) test(`server activity keeps the owner's cursor, validators and tool results: mobile=${mobile}`, async () => {
+  const ticket = { ...RUNNING_TICKET, source: 'server-studio' };
+  const tool = { kind: 'tool', id: 'tool', tool: 'read' };
+  const h = activityHarness([
+    [200, { ...livePayload([tool], { offset: 1 }), deferred_results: [1] }, 'studio'],
+    [200, livePayload([tapeEvent(0)]), 'studio'],
+    [200, livePayload([{ ...tool, result: 'studio result' }], { offset: 1 }), 'studio'],
+    [304],
+    [200, livePayload([tapeEvent(2)], { offset: 2 }), 'late', true],
+    [200, livePayload([tapeEvent(10)]), 'local'],
+  ], ticket);
+  const { state, calls } = h;
+  Object.assign(state, { isMobile: mobile, detailTab: 'activity' });
+  await state.fetchActivity('commit', 0);
+  state.activityUpdated(ticket.id);
+  state.outputReady(ticket.id);
+  assert.equal(h.delay(), 2000, 'local events do not wake a server transcript');
+  await state.loadEarlierTapeEvents();
+  await state.loadActivityResult(tool, 1);
+  assert.equal(tool.result, 'studio result');
+  assert.deepEqual(calls.slice(1).map(call => call.ifMatch), ['studio', 'studio']);
+  await h.tick();
+  assert.equal(calls[3].ifNoneMatch, 'studio');
+  assert.match(calls[3].url, /&after=2$/);
+  await h.tick();
+  assert.ok(calls.every(call => call.url.startsWith('/api/servers/server-studio/tickets/kon-1/activity?stage=commit&run=0&')));
+  state._resetActivity();
+  state.selectedTicket = RUNNING_TICKET;
+  await state.fetchActivity('commit', 0);
+  await h.release();
+  assert.equal(calls[5].ifNoneMatch, null);
+  assert.match(calls[5].url, /^\/api\/tickets\/kon-1\/activity\?/);
+  assert.deepEqual(state.tapeEvents(), [tapeEvent(10)]);
+  assert.equal(state._activityETag, 'local');
+});
+
+test('an outage invalidates pending reads and recovery reopens the selected server run', async () => {
+  const ticket = { ...RUNNING_TICKET, source: 'server-studio' };
+  const h = activityHarness([[200, { content: 'old' }, 'old', true], [200, { content: 'recovered' }, 'new']], ticket);
+  const server = { id: ticket.source, kind: 'server', available: true };
+  const { state, calls } = h;
+  state.ticketSources = [server];
+  state.openActivity('review', 1);
+  server.available = false;
+  state.reconcileOutput(ticket);
+  await state.fetchActivity('commit', 0);
+  await state.fetchStageLogs(state.ticketKey(ticket), 'commit');
+  await state.openRawLog();
+  assert.equal(calls.length, 1);
+  assert.equal(state.activityLoading, false);
+  assert.equal(h.pending(), 0);
+  server.available = true;
+  state.reconcileOutput(ticket);
+  await h.release();
+  assert.equal(calls[0].url, calls[1].url);
+  assert.match(calls[1].url, /\/activity\?stage=review&run=1&/);
+  assert.equal(state.activity.content, 'recovered');
+  assert.equal(state.outputRunKey(), 'review#1');
+});
+
+test('a deferred result uses its absolute position, survives an append and retries a changed snapshot', async () => {
+  const tool = { kind: 'tool', id: 'tool', tool: 'read' };
+  const page = { ...livePayload([tool], { offset: 201 }), deferred_results: [201] };
+  const h = activityHarness([[200, page, 'a'], [200, livePayload([tapeEvent(202)], { offset: 202 }), 'b'],
+    [412], [200, livePayload([{ ...tool, result: 'contents' }], { offset: 201 }), 'b', true]]);
+  await h.state.fetchActivity('commit', 0);
+  assert.equal(h.calls.length, 1);
+  await h.tick();
+  assert.match(h.calls[1].url, /&after=202$/);
+  await h.state.loadActivityResult(tool, 201);
+  assert.equal(h.calls[2].ifMatch, 'b');
+  assert.match(h.calls[2].url, /&limit=1&before=202$/);
+  assert.ok(tool.resultError);
+  const retry = h.state.loadActivityResult(tool, 201, true);
+  await h.state.loadActivityResult(tool, 201);
+  await h.release();
+  await retry;
+  assert.equal(h.state.activityToolResult(tool), 'contents');
+  await h.state.loadActivityResult(tool, 201);
+  assert.equal(h.calls.length, 4);
+});
+
+test('a delayed result cannot replace a rewound tool with the same ID', async () => {
+  const tool = { kind: 'tool', id: 'repeat', tool: 'bash' };
+  const h = activityHarness([[200, { ...livePayload([tool]), deferred_results: [0] }, 'a'],
+    [200, livePayload([{ ...tool, result: 'old' }]), 'a', true]]);
+  await h.state.fetchActivity('commit', 0);
+  const loading = h.state.loadActivityResult(tool, 0);
+  h.state._mergeActivity(livePayload([{ ...tool, result: 'new', resultDeferred: false }]));
+  await h.release();
+  await loading;
+  assert.equal(h.state.tapeEvents()[0].result, 'new');
+  assert.equal(tool.result, undefined);
+});
+
+test('earlier Activity pages keep absolute event positions and resume the live cursor', async () => {
+  const page = offset => livePayload(Array.from({ length: 200 }, (_, i) => tapeEvent(offset + i)), { offset });
+  const h = activityHarness([[200, page(400), 'a'], [200, page(200), 'a'],
+    [200, livePayload([tapeEvent(600)], { offset: 600 }), 'b'], [412], [200, page(0), 'c']]);
+  await h.state.fetchActivity('commit', 0);
+  h.state.logFollow = false;
+  assert.equal(h.state.hiddenTapeEventCount(), 400);
+  const last = h.state.activitySteps().at(-1).key;
+  await h.state.loadEarlierTapeEvents();
+  assert.equal(h.calls[1].ifMatch, 'a');
+  assert.match(h.calls[1].url, /&limit=200&before=400$/);
+  assert.equal(h.state.activitySteps().at(-1).key, last);
+  assert.equal(h.state.activitySteps()[0].idx, 200);
+  await h.tick();
+  assert.match(h.calls[2].url, /&after=600$/);
+  assert.equal(h.state.tapeEvents().length, 401);
+  assert.equal(h.state.hiddenTapeEventCount(), 200);
+  await h.state.loadEarlierTapeEvents();
+  assert.equal(h.calls[3].ifMatch, 'b');
+  assert.match(h.calls[4].url, /&limit=601$/);
+  assert.equal(h.state.tapeEvents().length, 200, 'a changed transcript replaces both pages');
+  assert.equal(h.state.hiddenTapeEventCount(), 0);
+});
+
+test('earlier Activity failure can retry and an obsolete page cannot overwrite another run', async () => {
+  const first = livePayload([tapeEvent(200)], { offset: 200 });
+  const h = activityHarness([[200, first, 'a'], [500], [200, livePayload(Array.from({ length: 200 }, (_, i) => tapeEvent(i))), 'a', true],
+    [200, livePayload([tapeEvent(1)]), 'b']]);
+  await h.state.fetchActivity('commit', 0);
+  await h.state.loadEarlierTapeEvents();
+  assert.equal(h.state.activityEarlierError, true);
+  assert.equal(h.pending(), 1);
+  const loading = h.state.loadEarlierTapeEvents();
+  await h.state.loadEarlierTapeEvents();
+  assert.equal(h.calls.length, 3);
+  await h.state.fetchActivity('review', 0);
+  await h.release();
+  await loading;
+  assert.deepEqual(h.state.tapeEvents(), [tapeEvent(1)]);
+  assert.equal(h.state.activityEarlierLoading, false);
+});
+
 test("phone activity fetches its target, polls, and re-arms the cached live transcript", async () => {
   const h = activityHarness([
     [200, livePayload([tapeEvent(0)]), '"a"'],
@@ -14663,7 +15505,7 @@ test("phone activity fetches its target, polls, and re-arms the cached live tran
   assert.equal(closed, 1);
   assert.equal(h.state.activeTab, 'activity');
   assert.equal(h.state.outputContainerID('activity'), 'activity-scroll');
-  assert.match(h.calls[0].url, /\/api\/tickets\/kon-1\/activity\?stage=commit&run=0&log_tail_bytes=262144$/);
+  assert.match(h.calls[0].url, /\/api\/tickets\/kon-1\/activity\?stage=commit&run=0&log_tail_bytes=262144&results=defer&limit=200$/);
   assert.equal(h.pending(), 1);
   assert.equal(h.delay(), 2000);
   await h.tick();
@@ -14706,7 +15548,7 @@ for (const hiddenTab of ['ticket', 'terminal']) for (const live of [false, true]
         assert.equal(h.pending(), live ? 1 : 0);
       } else {
         assert.equal(h.calls.length, 2, 'automatic selection refreshes a stale cached transcript');
-        assert.match(h.calls[1].url, advance === 'stage' ? /activity\?stage=code&run=0&log_tail_bytes=262144$/ : /activity\?stage=plan&run=1&log_tail_bytes=262144$/);
+        assert.match(h.calls[1].url, advance === 'stage' ? /activity\?stage=code&run=0&log_tail_bytes=262144&results=defer&limit=200$/ : /activity\?stage=plan&run=1&log_tail_bytes=262144&results=defer&limit=200$/);
         assert.deepEqual(h.state.tapeEvents().map(e => e.text), ['line 1']);
         assert.equal(h.pending(), 1);
       }
@@ -14748,7 +15590,7 @@ test("phone activity on a finished ticket opens the last completed run without p
   Object.assign(h.state, { isMobile: true, activeTab: 'summary' });
   h.state.mobileSwitchTab('activity');
   await flushMicrotasks();
-  assert.match(h.calls[0].url, /activity\?stage=review&run=1&log_tail_bytes=262144$/);
+  assert.match(h.calls[0].url, /activity\?stage=review&run=1&log_tail_bytes=262144&results=defer&limit=200$/);
   assert.equal(h.state.activity.content, 'finished');
   assert.equal(h.state.activeTab, 'activity');
   assert.equal(h.pending(), 0);
@@ -14778,7 +15620,7 @@ test("activity survives a breakpoint round trip and refreshes in both layouts", 
 
 test('phone Output retains activity controls, shared scroller, selectors and four primary panels', () => {
   const html = fs.readFileSync(htmlPath, 'utf8');
-  const pane = html.slice(html.indexOf('<div x-show="!isSecondary(selectedTicket) && !importedRun(activityStage, activityRun) && detailTab===\'activity\'"')).split('<!-- logs (stage history) -->')[0];
+  const pane = html.slice(html.indexOf('<div x-show="activityTicketKey() && !importedRun(activityStage, activityRun) && detailTab===\'activity\'"')).split('<!-- logs (stage history) -->')[0];
   assert.match(pane, /detailTab==='activity'/);
   assert.match(pane, /id="activity-scroll"/);
   assert.match(pane, /@click="toggleLogFollow\(\)" :aria-pressed="logFollow"/);
@@ -14788,8 +15630,10 @@ test('phone Output retains activity controls, shared scroller, selectors and fou
   assert.doesNotMatch(pane, /<select|selectOutputRun|openActivity/);
   assert.equal((html.match(/id="activity-scroll"/g) || []).length, 2);
 
-  const tabs = html.split('<nav class="mobile-detail-tabs" aria-label="Ticket panels">')[1].split('</nav>')[0];
-  const buttons = [...tabs.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)];
+  const tabs = html.split('<nav class="mobile-detail-tabs" aria-label="Ticket panels"')[1].split('</nav>')[0];
+  const [primary, extra] = tabs.split('<template x-for="view in pluginTabs()"');
+  assert.match(extra, /view\.label/);
+  const buttons = [...primary.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)];
   assert.deepEqual(buttons.map(button => button[2].replace(/<[^>]+>/g, '').trim()), ['Ticket', 'Output', 'Notes', 'Changes']);
   for (const [index, tab] of ['ticket', 'output', 'notes', 'changes'].entries()) {
     assert.ok(buttons[index][1].includes(`@click="mobileSwitchPanel('${tab}')"`));
@@ -14806,6 +15650,162 @@ test('phone Output retains activity controls, shared scroller, selectors and fou
     assert.match(modes, new RegExp(`@click="mobileSwitchTab\\('${view}'\\)"[^>]*>${label}</button>`));
   }
   assert.doesNotMatch(tabs, /text-transform:uppercase|letter-spacing:|JetBrains Mono/);
+});
+
+test('Activity updates share one early poll and keep the stable prefix and disclosures', async () => {
+  const tool = { kind: 'tool', id: 'check', tool: 'Bash' };
+  const h = activityHarness([
+    [200, livePayload([tapeEvent(40), tool], { offset: 40 }), 'a'],
+    [200, livePayload([{ ...tool, result: 'ok' }], { offset: 41 }), 'b'],
+    [304],
+  ]);
+  await h.state.fetchActivity('commit', 0);
+  h.state.toggleTool(tool, 41);
+  h.state.activityUpdated('other');
+  assert.equal(h.delay(), 2000);
+  h.state.activityUpdated(RUNNING_TICKET.id);
+  assert.ok(h.delay() < 2000);
+  const first = h.state._activityPoll;
+  for (let i = 0; i < 10; i++) h.state.activityUpdated(RUNNING_TICKET.id);
+  assert.equal(h.state._activityPoll, first, 'more writes do not postpone the read');
+  assert.equal(h.calls.length, 1);
+  await h.tick();
+  assert.match(h.calls[1].url, /&results=defer&after=41$/);
+  assert.equal(h.calls[1].ifNoneMatch, 'a');
+  assert.equal(h.state.tapeEvents()[1].result, 'ok');
+  assert.equal(h.state.toolExpanded(tool, 41), true);
+  assert.equal(h.delay(), 2000);
+  await h.tick();
+  assert.equal(h.calls[2].ifNoneMatch, 'b');
+  assert.match(h.calls[2].url, /&after=42$/);
+});
+
+test('Activity updates during the first read, a 304 and a failed poll each request one more read', async () => {
+  const h = activityHarness([
+    [200, livePayload([tapeEvent(0)], { live: false }), 'a', true],
+    [304, null, 'a', true],
+    [500, {}, null, true],
+    [200, livePayload([tapeEvent(1)], { offset: 1 }), 'b'],
+  ]);
+  const initial = h.state.fetchActivity('commit', 0);
+  for (const count of [1, 2, 3]) {
+    h.state.activityUpdated(RUNNING_TICKET.id);
+    h.state.activityUpdated(RUNNING_TICKET.id);
+    assert.equal(h.calls.length, count);
+    assert.equal(h.pending(), 0);
+    await h.release();
+    assert.ok(h.delay() < 2000);
+    assert.deepEqual(h.state.tapeEvents(), [tapeEvent(0)]);
+    await h.tick();
+    assert.match(h.calls[count].url, /&after=1$/);
+    assert.equal(h.calls[count].ifNoneMatch, 'a');
+  }
+  await initial;
+  assert.deepEqual(h.state.tapeEvents(), [tapeEvent(0), tapeEvent(1)]);
+  assert.equal(h.state.activityError, null);
+  assert.equal(h.delay(), 2000);
+});
+
+test('Activity updates retry a failed initial read without a cursor and recover after a dropped poll', async () => {
+  const h = activityHarness([
+    [500, { error: 'starting' }, null, true],
+    [200, livePayload([tapeEvent(0)]), 'a'],
+    [500],
+    [304],
+  ]);
+  const initial = h.state.fetchActivity('commit', 0);
+  h.state.activityUpdated(RUNNING_TICKET.id);
+  await h.release();
+  await initial;
+  assert.equal(h.state.activityError, 'starting');
+  assert.ok(h.delay() < 2000);
+  await h.tick();
+  assert.match(h.calls[1].url, /&limit=200$/);
+  assert.equal(h.calls[1].ifNoneMatch, null);
+  assert.equal(h.state.activityError, null);
+  h.state.activityUpdated(RUNNING_TICKET.id);
+  await h.tick();
+  assert.equal(h.delay(), 2000);
+  assert.deepEqual(h.state.tapeEvents(), [tapeEvent(0)]);
+  await h.tick();
+  assert.equal(h.calls[3].ifNoneMatch, 'a');
+  assert.equal(h.state.activityError, null);
+});
+
+test('Activity updates wait for an earlier page before reading the suffix', async () => {
+  const h = activityHarness([
+    [200, livePayload([tapeEvent(1)], { offset: 1 }), 'a'],
+    [200, livePayload([tapeEvent(0)]), 'a', true],
+    [200, livePayload([tapeEvent(2)], { offset: 2 }), 'b'],
+  ]);
+  await h.state.fetchActivity('commit', 0);
+  const earlier = h.state.loadEarlierTapeEvents();
+  h.state.activityUpdated(RUNNING_TICKET.id);
+  assert.equal(h.pending(), 0);
+  await h.release();
+  await earlier;
+  assert.ok(h.delay() < 2000);
+  await h.tick();
+  assert.match(h.calls[2].url, /&after=2$/);
+  assert.deepEqual(h.state.tapeEvents(), [tapeEvent(0), tapeEvent(1), tapeEvent(2)]);
+});
+
+test('Activity updates skip hidden panes and completed runs', async () => {
+  const h = activityHarness([
+    [200, livePayload([tapeEvent(0)]), 'live'],
+    [200, livePayload([tapeEvent(1)], { live: false }), 'done'],
+  ]);
+  await h.state.fetchActivity('commit', 0);
+  h.state.currentView = 'settings';
+  h.state.activityUpdated(RUNNING_TICKET.id);
+  assert.equal(h.delay(), 2000);
+  h.state.currentView = 'board';
+  h.state.activityUpdated(RUNNING_TICKET.id);
+  h.document.hidden = true;
+  await h.tick();
+  h.state.activityUpdated(RUNNING_TICKET.id);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.delay(), 2000);
+  h.document.hidden = false;
+  h.state.activityUpdated(RUNNING_TICKET.id);
+  assert.ok(h.delay() < 2000);
+  h.state.switchTab('ticket');
+  h.state.activityUpdated(RUNNING_TICKET.id);
+  assert.equal(h.pending(), 0);
+  h.state.switchTab('activity');
+  assert.equal(h.delay(), 2000);
+  h.state.activityUpdated(RUNNING_TICKET.id);
+  await h.state.fetchActivity('review', 1);
+  h.state.activityUpdated(RUNNING_TICKET.id);
+  assert.equal(h.pending(), 0);
+  assert.equal(h.calls.length, 2);
+});
+
+test('Activity updates for a new selection survive a late poll from the previous ticket', async () => {
+  const h = activityHarness([
+    [200, livePayload([tapeEvent(0)]), 'old'],
+    [200, livePayload([tapeEvent(1)]), 'late', true],
+    [200, livePayload([tapeEvent(2)]), 'new', true],
+    [304],
+  ]);
+  await h.state.fetchActivity('commit', 0);
+  await h.tick();
+  h.state.activityUpdated(RUNNING_TICKET.id);
+  h.state._resetActivity();
+  h.state.selectedTicket = { ...RUNNING_TICKET, id: 'next' };
+  const next = h.state.fetchActivity('commit', 0);
+  h.state.activityUpdated('next');
+  await h.release();
+  assert.equal(h.state.activity, null);
+  assert.equal(h.pending(), 0);
+  await h.release();
+  await next;
+  assert.ok(h.delay() < 2000);
+  await h.tick();
+  assert.match(h.calls[3].url, /\/tickets\/next\/activity/);
+  assert.equal(h.calls[3].ifNoneMatch, 'new');
+  assert.deepEqual(h.state.tapeEvents(), [tapeEvent(2)]);
+  assert.equal(h.delay(), 2000);
 });
 
 test("a running stage keeps polling its transcript every two seconds", async () => {
@@ -14920,6 +15920,23 @@ test("an unchanged transcript costs a 304 and changes nothing", async () => {
 
   assert.deepEqual(vmValue(h.state.activity), before);
   assert.equal(h.pending(), 1, "the poll keeps running while the run does");
+});
+
+test('revalidating a completed transcript on restore does not start a live poll', async () => {
+  const h = activityHarness([
+    [200, livePayload([tapeEvent(400)], { offset: 400, live: false }), 'done'],
+    [304, null, 'done'],
+    [200, livePayload([tapeEvent(500)], { offset: 500, live: false }), 'new'],
+  ], TAPE_TICKET);
+  await h.state.fetchActivity('review', 1);
+  for (const index of [400, 500]) {
+    await h.state._loadActivity('review', 1, { merge: true });
+    assert.match(h.calls.at(-1).url, /&limit=200$/);
+    assert.equal(h.calls.at(-1).ifNoneMatch, 'done');
+    assert.equal(h.pending(), 0);
+    assert.deepEqual(h.state.tapeEvents(), [tapeEvent(index)]);
+    assert.equal(h.state.hiddenTapeEventCount(), index);
+  }
 });
 
 test("a failed poll keeps the transcript and only the third one is reported", async () => {
@@ -15118,7 +16135,7 @@ for (const [label, refs, snapshot] of [
 
 test("Changes explains a missing repository instead of reporting an empty comparison", () => {
   const markup = kabanDetailMarkup().detailChangesMarkup;
-  assert.match(markup, /x-show="!isSecondary\(selectedTicket\) && selectedTicket\?\.branch && !selectedTicket\.path"[^>]*>Cannot compare commits: no repository path is stored for this ticket\./);
+  assert.match(markup, /x-show="!isFolder\(selectedTicket\) && selectedTicket\?\.branch && !selectedTicket\.path"[^>]*>Cannot compare commits: no repository path is stored for this ticket\./);
   assert.match(markup, /x-if="canCompareChanges\(\) && !ticketChangesLoading && !ticketChangesError"/);
 });
 
@@ -15692,10 +16709,12 @@ test("index.html renders the ribbon, transcript and rail the page needs", () => 
   // A 308px rail that holds the runs list.
   assert.match(html, /w-\[308px\] border-l border-surface-700\/50/);
   assert.match(html, /<template x-if="railRuns\(\)\.length > 0">\s*<div[^>]*>\s*<section class="runs-rail"/);
-  // Desktop ribbons, runs and History lists use costLabel; mobile labels also show pricing coverage.
-  assert.equal((html.match(/costLabel\(seg\.cost\)/g) || []).length, 4);
-  assert.equal((html.match(/costLabel\(row\.cost\)/g) || []).length, 1, 'the desktop runs rail');
-  assert.equal((html.match(/costLabel\(ticketRunCost\(hi\)\)/g) || []).length, 4, 'primary phone, imported phone and archive expose history cost coverage');
+  assert.match(ribbon, /x-text="costLabel\(seg\.cost\)"/);
+  assert.match(html, /x-text="costLabel\(row\.cost\)"/);
+  assert.match(html, /costLabel\(ticketRunCost\(hi\)\)/);
+  assert.match(ARCHIVE_DETAIL, /costLabel\(seg\.cost\)/);
+  assert.match(ARCHIVE_DETAIL, /x-html="detailRunEvidenceMarkup"/);
+  assert.match(kabanDetailMarkup().detailRunEvidenceMarkup, /x-text="costLabel\(detailSelectedRunCost\(\)\)"/);
   assert.match(html, /x-text="mobileTicketCostLabel\(\)"/);
   assert.match(html, /aria-label="Stages and cost estimates"/);
   assert.match(html, /x-text="mobileStageLabel\(seg\)"/);
@@ -15746,14 +16765,46 @@ test("the notes feed interleaves lifecycle rows, sorts ascending and nests repli
   assert.equal(state.noteCount(), 2, "replies are excluded from the header count");
 
   const rows = feed.filter((i) => i.kind === "event");
-  assert.deepEqual(vmValue(rows.map((r) => [r.label, r.color])), [
-    ["picked up · stage plan", "indigo"],
-    ["plan · unknown/unverified", "indigo"],
-    ["retried · stage review", "amber"],
-    ["review · unknown/unverified", "indigo"],
-    ["moved to human review", "mauve"],
+  assert.deepEqual(vmValue(rows.map((r) => r.label)), [
+    "plan started",
+    "plan · unknown/unverified",
+    "review retried",
+    "review · unknown/unverified",
+    "moved to human review",
   ]);
-  assert.equal(rows[1].meta, "runner exit 0 · 40s");
+  assert.equal(rows[1].meta, "40s");
+  assert.equal(rows[1].detail, "runner exit 0");
+});
+
+test("the notes feed keeps reply order and shows a reply whose parent is gone", () => {
+  const note = (id, minute, extra = {}) => ({ id, at: `2026-08-08T11:${minute}:00Z`, author: "alexander", author_kind: "human", text: id, ...extra });
+  const notes = [
+    note("late-reply", 50, { parent_id: "first" }),
+    note("first", 10),
+    note("orphan", 20, { parent_id: "deleted" }),
+    note("second", 40),
+    note("early-reply", 15, { parent_id: "first" }),
+    note("second-reply", 45, { parent_id: "second" }),
+  ];
+  const state = pageState({ ...NOTES_TICKET, history: [], notes });
+  const feed = state.notesFeed();
+  assert.deepEqual(vmValue(feed.map((i) => [i.key, i.replies?.map((r) => r.id)])), [
+    ["n:first", ["late-reply", "early-reply"]],
+    ["n:orphan", []],
+    ["e:review", null],
+    ["n:second", ["second-reply"]],
+  ]);
+  assert.equal(feed.find((i) => i.key === "n:orphan").note.parent_id, "deleted");
+});
+
+test("board Notes hosts mount on first access and keep x-show inside, Archive keeps its own host", () => {
+  const html = fs.readFileSync(htmlPath, "utf8");
+  const hosts = html.match(/^.*x-html="detailNotesMarkup".*$/gm);
+  assert.deepEqual(hosts.map((line) => line.trim()), [
+    `<template x-if="notesMounted()"><div x-show="activeTab === 'notes'" class="h-full min-h-0" x-html="detailNotesMarkup"></div></template>`,
+    `<template x-if="notesMounted()"><div x-show="mobilePanel() === 'notes'" class="flex-1 min-h-0" x-html="detailNotesMarkup"></div></template>`,
+  ]);
+  assert.match(ARCHIVE_DETAIL, /<template x-if="selectedTicket\?\.notes\?\.length"><div class="h-full" x-html="detailNotesMarkup"><\/div><\/template>/);
 });
 
 test("a ticket with no notes draws no lifecycle rows", () => {
@@ -15779,6 +16830,25 @@ test("author kind picks the avatar hue, and only your own notes are yours", () =
   // Your reactions read violet, everyone else's grey.
   assert.equal(state.noteReactionHue({ emoji: "👍", actors: ["alexander"] }), "mauve");
   assert.equal(state.noteReactionHue({ emoji: "👍", actors: ["claude"] }), "none");
+});
+
+test('agent note chips name the stage only when the author and timing identify one', () => {
+  const [agent] = NOTES_TICKET.notes;
+  const duringPlan = { ...agent, at: '2026-08-08T11:00:00Z' };
+  const plan = { ...NOTES_TICKET.history[0], started_at: '2026-08-08T11:00:00.500Z', agent: 'claude' };
+  const history = [plan, ...NOTES_TICKET.history.slice(1)];
+  const state = pageState({ ...NOTES_TICKET, history });
+  assert.equal(state.noteRole(duringPlan), 'agent · plan');
+  assert.equal(state.noteRole(agent), 'agent', 'a note outside the run does not inherit the stage');
+  assert.equal(state.noteRole({ ...duringPlan, author: 'another-agent' }), 'agent');
+  state.selectedTicket.history.push({ ...plan, stage: 'verify' });
+  assert.equal(state.noteRole(duringPlan), 'agent', 'overlapping stages are ambiguous');
+
+  state.selectedTicket = { ...NOTES_TICKET, history, agent: 'claude', stage: 'implement',
+    status: 'in_progress', started_at: agent.at };
+  assert.equal(state.noteRole(agent), 'agent · implement');
+  state.selectedTicket.execution_active = false;
+  assert.equal(state.noteRole(agent), 'agent', 'a parked ticket does not get a live stage label');
 });
 
 test("opening a reply box closes the edit box, and both clear with the ticket", () => {
@@ -15824,14 +16894,14 @@ test("the notes tab is always present and its composer is never gated on status"
   // Like Changes, the label counts what the tab holds.
   assert.match(notesTab, /x-text="noteCount\(\) \|\| ''"/);
 
-  const pane = html.slice(html.indexOf("<!-- Notes: the ticket's conversation"), html.indexOf('id="ticket-detail-rail"'));
-  // Header, scrolling feed, pinned composer.
-  assert.match(pane, /class="detail-notes detail-shared h-full min-h-0 flex flex-col bg-surface-frame"/);
-  assert.equal((pane.match(/max-w-\[820px\] mx-auto/g) || []).length, 3);
-  assert.match(pane, /class="detail-notes-scroll flex-1 min-h-0 overflow-y-auto px-6/);
+  const pane = kabanDetailMarkup().detailNotesMarkup;
+  assert.match(pane, /data-detail-scroll="notes"/);
+  assert.match(pane, /class="detail-notes-dock[\s\S]*class="detail-note-recovery"[\s\S]*class="detail-notes-composer/);
   // Every textarea, including edit-reply, swallows Escape rather than closing
   // the ticket. Each retains the keyboard submit shortcut and an owned draft.
-  assert.equal((pane.match(/<textarea/g) || []).length, 4);
+  assert.equal((pane.match(/<textarea(?! readonly)/g) || []).length, 4);
+  // The Copy Markdown fallback is read-only and holds the note source.
+  assert.equal((pane.match(/<textarea readonly[^>]*data-note-copy-source/g) || []).length, 2);
   assert.equal((pane.match(/@keydown\.escape\.stop/g) || []).length, 4);
   assert.equal((pane.match(/\$event\.metaKey \|\| \$event\.ctrlKey/g) || []).length, 4);
   for (const label of ['Edit note', 'Edit reply', 'Reply', 'Add a note']) assert.ok(pane.includes(`aria-label="${label}"`), label);
@@ -15905,11 +16975,11 @@ const DROPPED_STAGE_TICKET = { ...RETRY_TICKET, id: "kon-s5", stages: ["implemen
 
 test("semantic outcomes stay separate from runner exits in summary and lifecycle", () => {
   const cases = [
-    { outcome: "complete", label: "complete", hue: "--st-done", color: "green", cls: "text-ok" },
-    { outcome: "blocked", label: "blocked", hue: "--st-paused", color: "amber", cls: "text-tx-faint" },
-    { outcome: "protocol_error", label: "protocol_error", hue: "--st-error", color: "rose", cls: "text-st-cancel" },
-    { outcome: "failed", label: "failed", hue: "--st-error", color: "rose", cls: "text-st-cancel" },
-    { outcome: undefined, label: "unknown/unverified", hue: "--st-open", color: "indigo", cls: "text-tx-faint" },
+    { outcome: "complete", label: "complete", hue: "--st-done", cls: "text-ok" },
+    { outcome: "blocked", label: "blocked", hue: "--st-paused", cls: "text-tx-faint" },
+    { outcome: "protocol_error", label: "protocol_error", hue: "--st-error", cls: "text-st-cancel" },
+    { outcome: "failed", label: "failed", hue: "--st-error", cls: "text-st-cancel" },
+    { outcome: undefined, label: "unknown/unverified", hue: "--st-open", cls: "text-tx-faint" },
   ];
   for (const c of cases) {
     for (const exit of [0, 7]) {
@@ -15926,13 +16996,15 @@ test("semantic outcomes stay separate from runner exits in summary and lifecycle
       assert.deepEqual(vmValue(card.settings), ['exit ' + exit]);
       assert.deepEqual(vmValue(card.ids), [['invocation', 'inv-1']]);
       const end = state.noteLifecycleRows().find((row) => row.key === "e:0:end");
-      assert.equal(end.label, "default · " + c.label);
-      assert.equal(end.color, c.color);
-      assert.equal(end.meta, "runner exit " + exit + " · reason text · invocation inv-1 · 40s");
+      assert.equal(end.label, c.outcome === 'complete' ? 'default finished' : 'default · ' + c.label);
+      assert.equal(end.meta, '40s');
+      assert.equal(end.detail, 'runner exit ' + exit + ' · reason text · invocation inv-1');
     }
   }
   const html = indexMarkup();
-  assert.equal((html.match(/x-text="runOutcomeLabel\(h\)"/g) || []).length, 3, 'primary phone, imported phone and archive history all show semantics');
+  assert.match(html, /x-text="runOutcomeLabel\(h\)"/);
+  assert.match(ARCHIVE_DETAIL, /x-html="detailRunEvidenceMarkup"/);
+  assert.match(kabanDetailMarkup().detailRunEvidenceMarkup, /x-text="runOutcomeLabel\(detailSelectedRun\(\)\)"/);
   // The desktop runs rail names any outcome other than complete in words.
   assert.match(html, /x-show="!row\.live && row\.outcome !== 'complete'" class="run-row-outcome"[^>]*x-text="row\.outcome"/);
   assert.doesNotMatch(html, /h\.exit_code === 0 \? '✓'/);
@@ -16003,6 +17075,59 @@ test("summaryCards builds one card per summarised run", () => {
   }
 });
 
+test('ticket deliverables use the latest valid report and retain run provenance', () => {
+  const sha = 'a'.repeat(40), oldHead = 'b'.repeat(40), head = 'c'.repeat(64), importedSHA = 'd'.repeat(40);
+  const pr = { url: 'https://github.com/Example/Repo/pull/42', head_sha: oldHead, head_branch: 'work', base_branch: 'main' };
+  const report = (stage, outputs, fields = {}) => ({ stage, run_outcome: 'complete', outputs, ...fields });
+  const history = Object.freeze([
+    report('import', { commit: { sha: importedSHA, subject: 'Imported commit' } }, { imported: true }),
+    report('publish', { commit: { sha, subject: 'First report' }, pull_request: pr }, { workflow_execution_id: 'old', node_visit_id: 'old.1' }),
+    report('previous-only', { commit: { sha: oldHead, subject: 'Previous execution' } }, { workflow_execution_id: 'old' }),
+    report('publish', { commit: { sha: sha.toUpperCase(), subject: '<b>Latest report</b>' }, pull_request: {
+      ...pr, url: pr.url.toLowerCase(), head_sha: head, head_branch: 'updated', base_branch: 'stable',
+    } }, { workflow_execution_id: 'new', node_visit_id: 'new.1', visit_attempt: 2 }),
+    report('publish', { commit: { sha, subject: '' }, pull_request: { ...pr, head_sha: '123' } }),
+    report('failed', { commit: { sha: head, subject: 'Failed run' } }, { run_outcome: 'failed' }),
+  ]);
+  const state = pageState({ id: 'delivery', status: 'done', graph_execution: { execution_id: 'new' }, history });
+  const items = state.ticketDeliverables();
+  assert.deepEqual(vmValue(items.map(item => [item.key, item.row.historyIndex, item.source])), [
+    ['commit:' + sha, 3, 'publish · visit new.1 · attempt 2'],
+    ['pr:' + pr.url.toLowerCase(), 3, 'publish · visit new.1 · attempt 2'],
+    ['commit:' + oldHead, 2, 'previous-only · attempt 1 · previous execution'],
+    ['commit:' + importedSHA, 0, 'import · attempt 1 · imported'],
+  ]);
+  assert.equal(items[0].subject, '<b>Latest report</b>');
+  assert.deepEqual([items[1].head, items[1].base, items[1].sha], ['updated', 'stable', head]);
+  assert.equal(items[1].row.history, history[3]);
+});
+
+test('ticket deliverables omit incomplete reports and malformed outputs', () => {
+  const sha = 'a'.repeat(40), commit = { sha, subject: 'Build' };
+  const pr = { url: 'https://github.com/example/repo/pull/42', head_sha: sha, head_branch: 'work', base_branch: 'main' };
+  for (const [outputs, keys] of [
+    [undefined, []],
+    [{ commit: { sha } }, []],
+    [{ commit: { ...commit, sha: 'a'.repeat(41) } }, []],
+    [{ commit: { ...commit, sha: sha + '\n' } }, []],
+    [{ commit: { ...commit, subject: 'first\nsecond' } }, []],
+    [{ pull_request: { ...pr, head_branch: 'bad branch' } }, []],
+    [{ pull_request: { ...pr, base_branch: '' } }, []],
+    ...['javascript:alert(1)', 'https://github.com.example/example/repo/pull/42', 'https://github.com/example/repo/pull/42/files', 42]
+      .map(url => [{ commit, pull_request: { ...pr, url } }, ['commit:' + sha]]),
+  ]) {
+    const state = pageState({ history: [{ stage: 'work', run_outcome: 'complete', outputs }] });
+    assert.deepEqual(vmValue(state.ticketDeliverables().map(item => item.key)), keys, JSON.stringify(outputs));
+  }
+  const history = [{ stage: 'work', outputs: { commit } }];
+  assert.equal(pageState({ history }).ticketDeliverables().length, 0);
+  const ticket = { history: [{ ...history[0], run_outcome: 'complete' }] };
+  assert.equal(pageState(ticket).showSummaryTab(), true);
+  const pending = pageState({ ...ticket, _graphDetailPending: true });
+  assert.equal(pending.ticketDeliverables().length, 0);
+  assert.equal(pending.showSummaryTab(), false);
+});
+
 test("report-only history keeps the Summary tab reachable", () => {
   for (const outcome of ["complete", "blocked", "protocol_error", "failed", undefined]) {
     const ticket = { id: "kon-report-only", status: "paused", history: [
@@ -16038,6 +17163,8 @@ test('the Summary separates the current blocker from recorded attempts', () => {
     { name: 'success ends a blocked streak', history: [blocked, { stage: 'code', run_outcome: 'complete' }, blocked], outcome: 'blocked', index: 2, count: 1, why: 'No keys configured.' },
     { name: 'latest run completed', history: [blocked, { stage: 'code', run_outcome: 'complete' }], ribbon: 'done' },
     { name: 'live retry', history: [blocked], ticket: { status: 'in_progress' }, ribbon: 'running' },
+    { name: 'newer attempt paused before reporting', history: [{ ...blocked, completed_at: '2026-10-10T12:00:00Z' }], ticket: { started_at: '2026-10-10T12:01:00Z' }, ribbon: 'blocked' },
+    { name: 'imported blocker', history: [{ ...blocked, imported: true }], ribbon: 'blocked' },
     { name: 'old visit', history: [{ ...blocked, node_visit_id: 'old-visit' }], ticket: { graph_execution: { visit_id: 'new-visit' } }, ribbon: 'blocked' },
     { name: 'no structured blocker', history: [{ stage: 'code', run_outcome: 'blocked' }], ribbon: 'blocked' },
   ];
@@ -16051,6 +17178,8 @@ test('the Summary separates the current blocker from recorded attempts', () => {
       continue;
     }
     const blocker = state.summaryBlocker;
+    assert.equal(state.summaryFirst(state.selectedTicket), true, c.name);
+    assert.equal(state.pauseMessage, blocker.nextStep || blocker.why, c.name);
     assert.equal(blocker.historyIndex, c.index, c.name);
     assert.equal(blocker.attempts, c.count, c.name);
     assert.equal(blocker.why, c.why, c.name);
@@ -16333,11 +17462,13 @@ test("the header names the ticket an upstream holder keeps this one waiting on",
 });
 
 test("Description leaves the Notes section to the Notes tab", () => {
-  const body = "# Title\n\nGoal text.\n\n## Notes\n\nA note.\n\n### Reply\n\nStill a note.\n\n## Audit\nKeep this.\n";
-  const state = pageState({ id: "kon-desc", status: "open", body });
-  assert.equal(state.descriptionText(state.selectedTicket), "# Title\n\nGoal text.\n\n");
-  assert.equal(state.descriptionHasNotes(state.selectedTicket), true);
-  assert.equal(state.descriptionAfterNotes(state.selectedTicket), "## Audit\nKeep this.");
+  for (const heading of ["# Audit", "## Audit"]) {
+    const body = `# Title\n\nGoal text.\n\n## Notes\n\nA note.\n\n\`\`\`md\n# Inside a note\n\`\`\`\n\n### Reply\n\nStill a note.\n\n${heading}\nKeep this.\n`;
+    const state = pageState({ id: "kon-desc", status: "open", body });
+    assert.equal(state.descriptionText(state.selectedTicket), "# Title\n\nGoal text.\n\n");
+    assert.equal(state.descriptionHasNotes(state.selectedTicket), true);
+    assert.equal(state.descriptionAfterNotes(state.selectedTicket), heading + "\nKeep this.");
+  }
 
   const plain = pageState({ id: "kon-plain", status: "open", body: "# Title\n\nOnly a goal.\n" });
   assert.equal(plain.descriptionHasNotes(plain.selectedTicket), false);
@@ -17543,6 +18674,92 @@ test("the stage panel's header carries the mode toggle and the rows follow it", 
   assert.equal(html.match(/x-for="s in statsStageRows\(\)"/g).length, 2);
 });
 
+test('plugin diagnostics ignore superseded reads and leave Stats filters and Assistant context alone', async () => {
+  const { ctx, state, timers } = statsState();
+  const calls = [];
+  ctx.fetch = (url, options) => {
+    const pending = deferred();
+    calls.push({ url, options, reply: data => pending.resolve({ ok: true, json: async () => data }) });
+    return pending.promise;
+  };
+  state.currentView = 'stats';
+  state.statsProject = 'project';
+  state.statsPipeline = 'verify';
+  state.openStats();
+  const query = state.statsQuery();
+  const old = state.openStatsPlugins();
+  assert.equal(state.statsPluginBusy, true);
+  assert.equal(state.statsPageContext(), null);
+  assert.deepEqual(calls.map(c => c.url), ['/api/stats?' + query, '/api/plugins/history', '/api/plugins/diagnostics']);
+  calls[0].reply({ project_matched: false });
+  timers.fn();
+  assert.equal(calls.length, 3);
+  const fresh = state.readStatsPlugins();
+  assert.equal(calls[1].options.signal.aborted, true);
+  calls[3].reply({ attempts: [{ trace_id: 'NEW' }], next_cursor: 'NEXT' });
+  calls[4].reply({ plugins: [{ name: 'applied' }] });
+  await fresh;
+  calls[1].reply({ attempts: [] });
+  calls[2].reply({ plugins: [] });
+  await old;
+  assert.equal(state.statsPluginRuntimes[0].name, 'applied');
+  assert.equal(state.statsPluginHistory.attempts[0].trace_id, 'NEW');
+  const detail = state.readStatsPlugins({ trace: 'NEW' });
+  const older = state.readStatsPlugins({ cursor: 'NEXT' });
+  assert.equal(calls[6].url, '/api/plugins/history?cursor=NEXT');
+  calls[6].reply({ attempts: [] });
+  await older;
+  calls[5].reply({ trace_id: 'NEW' });
+  await detail;
+  assert.equal(state.statsPluginTrace, null);
+  assert.equal(state.statsPluginHistory.attempts.length, 0);
+  const leaving = state.readStatsPlugins();
+  await state.gotoView('board');
+  calls[7].reply({ attempts: [{ trace_id: 'STALE' }] });
+  calls[8].reply({ plugins: [{ name: 'stale' }] });
+  await leaving;
+  assert.equal(state.statsPluginRuntimes, null);
+  assert.equal(state.statsPluginHistory, null);
+  assert.equal(state.statsQuery(), query);
+});
+
+test('plugin diagnostics keep authentication errors inline and discard private data on session change', async () => {
+  const { state, ctx } = statsState();
+  state.currentView = 'stats';
+  ctx.fetch = async url => url.endsWith('history') ? { status: 401 } : { ok: true, json: async () => ({ plugins: [{ name: 'private' }] }) };
+  await state.openStatsPlugins();
+  assert.equal(state.needsAuth, false);
+  assert.match(state.statsPluginError, /Operator authentication required/);
+  assert.equal(state.statsPluginRuntimes, null);
+  const late = deferred();
+  ctx.fetch = () => late.promise;
+  const read = state.readStatsPlugins();
+  state.needsAuth = true;
+  state.clearStatsPlugins();
+  state.needsAuth = false;
+  late.resolve({ ok: true, json: async () => ({ plugins: [{ name: 'private' }] }) });
+  await read;
+  assert.equal(state.statsPluginsOpen, false);
+  assert.equal(state.statsPluginRuntimes, null);
+  assert.equal(state.statsPluginHistory, null);
+});
+
+test('plugin diagnostics route expired Pocket ID sessions to sign-in', async () => {
+  for (const known of [true, false]) {
+    const { state, ctx } = statsState();
+    state.currentView = 'stats';
+    state.pocketIDAuth = known;
+    ctx.fetch = async url => url.endsWith('history')
+      ? { status: 401, headers: { get: key => !known && key === 'X-Kaban-Auth-Mode' ? 'pocket-id' : null } }
+      : { ok: true, json: async () => ({ plugins: [{ name: 'private' }] }) };
+    await state.openStatsPlugins();
+    assert.equal(state.needsAuth, true);
+    assert.equal(state.pocketIDAuth, true);
+    assert.equal(state.statsPluginsOpen, false);
+    assert.equal(state.statsPluginRuntimes, null);
+  }
+});
+
 test("the Stats poll runs only while Stats is the current view", async () => {
   const { state, timers, fetched } = statsState();
 
@@ -17562,6 +18779,51 @@ test("the Stats poll runs only while Stats is the current view", async () => {
   await flushMicrotasks();
   assert.equal(fetched.length, 1);
 });
+
+for (const view of ["stats", "today"]) {
+  test(`${view} skips hidden polls but still reads after explicit changes`, async () => {
+    const calls = [];
+    let poll;
+    const payload = view === "stats" ? statsPayload() : { start: "2026-11-03T00:00:00Z", briefing_enabled: true };
+    const { ctx, state } = loadKabanContext({
+      setInterval(fn) { poll = fn; return 1; },
+      fetch: async (url, init) => {
+        calls.push([init?.method || "GET", url]);
+        return { ok: true, json: async () => payload };
+      },
+    });
+    state.currentView = view;
+    const resume = () => state[view + "Resume"]();
+    ctx.document.hidden = true;
+    if (view === "stats") state.openStats(); else state.openToday();
+    await flushMicrotasks();
+    poll();
+    resume();
+    assert.equal(calls.length, 1);
+    if (view === "stats") {
+      state.setStatsRange("7d");
+      assert.deepEqual(calls[1], ["GET", "/api/stats?range=7d"]);
+    } else {
+      await state.rewriteToday();
+      assert.deepEqual(calls.slice(1), [["POST", "/api/today/briefing"], ["GET", "/api/today"]]);
+    }
+    await flushMicrotasks();
+    const before = calls.length;
+    ctx.document.hidden = false;
+    resume();
+    resume();
+    await flushMicrotasks();
+    assert.equal(calls.length, before + 1);
+    resume();
+    assert.equal(calls.length, before + 1, 'a brief tab switch before the next tick needs no request');
+    poll();
+    await flushMicrotasks();
+    assert.equal(calls.length, before + 2);
+    if (view === "stats") state.closeStats(); else state.closeToday();
+    resume();
+    assert.equal(calls.length, before + 2);
+  });
+}
 
 test("a dirty Settings form blocks the Stats sidebar item", async () => {
   const { state, fetched } = statsState();
@@ -17873,23 +19135,38 @@ const waitingTicket = (extra) => ({
   ...extra,
 });
 
-test("_cardHTML badges a waiting ticket with the tool, the question and the elapsed time", () => {
+test("_cardHTML shows a waiting ticket's question and elapsed time with a Reply button", () => {
   const state = loadKabanState();
   state.now = new Date("2026-05-19T11:05:00Z").getTime();
-
   const html = state._cardHTML(waitingTicket(), { key: "in_progress" });
 
-  assert.match(html, /class="waiting-chip"/);
-  assert.match(html, /needs input/);
-  // The wrapping, width-capped tip, not the nowrap one built for timestamps: a
-  // 200-byte question on one line runs off the side of the viewport.
-  assert.match(html, /class="waiting-chip" data-tip="/);
-  // The clock text is patched by _updateCardTimers through data-since, so the
-  // attribute has to be the marker's own start, not the run's.
-  assert.match(html, /data-since="2026-05-19T10:40:00Z"/);
-  assert.match(html, />25m</);
-  assert.match(html, /ask_user_question/);
-  assert.match(html, /Which database should I use\?/);
+  assert.match(html, /class="[^"]*\bis-waiting\b/);
+  assert.match(html, /data-state="waiting"/);
+  assert.match(html, /aria-label="Ticket kon-wait, Needs input, implement: Blocked"/);
+  assert.match(html, /class="card-ask"/);
+  assert.match(html, />Needs input</);
+  assert.match(html, /<button[^>]+class="card-ask-reply" aria-label="Reply to kon-wait">Reply/);
+  assert.match(html, /class="kt-state-time is-tinted"[^>]*data-since="2026-05-19T10:40:00Z" data-tip-t="Asked [^"]+">25m</);
+  assert.equal(html.match(/data-since=/g)?.length, 1);
+  assert.match(html, /class="card-ask-q" data-tip="ask_user_question: Which database should I use\?">Which database should I use\?</);
+  assert.doesNotMatch(html, /pulse-dot|waiting-chip|card-ask-head|card-ask-label|card-ask-since/);
+});
+
+test('paused cards show the current hint as text and refresh it after a retry', () => {
+  const state = loadKabanState();
+  const col = { key: 'in_progress' };
+  const card = { id: 'example', title: 'Build', status: 'paused', pause_hint: 'Start <Docker>.' };
+  const html = state._cardHTML(card, col);
+  assert.match(html, /class="card-pause-hint">Start &lt;Docker&gt;\.<\/p>/);
+  assert.doesNotMatch(html, /<Docker>/);
+  assert.notEqual(state._cardSig(card, col), state._cardSig({ ...card, pause_hint: 'Try again.' }, col));
+  assert.doesNotMatch(state._cardHTML({ ...card, status: 'todo' }, col), /Docker/);
+});
+
+test("_cardHTML falls back to the tool when the agent sends no question text", () => {
+  const state = loadKabanState();
+  const html = state._cardHTML(waitingTicket({ waiting_question: ' ', waiting_tool: 'ask<user>' }), { key: 'in_progress' });
+  assert.match(html, /class="card-ask-q is-fallback">No question text from <span class="card-ask-tool">ask&lt;user&gt;<\/span>\. Open the session to read it\./);
 });
 
 test("_cardHTML leaves a card with no pending question unbadged", () => {
@@ -17899,8 +19176,218 @@ test("_cardHTML leaves a card with no pending question unbadged", () => {
     waiting_tool: undefined, waiting_question: undefined,
   }), { key: "in_progress" });
 
-  assert.equal(/waiting-chip/.test(html), false);
-  assert.equal(/needs input/.test(html), false);
+  assert.doesNotMatch(html, /waiting-chip|needs input|is-waiting|card-ask/i);
+});
+
+test('only the desktop In progress sort puts the oldest wait first', () => {
+  const state = loadKabanState();
+  const records = [
+    waitingTicket({ id: 'running', waiting_for_input: false, started_at: '2026-05-19T10:35:00Z' }),
+    waitingTicket({ id: 'newer', started_at: '2026-05-19T10:15:00Z' }),
+    waitingTicket({ id: 'oldest', waiting_since: '2026-05-19T10:30:00Z' }),
+    waitingTicket({ id: 'undated', started_at: '2026-05-19T10:10:00Z', waiting_since: undefined }),
+    waitingTicket({ id: 'paused', status: 'paused', execution_active: false }),
+    waitingTicket({ id: 'queued', status: 'todo', execution_active: false }),
+  ];
+  const statuses = ['in_progress', 'paused', 'todo'];
+  for (const [desktop, expected] of [
+    [true, ['oldest', 'newer', 'undated', 'running', 'queued', 'paused']],
+    [false, ['running', 'newer', 'undated', 'oldest', 'paused', 'queued']],
+  ]) {
+    assert.deepEqual(state._sortColumn([...records], statuses, desktop).map(t => t.id), expected);
+  }
+});
+
+// A desktop scoped board with 50 loaded cards in each of four columns, its
+// signature checks counted per column. The board query is the test's to answer.
+function scopedDesktopBoard({ parent } = {}) {
+  const keys = ['open', 'in_progress', 'human_review', 'done'];
+  const board = fakeBoard([...keys, 'cancelled']);
+  const state = loadKabanState({ document: board.document });
+  state._nodeFromHTML = html => board.nodesFromHTML(html)[0];
+  state._cardNode = t => board.node(t.id);
+  state.boardScoped = true;
+  state._boardInit = true;
+  state.invalidateBoardQuery = () => {};
+  state.ticketLookupRefresh = () => {};
+  state.fetchTicketCost = () => {};
+  const status = { open: 'open', in_progress: 'todo', human_review: 'human_review', done: 'done' };
+  const rows = Object.fromEntries(keys.map(key => [key, Array.from({ length: 50 }, (_, i) => ({
+    id: `${key}-${i}`, title: `Card ${i}`, status: status[key], kaban: true, created_at: new Date(Date.UTC(2026, 0, 1, 0, 50 - i)).toISOString(),
+    ...(parent && i === 0 && { parent: { id: parent } }),
+  }))]));
+  const serve = () => {
+    state._scopedBoardPages = Object.fromEntries(keys.map(key => [key, { column: key, tickets: rows[key].map(t => ({ ...t })) }]));
+  };
+  serve();
+  state._renderScopedColumns();
+  const checks = {};
+  const sig = state._cardSig;
+  state._cardSig = function (ticket, col) {
+    checks[col.key] = (checks[col.key] || 0) + 1;
+    return sig.call(this, ticket, col);
+  };
+  const total = () => Object.values(checks).reduce((n, c) => n + c, 0);
+  const reset = () => { for (const key of Object.keys(checks)) delete checks[key]; board.ops.length = 0; };
+  // The accepted board query repaints from the server's rows.
+  const answer = () => { serve(); state._renderScopedColumns(); };
+  board.ops.length = 0;
+  return { board, state, rows, checks, total, reset, answer };
+}
+
+test('a scoped title change repaints its column now and every column when the query returns, within 250 checks', () => {
+  const { board, state, rows, checks, total, answer } = scopedDesktopBoard();
+  state._boardRaf = 1;
+  rows.open[3].title = 'Renamed';
+  state.queueTicketUpdate({ ...rows.open[3] });
+  state.flushTicketUpdates();
+  assert.deepEqual({ ...checks }, { open: 50 });
+  assert.deepEqual(board.ops, ['replace:open-3']);
+  answer();
+  assert.ok(total() <= 250, `${total()} signature checks`);
+  assert.deepEqual({ ...checks }, { open: 100, in_progress: 50, human_review: 50, done: 50 });
+  assert.deepEqual(board.ops, ['replace:open-3'], 'the query found nothing else to repaint');
+});
+
+test('a burst of scoped changes across columns repaints only those columns before the query returns', () => {
+  const { board, state, rows, checks, reset, answer } = scopedDesktopBoard();
+  state._boardRaf = 1;
+  for (const [key, i] of [['open', 1], ['done', 7], ['open', 9], ['human_review', 0]]) {
+    rows[key][i].title = `Renamed ${key} ${i}`;
+    state.queueTicketUpdate({ ...rows[key][i] });
+  }
+  state.flushTicketUpdates();
+  assert.deepEqual({ ...checks }, { open: 50, human_review: 50, done: 50 });
+  assert.deepEqual(board.cardOps.sort(), ['replace:done-7', 'replace:human_review-0', 'replace:open-1', 'replace:open-9']);
+  reset();
+  // Any other flush repaints every column.
+  state.scheduleBoardFlush();
+  state.flushTicketUpdates();
+  assert.deepEqual({ ...checks }, { open: 50, in_progress: 50, human_review: 50, done: 50 });
+  reset();
+  answer();
+  assert.deepEqual(board.ops, []);
+});
+
+test('an update during a drag waits for the drop, then repaints the held columns', () => {
+  const { board, state, rows, checks, answer } = scopedDesktopBoard();
+  state._boardRaf = 1;
+  state._dragging = true;
+  rows.done[2].title = 'Renamed during the drag';
+  state.queueTicketUpdate({ ...rows.done[2] });
+  state.flushTicketUpdates();
+  answer();
+  assert.deepEqual(board.ops, [], 'Sortable owns the cards until the drop');
+  assert.deepEqual({ ...checks }, {});
+  assert.equal(state._boardDirty, true);
+  state._dragging = false;
+  state.flushTicketUpdates();
+  assert.deepEqual(board.cardOps, ['replace:done-2']);
+  assert.deepEqual({ ...checks }, { open: 50, in_progress: 50, human_review: 50, done: 50 }, 'the held query render covers every column');
+});
+
+test('the epic lookup repaints cards only when a breadcrumb changes', () => {
+  const { board, state, checks, reset } = scopedDesktopBoard({ parent: 'epic-1' });
+  state.currentView = 'board';
+  let counts = { done: 1, open: 2 };
+  let epics = [{ id: 'epic-1', title: 'Epic one' }, { id: 'epic-2', title: 'Epic two' }];
+  state.ticketLookupRun = (_name, _request, { apply }) => apply({ epics: epics.map(ticket => ({ ticket, counts: { ...counts }, children: [] })) });
+  state.epicRefreshLookup();
+  assert.deepEqual(board.cardOps.sort(), ['replace:done-0', 'replace:human_review-0', 'replace:in_progress-0', 'replace:open-0'], 'the breadcrumbs appeared');
+  reset();
+  state.epicRefreshLookup();
+  assert.deepEqual({ ...checks }, {}, 'same breadcrumbs, no card pass');
+  assert.equal(state.epics.length, 2, 'the rail still updates');
+  counts = { done: 2, open: 1 };
+  state.epicRefreshLookup();
+  assert.deepEqual(board.cardOps.sort(), ['replace:done-0', 'replace:human_review-0', 'replace:in_progress-0', 'replace:open-0'], 'a sibling finished');
+  reset();
+  epics = [{ id: 'epic-1', title: 'Epic renamed' }, epics[1]];
+  state.epicRefreshLookup();
+  assert.equal(board.cardOps.length, 4, 'the title changed');
+  reset();
+  epics = [epics[0]];
+  state.epicRefreshLookup();
+  assert.equal(Object.values(checks).reduce((n, c) => n + c, 0), 200, "an epic that disappears still repaints");
+  assert.deepEqual(board.ops, []);
+});
+
+test('loaded scoped cards reorder when a ticket starts or stops waiting', () => {
+  const state = loadKabanState();
+  const older = waitingTicket({ id: 'older', waiting_since: '2026-05-19T10:30:00Z' });
+  const newer = waitingTicket({ id: 'newer', started_at: '2026-05-19T10:15:00Z' });
+  state._scopedBoardPages = { progress: { column: 'in_progress', tickets: [older, newer] } };
+  state.patchScopedBoardRow({ ...older, waiting_for_input: false });
+  state._renderScopedColumns();
+  assert.deepEqual(Array.from(state.boardTickets('in_progress'), t => t.id), ['newer', 'older']);
+  state.patchScopedBoardRow(older);
+  state._renderScopedColumns();
+  assert.deepEqual(Array.from(state.boardTickets('in_progress'), t => t.id), ['older', 'newer']);
+});
+
+test('the Needs input pill counts local matches or all matches on a scoped board', () => {
+  const state = loadKabanState();
+  state.tickets = [waitingTicket(), waitingTicket({ id: 'running', waiting_for_input: false })];
+  state.recomputeBoard();
+  assert.equal(state.colNeedsInput('in_progress'), 1);
+  assert.equal(state.colNeedsInput('done'), 0);
+  state.boardScoped = true;
+  state.scopedBoard = { needs_input: 27 };
+  assert.equal(state.colNeedsInput('in_progress'), 27);
+  assert.equal(state.colNeedsInput('open'), 0);
+});
+
+test('the card Reply button bypasses card selection', () => {
+  const state = loadKabanState();
+  const record = waitingTicket();
+  const card = { dataset: { ticketId: record.id } };
+  state.tickets = [record];
+  const handlers = {};
+  state._bindBoardEvents({ addEventListener(type, fn) { handlers[type] = fn; } });
+  state.selectTicket = () => assert.fail('Reply must bypass card selection');
+  const replies = [];
+  state.boardReply = t => replies.push(t.id);
+  let stopped = false;
+  const target = { closest: selector => ({ '.kt-card': card, '.card-ask-reply': target })[selector] || null };
+  handlers.click({ target, stopPropagation() { stopped = true; } });
+  assert.equal(stopped, true);
+  assert.deepEqual(replies, [record.id]);
+});
+
+test('desktop Reply opens Session only for the question shown on the card', async () => {
+  for (const { epic, alreadyOpen, changed, server } of [
+    { epic: false }, { epic: false, alreadyOpen: true }, { epic: true }, { epic: true, changed: true },
+    { epic: false, changed: true }, { server: true }, { server: true, epic: true }, { server: true, changed: true },
+  ]) {
+    const state = loadKabanState();
+    const record = waitingTicket(epic ? { kind: 'epic', epic_execution: 'agent' } : {});
+    const panel = epic && !server ? 'selectedEpic' : 'selectedTicket';
+    const calls = [];
+    if (server) {
+      state.selectedTicket = waitingTicket();
+      record.source = 'server-studio';
+      state.ticketSources = [{ id: record.source, name: 'Studio', kind: 'server', available: true }];
+      assert.notEqual(state.questionIdentity(record), state.questionIdentity(state.selectedTicket));
+      assert.match(state._cardHTML(record, { key: 'in_progress' }), /card-ask-reply/);
+    }
+    if (alreadyOpen) state[panel] = record;
+    const open = (id) => {
+      calls.push(['open', id]);
+      state[panel] = changed ? { ...record, waiting_question: 'A new question' } : record;
+    };
+    state.selectTicket = t => open(t.id);
+    state.openEpic = open;
+    state.switchTab = (tab) => calls.push(['ticket', tab]);
+    state.epicSwitchTab = (tab) => calls.push(['epic', tab]);
+    state.showToast = (toast) => calls.push(['toast', toast]);
+
+    assert.equal(await state.boardReply(record), !changed);
+    assert.deepEqual(calls, [
+      ...(!alreadyOpen ? [['open', record.id]] : []),
+      changed ? ['toast', 'The question changed. Check the ticket before replying.'] : [epic && !server ? 'epic' : 'ticket', 'session'],
+    ]);
+    assert.equal(state.terminalRW, false);
+  }
 });
 
 test("_cardSig changes for every waiting field", () => {
@@ -17920,18 +19407,20 @@ test("_cardSig changes for every waiting field", () => {
   }
 });
 
-test("the waiting badge's elapsed text advances on the clock tick alone", () => {
-  const { board, state, built } = renderedBoard([waitingTicket()]);
-  state.now = new Date("2026-05-19T11:05:00Z").getTime();
-
-  // A tick rebuilds no card: the duration is patched in place.
+test("the wait clock advances without rebuilding the card", () => {
+  const record = waitingTicket();
+  const { board, state, built } = renderedBoard([record]);
+  const clock = { dataset: { since: record.waiting_since }, textContent: '' };
+  board.document.querySelectorAll = selector => selector === '#board-cols [data-since]' ? [clock] : [];
+  state.now = new Date('2026-05-19T11:05:00Z').getTime();
+  state._updateCardTimers();
+  assert.equal(clock.textContent, '25m');
+  state.now = new Date('2026-05-19T12:40:00Z').getTime();
+  state._updateCardTimers();
+  assert.equal(clock.textContent, '2h 0m');
   state.recomputeBoard();
   assert.deepEqual(built, []);
   assert.deepEqual(board.ops, []);
-
-  assert.equal(state.waitingFor(waitingTicket()), "25m");
-  state.now = new Date("2026-05-19T12:40:00Z").getTime();
-  assert.equal(state.waitingFor(waitingTicket()), "2h 0m");
 });
 
 test("waitingLabel names the tool, and falls back to it when there is no question", () => {
@@ -17943,6 +19432,31 @@ test("waitingLabel names the tool, and falls back to it when there is no questio
   assert.equal(state.waitingLabel(waitingTicket({ waiting_tool: "" })), "a question: Which database should I use?");
   assert.equal(state.waitingLabel({ id: "x" }), "");
   assert.equal(state.waitingFor({ id: "x" }), "");
+});
+
+test('phone machine selection keeps the other search terms and the Open exception on Home and in a list', () => {
+  const state = loadKabanState();
+  const server = { id: 'server-studio', kind: 'server', name: 'Studio Mac', available: true, path: '' };
+  state.ticketSources = [server, { id: 'team', path: '/team', available: true }];
+  state.isMobile = true;
+  state.tickets = [waitingTicket(), waitingTicket({ id: 'open', status: 'open', waiting_for_input: false })];
+  state.secondaryTickets = [waitingTicket({ source: 'team' }), waitingTicket({ source: server.id })];
+  state.searchQuery = 'Blocked machine:team';
+  state.mobilePickMachine(server.name);
+  assert.equal(state.searchQuery, 'Blocked machine:="Studio Mac"');
+  assert.equal(state.mobileMachineOptions().find(option => option.selected).value, server.name);
+  assert.deepEqual(vmValue(state.mobileScopedBoardRequest().textQuery.machine), [{ value: 'studio mac', exact: true }]);
+  assert.deepEqual(Array.from(state.mobileMatchedRows(state.searchQuery), row => state.ticketKey(row)), ['open', 'server-studio/kon-wait']);
+  state.mobileColumnKey = 'in_progress';
+  state.mobileColumnQuery('is:needs-input');
+  state.mobilePickMachine(server.name);
+  assert.equal(state.mobileColumnPreference().query, 'is:needs-input machine:="Studio Mac"');
+  assert.deepEqual(Array.from(state.mobileColumnRows(), row => state.ticketKey(row)), ['server-studio/kon-wait']);
+  server.available = false;
+  assert.equal(state.mobileMachineOptions().find(option => option.selected).label, 'Studio Mac (offline)');
+  state.mobilePickMachine('');
+  assert.equal(state.mobileColumnPreference().query, 'is:needs-input');
+  assert.equal(state.searchQuery, 'Blocked machine:="Studio Mac"');
 });
 
 test('Phone Needs input counts search and source matches before applying the toggle', () => {
@@ -18076,12 +19590,7 @@ test('index.html shows waiting badges in detail and a reply action in phone rows
   assert.match(mobile, /x-if="detailTab === 'ticket' && needsLiveInput\(selectedTicket\)"/);
   assert.match(mobile, /mobilePanel\(\) === 'output' && needsLiveInput\(selectedTicket\)/);
   assert.match(mobile, /<h2>Waiting for you<\/h2>[\s\S]*?@click="mobileReply\(selectedTicket\)"/);
-  const badge = [...mobile.matchAll(/<span\b[^>]*class="waiting-chip"[^>]*>([\s\S]*?)<\/span>\s*<\/span>/g)]
-    .find(([, content]) => content.includes('waitingFor(selectedEpic)'));
-  assert.ok(badge, 'The epic surface retains its attention badge');
-  assert.match(badge[1], /needs input/);
-  assert.match(badge[1], /x-text="waitingFor\(selectedEpic\)"/);
-  assert.doesNotMatch(badge[0], /pulse-dot|waiting-dot/);
+  assert.match(mobile, /<p x-show="needsLiveInput\(selectedEpic\)" class="text-warn text-sm" x-text="'Needs input: ' \+ waitingLabel\(selectedEpic\)"><\/p>/);
 });
 
 test("the board badge's question uses the wrapping tip, not the nowrap one", () => {
@@ -19536,18 +21045,18 @@ for (const entry of ["desktop", "mobile"]) {
 
 test("Full New shares its schedule markup and submit path at both widths", async () => {
   const html = htmlNoComments();
-  const page = elementWithId(html, "new-view");
+  const page = html.slice(html.indexOf('id="new-view"'), html.indexOf('id="automations-view"'));
   assert.match(page, /@submit\.prevent="submitCreateTicket\(\)"/);
   assert.match(page, /<fieldset\b[^>]*:disabled="createSubmitting"/);
   assert.match(page, /:aria-busy="createSubmitting"/);
-  assert.match(page, /@click="setCreateScheduleMode\(m\)"/);
+  assert.match(page, /@click="setCreateStartMode\(mode\.value\)"/);
   assert.match(page, /createSchedulePresets\(\)/);
   assert.match(page, /createScheduleEcho\(\)/);
   const input = elementWithId(page, "new-scheduled-at");
   assert.match(input, /x-model="createForm\.scheduled_at"/);
   assert.match(input, /type="text"/);
-  assert.match(elementWithId(page, 'new-path'), /:list="createPRDetails\(\) \? null : 'new-project-paths'"/);
-  assert.match(elementWithId(page, 'new-project-paths'), /:value="project.path" x-text="project.name"/);
+  assert.match(elementWithId(page, 'new-path'), /:readonly="createCheckoutLocked\(\)"/);
+  assert.match(elementWithId(page, 'new-project-options'), /createChooseProject\(option\.path\)/);
 
   for (const entry of ["desktop", "mobile"]) {
     for (const value of [SCHED_LOCAL, "24h", "", "2099-09-01"]) {
@@ -20004,7 +21513,7 @@ test("the frontmatter preview shows the schedule under the open it forces", asyn
   const yaml = state.createPreviewYaml;
   assert.ok(yaml.includes('status: open\nscheduled_at: "' + SCHED_ISO + '"'), yaml);
   // The highlighted line is the one the preview paints in the open hue.
-  const hue = state.createPreviewLines.filter(l => l.hue).map(l => l.text).join("|");
+  const hue = state.createPreviewLines.filter(l => l.hue).map(l => l.text.trimEnd()).join("|");
   assert.equal(hue, 'scheduled_at: "' + SCHED_ISO + '"');
 });
 
@@ -20323,7 +21832,7 @@ test("the roll-up derives the count, the order, the meter and what holds the epi
   assert.equal(r.holder.id, "kon-c04d");
   assert.equal(state.epicNote("kon-e7c1"), "kon-c04d holds it");
   assert.equal(state.epicNoteClass("kon-e7c1"), "text-st-review");
-  assert.equal(state.epicBreakdown("kon-e7c1"), "1 running · 1 review");
+  assert.equal(state.epicBreakdown("kon-e7c1"), "1 in progress · 1 in review");
 });
 
 // The sub-ticket table reads stage position and wall bounds, which a board
@@ -20662,9 +22171,9 @@ test("the brief seeds the description editor and saves only the description", as
     fetch: async (url, opts) => {
       seen.push({ url, ...opts });
       if (!opts || !opts.method || opts.method === "GET") {
-        return { ok: true, json: async () => ({ ...EPIC_TICKETS[0], body: "\n# Epics\n\n## Description\n\nWhy.\n", notes: [] }) };
+        return { ok: true, json: async () => ({ ...EPIC_TICKETS[0], body: "\n# Epics\n\n## Description\n\nWhy.\n", notes: [], edit_revision: editRevision }) };
       }
-      return { ok: true, json: async () => ({ ...EPIC_TICKETS[0], body: JSON.parse(opts.body).description }) };
+      return { ok: true, json: async () => editedTicket(EPIC_TICKETS[0], JSON.parse(opts.body), savedRevision(1)) };
     },
   });
   state.tickets = EPIC_TICKETS;
@@ -20682,9 +22191,9 @@ test("the brief seeds the description editor and saves only the description", as
   await state.epicSaveBrief();
 
   assert.equal(seen.length, 1);
-  assert.equal(seen[0].url, "/api/tickets/kon-e7c1");
+  assert.equal(seen[0].url, "/api/tickets/kon-e7c1/edit");
   assert.equal(seen[0].method, "PUT");
-  assert.deepEqual(JSON.parse(seen[0].body), { description: "\n# Epics\n\n## Description\n\nBecause.\n" });
+  assert.deepEqual(JSON.parse(seen[0].body), { expected_edit_revision: editRevision, description: "\n# Epics\n\n## Description\n\nBecause.\n" });
   assert.equal(state.selectedEpic.body, "\n# Epics\n\n## Description\n\nBecause.\n");
   assert.equal(state.epicBriefSaved, true);
 
@@ -20723,7 +22232,8 @@ function epicSupervisorUI({ mobile = false, status = 'in_progress', mode = 'agen
   const epic = { id: 'kon-e7c1', title: 'Supervised epic', kind: 'epic', kaban: true, path: '/r/kaban',
     status, epic_execution: mode, agent: 'claude', agent_override: true,
     stage: mode === 'agent' ? 'default' : '', stages: mode === 'agent' ? ['default'] : [],
-    body: '\n# Brief\n', branch: 'epic/integration', history: [] };
+    body: '\n# Brief\n', branch: 'epic/integration', history: [], edit_revision: editRevision };
+  let edits = 0;
   const location = { protocol: 'http:', host: 'localhost:8080', hash: '#/' };
   const containers = Object.fromEntries([
     'terminal-session', 'terminal-container-mobile', 'epic-terminal-session', 'epic-terminal-mobile',
@@ -20746,9 +22256,10 @@ function epicSupervisorUI({ mobile = false, status = 'in_progress', mode = 'agen
     },
     fetch: async (url, opts = {}) => {
       requests.push({ url, ...opts });
-      if (opts.method === 'PUT') {
-        Object.assign(epic, JSON.parse(opts.body));
-        if (typeof epic.description === 'string') epic.body = epic.description;
+      if (opts.method === 'PUT' && url.endsWith('/edit')) {
+        const request = JSON.parse(opts.body);
+        if (request.expected_edit_revision !== epic.edit_revision) return { ok: false, status: 409, json: async () => ({ error: 'edit conflict' }) };
+        Object.assign(epic, editedTicket(epic, request, savedRevision(++edits)));
       }
       if (url.endsWith('/init')) Object.assign(epic, { status: 'todo', epic_execution: 'agent' });
       if (url.endsWith('/pause')) epic.status = 'paused';
@@ -20797,6 +22308,179 @@ function supervisorClock() {
     },
   };
 }
+
+const suspendDelay = 60000;
+const suspendTimers = clock => [...clock.timers].filter(([, timer]) => timer.ms === suspendDelay).map(([id]) => id);
+
+async function suspensionTerminal({ mobile = false } = {}) {
+  const clock = supervisorClock();
+  const sockets = [];
+  class Socket {
+    static OPEN = 1;
+    constructor(url) { Object.assign(this, { url, readyState: 1, closed: false, sent: [] }); sockets.push(this); }
+    send(data) { this.sent.push(JSON.parse(data)); }
+    close() { this.closed = true; this.readyState = 3; }
+  }
+  const { ctx, state } = await openedTerminal({ ...clock.overrides, WebSocket: Socket }, { mobile });
+  ctx.termState.ws.onopen();
+  return { ctx, state, clock, sockets };
+}
+
+for (const change of ['quick return', 'writable', 'disconnect', 'close', 'new subject', 'refresh', 'return']) {
+  test(`background browser Session: ${change}`, async () => {
+    const { ctx, state, clock, sockets } = await suspensionTerminal();
+    const { ws, term } = ctx.termState;
+    ctx.document.hidden = true;
+    state.terminalVisibilityChanged();
+    const [id] = suspendTimers(clock);
+    assert.ok(id);
+    if (change === 'writable') state.setTerminalRW(true);
+    if (change === 'disconnect') ws.onclose();
+    if (change !== 'quick return' && change !== 'disconnect') await clock.tick(id);
+    if (change === 'close') state.closeTerminal();
+    if (change === 'new subject') state.selectedTicket = { id: 'tst-002', status: 'in_progress' };
+    if (change === 'refresh') await state.openTerminal();
+    assert.equal(sockets.length, 1);
+    ctx.document.hidden = false;
+    state.terminalVisibilityChanged();
+    state.terminalVisibilityChanged();
+    await flushMicrotasks();
+    assert.deepEqual(suspendTimers(clock), []);
+    assert.equal(ctx.termState.term, term);
+    assert.equal(sockets.length, ['return', 'refresh'].includes(change) ? 2 : 1);
+    if (change === 'disconnect') assert.match(state.terminalError, /Retry/);
+    if (change === 'writable' || change === 'quick return') assert.equal(ctx.termState.ws, ws);
+    else assert.equal(ws.closed, true);
+    state.destroy();
+  });
+}
+
+test('a brief Session tab switch keeps the stream and shows output received while hidden', async () => {
+  const { ctx, state, clock, sockets } = await suspensionTerminal();
+  const { term, ws } = ctx.termState;
+  state.switchTab('ticket');
+  assert.equal(suspendTimers(clock).length, 1);
+  state.switchTab('notes');
+  assert.equal(suspendTimers(clock).length, 1, 'moving between other tabs keeps one timer');
+  ws.onmessage({ data: new TextEncoder().encode('hidden output').buffer });
+  await flushMicrotasks();
+  state.switchTab('session');
+  await flushMicrotasks();
+  assert.deepEqual(suspendTimers(clock), []);
+  assert.equal(ctx.termState.ws, ws);
+  assert.equal(ws.closed, false);
+  assert.equal(ctx.termState.term, term);
+  assert.equal(sockets.length, 1);
+  assert.ok(term.operations.some(([type, data]) => type === 'write' && data === 'hidden output'));
+  state.destroy();
+});
+
+test('an eligible hidden Session closes its stream after the grace period and reopens once', async () => {
+  const { ctx, state, clock, sockets } = await suspensionTerminal();
+  const { term, ws } = ctx.termState;
+  state.switchTab('ticket');
+  await clock.tick(suspendTimers(clock)[0]);
+  assert.equal(ws.closed, true);
+  assert.equal(ctx.termState.ws, null);
+  assert.equal(state.terminalOpen, false);
+  assert.equal(ctx.termState.term, term, 'xterm is retained');
+  assert.equal(term.disposed, false);
+  assert.equal(state.terminalError, null, 'a suspension is not a disconnect');
+  state.switchTab('ticket');
+  assert.equal(sockets.length, 1);
+  state.switchTab('session');
+  await flushMicrotasks();
+  assert.equal(sockets.length, 2, 'returning opens one replacement stream');
+  assert.equal(ctx.termState.ws, sockets[1]);
+  assert.equal(ctx.termState.term, term);
+  state.destroy();
+});
+
+for (const tc of [
+  { name: 'writable', setup: ({ state, ctx }) => { state.setTerminalRW(true); ctx.termState.ws.onopen(); } },
+  { name: 'history review', setup: ({ ctx }) => retainedTerminalHistory(ctx.termState.term, { baseY: 100, viewportY: 40 }) },
+  { name: 'pending input', setup: ({ state }) => { state.terminalGuardedComposePending = true; } },
+  { name: 'live question', setup: ({ state }) => Object.assign(state.selectedTicket, { kaban: true, waiting_for_input: true }) },
+  { name: 'connecting', setup: ({ state }) => { state.terminalConnected = false; } },
+  { name: 'mobile', mobile: true },
+]) {
+  test(`an ineligible Session viewer is not suspended: ${tc.name}`, async () => {
+    const handles = await suspensionTerminal({ mobile: tc.mobile });
+    const { ctx, state, clock } = handles;
+    tc.setup?.(handles);
+    const ws = ctx.termState.ws;
+    state.switchTab('ticket');
+    assert.deepEqual(suspendTimers(clock), []);
+    assert.equal(ws.closed, false);
+    assert.equal(ctx.termState.ws, ws);
+    state.destroy();
+  });
+}
+
+for (const change of ['live question', 'writable', 'disconnect', 'replacement', 'subject', 'return and leave', 'teardown']) {
+  test(`a hidden Session timer is harmless after ${change}`, async () => {
+    const { ctx, state, clock, sockets } = await suspensionTerminal();
+    const ws = ctx.termState.ws;
+    state.switchTab('ticket');
+    const [id] = suspendTimers(clock);
+    const { fn } = clock.timers.get(id);
+    switch (change) {
+      case 'live question': Object.assign(state.selectedTicket, { kaban: true, waiting_for_input: true }); break;
+      case 'writable': state.terminalRW = true; break;
+      case 'disconnect': ws.onclose(); break;
+      case 'replacement': state._connectWs(state._terminalSeq); ctx.termState.ws.onopen(); break;
+      case 'subject':
+        await state.selectTicket({ id: 'tst-002', status: 'in_progress' });
+        await flushMicrotasks();
+        assert.match(ctx.termState.ws.url, /tst-002/);
+        break;
+      case 'return and leave': state.switchTab('session'); state.switchTab('ticket'); break;
+      case 'teardown': state.closeDetail(); break;
+    }
+    const current = ctx.termState.ws;
+    const error = state.terminalError;
+    const opened = sockets.length;
+    fn();
+    await flushMicrotasks();
+    assert.equal(ctx.termState.ws, current, 'the old timer leaves the current stream alone');
+    if (current) assert.equal(current.closed, false);
+    assert.equal(sockets.length, opened, 'the old timer never reconnects');
+    assert.equal(state.terminalError, error);
+    if (change === 'live question' || change === 'writable') assert.equal(ws.closed, false, 'expiry rechecks eligibility');
+    if (change === 'return and leave') assert.equal(suspendTimers(clock).length, 1, 'only the newest departure has a timer');
+    else if (change !== 'live question' && change !== 'writable') assert.deepEqual(suspendTimers(clock), [], 'the change cancels the timer');
+    state.destroy();
+  });
+}
+
+test('supervisor Session shares the suspension timer and reopens on return', async () => {
+  const clock = supervisorClock();
+  const { state, ctx, epic, sockets } = epicSupervisorUI({ overrides: clock.overrides });
+  await state.openEpic(epic.id);
+  state.epicWatchAgent();
+  await flushMicrotasks();
+  const first = sockets[0];
+  first.onopen();
+  const term = ctx.termState.term;
+  state.epicSwitchTab('activity');
+  await flushMicrotasks();
+  assert.equal(suspendTimers(clock).length, 1);
+  state.epicSwitchTab('session');
+  await flushMicrotasks();
+  assert.deepEqual(suspendTimers(clock), []);
+  assert.equal(first.closed, false);
+  state.epicSwitchTab('activity');
+  await flushMicrotasks();
+  await clock.tick(suspendTimers(clock)[0]);
+  assert.equal(first.closed, true);
+  assert.equal(ctx.termState.term, term);
+  state.epicSwitchTab('session');
+  await flushMicrotasks();
+  assert.equal(sockets.length, 2);
+  assert.equal(ctx.termState.ws, sockets[1]);
+  assert.equal(ctx.termState.term, term);
+  state.destroy();
+});
 
 for (const mobile of [false, true]) {
   test(`embedded epic watch keeps the epic, route and brief draft: mobile=${mobile}`, async () => {
@@ -21089,6 +22773,26 @@ for (const issue of ['stale', 'unmarked preview', 'imported', 'missing']) test(`
   await state.openRawLog(true);
   assert.equal(reads.at(-1), '/api/tickets/kon-1/logs?stage=code&stage_only=true');
   assert.equal(await blobs[0].text(), 'latest output');
+});
+
+for (const mobile of [false, true]) test(`a late raw log cannot reach the local namesake: mobile=${mobile}`, async () => {
+  const opened = [], reserved = [], reads = [], result = deferred();
+  const { state } = loadKabanContext({
+    Blob, URL: { createObjectURL: () => 'blob:raw-output' },
+    window: { open: () => rawLogPopup(opened, reserved) },
+    fetch: async url => { reads.push(url); return { ok: true, json: () => result.promise }; },
+  });
+  Object.assign(state, { selectedTicket: { ...TAPE_TICKET, source: 'server-studio' }, isMobile: mobile,
+    activeTab: 'activity', detailTab: 'activity', activityStage: 'review', activityRun: 1 });
+  const exporting = state.openRawLog();
+  await flushMicrotasks();
+  state.selectedTicket = TAPE_TICKET;
+  result.resolve({ content: 'studio' });
+  await exporting;
+  assert.deepEqual(reads, ['/api/servers/server-studio/tickets/kon-1/logs?stage=review&run=1']);
+  assert.equal(reserved[0].closed, true);
+  assert.deepEqual(opened, []);
+  assert.equal(state.rawLogError, '');
 });
 
 for (const delayed of ['response', 'json']) test(`Raw reserves its tab before awaiting ${delayed}`, async () => {
@@ -21618,7 +23322,7 @@ for (const derived of ['open', 'in_progress', 'done', 'cancelled']) {
     const { state, epic, requests } = epicSupervisorUI({ status: derived, mode: '' });
     await state.openEpic(epic.id);
     requests.length = 0;
-    await state.epicSupervisorActions().find(a => a.label === 'start epic').run();
+    await state.epicSupervisorActions().find(a => a.label === 'Start epic').run();
     assert.equal(state.initModal, true);
     assert.equal(state.initForm.ticketId, epic.id);
     assert.equal(state.initForm.kind, 'epic');
@@ -21705,8 +23409,8 @@ test('brief navigation saves the previous epic draft and ignores late detail res
   requests.length = 0;
   await state.epicRunDetails();
   assert.equal(requests.filter(r => r.method === 'PUT').length, 1);
-  assert.equal(requests[0].url, '/api/tickets/' + epic.id);
-  assert.deepEqual(JSON.parse(requests[0].body), { description: '\n# Updated brief' });
+  assert.equal(requests[0].url, `/api/tickets/${epic.id}/edit`);
+  assert.deepEqual(JSON.parse(requests[0].body), { expected_edit_revision: editRevision, description: '\n# Updated brief' });
   assert.equal(state.selectedTicket.body, '\n# Updated brief');
   assert.equal(state.selectedEpic, null);
   assert.equal(state._epicBriefDebounce, null);
@@ -21728,7 +23432,7 @@ test('a failed brief save keeps the draft instead of starting or opening supervi
   await state.openEpic(epic.id);
   state.epicEditingBrief = true;
   state.editForm.body = 'Unsaved brief';
-  ctx.fetch = async () => ({ ok: false, json: async () => ({ error: 'save rejected' }) });
+  ctx.fetch = async () => ({ ok: false, status: 400, json: async () => ({ error: 'save rejected' }) });
   await state.epicStart();
   assert.equal(state.initModal, false);
   assert.equal(state.selectedEpic.id, epic.id);
@@ -21776,7 +23480,7 @@ for (const action of ['start', 'run details', 'ticket', 'epic', 'close', 'route'
         if (opts?.method === 'PUT') {
           puts++;
           await gate.promise;
-          if (!ok) return { ok: false, json: async () => ({ error: 'save rejected' }) };
+          if (!ok) return { ok: false, status: 400, json: async () => ({ error: 'save rejected' }) };
         }
         return originalFetch(url, opts);
       };
@@ -21856,7 +23560,7 @@ for (const ok of [true, false]) {
         const index = bodies.length;
         bodies.push(JSON.parse(opts.body).description);
         await gates[index].promise;
-        if (index === 1 && !ok) return { ok: false, json: async () => ({ error: 'new draft rejected' }) };
+        if (index === 1 && !ok) return { ok: false, status: 400, json: async () => ({ error: 'new draft rejected' }) };
       }
       return originalFetch(url, opts);
     };
@@ -22121,7 +23825,7 @@ for (const supervisorsOnly of [true, false]) {
     const col = state.columns.find(c => c.key === 'in_progress');
     const card = state._cardHTML(state.tickets[0], col);
     assert.match(card, /aria-label="Supervisor /);
-    assert.doesNotMatch(card, /class="card-pipe"/, 'the badge toggle also hides the supervisor pipeline label');
+    assert.doesNotMatch(card, /kt-foot-flow/, 'the badge toggle also hides the supervisor pipeline label');
     assert.match(card, />supervising<\/span>/);
     assert.match(state._cardMenuHTML(epic), />Epic overview<\/button>/);
     assert.match(state._cardMenuHTML(epic), />Pause supervisor<\/button>/);
@@ -22139,7 +23843,7 @@ for (const supervisorsOnly of [true, false]) {
   });
 }
 
-for (const [status, label] of [['in_progress', 'supervising'], ['todo', 'Queued'], ['paused', 'paused']]) {
+for (const [status, label] of [['in_progress', 'supervising'], ['todo', 'Queued'], ['paused', 'Paused']]) {
   test(`supervisor board uses ${label}, not a pipeline stage`, () => {
     const { state, epic } = epicSupervisorUI({ status });
     const ticket = { ...epic, stage: 'code', stages: ['plan', 'code', 'review'] };
@@ -22157,13 +23861,13 @@ for (const [status, label] of [['in_progress', 'supervising'], ['todo', 'Queued'
 test('phone rows label worker and supervisor statuses even when metadata preferences are off', () => {
   const { state, epic } = epicSupervisorUI();
   const row = mobileRowsHTML();
-  assert.match(row, /<span class="mobile-card-state" x-show="[^"]+ticket\.status[^"]*" x-text="mobileTicketStatus\(ticket\)"><\/span>/);
+  assert.match(row, /class="mobile-card-state"[^>]*x-text="mobileCardLabel\(ticket\)"[\s\S]*class="mobile-card-title"/);
   assert.match(row, /<span x-show="epicIsAgent\(ticket\)">Supervisor<\/span>/);
   state.showPipelineBadges = false;
   state.showAgentMeta = false;
   for (const kind of ['ticket', 'epic']) {
-    for (const [status, label] of [['todo', 'Queued'], ['paused', 'Paused'], ['human_review', 'Human review']]) {
-      assert.equal(state.mobileTicketStatus({ ...epic, kind, status }), label);
+    for (const [status, label] of [['todo', 'Queued'], ['paused', 'Paused'], ['human_review', 'In review'], ['in_progress', 'Not running']]) {
+      assert.equal(state.mobileCardLabel({ ...epic, kind, status, execution_active: false }), label);
     }
   }
   state.destroy();
@@ -22213,17 +23917,17 @@ for (const operation of ['pause', 'drag']) {
 test('supervisor controls use its lifecycle, without stage skip or schedule', async () => {
   const { state, epic, requests } = epicSupervisorUI();
   await state.openEpic(epic.id);
-  assert.deepEqual(vmValue(state.epicSupervisorActions().map(a => a.label)), ['watch agent', 'run details', 'pause supervisor']);
+  assert.deepEqual(vmValue(state.epicSupervisorActions().map(a => a.label)), ['Watch agent', 'Run details', 'Pause supervisor']);
   requests.length = 0;
-  await state.epicSupervisorActions().find(a => a.label === 'pause supervisor').run();
+  await state.epicSupervisorActions().find(a => a.label === 'Pause supervisor').run();
   assert.deepEqual(requests.map(r => r.url), ['/api/tickets/' + epic.id + '/pause']);
   assert.equal(state.selectedEpic.status, 'paused');
-  assert.deepEqual(vmValue(state.epicSupervisorActions().map(a => a.label)), ['watch agent', 'run details', 'retry supervisor']);
+  assert.deepEqual(vmValue(state.epicSupervisorActions().map(a => a.label)), ['Watch agent', 'Run details', 'Retry supervisor']);
   await state.epicAction('retry');
   assert.equal(state.selectedEpic.status, 'todo');
   state.applyTicketUpdate({ ...epic, status: 'human_review' });
   state.recomputeBoard();
-  assert.deepEqual(vmValue(state.epicSupervisorActions().map(a => a.label)), ['watch agent', 'run details', 'review supervisor', 'approve', 'send back']);
+  assert.deepEqual(vmValue(state.epicSupervisorActions().map(a => a.label)), ['Watch agent', 'Run details', 'Review supervisor', 'Approve', 'Send back']);
   assert.equal(state.canSchedule(epic), false);
   await state.epicRunDetails();
   assert.equal(state.canSetStage(), false);
@@ -22243,8 +23947,12 @@ test('finished supervisors reuse summaries, activity and the integration diff', 
   assert.equal(state.showSummaryTab(), true);
   assert.equal(state.showDiffTab(), true);
   assert.equal(state.summaryCards()[0].summary, epic.summary);
-  assert.ok(requests.some(r => r.url.startsWith('/api/tickets/' + epic.id + '/activity')));
   assert.ok(requests.some(r => r.url === '/api/tickets/' + epic.id + '/changes'));
+  const activityReads = () => requests.filter(r => r.url.startsWith('/api/tickets/' + epic.id + '/activity'));
+  assert.equal(activityReads().length, 0);
+  state.switchTab('activity');
+  await flushMicrotasks();
+  assert.equal(activityReads().length, 1);
   state.closeDetail();
 });
 
@@ -22260,8 +23968,8 @@ test('switching epics flushes the previous brief without writing onto the next e
   await state.openEpic(other.id);
   assert.equal(state.selectedEpic.id, other.id);
   const saves = requests.filter(r => r.method === 'PUT');
-  assert.deepEqual(saves.map(r => r.url), ['/api/tickets/' + epic.id]);
-  assert.deepEqual(JSON.parse(saves[0].body), { description: '\n# Previous draft' });
+  assert.deepEqual(saves.map(r => r.url), [`/api/tickets/${epic.id}/edit`]);
+  assert.deepEqual(JSON.parse(saves[0].body), { expected_edit_revision: editRevision, description: '\n# Previous draft' });
   assert.equal(state.epicEditingBrief, false);
   state.closeEpic();
 });
@@ -22270,7 +23978,9 @@ test('epic controls and brief surfaces are available in both responsive layouts'
   const html = fs.readFileSync(htmlPath, 'utf8');
   assert.equal(html.includes('epicQueueOpen'), false);
   assert.equal(html.includes('queue all open'), false);
-  assert.equal(html.match(/x-for="a in epicSupervisorActions\(\)"/g).length, 2);
+  for (const filter of ['action.primary', '!action.primary']) {
+    assert.equal(html.split(`x-for="a in epicSupervisorActions().filter(action => ${filter})"`).length - 1, 2);
+  }
   assert.equal(html.match(/@click="openEpic\(selectedTicket.id\)"/g).length, 2);
   assert.match(html, /class="flex flex-col gap-\[7px\]" x-show="initForm.kind !== 'epic'"/);
   assert.match(html, /aria-label="Epic overview"/);
@@ -22864,7 +24574,7 @@ for (const delayed of ['response', 'json']) {
         opening = state.loadCreateConfig();
       } else if (older === 'startup') {
         for (const name of ['initMobile', 'setupSettingsLifecycle', 'setupSettingsHistory', '_bindGlobalEvents',
-          'setupAgentPicker', 'automationsRefresh', 'initAssistant', 'companionInit', 'applyRoute', '_mountBoard']) state[name] = () => {};
+          'setupAgentPicker', 'automationsRefresh', 'initAssistant', 'companionInit', 'pluginFormsInit', 'applyRoute', '_mountBoard']) state[name] = () => {};
         state.$watch = () => {};
         state.$nextTick = callback => { callback?.(); return Promise.resolve(); };
         opening = state.init();
@@ -23287,6 +24997,40 @@ test("focus and the 30 second fallback revalidate settled evidence without atten
   assert.equal(calls.length, count);
 });
 
+test("companion joins focus and visibility reads but refreshes after an intervening update", async () => {
+  const calls = [];
+  let focus, poll;
+  const { ctx, state } = loadKabanContext({
+    window: { addEventListener(name, fn) { if (name === "focus") focus = fn; }, removeEventListener() {} },
+    setInterval(fn) { poll = fn; return 1; },
+    fetch: async (url, init) => {
+      calls.push(init?.method || "GET");
+      return { ok: true, json: async () => COMPANION_SNAPSHOT };
+    },
+  });
+  ctx.document.hidden = true;
+  state.companionResume();
+  await state.companionInit();
+  poll();
+  focus();
+  await state.companionRead(COMPANION_SNAPSHOT.items[0], true);
+  await flushMicrotasks();
+  assert.deepEqual(calls, ["GET", "PATCH", "GET"]);
+  ctx.document.hidden = false;
+  focus();
+  state.companionResume();
+  await flushMicrotasks();
+  assert.equal(calls.length, 4);
+  state.companionResume();
+  state.companionRefresh();
+  focus();
+  await flushMicrotasks();
+  assert.equal(calls.length, 6);
+  state.companionDestroy();
+  state.companionResume();
+  assert.equal(calls.length, 6);
+});
+
 test("an old disabled inbox response cannot overwrite a newer snapshot or selection", async () => {
   let release;
   const readSnapshot = { ...COMPANION_SNAPSHOT, revision: 8, items: [] };
@@ -23624,7 +25368,8 @@ for (const mobile of [false, true]) {
   for (const alreadySelected of [false, true]) {
     test(`inbox links leave Stats and show ticket detail (mobile=${mobile}, selected=${alreadySelected})`, async () => {
       const ticket = { id: "kon-1", title: "A question", status: "open", body: "" };
-      const { state, requests } = companionState({ routes: { "/api/tickets/kon-1": ticket } });
+      const url = '/api/tickets/kon-1?view=' + (mobile ? 'compact' : 'overview');
+      const { state, requests } = companionState({ routes: { [url]: ticket } });
       state.isMobile = mobile;
       state.currentView = mobile ? "assistant" : "stats";
       state.tickets = [ticket];
@@ -23634,7 +25379,7 @@ for (const mobile of [false, true]) {
       assert.equal(state.selectedTicket.id, ticket.id);
       assert.equal(state.routeHash(), "#/t/kon-1");
       assert.equal(state.sheet, null);
-      assert.equal(requests.filter(r => r.url === "/api/tickets/kon-1").length, alreadySelected ? 0 : 1);
+      assert.equal(requests.filter(r => r.url === url).length, alreadySelected ? 0 : 1);
       state.destroy();
     });
   }
@@ -23917,7 +25662,7 @@ for (const mobile of [false, true]) {
       queueMicrotask(() => state.applyRoute());
     } };
     state = loadKabanState({ location, fetch: async url => {
-      assert.equal(url, '/api/tickets/route-next');
+      assert.equal(url, '/api/tickets/route-next?view=' + (mobile ? 'compact' : 'overview'));
       await detail.promise;
       return { ok: true, json: async () => next };
     } });
@@ -24091,6 +25836,55 @@ for (const secondary of [false, true]) {
   });
 }
 
+test('source lists keep server and folder namesakes separate through an outage', async () => {
+  const server = { id: 'server-studio', kind: 'server', name: 'Studio', available: true, path: '' };
+  const folder = { id: 'team', name: 'Team', available: true, path: '/team' };
+  const catalog = [{ id: 'primary', available: true }, folder, server];
+  const requests = [];
+  const card = waitingTicket({ status: 'checking', execution_active: true });
+  const state = loadKabanState({ fetch: async url => {
+    requests.push(url);
+    if (url === '/api/ticket-sources') return { ok: true, json: async () => structuredClone(catalog) };
+    return { ok: true, json: async () => ({ tickets: [{ ...card }], archived_count: 0 }) };
+  } });
+  state.updateFavicon = () => {};
+  state.isMobile = true;
+  state.tickets = [waitingTicket({ waiting_for_input: false })];
+  assert.equal((await state.fetchTicketSources()).ok, true);
+  state.flushTicketUpdates();
+  assert.deepEqual(requests, ['/api/ticket-sources', '/api/sources/team/tickets?archived=include', '/api/servers/server-studio/tickets']);
+  assert.deepEqual(Array.from(state.allBoardTickets(), t => [state.ticketKey(t), state.isSecondary(t), state.isFolder(t), state.isServer(t)]), [
+    ['kon-wait', false, false, false], ['team/kon-wait', true, true, false], ['server-studio/kon-wait', true, false, true],
+  ]);
+  assert.deepEqual(Array.from(state.mobileTicketList().waiting, row => row.source), [server.id]);
+  assert.equal(state.needsInputCount, 1);
+  assert.equal(state.runningAgents, 1);
+  assert.equal(state._agentRunning.pi, 1);
+  assert.equal(state._statusCounts.in_progress, 2);
+  assert.equal(state.filteredTicketCount(), 3);
+
+  server.available = false;
+  requests.length = 0;
+  await state.fetchTicketSources();
+  state.flushTicketUpdates();
+  assert.deepEqual(requests, ['/api/ticket-sources', '/api/sources/team/tickets?archived=include']);
+  assert.equal(state.sourceTicketById(card.id, { source: server.id })._boardStale, true);
+  assert.equal(state.filteredTicketCount(), 2);
+  assert.equal(state.colCount('checking'), 1);
+  assert.equal(state.mobileHomeTotal(), 2);
+  assert.equal(state.mobileHomeTiles()[0].count, 1);
+  assert.equal(state.globalNeedsInputCount, 0);
+  assert.equal(state._statusCounts.in_progress, 1);
+  assert.equal(state.machineRows().find(row => row.name === server.name).count, 0);
+
+  server.available = true;
+  await state.fetchTicketSources();
+  state.flushTicketUpdates();
+  assert.equal(state.globalNeedsInputCount, 1);
+  assert.equal(state.filteredTicketCount(), 3);
+  assert.ok(!state.sourceTicketById(card.id, { source: server.id })._boardStale);
+});
+
 test('source refresh renders new names and matches their filters before ticket reads finish', async () => {
   const slowList = deferred();
   const ticket = { id: 'stays', source: 'team', title: 'Last known ticket', status: 'in_progress' };
@@ -24181,18 +25975,20 @@ for (const secondary of [false, true]) for (const editing of [false, true]) {
       if (url === '/api/sources/team/tickets?archived=include') return { ok: true, json: async () => ({ tickets: secondary ? [ticket] : [], archived_count: 0 }) };
       assert.equal(state.selectedTicket.history.length, 1, 'list snapshots preserve detail-only fields until detail refresh');
       assert.equal(state.selectedTicket.notes.length, 1);
-      return { ok: true, json: async () => ({ ...ticket, body: 'Current body', description: 'Current body', description_tail: '' }) };
+      return { ok: true, json: async () => ({ ...ticket, body: 'Current body', description: 'Current body', description_tail: '', edit_revision: 'current' }) };
     } });
     state._boardRaf = 1;
     state.updateFavicon = () => {};
-    state.selectedTicket = { ...ticket, revision: 'reviewed', body: 'Reviewed body', history: [{ stage: 'code' }], notes: [{ id: 'kept' }] };
+    state.selectedTicket = { ...ticket, revision: 'reviewed', edit_revision: editRevision, body: 'Reviewed body', history: [{ stage: 'code' }], notes: [{ id: 'kept' }] };
+    state.configCache = {};
+    if (editing) await state.startEditing();
     state.editForm.body = 'Unsaved draft';
-    state.editing = editing;
     if (secondary) state.secondaryTickets = [ticket];
     else state.tickets = [ticket];
     await state.resyncTickets();
     assert.equal(requests.filter(url => url.endsWith('/reviewed')).length, 1);
     assert.equal(state.selectedTicket.body, editing ? 'Reviewed body' : 'Current body');
+    assert.equal(state.selectedTicket.edit_revision, editing ? editRevision : 'current');
     assert.equal(state.editForm.body, 'Unsaved draft');
     assert.equal(state.selectedTicket.revision, secondary || editing ? 'reviewed' : 'new');
   });
@@ -24261,7 +26057,7 @@ test('a successful ticket refresh replaces stalled initial hydration', async () 
   let reads = 0, initialSignal;
   const ticket = { id: 'selected', status: 'open' };
   const state = loadKabanState({ fetch: async (url, options) => {
-    assert.equal(url, '/api/tickets/selected');
+    assert.equal(url, reads === 0 ? '/api/tickets/selected?view=overview' : '/api/tickets/selected');
     if (++reads === 1) {
       initialSignal = options.signal;
       return { ok: true, json: () => decode.promise };
@@ -24327,14 +26123,14 @@ for (const failure of ['unavailable', 'HTTP failure', 'rejection']) {
     let mode = failure, timer = 0, recovery;
     const sibling = deferred();
     const ticket = { id: 'draft', source: 'team', title: 'Draft', status: 'open', can_edit: true,
-      can_claim: true, revision: 'reviewed', description: 'Server text', description_tail: '' };
+      can_claim: true, revision: 'reviewed', edit_revision: editRevision, description: 'Server text', description_tail: '' };
     const { state } = loadKabanContext({ EventSource: makeEventSourceFake(streams),
       setTimeout: cb => { timers.set(++timer, cb); return timer; },
       clearTimeout: id => timers.delete(id),
       fetch: async (url, options) => {
         if (options?.method === 'PUT') {
           writes.push({ url, body: JSON.parse(options.body) });
-          return { ok: true, json: async () => ({ ...ticket, ...writes.at(-1).body }) };
+          return { ok: true, json: async () => editedTicket(ticket, writes.at(-1).body, savedRevision(1)) };
         }
         if (url === '/api/tickets') return { ok: true, json: async () => ({ tickets: [] }) };
         if (url === '/api/sources/team/tickets/draft') return { ok: true, json: async () => ticket };
@@ -24400,7 +26196,7 @@ for (const failure of ['unavailable', 'HTTP failure', 'rejection']) {
     assert.equal(state.editing, true);
     assert.equal(state.editForm.body, 'Unsaved text');
     assert.equal(await state.flushEditSave(), true);
-    assert.deepEqual(writes, [{ url: '/api/sources/team/tickets/draft', body: { description: 'Unsaved text' } }]);
+    assert.deepEqual(writes, [{ url: '/api/sources/team/tickets/draft/edit', body: { expected_edit_revision: editRevision, description: 'Unsaved text' } }]);
     assert.equal(state._editorSaves['team/draft'].ack.description, 'Unsaved text');
     mode = 'deleted';
     streams[0].emit('ticket_sources_changed');
@@ -24426,8 +26222,9 @@ for (const secondary of [false, true]) for (const editing of [false, true]) {
     state._boardRaf = 1;
     state.updateFavicon = () => {};
     state.companionRefresh = () => {};
-    state.selectedTicket = { ...ticket, revision: 'reviewed', body: 'Reviewed body' };
-    state.editing = editing;
+    state.selectedTicket = { ...ticket, revision: 'reviewed', edit_revision: editRevision, body: 'Reviewed body' };
+    state.configCache = {};
+    if (editing) await state.startEditing();
     state.editForm.body = 'Unsaved draft';
     if (secondary) state.secondaryTickets = [ticket]; else state.tickets = [ticket];
     state.connectSSE();
@@ -24437,16 +26234,17 @@ for (const secondary of [false, true]) for (const editing of [false, true]) {
     assert.equal(detailReads.length, 1, 'overlapping resync readers share one detail decode');
     streams[0].emit(secondary ? 'secondary_ticket_updated' : 'ticket_updated', { ...ticket, title: 'Newer event' });
     state.editForm.body = 'Typed during decode';
-    detailReads[0].resolve({ ...ticket, body: 'Overtaken body' });
+    detailReads[0].resolve({ ...ticket, body: 'Overtaken body', edit_revision: 'overtaken' });
     await flushMicrotasks();
     assert.equal(detailReads.length, 2, 'one event requires one shared retry');
     const entries = secondary ? state.secondaryTickets : state.tickets;
     assert.equal(entries.find(t => t.id === 'shared').title, 'Newer event');
     if (secondary || !editing) assert.equal(state.selectedTicket.title, 'Newer event');
-    detailReads[1].resolve({ ...ticket, title: 'Latest', body: 'Latest body' });
+    detailReads[1].resolve({ ...ticket, title: 'Latest', body: 'Latest body', edit_revision: 'latest' });
     await flushMicrotasks();
     assert.equal(detailReads.length, 2, 'successful peers cannot invalidate each other');
     assert.equal(state.selectedTicket.body, editing ? 'Reviewed body' : 'Latest body');
+    assert.equal(state.selectedTicket.edit_revision, editing ? editRevision : 'latest');
     assert.equal(state.selectedTicket.revision, secondary || editing ? 'reviewed' : 'new');
     assert.equal(state.editForm.body, 'Typed during decode');
     streams[0].emit('open');
@@ -24454,7 +26252,7 @@ for (const secondary of [false, true]) for (const editing of [false, true]) {
     assert.equal(detailReads.length, 3, 'a later reconnect still refreshes detail');
     state.selectedTicket = { id: 'other', status: 'open', body: 'Other body' };
     state._ticketDetailSeq++;
-    detailReads[2].resolve({ ...ticket, body: 'Late body' });
+    detailReads[2].resolve({ ...ticket, body: 'Late body', edit_revision: 'late' });
     await flushMicrotasks();
     assert.equal(state.selectedTicket.body, 'Other body');
   });
@@ -24504,7 +26302,7 @@ test('a pending reconnect detail cannot close an editor after its source becomes
   state.updateFavicon = () => {};
   state.companionRefresh = () => {};
   state.secondaryTickets = [ticket];
-  state.selectedTicket = { ...ticket };
+  state.selectedTicket = { ...ticket, edit_revision: editRevision };
   await state.startEditing();
   state.editingBody = true;
   state.editForm.body = 'Pending draft';
@@ -24515,7 +26313,7 @@ test('a pending reconnect detail cannot close an editor after its source becomes
   available = false;
   streams[0].emit('ticket_sources_changed');
   await flushMicrotasks();
-  decoding.resolve({ ...ticket, description: 'Stale detail', revision: 'unreviewed' });
+  decoding.resolve({ ...ticket, description: 'Stale detail', revision: 'unreviewed', edit_revision: 'stale' });
   await flushMicrotasks();
   assert.equal(state.selectedTicket?.id, 'editing');
   assert.equal(state.selectedTicket.description, 'Reviewed');
@@ -24946,7 +26744,7 @@ for (const [selected, arriving] of [['archived', 'abandoned'], ['tombstone', 'cl
 test("the header today line reads date · running · spend", () => {
   const state = loadKabanState();
   state.now = Date.parse("2026-12-12T12:00:00");
-  state.runningAgents = 1;
+  state._statusCounts.in_progress = 1;
   assert.equal(state.todayHeaderLine(), "Sat 12 Dec · 1 running", "no spend segment before /api/today answers");
   state.today = { spend: { shipped: { micro_usd: 500000 }, other: { micro_usd: 300000 }, automations: { micro_usd: 40000 } } };
   assert.equal(state.todayHeaderLine(), "Sat 12 Dec · 1 running · $0.84 today");
@@ -24957,11 +26755,11 @@ test("the header today line reads date · running · spend", () => {
 test("boar precedence: review beats awake beats asleep", () => {
   const state = loadKabanState();
   state.tickets = [{ id: "boar-1", status: "human_review" }, { id: "boar-2", status: "in_progress" }];
-  state.runningAgents = 1;
+  state._statusCounts.in_progress = 1;
   assert.equal(state.boarState(), "review");
   state.tickets = [{ id: "boar-2", status: "in_progress" }];
   assert.equal(state.boarState(), "awake");
-  state.runningAgents = 0;
+  state._statusCounts.in_progress = 0;
   assert.equal(state.boarState(), "asleep");
 });
 
@@ -24979,3 +26777,23 @@ test("fetchToday fills the header while the board view is open", async () => {
   assert.equal(state.todayError, "");
   assert.equal(state.todayHeaderSpend(), "$0.84 today");
 });
+
+test('the boar notices review work outside the loaded board window', () => {
+  const state = loadKabanState();
+  state.tickets = [];
+  state._statusCounts = { in_progress: 2, human_review: 1 };
+  assert.equal(state.boarState(), 'review');
+  state._statusCounts.human_review = 0;
+  assert.equal(state.boarState(), 'awake');
+});
+
+for (const [draft, expected] of [['~/notes\n  ~/work/notes  ', ['~/notes', '~/work/notes']], ['', undefined]]) {
+  test(`notes directories round-trip through the lazy Settings codec: ${draft || 'clear'}`, async () => {
+    const state = await settingsState('notes_dirs:\n  - ~/original\n');
+    assert.equal(state.settingsConfig.general.notes_dirs, '~/original');
+    state.settingsConfig.general.notes_dirs = draft;
+    const yaml = await import(yamlPath);
+    const output = yaml.parse(await state._settingsWrite());
+    assert.deepEqual(output?.notes_dirs, expected);
+  });
+}

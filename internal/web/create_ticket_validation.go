@@ -21,7 +21,7 @@ func ValidateCreateTicketRequest(ctx context.Context, req *CreateTicketRequest) 
 	if req.Title == "" && req.Template == "" {
 		return errors.New("title is required")
 	}
-	if req.Path == "" && req.Template == "" && !req.hasPRInputCandidate() {
+	if req.Path == "" && req.Template == "" && !req.hasCheckoutInputCandidate() {
 		return errors.New("path is required")
 	}
 	if containsNewline(req.Title) || containsNewline(req.Path) || containsNewline(req.Pipeline) || containsNewline(req.Status) || containsNewline(req.Agent) || containsNewline(req.Template) {
@@ -55,13 +55,29 @@ func ValidateCreateTicketRequest(ctx context.Context, req *CreateTicketRequest) 
 	return ctx.Err()
 }
 
-func (req CreateTicketRequest) hasPRInputCandidate() bool {
+func (req CreateTicketRequest) hasCheckoutInputCandidate() bool {
 	for _, raw := range req.Inputs {
 		if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
 			return true
 		}
 	}
 	return false
+}
+
+func (req *InitTicketRequest) ValidateBranches(ctx context.Context) error {
+	branch, err := ValidateTicketBranch(ctx, req.Branch, "branch")
+	if err != nil {
+		return err
+	}
+	req.Branch = branch
+	if req.BaseBranch != nil {
+		base, err := ValidateTicketBranch(ctx, *req.BaseBranch, "base branch")
+		if err != nil {
+			return err
+		}
+		req.BaseBranch = &base
+	}
+	return nil
 }
 
 // ValidateTicketBranch normalizes an optional branch name and validates its

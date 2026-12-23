@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/kewtree1408/kaban/internal/config"
 	"github.com/kewtree1408/kaban/internal/configload"
@@ -16,8 +18,8 @@ import (
 )
 
 type WorkflowSimulationOptions struct {
-	Recipe, Config, Pipeline, Scenario string
-	Preflight                          bool
+	Recipe, Config, Pipeline, Scenario, Ticket string
+	Preflight                                  bool
 }
 
 // WorkflowSimulate reads only explicitly selected input files and writes the
@@ -26,6 +28,9 @@ func WorkflowSimulate(out io.Writer, opts WorkflowSimulationOptions) error {
 	if opts.Preflight == (opts.Scenario != "") {
 		return fmt.Errorf("select exactly one of --scenario FILE and --preflight")
 	}
+	if opts.Preflight && opts.Ticket != "" {
+		return fmt.Errorf("--ticket requires --scenario")
+	}
 	graph, catalog, err := simulationGraph(opts)
 	if err != nil {
 		return err
@@ -33,9 +38,7 @@ func WorkflowSimulate(out io.Writer, opts WorkflowSimulationOptions) error {
 	report := bufio.NewWriter(out)
 	var resultErr error
 	if opts.Preflight {
-		if slices.ContainsFunc(graph.Nodes, config.WorkflowNode.CommandCondition) {
-			fmt.Fprintln(report, "Preflight uses only synthetic exit codes 0 and 1 for command conditions.")
-		}
+		writePreflightHeader(report, graph)
 		result := pipeline.PreflightGraph(graph, catalog, pipeline.GraphPreflightLimit)
 		var rejected bool
 		var diagnostics int
@@ -67,7 +70,11 @@ func WorkflowSimulate(out io.Writer, opts WorkflowSimulationOptions) error {
 		}
 		switch {
 		case result.Inconclusive:
-			fmt.Fprintf(report, "Preflight inconclusive: exploration cap reached (%d interpreter steps).\n", result.Explored)
+			if result.Explored < pipeline.GraphPreflightLimit {
+				fmt.Fprintln(report, "Preflight inconclusive: could not cover all constrained ticket field values.")
+			} else {
+				fmt.Fprintf(report, "Preflight inconclusive: exploration cap reached (%d interpreter steps).\n", result.Explored)
+			}
 			resultErr = errors.New("preflight inconclusive")
 		case diagnostics != 0:
 			fmt.Fprintf(report, "Preflight found %d diagnostic(s) in %d interpreter steps.\n", diagnostics, result.Explored)
@@ -82,9 +89,32 @@ func WorkflowSimulate(out io.Writer, opts WorkflowSimulationOptions) error {
 		if err != nil {
 			return fmt.Errorf("reading scenario: %w", err)
 		}
-		result := pipeline.SimulateGraph(graph, events)
+		var source *ticket.Ticket
+		if opts.Ticket != "" {
+			source, err = ticket.ParseFile(opts.Ticket)
+			if err != nil {
+				return fmt.Errorf("reading simulation ticket: %w", err)
+			}
+		} else if len(graph.TicketFields) != 0 {
+			return fmt.Errorf("ticket field selection %v requires --ticket FILE", slices.Sorted(maps.Keys(graph.TicketFields)))
+		}
+		result := pipeline.SimulateGraphForTicket(graph, events, source)
 		fmt.Fprintf(report, "Entry: %s\n", graph.Entry)
 		writeSimulationEdges(report, result.Transitions)
+		for _, binding := range result.Bindings {
+			inputs := binding.Inputs
+			fmt.Fprintf(report, "Inputs at %q: %s", binding.Node, strings.Join(inputs.Bindings, ", "))
+			if inputs.Producer != nil && (inputs.Commit != "" || inputs.Outputs != nil) {
+				fmt.Fprintf(report, " (producer %q, visit %s)", inputs.Producer.NodeID, inputs.Producer.VisitID)
+			}
+			if inputs.Commit != "" {
+				fmt.Fprintf(report, " commit=%s", inputs.Commit)
+			}
+			fmt.Fprintln(report)
+		}
+		for _, binding := range result.PluginBindings {
+			writeSimulationBinding(report, binding)
+		}
 		fmt.Fprintf(report, "Final: %s (%s, status=%s)", result.Cursor, result.Stop, result.Status)
 		if result.Reason != "" {
 			fmt.Fprintf(report, ": %s", result.Reason)
@@ -139,6 +169,31 @@ func simulationGraph(opts WorkflowSimulationOptions) (*config.WorkflowGraph, con
 		return nil, nil, fmt.Errorf("pipeline %q is not a graph", opts.Pipeline)
 	}
 	return definition.Graph, cfg.PluginCatalog(), nil
+}
+
+func writePreflightHeader(report io.Writer, graph *config.WorkflowGraph) {
+	if slices.ContainsFunc(graph.Nodes, config.WorkflowNode.CommandCondition) {
+		fmt.Fprintln(report, "Preflight uses only synthetic exit codes 0 and 1 for command conditions.")
+	}
+	if slices.ContainsFunc(graph.Nodes, func(n config.WorkflowNode) bool { return len(n.Bindings) != 0 }) {
+		fmt.Fprintln(report, "Preflight assumes each producer supplies valid data. Use --scenario to test missing or invalid data.")
+	}
+	for _, node := range graph.Nodes {
+		if len(node.Inputs) != 0 {
+			fmt.Fprintf(report, "Inputs at %q: %s\n", node.ID, strings.Join(node.Inputs, ", "))
+		}
+		for _, name := range slices.Sorted(maps.Keys(node.Bindings)) {
+			writeSimulationBinding(report, pipeline.GraphScenarioPluginBinding{Node: node.ID, Name: name, Source: node.Bindings[name]})
+		}
+	}
+}
+
+func writeSimulationBinding(w io.Writer, b pipeline.GraphScenarioPluginBinding) {
+	fmt.Fprintf(w, "Binding %q at %q: node %q, port %q", b.Name, b.Node, b.Source.Node, b.Source.Port)
+	if b.Occurrence != "" {
+		fmt.Fprintf(w, " (%s)", b.Occurrence)
+	}
+	fmt.Fprintln(w)
 }
 
 func writeSimulationWitness(w io.Writer, entry string, path []ticket.GraphTransition) {

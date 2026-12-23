@@ -1,7 +1,10 @@
 package cli
 
+import "github.com/kewtree1408/kaban/internal/artifact"
+
 const (
 	WorkflowScenarioHelp  = "Path to JSON scenario (command condition events require node and exit_code only)"
+	WorkflowTicketHelp    = "Ticket Markdown file for --scenario (uses saved execution fields, otherwise current selected fields)"
 	WorkflowPreflightHelp = "Check modeled routes for rejections (command condition exits: 0 and 1)"
 	PocketIDConfigHelp    = "Absolute path to a private Pocket ID credentials YAML file (overrides pocket_id)"
 )
@@ -15,12 +18,18 @@ var Commands = []Command{
 		{Name: "closed", Desc: "Show done/cancelled/closed tickets"},
 		{Name: "archived", Desc: "Show archived tickets"},
 		{Name: "static", Desc: "Print static table instead of interactive TUI"},
+		{Name: "tui", Desc: "Open the interactive board, including in remote mode (requires a terminal and no filters)"},
 		{Name: "status", Desc: "Only show tickets in this status", Value: "text"},
 		{Name: "project", Desc: "Only show tickets for this configured project", Value: "project"},
 		{Name: "path", Desc: "Only show tickets for this repository path", Value: "path"},
 		{Name: "ready", Desc: "Only show todo tickets whose dependencies are all closed"},
 		{Name: "blocked", Desc: "Only show todo tickets waiting on a dependency"},
 		{Name: "attention", Desc: "Show tickets in human_review or with a live question (requires daemon)"},
+		{Name: "field", Desc: "Match INSTANCE/NAME=VALUE (repeat a key for alternatives; requires daemon)", Value: "text"},
+		{Name: "has-field", Desc: "Require a present INSTANCE/NAME (repeatable; requires daemon)", Value: "text"},
+		{Name: "missing-field", Desc: "Require an absent INSTANCE/NAME (repeatable; requires daemon)", Value: "text"},
+		{Name: "show-field", Desc: "Display INSTANCE/NAME (repeatable; requires daemon)", Value: "text"},
+		{Name: "sort-field", Desc: "Order by INSTANCE/NAME[:asc|:desc], missing last (requires daemon)", Value: "text"},
 		{Name: "limit", Desc: "Print at most N tickets", Value: "text"},
 		{Name: "json", Desc: "Print JSON instead of a table"},
 	}},
@@ -39,6 +48,10 @@ var Commands = []Command{
 		{Name: "agent", Desc: "Only search tickets for this agent", Value: "agent"},
 	}},
 	{Name: "new", Group: "Tickets", Desc: "Create a ticket", Config: true, Store: true, Remote: true, Args: "TITLE", Flags: []Flag{
+		{Name: "template", Desc: "Create from this template through the daemon, without a title", Value: "text"},
+		{Name: "input", Desc: "Template input as ID=VALUE (repeatable)", Value: "text"},
+		{Name: "input-file", Desc: "Template text input from a local file as ID=PATH (repeatable)", Value: "text"},
+		{Name: "file", Desc: "Attach a local file to a template file input as ID=PATH (repeatable)", Value: "text"},
 		{Name: "path", Desc: "Repository path", Value: "path"},
 		{Name: "pipeline", Desc: "Pipeline name, or \"none\"", Value: "pipeline"},
 		{Name: "agent", Desc: "Agent name, or \"none\"", Value: "agent"},
@@ -52,9 +65,11 @@ var Commands = []Command{
 		{Name: "at", Desc: "Schedule pickup for an RFC 3339 instant", Value: "text"},
 		{Name: "after", Desc: "Schedule pickup this long from now, e.g. 24h", Value: "text"},
 		{Name: "description-file", Desc: "Read the description from a file ('-' for stdin)", Value: "path"},
+		{Name: "field", Desc: "Set INSTANCE/NAME=VALUE before pickup (repeatable; requires daemon)", Value: "text"},
 		{Name: "quiet", Desc: "Print only the new ticket ID"},
 	}},
 	{Name: "view", Group: "Tickets", Desc: "Print ticket details", Config: true, Store: true, Remote: true, TicketID: true, Flags: []Flag{
+		{Name: "fields", Desc: "Print only typed fields and revisions (requires daemon)"},
 		{Name: "body", Desc: "Print only the ticket body"},
 		{Name: "notes", Desc: "Print the Notes section and all later sections"},
 		{Name: "last", Desc: "Print the last N notes and all later sections", Value: "text"},
@@ -62,6 +77,10 @@ var Commands = []Command{
 	}},
 	{Name: "edit", Group: "Tickets", Desc: "Open a ticket in $EDITOR", Config: true, Store: true, TicketID: true},
 	{Name: "update", Group: "Tickets", Desc: "Update ticket body/frontmatter fields", Config: true, Store: true, Remote: true, TicketID: true, Flags: []Flag{
+		{Name: "field", Desc: "Set INSTANCE/NAME=VALUE in a fields-only patch (repeatable; requires daemon)", Value: "text"},
+		{Name: "unset-field", Desc: "Clear INSTANCE/NAME in a fields-only patch (repeatable; requires daemon)", Value: "text"},
+		{Name: "expected-field-revision", Desc: "Require field_revision from view --fields with --expected-schema-revision", Value: "text"},
+		{Name: "expected-schema-revision", Desc: "Require schema_revision from view --fields with --expected-field-revision", Value: "text"},
 		{Name: "body-file", Desc: "Read the full ticket body from a file ('-' for stdin)", Value: "path"},
 		{Name: "description-file", Desc: "Read the title and description from a file without replacing notes ('-' for stdin)", Value: "path"},
 		{Name: "expected-body-hash", Desc: "Require the SHA-256 body_hash from ticket detail before replacing the body", Value: "text"},
@@ -79,7 +98,7 @@ var Commands = []Command{
 	}},
 	{Name: "init", Group: "Tickets", Desc: "Set up a ticket for daemon processing", Config: true, Store: true, Remote: true, TicketID: true, Flags: []Flag{
 		{Name: "pipeline", Desc: "Pipeline name, or \"none\" (required in remote mode)", Value: "pipeline"},
-		{Name: "path", Desc: "Repository path (required in remote mode)", Value: "path"},
+		{Name: "path", Desc: "Repository path on the daemon host (required in remote mode)", Value: "path"},
 		{Name: "agent", Desc: "Agent name, or \"none\"", Value: "agent"},
 		{Name: "stage", Desc: "Starting pipeline stage (local mode only)", Value: "stage"},
 		{Name: "status", Desc: "Initial status", Value: "text", Choices: []string{"open", "todo"}},
@@ -123,6 +142,7 @@ var Commands = []Command{
 	{Name: "link", Group: "Tickets", Desc: "Relate a ticket to one or more others", Config: true, Store: true, Remote: true, TicketID: true, Args: "TICKET_ID..."},
 	{Name: "unlink", Group: "Tickets", Desc: "Remove a relation between tickets", Config: true, Store: true, Remote: true, TicketID: true, Args: "TICKET_ID..."},
 	{Name: "ticket", Group: "Tickets", Desc: "Read and manage tickets by source through the daemon", Args: "COMMAND", Subcommands: ticketCommands()},
+	{Name: "template", Group: "Tickets", Desc: "List, inspect and preview ticket templates through the daemon", Args: "COMMAND", Subcommands: templateCommands()},
 	{Name: "archive", Group: "Tickets", Desc: "Archive old done/cancelled tickets", Config: true, Store: true, Flags: []Flag{
 		{Name: "days", Desc: "Required: age threshold in days", Value: "text"},
 		{Name: "dry-run", Desc: "List what would be archived, write nothing"},
@@ -160,6 +180,12 @@ var Commands = []Command{
 		{Name: "thresholds", Desc: "Comma-separated token thresholds", Value: "text"},
 		{Name: "top", Desc: "Number of top sessions to show", Value: "text"},
 	}},
+	{Name: "publish-review", Group: "Other", Desc: "Stage local review paths for the current launch", Flags: []Flag{
+		{Name: "markdown", Desc: "Worktree-relative Markdown report (required)", Value: "path"},
+		{Name: "image", Desc: "Worktree-relative PNG (repeat up to four times)", Value: "path"},
+		{Name: "repo", Desc: "Repository owner/repo (requires --pr)", Value: "text"},
+		{Name: "pr", Desc: "Positive pull request number (requires --repo)", Value: "number"},
+	}},
 	{Name: "result", Group: "Other", Desc: "Report a terminal stage result for the current invocation", TicketID: true, Flags: []Flag{
 		{Name: "input-file", Desc: "Absolute path to result JSON (default: stdin)", Value: "path"},
 		{Name: "verdict", Desc: "Declared workflow verdict (result version 2 or 3)", Value: "text"},
@@ -172,6 +198,10 @@ var Commands = []Command{
 		{Name: "dep", Desc: "Dependency on another child (repeatable)", Value: "text"},
 		{Name: "commit", Desc: "Integrated commit for a takeover", Value: "text"},
 		{Name: "note", Desc: "Takeover note", Value: "text"},
+	}},
+	{Name: "resource", Group: "Running work", Desc: "Run a local command in a named pool of slots", Args: "NAME -- COMMAND [ARG ...]", Flags: []Flag{
+		{Name: "slots", Desc: "Pool size (1 to 64, default 1)", Value: "text"},
+		{Name: "timeout", Desc: "How long to wait for a slot (default 15m; 0 tries once)", Value: "text"},
 	}},
 	{Name: "wait", Group: "Other", Desc: "Request durable suspension of the current invocation", Flags: []Flag{
 		{Name: "check", Desc: "Condition command (specify once; exclusive with --until)", Value: "text"},
@@ -188,6 +218,7 @@ var Commands = []Command{
 	{Name: "review", Group: "Running work", Desc: "Open a ticket's diff in Plannotator on the daemon host", Config: true, Remote: true, TicketID: true},
 	{Name: "annotate", Group: "Running work", Desc: "Open a ticket's markdown in Plannotator on the daemon host", Config: true, Remote: true, TicketID: true},
 	{Name: "automation", Group: "Running work", Desc: "Manage and inspect agent automations", Subcommands: automationCommands()},
+	{Name: "artifact", Group: "Running work", Desc: "Author offline HTML and React pages locally", Args: "COMMAND", Subcommands: artifactCommands()},
 	{Name: "attach", Group: "Running work", Desc: "Attach to a running ticket or automation", Config: true, Store: true, Remote: true, TicketID: true, Flags: []Flag{
 		{Name: "rw", Desc: "Attach in read-write mode"},
 		{Name: "operator-token", Desc: "Operator credential (defaults to KABAN_OPERATOR_TOKEN)", Value: "text"},
@@ -201,10 +232,11 @@ var Commands = []Command{
 		{Name: "agent", Desc: "Print setup instructions for a coding agent"},
 		{Name: "recipe", Desc: SetupRecipeHelp, Value: "name"},
 	}},
-	{Name: "workflow-simulate", Group: "Getting started", Desc: "Simulate or preflight a workflow graph offline", Config: true, Flags: []Flag{
+	{Name: "workflow-simulate", Group: "Getting started", Desc: "Check graph routes offline. Choose --recipe or --config with --pipeline, then --preflight or --scenario.", Config: true, Flags: []Flag{
 		{Name: "recipe", Desc: "Built-in graph recipe name", Value: "name", Choices: []string{graphRecipeName}},
 		{Name: "pipeline", Desc: "Graph pipeline name in the explicit config", Value: "pipeline"},
 		{Name: "scenario", Desc: WorkflowScenarioHelp, Value: "path"},
+		{Name: "ticket", Desc: WorkflowTicketHelp, Value: "path"},
 		{Name: "preflight", Desc: WorkflowPreflightHelp},
 	}},
 	{Name: "doctor", Group: "Getting started", Desc: "Validate prerequisites and configuration", Config: true, Flags: []Flag{
@@ -214,11 +246,71 @@ var Commands = []Command{
 		{Name: "edit", Desc: "Edit configuration", Config: true, Remote: true},
 		{Name: "get", Desc: "Read one running setting", Args: "KEY", Config: true, Remote: true},
 	}},
-	{Name: "plugin", Group: "Other", Desc: "Inspect and test plugins", Subcommands: []Command{
+	{Name: "plugin", Group: "Other", Desc: "Develop Lua packages locally or inspect and run plugins on a daemon", Args: "COMMAND", Subcommands: []Command{
 		{Name: "list", Desc: "Show live plugin status and unconfigured bundled plugins", Config: true, Remote: true},
-		{Name: "describe", Desc: "Print a plugin descriptor", Args: "NAME|PATH", Config: true},
-		{Name: "check", Desc: "Check a Lua script and its descriptor", Args: "PATH"},
-		{Name: "call", Desc: "Run one probe, action, deliver, or doctor call locally (event requires --fixture)", Args: "NAME|PATH METHOD", Config: true, Flags: []Flag{
+		{Name: "catalog", Desc: "Print the daemon's applied commands, views and settings as JSON", Config: true, Remote: true, Flags: []Flag{
+			{Name: "ticket", Desc: "Include the revision of this exact primary ticket", Value: "id"},
+		}},
+		{Name: "run", Desc: "Run a daemon command and print the result as JSON. Use plugin catalog to inspect arguments and effects.", Args: "PLUGIN/COMMAND", Config: true, Remote: true, Flags: []Flag{
+			{Name: "ticket", Desc: "Exact primary ticket ID for a ticket command", Value: "id"},
+			{Name: "args", Desc: "Command arguments as a JSON object", Value: "json"},
+			{Name: "confirm", Desc: "Accept the command's confirmation prompt"},
+			{Name: "revision", Desc: "Require this inspected catalog revision", Value: "text"},
+			{Name: "target-revision", Desc: "Require this inspected ticket revision", Value: "text"},
+			{Name: "request-id", Desc: "Request ID (generated if omitted). Reuse only for the same request.", Value: "id"},
+		}},
+		{Name: "request", Desc: "Print a saved command result as JSON without running the command again", Args: "REQUEST_ID", Config: true, Remote: true},
+		{Name: "jobs", Desc: "List retained plugin jobs on the owning daemon as JSON", Config: true, Remote: true},
+		{Name: "job", Desc: "Print job progress and result as JSON", Args: "JOB_ID", Config: true, Remote: true},
+		{Name: "cancel-job", Desc: "Cancel a plugin job and print its status as JSON", Args: "JOB_ID", Config: true, Remote: true},
+		{Name: "deliveries", Desc: "Print durable delivery status, stored identities, failures and resolutions as JSON", Config: true, Remote: true},
+		{Name: "redeliver", Desc: "Requeue one exhausted event for the same subscription. This can repeat external effects.", Args: "PLUGIN/SUBSCRIPTION EVENT_ID", Config: true, Remote: true},
+		{Name: "resolve-delivery", Desc: "Cancel one quarantined delivery without replay after checking the ticket and any external effects.", Args: "PLUGIN/SUBSCRIPTION EVENT_ID --identity ID --confirm", Config: true, Remote: true, Flags: []Flag{
+			{Name: "identity", Desc: "Stored subscription identity from plugin deliveries", Value: "id"},
+			{Name: "confirm", Desc: "Confirm you reconciled the ticket and any external effects"},
+		}},
+		{Name: "inspect", Desc: "Show applied versions, grants, callback and delivery counters as JSON", Args: "[NAME]", Config: true, Remote: true},
+		{Name: "history", Desc: "Print recent attempts for a plugin as JSON, newest first", Args: "NAME", Config: true, Remote: true, Flags: pluginHistoryFlags()},
+		{Name: "failures", Desc: "Print recent failed plugin attempts as JSON, newest first", Config: true, Remote: true, Flags: pluginHistoryFlags()},
+		{Name: "trace", Desc: "Print one retained plugin attempt with timings and host operations as JSON", Args: "TRACE_ID", Config: true, Remote: true},
+		{Name: "explain", Desc: "Print saved workflow state, current wait probes and historical attempts as JSON", Args: "--ticket ID", Config: true, Remote: true, Flags: []Flag{
+			{Name: "ticket", Desc: "Required: exact primary ticket ID", Value: "id"},
+		}},
+		{Name: "logs", Desc: "Show recent host diagnostics for a configured plugin", Args: "NAME", Config: true, Remote: true},
+		{Name: "permissions", Desc: "Compare requested permissions with applied grants", Args: "NAME", Config: true, Remote: true},
+		{Name: "schema", Desc: "Print the Lua API 2 schema, host signatures and permissions. Add a package to include its fields.", Args: "[NAME|PATH]", Config: true, Flags: []Flag{{Name: "lua", Desc: "Generate Lua language server definitions"}}},
+		{Name: "test", Desc: "Run a version 2 JSON fixture offline. Without FILE, run all tests/**/*.json in the package.", Args: "PACKAGE [FILE]"},
+		{Name: "dev", Args: "DIR", Desc: "Preview a local package on loopback with disposable fixture data."},
+		{Name: "state", Args: "inspect DIR | migrate DIR --from N --to N [--changes FILE]", Desc: "Inspect or migrate local state outside remote mode. Stop the daemon before migration.", Flags: []Flag{
+			{Name: "from", Value: "version", Desc: "Expected current state version (0 for unversioned data)"},
+			{Name: "to", Value: "version", Desc: "New state version"},
+			{Name: "changes", Value: "file", Desc: "JSON array of state changes"},
+		}},
+		{Name: "lint", Args: "PACKAGE", Desc: "Validate a local API 2 package without loading board configuration or running callbacks."},
+		{Name: "diff", Args: "OLD NEW", Desc: "Compare two local API 2 packages. Fail on potentially incompatible declarations."},
+		{Name: "describe", Desc: "Load a local descriptor without calling handlers. Use package:PATH for a single API 2 file.", Args: "NAME|PATH", Config: true},
+		{Name: "check", Desc: "Check a Lua script or package (use package:PATH for a single-file package)", Args: "PATH"},
+		{Name: "installed", Desc: "Inspect the local store and saved references without executing Lua", Config: true, Flags: []Flag{{Name: "plugins-dir", Value: "directory", Desc: "Absolute plugin store path"}, {Name: "json", Desc: "Print JSON"}}},
+		{Name: "dependencies", Args: "NAME", Desc: "Show saved bindings, packaged libraries and consumers", Config: true, Flags: []Flag{{Name: "json", Desc: "Print JSON"}}},
+		{Name: "app", Args: "INSTANCE --config FILE --prefix PREFIX --project PROJECT --agent AGENT", Desc: "Preview definitions from a pinned API 2 package. Stop the daemon before applying the reviewed digest.", Config: true, Flags: []Flag{
+			{Name: "prefix", Value: "text", Desc: "Local name prefix (required)"},
+			{Name: "project", Value: "project", Desc: "Configured project (required)"},
+			{Name: "agent", Value: "agent", Desc: "Configured agent (required)"},
+			{Name: "automations", Desc: "Include automations, disabled for automatic starts"},
+			{Name: "apply", Value: "digest", Desc: "Apply the reviewed preview digest after backing up the config"},
+		}},
+		{Name: "disable", Args: "NAME", Desc: "Preview removal from the first supplied config. Repeat --config for other consumers", Config: true, Flags: []Flag{{Name: "apply", Desc: "Back up and remove the instance"}}},
+		{Name: "uninstall", Args: "DIGEST", Desc: "Preview archive removal. Supply every config sharing the offline store", Config: true, Flags: []Flag{{Name: "plugins-dir", Value: "directory", Desc: "Absolute plugin store path"}, {Name: "apply", Desc: "Remove after backup"}, {Name: "exclusive", Desc: "Confirm exclusive maintenance"}, {Name: "backup", Value: "file", Desc: "New archive backup outside the store"}}},
+		{Name: "export", Desc: "Export a verified package selection without settings or grants. Requires one --config and --output.", Config: true, Flags: []Flag{{Name: "output", Value: "file", Desc: "New installation manifest"}}},
+		{Name: "import", Args: "FILE", Desc: "Verify and install a selection without activation", Flags: []Flag{{Name: "sha256", Value: "digest", Desc: "Trusted manifest SHA-256"}, {Name: "archives-dir", Value: "directory", Desc: "Archives named by digest"}, {Name: "plugins-dir", Value: "directory", Desc: "Fresh unwatched plugin store"}}},
+		{Name: "pack", Desc: "Pack a local Lua package and print its SHA-256", Args: "PATH", Flags: []Flag{{Name: "output", Value: "file", Desc: "Write to a new file"}}},
+		{Name: "verify", Desc: "Check an offline archive and print its SHA-256", Args: "ARCHIVE", Flags: []Flag{{Name: "sha256", Value: "digest", Desc: "Compare against a trusted digest"}}},
+		{Name: "install", Desc: "Install a verified archive without activating it", Args: "ARCHIVE", Flags: []Flag{
+			{Name: "sha256", Value: "digest", Desc: "Required SHA-256 from an independent source"},
+			{Name: "plugins-dir", Value: "directory", Desc: "Daemon plugins directory"},
+		}},
+		{Name: "rollback", Desc: "Verify an installed version and print the package setting to restore", Args: "DIGEST", Flags: []Flag{{Name: "plugins-dir", Value: "directory", Desc: "Daemon plugins directory"}}},
+		{Name: "call", Desc: "Run probe, action, deliver or doctor locally with real host access. Use --fixture for offline calls (required for event).", Args: "NAME|PATH METHOD", Config: true, Flags: []Flag{
 			{Name: "fixture", Desc: "Run offline with scripted host responses", Value: "path"},
 			{Name: "with", Desc: "Settings for the wait mode, action, channel, or doctor call", Value: "json"},
 			{Name: "plugin-with", Desc: "Override plugin-level settings", Value: "json"},
@@ -226,7 +318,9 @@ var Commands = []Command{
 			{Name: "state-dir", Desc: "Directory for state (default: a temporary directory)", Value: "path"},
 		}},
 		{Name: "reload", Desc: "Ask the daemon to reload its config and all configured scripts", Args: "NAME", Config: true, Remote: true},
-		{Name: "new", Desc: "Write a starter Lua plugin", Args: "PATH", Flags: []Flag{
+		{Name: "new", Desc: "Create an API 2 package with --package DIR --template KIND or write a legacy Lua script to PATH.", Args: "[PATH]", Flags: []Flag{
+			{Name: "package", Value: "directory", Desc: "Create a package in a new directory"},
+			{Name: "template", Value: "kind", Choices: PluginTemplates, Desc: "API 2 template"},
 			{Name: "wait", Desc: "Write a wait plugin (default)"},
 			{Name: "channel", Desc: "Write a notification channel plugin"},
 			{Name: "action", Desc: "Write an action plugin"},
@@ -236,6 +330,13 @@ var Commands = []Command{
 	{Name: "skills", Group: "Other", Desc: "Show the built-in reference docs", Subcommands: []Command{{Name: "list", Desc: "List topics or sections", Args: "[TOPIC]"}, {Name: "show", Desc: "Show a topic or section", Args: "TOPIC [SECTION]"}}},
 	{Name: "version", Group: "Getting started", Desc: "Print version"},
 	{Name: "completion", Group: "Other", Desc: "Generate shell completions", Subcommands: []Command{{Name: "bash", Desc: "Generate bash completions"}, {Name: "fish", Desc: "Generate fish completions"}, {Name: "zsh", Desc: "Generate zsh completions"}}},
+}
+
+func pluginHistoryFlags() []Flag {
+	return []Flag{
+		{Name: "limit", Desc: "Page size from 1 through 100 (default 50)", Value: "text"},
+		{Name: "cursor", Desc: "Continue from the previous page's next_cursor", Value: "id"},
+	}
 }
 
 func ticketCommands() []Command {
@@ -268,6 +369,49 @@ func ticketCommands() []Command {
 		children[i].Remote = true
 	}
 	return children
+}
+
+func templateCommands() []Command {
+	children := []Command{
+		{Name: "list", Desc: "List the daemon's ticket templates", Flags: []Flag{{Name: "json", Desc: "Print JSON"}}},
+		{Name: "show", Desc: "Show a template and its inputs", Args: "TEMPLATE", Flags: []Flag{{Name: "json", Desc: "Print JSON"}}},
+		{Name: "preview", Desc: "Show the ticket a template would create, without creating it", Args: "TEMPLATE", Flags: []Flag{
+			{Name: "path", Desc: "Repository path on the daemon host", Value: "path"},
+			{Name: "input", Desc: "Input as ID=VALUE (repeatable)", Value: "text"},
+			{Name: "input-file", Desc: "Text input from a local file as ID=PATH (repeatable)", Value: "text"},
+			{Name: "file", Desc: "Local file for a file input as ID=PATH; preview reads only its size and digest", Value: "text"},
+			{Name: "status", Desc: "Initial status", Value: "text", Choices: []string{"open", "todo"}},
+			{Name: "agent", Desc: "Agent name, or \"none\"", Value: "agent"},
+			{Name: "parent", Desc: "Epic to file this ticket under", Value: "ticket"},
+			{Name: "json", Desc: "Print JSON"},
+		}},
+	}
+	for i := range children {
+		// Store flags select the board to verify in local mode, not a disk fallback.
+		children[i].Config = true
+		children[i].Store = true
+		children[i].Remote = true
+	}
+	return children
+}
+
+const ArtifactDirHelp = "Output directory (default: KABAN_ARTIFACT_DIR; use a private directory outside the checkout)"
+
+func artifactCommands() []Command {
+	dir := Flag{Name: "dir", Value: "path", Desc: ArtifactDirHelp}
+	build := []Flag{
+		dir,
+		{Name: "runtime", Value: "name", Desc: "Source runtime (default: auto; react requires a TSX default export)", Choices: []string{"auto", "html", "react"}},
+		{Name: "style", Value: "name", Desc: "Catalog style (default: native)", Choices: artifact.Styles},
+		{Name: "title", Value: "text", Desc: "Document title (fixed by the artifact node; default outside a workflow: Artifact)"},
+	}
+	return []Command{
+		{Name: "list", Args: "[NAME|STYLE|library]", Desc: "List templates, specialized examples and formats or show an example, style or library guide"},
+		{Name: "init", Args: "NAME", Desc: "Create editable source.html from a catalog example without overwriting existing work", Flags: []Flag{dir}},
+		{Name: "build", Args: "[SOURCE]", Desc: "Compile SOURCE (default: source.html in the output directory) to page.html and print the outputs.documents entry as JSON", Flags: build},
+		{Name: "check", Args: "[SOURCE]", Desc: "Recompile with the same build options and compare page.html without executing it", Flags: build[:3:3]},
+		{Name: "gallery", Desc: "Generate gallery.html from the bundled examples", Flags: []Flag{dir}},
+	}
 }
 
 func automationCommands() []Command {

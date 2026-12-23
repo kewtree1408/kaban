@@ -10,6 +10,7 @@ import (
 	"github.com/kewtree1408/kaban/internal/config"
 	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -54,8 +55,18 @@ func TestStageChangeWaitsForTeardown(t *testing.T) {
 	require.Equal(t, ticket.StatusPaused, h.readTask("tst-stop.md").Status)
 	require.ErrorContains(t, d.SkipStage("tst-stop"), "pause first")
 	require.ErrorContains(t, d.SetStage("tst-stop", "step2"), "pause first")
+	events, unsubscribe := d.Subscribe()
+	defer unsubscribe()
+	running := web.BoardQueryRequest{View: "desktop", Flags: []string{"running"}}
+	before := d.QueryBoard(ctx, running)
+	require.Equal(t, 1, before.Total)
+	require.Equal(t, 1, before.RunningAgents)
 	release()
 	waitForAgentsDone(t, d, 5*time.Second)
+	awaitEvent(t, events, "ticket_updated", "tst-stop")
+	after := d.QueryBoard(ctx, running)
+	require.Zero(t, after.Total)
+	require.Zero(t, after.RunningAgents)
 	require.NoError(t, d.SkipStage("tst-stop"))
 	done := h.waitForStatus("tst-stop.md", ticket.StatusDone, 5*time.Second)
 	waitForAgentsDone(t, d, 5*time.Second)

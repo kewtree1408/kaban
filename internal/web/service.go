@@ -12,6 +12,7 @@ import (
 	"github.com/kewtree1408/kaban/internal/config"
 	"github.com/kewtree1408/kaban/internal/logfmt"
 	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/kewtree1408/kaban/internal/runoutput"
 	"github.com/kewtree1408/kaban/internal/stats"
 	"github.com/kewtree1408/kaban/internal/ticket"
@@ -172,6 +173,25 @@ type WorkflowRestartFromService interface {
 	WorkflowRestartFrom(id string, req WorkflowRestartFromRequest) (TicketInfo, error)
 }
 
+type ReviewCompletionService interface {
+	GetTicketDetail(id string) (TicketInfo, error)
+	CompleteReview(ctx context.Context, id string, req ReviewCompleteRequest) (TicketInfo, error)
+}
+
+type ReviewCompleteRequest struct {
+	ReviewRevision string `json:"review_revision"`
+}
+
+func (r ReviewCompleteRequest) Validate() error {
+	if strings.TrimSpace(r.ReviewRevision) == "" {
+		return errors.New("review_revision is required")
+	}
+	if strings.ContainsRune(r.ReviewRevision, 0) {
+		return errors.New("invalid review_revision")
+	}
+	return nil
+}
+
 type WorkflowRestartFromRequest struct {
 	Node         string `json:"node"`
 	PreviewToken string `json:"preview_token"`
@@ -310,6 +330,7 @@ type AssistantMessageRequest struct {
 // stable prefix length of the tape the caller holds. IfNoneMatch is the last
 // validator; a supplied validator from another tape revision resets After.
 type AssistantActivityQuery struct {
+	BadgeOnly   bool
 	ID          string
 	After       int
 	IfNoneMatch string
@@ -402,9 +423,11 @@ type CreateTicketRequest struct {
 	Branch   string `json:"branch,omitempty"`
 	// BaseBranch names the branch the work branch starts from. Empty means the
 	// repository's default branch.
-	BaseBranch string                     `json:"base_branch,omitempty"`
-	Template   string                     `json:"template,omitempty"`
-	Inputs     map[string]json.RawMessage `json:"inputs,omitempty"`
+	BaseBranch     string                     `json:"base_branch,omitempty"`
+	Template       string                     `json:"template,omitempty"`
+	Inputs         map[string]json.RawMessage `json:"inputs,omitempty"`
+	Fields         map[string]any             `json:"fields,omitempty"`
+	SchemaRevision string                     `json:"schema_revision,omitempty"`
 	// ScheduledAt creates the ticket open with a pickup time. It cannot be
 	// combined with a Status other than "open".
 	ScheduledAt string `json:"scheduled_at,omitempty"`
@@ -429,10 +452,11 @@ type ScheduleTicketRequest struct {
 }
 
 type InitTicketRequest struct {
-	Pipeline string `json:"pipeline"`
-	Path     string `json:"path"`
-	Agent    string `json:"agent,omitempty"`
-	Branch   string `json:"branch,omitempty"`
+	Pipeline   string  `json:"pipeline"`
+	Path       string  `json:"path"`
+	Agent      string  `json:"agent,omitempty"`
+	Branch     string  `json:"branch,omitempty"`
+	BaseBranch *string `json:"base_branch,omitempty"`
 	// Status is "open" or "todo", and defaults to "todo": the web init modal
 	// opens as part of a start action, so an init with no status asked for the
 	// run. An init that says "open" leaves any schedule the ticket carries.
@@ -534,6 +558,8 @@ type PipelineInfo struct {
 	GraphDefinition *GraphDefinitionInfo `json:"graph_definition,omitempty"`
 	Name            string               `json:"name"`
 	Stages          []string             `json:"stages"`
+	// StageAgents follows Stages order for legacy workflows.
+	StageAgents []string `json:"stage_agents,omitempty"`
 	// MaxRetries is the per-stage retry allowance, positionally aligned with
 	// Stages. It is the denominator of the "attempt 2 / 2" meter.
 	MaxRetries   []int                    `json:"max_retries,omitempty"`
@@ -563,6 +589,8 @@ const MaxLogTailBytes = 1 << 20
 // a supplied validator from another tape revision resets After. LogTailBytes
 // limits plaintext suffixes; zero returns the full content.
 type ActivityQuery struct {
+	Limit        int `json:",omitempty"`
+	Before       int `json:",omitempty"`
 	LogTailBytes int
 	ID           string
 	Stage        string
@@ -585,6 +613,9 @@ type ActivityInfo struct {
 	Stale            bool         `json:"stale,omitempty"`
 	Live             bool         `json:"live,omitempty"`
 	Offset           int          `json:"offset,omitempty"` // index of the first event in Tape.Events
+	PriorReads       int          `json:"prior_reads,omitempty"`
+	DeferredResults  []int        `json:"deferred_results,omitempty"`
+	StepStart        int          `json:"step_start,omitempty"`
 	ContentStart     int64        `json:"content_start,omitempty"`
 	ContentSize      int64        `json:"content_size,omitempty"`
 	ContentTruncated bool         `json:"content_truncated,omitempty"`
@@ -604,6 +635,7 @@ type StatsQuery struct {
 	Days     int
 	Project  string
 	Pipeline string
+	Field    string // Optional current enum or boolean breakdown of shipped tickets.
 }
 
 // StatsInfo is the pre-aggregated Stats payload. It is the aggregator's result
@@ -682,8 +714,10 @@ type ThemeSnapshot struct {
 }
 
 type ConfigInfo struct {
-	ConfigPath string `json:"config_path,omitempty"`
-	LogsDir    string `json:"logs_dir,omitempty"`
+	TicketFields        pluginwire.TicketFieldCatalog `json:"ticket_fields,omitempty"`
+	TicketFieldRevision string                        `json:"ticket_field_revision,omitempty"`
+	ConfigPath          string                        `json:"config_path,omitempty"`
+	LogsDir             string                        `json:"logs_dir,omitempty"`
 	// HomeDir is the daemon's home directory used to expand paths starting with ~/.
 	HomeDir string `json:"home_dir,omitempty"`
 	// Runtime identity describes the running daemon, not pending restart-only edits.
@@ -701,6 +735,9 @@ type ConfigInfo struct {
 	Revision    int64    `json:"revision"`
 
 	Settings *ConfigSettings `json:"settings,omitempty"`
+
+	// Older peers ignore base_branch on /init and still queue the ticket.
+	SupportsInitBaseBranch bool `json:"supports_init_base_branch,omitempty"`
 
 	Pipelines     []string       `json:"pipelines"`
 	PipelineInfos []PipelineInfo `json:"pipeline_infos"`
@@ -726,6 +763,7 @@ type ConfigInfo struct {
 	ChannelTypes    []config.PluginChannelTypeInfo `json:"channel_types,omitempty"`
 	WaitModes       []config.PluginWaitModeInfo    `json:"wait_modes,omitempty"`
 	ActionModes     []config.PluginActionModeInfo  `json:"action_modes,omitempty"`
+	WebViews        []config.PluginWebViewInfo     `json:"web_views,omitempty"`
 }
 
 // ConfigSettings uses pointers because zero and false are reported values.
@@ -743,6 +781,11 @@ type WorkflowCardProgress struct {
 }
 
 type TicketInfo struct {
+	Fields           map[string]any `json:"fields,omitzero"`
+	FieldRevision    string         `json:"field_revision,omitempty"`
+	SchemaRevision   string         `json:"schema_revision,omitempty"`
+	SnapshotRevision string         `json:"-"` // full primary ticket revision for plugin queries only
+
 	Source        string            `json:"source,omitempty"`
 	Revision      string            `json:"revision,omitempty"`
 	CanEdit       bool              `json:"can_edit"`
@@ -762,6 +805,13 @@ type TicketInfo struct {
 	Pipeline        string             `json:"pipeline"`
 	Template        string             `json:"template,omitempty"`
 	Inputs          ticket.InputValues `json:"inputs,omitempty"`
+	// FollowUp names the ticket and delivery a linked draft continues.
+	FollowUp *ticket.FollowUp `json:"follow_up,omitempty"`
+	// ActionRun is set while an in-place action reserves the ticket.
+	ActionRun *ticket.ActionRun `json:"action_run,omitempty"`
+	// FollowUpLinkMissing reports, in detail only, that the follow-up and its
+	// source do not both list each other. Linking them again repairs it.
+	FollowUpLinkMissing bool `json:"follow_up_link_missing,omitempty"`
 	// EpicChild is a preview from the current index, not default-resolution authority.
 	EpicChild bool   `json:"epic_child"`
 	Path      string `json:"path"`
@@ -801,11 +851,13 @@ type TicketInfo struct {
 	// will sit there until a human answers through the read-write terminal or
 	// the stage times out. Like CanAnnotate these are daemon state, not ticket
 	// fields: they exist only while the agent process does.
+	LaunchDelay     string     `json:"launch_delay,omitempty"`
 	WaitingForInput bool       `json:"waiting_for_input,omitempty"`
 	WaitingSince    *time.Time `json:"waiting_since,omitempty"`
 	WaitingTool     string     `json:"waiting_tool,omitempty"`
 	WaitingQuestion string     `json:"waiting_question,omitempty"`
 
+	PauseHint            string                `json:"pause_hint,omitempty"`
 	WorkflowCardProgress *WorkflowCardProgress `json:"workflow_card_progress,omitempty"`
 	// Supervisor is present for activated epics that ran a supervisor turn.
 	Supervisor *SupervisorInfo `json:"supervisor,omitempty"`
@@ -817,8 +869,11 @@ type TicketInfo struct {
 	PluginRelease   *PluginReleaseInfo   `json:"plugin_release,omitempty"`
 	Stages          []string             `json:"stages,omitempty"`
 	History         []HistoryInfo        `json:"history,omitempty"`
+	OutputsRevision string               `json:"outputs_revision,omitempty"`
 	Body            string               `json:"body,omitempty"`
 	BodyHash        string               `json:"body_hash,omitempty"`
+	EditRevision    string               `json:"edit_revision,omitempty"`
+	ReviewRevision  string               `json:"review_revision,omitempty"`
 	Description     *string              `json:"description,omitempty"`
 	DescriptionTail *string              `json:"description_tail,omitempty"`
 	LastError       string               `json:"last_error,omitempty"`
@@ -826,8 +881,10 @@ type TicketInfo struct {
 	Summary         string               `json:"summary,omitempty"`
 	// FinalSummary is the ticket-level outcome. Like the other detail fields it
 	// is absent from board list payloads, which never render it.
-	FinalSummary string     `json:"final_summary,omitempty"`
-	Notes        []NoteInfo `json:"notes,omitempty"`
+	FinalSummary     string     `json:"final_summary,omitempty"`
+	Notes            []NoteInfo `json:"notes,omitempty"`
+	DocumentDeferred bool       `json:"document_deferred,omitempty"`
+	NoteCount        *int       `json:"note_count,omitempty"`
 
 	// The archive stamp, present only while Status is archived. ArchivedFrom is
 	// the closed status the ticket held before it was archived, and is where a
@@ -972,23 +1029,25 @@ const (
 )
 
 type HistoryInfo struct {
-	Verdict               string               `json:"verdict,omitempty"`
-	NextStep              string               `json:"next_step,omitempty"`
-	Wake                  *ticket.WakeContext  `json:"wake,omitempty"`
-	Wait                  *ticket.WorkflowWait `json:"wait,omitempty"`
-	Outputs               *runoutput.Outputs   `json:"outputs,omitempty"`
-	Continuation          bool                 `json:"continuation,omitempty"`
-	WorkflowExecutionID   string               `json:"workflow_execution_id,omitempty"`
-	NodeVisitID           string               `json:"node_visit_id,omitempty"`
-	DefinitionFingerprint string               `json:"definition_fingerprint,omitempty"`
-	Template              string               `json:"template,omitempty"`
-	VisitAttempt          int                  `json:"visit_attempt,omitempty"`
-	Imported              bool                 `json:"imported,omitempty"`
-	RunOutcome            string               `json:"run_outcome,omitempty"`
-	OutcomeReason         string               `json:"outcome_reason,omitempty"`
-	InvocationID          string               `json:"invocation_id,omitempty"`
-	Stage                 string               `json:"stage"`
-	Agent                 string               `json:"agent,omitempty"`
+	Verdict               string                 `json:"verdict,omitempty"`
+	NextStep              string                 `json:"next_step,omitempty"`
+	Wake                  *ticket.WakeContext    `json:"wake,omitempty"`
+	Wait                  *ticket.WorkflowWait   `json:"wait,omitempty"`
+	Outputs               *runoutput.Outputs     `json:"outputs,omitempty"`
+	Captures              []runoutput.Capture    `json:"captures,omitempty"`
+	Review                *ticket.ReviewEvidence `json:"review,omitempty"`
+	Continuation          bool                   `json:"continuation,omitempty"`
+	WorkflowExecutionID   string                 `json:"workflow_execution_id,omitempty"`
+	NodeVisitID           string                 `json:"node_visit_id,omitempty"`
+	DefinitionFingerprint string                 `json:"definition_fingerprint,omitempty"`
+	Template              string                 `json:"template,omitempty"`
+	VisitAttempt          int                    `json:"visit_attempt,omitempty"`
+	Imported              bool                   `json:"imported,omitempty"`
+	RunOutcome            string                 `json:"run_outcome,omitempty"`
+	OutcomeReason         string                 `json:"outcome_reason,omitempty"`
+	InvocationID          string                 `json:"invocation_id,omitempty"`
+	Stage                 string                 `json:"stage"`
+	Agent                 string                 `json:"agent,omitempty"`
 	// Model and Effort are what Kaban passed the agent, not what the agent
 	// reported running as. Absent means Kaban passed no flag.
 	Model       string     `json:"model,omitempty"`
@@ -1003,6 +1062,8 @@ type HistoryInfo struct {
 	// SessionReused is set only on an annotation run: true when it continued the
 	// session the stage's last run left behind.
 	SessionReused bool `json:"session_reused,omitempty"`
+	// Action is set on an in-place action run ("kind": "action").
+	Action *ticket.ActionHistory `json:"action,omitempty"`
 }
 
 // ChangesInfo lists the commits and changed files on a ticket's branch
@@ -1090,8 +1151,9 @@ type ChainWaits struct {
 }
 
 type TicketEvent struct {
-	Type   string     `json:"type"`
-	Ticket TicketInfo `json:"ticket"`
+	PluginChange pluginwire.PluginChange `json:"plugin_change,omitzero"`
+	Type         string                  `json:"type"`
+	Ticket       TicketInfo              `json:"ticket"`
 	// Outcome is only populated for plannotator_finished events.
 	Outcome string `json:"outcome,omitempty"`
 	// Message carries additional context (e.g. spawn failure detail) on
@@ -1173,6 +1235,8 @@ func TicketInfoFromView(v app.View) TicketInfo {
 		Pipeline:        v.Pipeline,
 		Template:        v.Template,
 		Inputs:          v.Inputs,
+		FollowUp:        v.FollowUp,
+		ActionRun:       v.ActionRun,
 		Path:            v.Path,
 		Agent:           v.Agent,
 		AgentOverride:   v.AgentOverride,
@@ -1218,6 +1282,7 @@ func TicketInfoFromView(v app.View) TicketInfo {
 			info.History[i] = HistoryInfo{
 				Verdict: h.Verdict, NextStep: h.NextStep, Wake: h.Wake.Clone(), Wait: h.Wait.Clone(), Continuation: h.Continuation,
 				Outputs:               h.Outputs.Clone(),
+				Captures:              h.Captures,
 				WorkflowExecutionID:   h.WorkflowExecutionID,
 				NodeVisitID:           h.NodeVisitID,
 				DefinitionFingerprint: h.DefinitionFingerprint,
@@ -1238,8 +1303,13 @@ func TicketInfoFromView(v app.View) TicketInfo {
 				Summary:               h.Summary,
 				Kind:                  h.Kind,
 				SessionReused:         h.SessionReused,
+				Action:                h.Action,
+			}
+			if !h.Imported {
+				info.History[i].Review = h.Review
 			}
 		}
 	}
+	info.OutputsRevision = info.outputsRevision()
 	return info
 }

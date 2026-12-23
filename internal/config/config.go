@@ -3,12 +3,14 @@ package config
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/user"
@@ -23,6 +25,7 @@ import (
 	"github.com/kewtree1408/kaban/internal/automation"
 	"github.com/kewtree1408/kaban/internal/githubrepo"
 	"github.com/kewtree1408/kaban/internal/notify"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 
 	"gopkg.in/yaml.v3"
 )
@@ -110,12 +113,15 @@ type Config struct {
 	BranchNaming                 BranchNaming                  `yaml:"branch_naming"`
 	WorktreesDir                 string                        `yaml:"worktrees_dir"`
 	LogsDir                      string                        `yaml:"logs_dir"`
+	AttachmentsDir               string                        `yaml:"attachments_dir,omitempty"`
 	PluginsDir                   string                        `yaml:"plugins_dir,omitempty"`
 	Plugins                      map[string]Plugin             `yaml:"plugins,omitempty"`
+	TicketFields                 pluginwire.TicketFieldCatalog `yaml:"-" json:"-"` // Immutable after validation.
 	Editor                       string                        `yaml:"editor"`
 	Pager                        string                        `yaml:"pager"`
 	DefaultAgent                 string                        `yaml:"default_agent"`
 	DefaultPipeline              string                        `yaml:"default_pipeline"`
+	MinFreeDiskMiB               *int                          `yaml:"min_free_disk_mib"`
 	MaxConcurrentAgents          int                           `yaml:"max_concurrent_agents"`
 	MaxConcurrentEpicSupervisors int                           `yaml:"max_concurrent_epic_supervisors"`
 	AutoPickUp                   *bool                         `yaml:"auto_pick_up"`
@@ -126,6 +132,8 @@ type Config struct {
 	TmuxSession                  string                        `yaml:"tmux_session"`
 	Web                          Web                           `yaml:"web"`
 	PocketIDConfigPath           string                        `yaml:"pocket_id,omitempty"`
+	RemoteServers                []RemoteServer                `yaml:"remote_servers,omitempty" json:"-"`
+	RemoteAccess                 RemoteAccess                  `yaml:"remote_access,omitempty" json:"-"`
 	Agents                       map[string]Agent              `yaml:"agents"`
 	Stages                       map[string]Stage              `yaml:"stages"`
 	Pipelines                    map[string]PipelineDefinition `yaml:"pipelines"`
@@ -347,20 +355,24 @@ type NotifyChannel struct {
 }
 
 type Web struct {
-	Enabled *bool  `yaml:"enabled"`
-	Host    string `yaml:"host"`
-	Port    int    `yaml:"port"`
+	Enabled     *bool        `yaml:"enabled"`
+	Host        string       `yaml:"host,omitempty"`
+	ListenHosts []netip.Addr `yaml:"listen_hosts,omitempty"`
+	Port        int          `yaml:"port"`
 	// Theme is live-reloadable. An unset preference follows the browser's device.
 	Theme string `yaml:"theme,omitempty"`
 	// Token configures bearer authentication for /api/ and /ws/. An unset
 	// source leaves the listener open unless KABAN_WEB_TOKEN is set.
 	Token WebTokenSource `yaml:"token"`
 	// AllowedHosts extends the set of Host header values the server answers.
-	// Loopback, the configured bind address and the machine hostname are always
+	// Loopback, the configured bind addresses and the machine hostname are always
 	// accepted; anything else (a tailnet name, a reverse proxy's hostname) has
 	// to be listed here or the request is refused as a DNS rebinding attempt.
 	AllowedHosts []string `yaml:"allowed_hosts"`
 	BBOrigin     string   `yaml:"bb_origin,omitempty"`
+	// TrustLoopback lets direct loopback requests skip the token. A TCP proxy
+	// on this machine makes its remote clients look like loopback ones.
+	TrustLoopback bool `yaml:"trust_loopback,omitempty"`
 }
 
 const WebThemeSystem = "system"
@@ -614,7 +626,8 @@ type Stage struct {
 	// need not duplicate an agent entry to change model.
 	Model PerAgent `yaml:"model"`
 	// Effort overrides the agent's own reasoning effort for the same reason.
-	Effort PerAgent `yaml:"effort"`
+	Effort      PerAgent          `yaml:"effort"`
+	PluginTools map[string]string `yaml:"plugin_tools,omitempty" json:"plugin_tools,omitempty"`
 }
 
 // NoneSentinel is the literal pipeline or agent value that opts a ticket out of
@@ -637,6 +650,7 @@ func ClearNone(value string) string {
 type Project struct {
 	Path              string       `yaml:"path"`
 	GitHubRepo        string       `yaml:"github_repo,omitempty"`
+	ReviewEvidence    bool         `yaml:"review_evidence,omitempty"`
 	Pipeline          string       `yaml:"pipeline"`
 	EpicChildPipeline string       `yaml:"epic_child_pipeline"`
 	Agent             string       `yaml:"agent"`
@@ -813,7 +827,7 @@ func LoadReader(r io.Reader, options ...LoadOption) (*Config, error) {
 	if err := validateGraphAliases(&document); err != nil {
 		return nil, fmt.Errorf("parsing config: %w", err)
 	}
-	if err := validateWebSettingsYAML(&document); err != nil {
+	if err := validateConfigSettingsYAML(&document); err != nil {
 		return nil, err
 	}
 	var cfg Config
@@ -834,6 +848,9 @@ func LoadReader(r io.Reader, options ...LoadOption) (*Config, error) {
 	for _, option := range options {
 		option(&opts)
 	}
+	if opts.sourceHash != nil {
+		*opts.sourceHash = sha256.Sum256(data)
+	}
 	if err := cfg.ValidateWithResolver(opts.resolve); err != nil {
 		return nil, err
 	}
@@ -842,13 +859,27 @@ func LoadReader(r io.Reader, options ...LoadOption) (*Config, error) {
 
 // Inspect effective YAML nodes before the typed decoder can coerce scalars or
 // skip null values for security settings.
-func validateWebSettingsYAML(document *yaml.Node) error {
+func validateConfigSettingsYAML(document *yaml.Node) error {
 	var fields struct {
-		PocketID yaml.Node `yaml:"pocket_id"`
-		Web      struct{ Theme, Token yaml.Node }
+		Stages map[string]struct {
+			PluginTools yaml.Node `yaml:"plugin_tools"`
+		}
+		PocketID      yaml.Node `yaml:"pocket_id"`
+		RemoteServers yaml.Node `yaml:"remote_servers"`
+		RemoteAccess  yaml.Node `yaml:"remote_access"`
+		Web           struct{ Theme, Token yaml.Node }
 	}
 	if err := document.Decode(&fields); err != nil {
 		return fmt.Errorf("parsing config: %w", err)
+	}
+	for name, stage := range fields.Stages {
+		tools := yamlTarget(&stage.PluginTools)
+		if !tools.IsZero() && (tools.ShortTag() != "!!map" || !yamlStrings(tools, make(map[*yaml.Node]bool))) {
+			return fmt.Errorf("stage %q: plugin_tools must map string aliases to plugin/tool names", name)
+		}
+	}
+	if err := validateRemoteYAML(&fields.RemoteServers, &fields.RemoteAccess); err != nil {
+		return err
 	}
 	if path := unalias(&fields.PocketID); !path.IsZero() && (path.Kind != yaml.ScalarNode || path.ShortTag() != "!!str" ||
 		strings.TrimSpace(path.Value) == "" || strings.ContainsAny(path.Value, "\x00\r\n")) {
@@ -961,6 +992,9 @@ func (c *Config) applyCoreDefaults() {
 	if c.LogsDir == "" {
 		c.LogsDir = "~/.kaban/logs"
 	}
+	if c.AttachmentsDir == "" {
+		c.AttachmentsDir = "~/.kaban/attachments"
+	}
 	if c.PluginsDir == "" {
 		c.PluginsDir = DefaultPluginsDir
 	}
@@ -978,6 +1012,9 @@ func (c *Config) applyCoreDefaults() {
 				c.DefaultAgent = name
 			}
 		}
+	}
+	if c.MinFreeDiskMiB == nil {
+		c.MinFreeDiskMiB = new(2048)
 	}
 	if c.MaxConcurrentAgents == 0 {
 		c.MaxConcurrentAgents = 3
@@ -1166,6 +1203,9 @@ func (c *Config) StatusAllowsEdit(s string) bool {
 }
 
 func (c *Config) validateConcurrency() error {
+	if c.MinFreeDiskMiB != nil && *c.MinFreeDiskMiB < 0 {
+		return fmt.Errorf("min_free_disk_mib must not be negative")
+	}
 	if c.MaxConcurrentAgents < 0 {
 		return fmt.Errorf("max_concurrent_agents must not be negative")
 	}
@@ -1183,6 +1223,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.Web.ValidateConnection(); err != nil {
+		return err
+	}
+	if err := c.validateRemoteConnections(); err != nil {
 		return err
 	}
 	if err := ValidateBBOrigin(c.Web.BBOrigin); err != nil {
@@ -1223,7 +1266,7 @@ func (c *Config) Validate() error {
 		return err
 	}
 
-	for _, validate := range []func() error{c.validatePluginSettings, c.validateMetrics, c.validateNotifications, c.validateAssistant, c.validateStages, c.validateSummaryAgentKeys} {
+	for _, validate := range []func() error{c.validatePluginSources, c.validatePluginSettings, c.validateMetrics, c.validateNotifications, c.validateAssistant, c.validateStages, c.validateSummaryAgentKeys} {
 		if err := validate(); err != nil {
 			return err
 		}
@@ -1399,11 +1442,8 @@ func (c *Config) validatePipelines() error {
 				return fmt.Errorf("pipeline %q stage %d: duplicate stage %q (first used at stage %d)", name, i, step.Stage, prev)
 			}
 			seenStages[step.Stage] = i
-			if _, ok := c.Stages[step.Stage]; !ok {
-				return fmt.Errorf("pipeline %q stage %d: unknown stage %q", name, i, step.Stage)
-			}
-			if _, ok := c.Agents[step.Agent]; !ok {
-				return fmt.Errorf("pipeline %q stage %d: unknown agent %q", name, i, step.Agent)
+			if err := c.validateLegacyStep(step); err != nil {
+				return fmt.Errorf("pipeline %q stage %d: %w", name, i, err)
 			}
 			// A step names both the stage and the agent, so the pair can be
 			// rejected here. The same pair reached through a ticket's own agent
@@ -1448,6 +1488,20 @@ func (c *Config) validatePipelines() error {
 	return nil
 }
 
+func (c *Config) validateLegacyStep(step PipelineStep) error {
+	stage, ok := c.Stages[step.Stage]
+	if !ok {
+		return fmt.Errorf("unknown stage %q", step.Stage)
+	}
+	if len(stage.PluginTools) != 0 {
+		return fmt.Errorf("stage %q: plugin_tools require a graph agent node", step.Stage)
+	}
+	if _, ok := c.Agents[step.Agent]; !ok {
+		return fmt.Errorf("unknown agent %q", step.Agent)
+	}
+	return nil
+}
+
 // Standalone runs and annotation runs use these names as storage keys.
 func reservedStageKey(name string) bool {
 	return name == "default" || name == "annotation" || strings.HasSuffix(name, "-annotation")
@@ -1461,6 +1515,12 @@ func (c *Config) validateStages() error {
 		}
 		if stage.Timeout.Duration < 0 {
 			return fmt.Errorf("stage %q: timeout %s must not be negative", name, stage.Timeout)
+		}
+		if name == ReworkStageName && len(stage.PluginTools) != 0 {
+			return fmt.Errorf("stage %q: plugin_tools are not available for rework", name)
+		}
+		if err := c.validateToolSelections(stage); err != nil {
+			return fmt.Errorf("stage %q: %w", name, err)
 		}
 		if err := c.validateAgentKeys("model", stage.Model); err != nil {
 			return fmt.Errorf("stage %q: %w", name, err)
@@ -1848,10 +1908,9 @@ func (c *Config) HooksFor(repoPath, event string) []Hook {
 // with: the prefix of the project that owns the path, or the top-level
 // branch_prefix when the project sets none or the path belongs to no project.
 func (c *Config) BranchPrefixFor(repoPath string) string {
-	if _, project, ok := c.ProjectFor(repoPath); ok && project.BranchPrefix != "" {
-		return project.BranchPrefix
-	}
-	return c.BranchPrefix
+	_, project, _ := c.ProjectFor(repoPath)
+	prefix, _ := c.BranchSettings(project)
+	return prefix
 }
 
 // ValidateNotifyFields accepts nil and empty lists. A resolved channel is
@@ -1945,14 +2004,25 @@ func validateTicketPrefix(prefix string) error {
 // BranchNamingFor returns the branch naming mode for repoPath. A project mode
 // overrides the top-level mode. Empty in-memory configs use the default mode.
 func (c *Config) BranchNamingFor(repoPath string) BranchNaming {
-	mode := c.BranchNaming.Mode
+	_, project, _ := c.ProjectFor(repoPath)
+	_, naming := c.BranchSettings(project)
+	return naming
+}
+
+// BranchSettings applies the overrides from an already resolved project.
+func (c *Config) BranchSettings(project Project) (string, BranchNaming) {
+	prefix := project.BranchPrefix
+	if prefix == "" {
+		prefix = c.BranchPrefix
+	}
+	mode := project.BranchNaming.Mode
+	if mode == "" {
+		mode = c.BranchNaming.Mode
+	}
 	if mode == "" {
 		mode = BranchNamingModeDefault
 	}
-	if _, project, ok := c.ProjectFor(repoPath); ok && project.BranchNaming.Mode != "" {
-		mode = project.BranchNaming.Mode
-	}
-	return BranchNaming{Mode: mode}
+	return prefix, BranchNaming{Mode: mode}
 }
 
 func validateBranchNamingMode(mode string) error {

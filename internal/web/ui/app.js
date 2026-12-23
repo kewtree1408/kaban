@@ -66,7 +66,7 @@ export function kabanApp() {
     // an unrelated earlier failure and must not lose its own to the toast's
     // 10s timer.
     initError: null,
-    initForm: { ticketId: '', kind: '', status: '', tag: '', titleRest: '', pipeline: '', pipelineChoice: 'inherit', canInheritPipeline: true, epicChild: false, parentID: '', agent: '', path: '', branch: '', autoBranch: '', ticketPath: '', notify: [], notifyChannels: [] },
+    initForm: { ticketId: '', kind: '', status: '', tag: '', titleRest: '', pipeline: '', pipelineChoice: 'inherit', canInheritPipeline: true, epicChild: false, parentID: '', agent: '', path: '', branch: '', base_branch: '', autoBranch: '', ticketPath: '', notify: [], notifyChannels: [] },
     // Whether the init modal's status chip row is unfolded. It is a view state,
     // not a mode: the segmented control reads the status list itself, so the
     // chips can be open under any of the three answers.
@@ -253,8 +253,8 @@ export function kabanApp() {
     plannotatorInFlight: {},
     // Board cards are rendered imperatively (not via Alpine), so the open card
     // menu and the per-column render state are plain (non-reactive) state.
-    // _rendered[colKey] = { empty, ids, sigs }: the card ids in render order and
-    // their signatures, so renderColumn can patch only the cards that changed.
+    // _rendered stores the ordered card IDs, signatures and section labels.
+    // Server counts can change a label without changing any loaded card.
     // _boardInit gates renderBoard until the column DOM exists (first paint).
     // Both maps are keyed by names that come from config (column keys) or from
     // ticket data (agent names), so they carry no prototype: a column called
@@ -291,11 +291,12 @@ export function kabanApp() {
         emptyIcon: '<path d="m15 9-6 6"/><path d="m9 9 6 6"/><circle cx="12" cy="12" r="10"/>' },
     ],
 
-    // In-flight sort order: in_progress > paused > todo. Used inside the IN PROGRESS column.
+    // The phone, palette and ties between waiting cards use stored status.
     _inflightRank: { in_progress: 0, paused: 1, todo: 2 },
 
     // The desktop header shows one contextual action; lifecycle.js owns the commands.
     detailPrimaryAction(ticket) {
+      if (this._canRestoreServerTicket(ticket)) return { id: 'restore', label: this.lifecycleCommand(ticket, 'restore').label };
       if (!this.ticketCanControl(ticket) || ticket.status === 'archived') return null;
       if (this.epicCanStart(ticket)) return { id: 'start', label: 'Start epic…', accent: true };
       if (ticket.kind === 'epic' && !this.epicIsAgent(ticket)) return null;
@@ -303,8 +304,10 @@ export function kabanApp() {
       if (ticket.kaban && ticket.status === 'todo') {
         return this._lifecycleMoveStatuses(ticket).includes('open') ? { id: 'move:open', label: 'Unqueue' } : null;
       }
-      if (!ticket.kaban || ticket.status === 'open') return { id: 'run', label: 'Run…', accent: true };
-      if (ticket.status === 'human_review' && !this.isGraphTicket(ticket) &&
+      if (!ticket.kaban || ticket.status === 'open') {
+        return { id: 'run', label: this.isServer(ticket) ? 'Run on ' + this.sourceName(ticket) + '…' : 'Run…', accent: true };
+      }
+      if (!this.isSecondary(ticket) && ticket.status === 'human_review' && !this.isGraphTicket(ticket) &&
           ((ticket.id in this.plannotatorInFlight && Object.hasOwn(this.plannotatorInFlight, ticket.id)) ||
             this._lifecycleAllowed(ticket, { kind: 'review' }))) {
         return { id: 'review', label: 'Review diff in Plannotator' };
@@ -324,7 +327,7 @@ export function kabanApp() {
         items.push({ id: 'retry', label: this.lifecycleCommand(ticket, 'retry').label });
       }
       if (primary === 'move:open') items.push({ id: 'start', label: 'Run now' });
-      if (this.canAnnotateTicket(ticket)) items.push({ id: 'annotate', label: 'Annotate in Plannotator' });
+      if (!this.isSecondary(ticket) && this.canAnnotateTicket(ticket)) items.push({ id: 'annotate', label: 'Annotate in Plannotator' });
       return items;
     },
 
@@ -342,6 +345,9 @@ export function kabanApp() {
       this._invalidateStageLogs();
       this._invalidateRawLog();
       this.destroyMobile();
+      this.closeReviewQueue?.();
+      this.cancelReviewRead?.();
+      this.pluginDispose?.();
       this.destroyDialogs?.();
       this._disposeBoardEvents?.();
       this._destroyEditorRetirements();
@@ -359,9 +365,7 @@ export function kabanApp() {
       this._resetActivity();
       this.companionDestroy();
       this.destroyTicketRefresh();
-      clearTimeout(this._sseReconnect);
       clearInterval(this._nowTimer);
-      if (this._eventSource) this._eventSource.close();
       this.assistantDestroy();
     },
 
@@ -387,8 +391,14 @@ export function kabanApp() {
     },
 
     needsLiveInput(ticket) {
-      return !this.isSecondary(ticket) && !!ticket?.kaban && !!ticket.waiting_for_input && this.executionActive(ticket)
-        && (ticket.kind !== 'epic' || this.epicIsAgent(ticket));
+      return !!ticket?.kaban && !!ticket.waiting_for_input && this.executionActive(ticket) &&
+        !this.isFolder(ticket) && !this.serverOffline(ticket) && (ticket.kind !== 'epic' || this.epicIsAgent(ticket));
+    },
+
+    questionIdentity(ticket) {
+      if (!this.needsLiveInput(ticket)) return null;
+      return JSON.stringify([this.ticketKey(ticket), ticket.invocation_id || '', ticket.stage || '', ticket.attempt || 0,
+        ticket.started_at || '', ticket.waiting_since || '', ticket.waiting_tool || '', ticket.waiting_question || '']);
     },
 
     liveQuestion(ticket) {

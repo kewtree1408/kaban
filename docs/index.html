@@ -671,7 +671,7 @@
           </button>
         </div>
         <div class="install-alt">
-          <span>go install github.com/kewtree1408/kaban/cmd/kaban@latest</span>
+          <a href="https://github.com/kewtree1408/kaban#install">Build from source with make install</a>
           <span class="pipe">|</span>
           <span>Go 1.27.5+</span>
         </div>
@@ -687,9 +687,9 @@
           <span class="chrome-dot"></span>
           <span class="chrome-dot"></span>
           <span class="chrome-url">127.0.0.1:8080</span>
-          <span class="chrome-status"><span class="pulse-dot"></span>1 agent running</span>
+          <span class="chrome-status"><span class="pulse-dot"></span>2 agents running</span>
         </div>
-        <img src="dark.png" width="1280" height="520" alt="Kaban board showing Catalog API and Web SDK tickets in Open, In Progress, Human Review, and Done. An agent is working on the request logging ticket.">
+        <img src="dark.png" width="1280" height="740" alt="Catalog API and Web SDK board with 19 tickets. Two agents are running, one ticket is queued, and another paused after a test failed twice.">
       </div>
     </div>
   </section>
@@ -728,7 +728,7 @@
 
       <div>
         <div class="kicker">optional multi-step workflow</div>
-        <h2>A pipeline is a list of stages.</h2>
+        <h2>Start with a list of stages.</h2>
         <p class="pipeline-body">The default pipeline implements and tests, then waits for your review. Choose <code>implement-review-commit</code> for the four steps below. Each stage runs an agent on the same checkout; this option commits before your review.</p>
 
         <div class="timeline">
@@ -807,7 +807,7 @@
           <span>ticket terminal</span>
           <span class="aside">dashboard</span>
         </div>
-        <img class="tmux-img" src="dark-tmux.png" width="1280" height="660" loading="lazy" alt="Watching the live session for the request logging ticket. The request logging test passed, and the agent is checking the log fields before review.">
+        <img class="tmux-img" src="dark-tmux.png" width="1280" height="540" loading="lazy" alt="Pi edits the catalog handler and tests, runs the request logging tests, and checks that the logs omit raw cursors.">
       </div>
     </div>
   </section>
@@ -868,6 +868,7 @@
         <a href="automations/">Automations</a>
         <a href="remote/">Remote access</a>
         <a href="tickets/">Tickets</a>
+        <a href="plugin-guide/">Lua plugins</a>
         <a href="api/">API</a>
       </div>
       <div class="footer-col">

@@ -29,6 +29,32 @@ func TestClassifyShell(t *testing.T) {
 		{"quoted absolute path", `"/usr/local/bin/kaban" delete kon-1 -f`, DecisionUnknown},
 		{"worktree build path", `./kaban ls`, DecisionUnknown},
 		{"quoted read", `'kaban' "view" 'kon-1'`, DecisionRead},
+		{"plugin discovery", `kaban plugin catalog --ticket kon-1`, DecisionRead},
+		{"plugin inventory", `kaban plugin installed --plugins-dir /store --json`, DecisionRead},
+		{"plugin dependencies", `kaban plugin dependencies ci --config local.yaml`, DecisionRead},
+		{"plugin app help", `kaban plugin app --help`, DecisionRead},
+		{"plugin removal", `kaban plugin uninstall abc --apply --exclusive`, DecisionUnknown},
+		{"plugin status", `kaban plugin list`, DecisionRead},
+		{"plugin diagnostics", `kaban plugin inspect`, DecisionRead},
+		{"plugin history", `kaban plugin history forge --limit 5`, DecisionRead},
+		{"plugin failures", `kaban plugin failures --cursor ABCDEFGHIJKLMNOPQRSTUVWXYZ`, DecisionRead},
+		{"plugin trace", `kaban plugin trace ABCDEFGHIJKLMNOPQRSTUVWXYZ`, DecisionRead},
+		{"plugin wait explanation", `kaban plugin explain --ticket kon-1`, DecisionRead},
+		{"plugin permissions", `kaban plugin permissions ci`, DecisionRead},
+		{"plugin logs", `kaban plugin logs ci`, DecisionRead},
+		{"plugin test", `kaban plugin test ./ci checks.json`, DecisionUnknown},
+		{"plugin recovery", `kaban plugin request req-1`, DecisionRead},
+		{"plugin delivery inspection", `kaban plugin deliveries`, DecisionRead},
+		{"plugin redelivery", `kaban plugin redeliver ci/index evt-1`, DecisionWrite},
+		{"plugin redelivery help", `kaban plugin redeliver --help`, DecisionRead},
+		{"plugin resolution help", `kaban plugin resolve-delivery --help`, DecisionRead},
+		{"plugin command help", `kaban plugin run -h`, DecisionRead},
+		{"plugin command", `kaban plugin run ci/check --ticket kon-1 --args '{"force":true}' --confirm`, DecisionWrite},
+		{"plugin command chain", `kaban plugin catalog && kaban plugin run ci/check`, DecisionWrite},
+		{"plugin call", `kaban plugin call local.lua action`, DecisionUnknown},
+		{"plugin dynamic verb", `kaban plugin "$verb" ci/check`, DecisionUnknown},
+		{"interactive board", `kaban ls --tui`, DecisionUnknown},
+		{"interactive board short form", `kaban ls -tui=true`, DecisionUnknown},
 		{"quoted write", `'kaban' "note" kon-1 'hello; | && > $(x)'`, DecisionWrite},
 		{"double quoted literal dollar", `kaban note kon-1 "\$(not executed)"`, DecisionWrite},
 		{"double quotes preserve ordinary escapes", `kaban "de\lete" kon-1`, DecisionUnknown},
@@ -111,6 +137,27 @@ func TestClassifyShell(t *testing.T) {
 	}
 }
 
+func TestPluginResolutionAndMaintenanceRequireApproval(t *testing.T) {
+	const resolve = `kaban plugin resolve-delivery ci/index evt-1 --identity old-v1 --confirm`
+	for _, command := range []string{
+		resolve,
+		`kaban plugin uninstall abc --apply --exclusive --backup archive --config cfg --plugins-dir /store`,
+		`kaban plugin disable ci --apply --config cfg`,
+		`kaban plugin app ci --config cfg --prefix ci --project repo --agent worker`,
+		`kaban plugin app ci --config cfg --prefix ci --project repo --agent worker --automations --apply=abc`,
+		`kaban plugin deliveries && ` + resolve,
+		`kaban plugin 'resolve-delivery' ci/index evt-1 --identity=old-v1 --confirm > out`,
+		resolve + `; kaban plugin redeliver ci/index evt-2`,
+	} {
+		t.Run(command, func(t *testing.T) {
+			decision := Classify("Bash", cmd(command))
+			assert.Equal(t, VerdictPark, Resolve(config.AutonomyAuto, decision))
+			assert.Equal(t, VerdictPark, Resolve(config.AutonomyAsk, decision))
+			assert.Equal(t, VerdictDeny, Resolve(config.AutonomyRead, decision))
+		})
+	}
+}
+
 func TestBugHuntAssistantUsesDaemonConnection(t *testing.T) {
 	for _, tc := range []struct {
 		command string
@@ -122,6 +169,14 @@ func TestBugHuntAssistantUsesDaemonConnection(t *testing.T) {
 		{`kaban config get max_concurrent_agents -url=http://localhost:8080`, DecisionConnectionOverride},
 		{`kaban view kon-1 --token ''`, DecisionConnectionOverride},
 		{`kaban ls -token=`, DecisionConnectionOverride},
+		{`kaban plugin catalog --url=http://localhost:8080`, DecisionConnectionOverride},
+		{`kaban plugin request req-1 -token=other`, DecisionConnectionOverride},
+		{`kaban plugin deliveries --url=http://localhost:9000`, DecisionConnectionOverride},
+		{`kaban plugin explain --ticket kon-1 --token=other`, DecisionConnectionOverride},
+		{`kaban plugin redeliver ci/index evt-1 --token other`, DecisionConnectionOverride},
+		{`kaban plugin resolve-delivery ci/index evt-1 --identity old --confirm --token other`, DecisionConnectionOverride},
+		{`kaban plugin run ci/check --url="$other"`, DecisionConnectionOverride},
+		{`kaban ls --tui --token other`, DecisionConnectionOverride},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			assert.Equal(t, tc.want, Classify("Bash", cmd(tc.command)))

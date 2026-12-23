@@ -2,10 +2,20 @@
 
 ## Unreleased
 
+- Send only changed cards between connected servers, compressed. Each change used to send the whole board. Servers on older versions still work and get the whole board.
+- Release workflow waits, restart workflows, and archive, restore or delete tickets on another server from the combined board. The board also shows the cost and captured result files of server tickets. Upgrade Kontora on both machines to use these.
+- Say why a server connection failed, for example a refused connection, an untrusted certificate or a rejected token. `kontora doctor` now tests every `remote_servers` entry.
+- Report an unknown result when a remote CLI command sends a change and gets no reply. The CLI used to say that the daemon was not reachable, even if the daemon saved the change.
+- Keep the web board and API running when one address in `web.listen_hosts` is unavailable. The daemon serves the other addresses and retries the missing one in the background, so a Tailscale address that appears after startup needs no restart.
+- Read the `web.token` file from the local CLI and TUI when `KONTORA_TOKEN` is not set, so commands on the daemon host need no extra setup.
+- Add `web.trust_loopback` to open the board and use the API on this machine without the web token. It is off by default. Network clients and plugin commands still need a token, and bots cannot run with it.
+- Connect remote boards over HTTP on Tailscale IPs without a TLS proxy. Set `transport: tailnet-http` on both ends. Owners with native Pocket ID still require loopback.
+- Replace the New ticket page with a dialog over the board. Templates move into a searchable picker that shows whether each one may push. Project, workflow, agent and branch become one row of buttons, and the footer chooses Draft, Queue or Schedule. Optional template inputs stay hidden until you add them.
 - Type `filter` in the command palette to set board filters or apply a saved view. Open the palette with an empty query to change, save, or clear active filters. The board filter bar now includes Agent.
 - Filter the desktop board by project from the sidebar. Command-click or Ctrl-click adds or removes a project.
 - Embed a daemon that requires `web.token` in bb Desktop, including a remote daemon over HTTPS. Sign in from the dashboard prompt inside bb.
 - Retry tmux window checks after an uncertain shutdown so eligible workflow agent visits can resume.
+- Let Run, the setup form, and `kontora move ID todo` clear a stopped invocation on an open graph ticket. Explain in `last_error` when a move or execution edit stops a graph run.
 - Let graph Retry and Restart at entry clear a former instance claim when a matching local launch record proves the work stopped or never started. Point legacy-stage refusals to `kontora workflow-restart`.
 - Compare legacy pipelines and graphs in the built-in reference and the configuration docs, and show how to convert a legacy pipeline to a graph.
 - Send `KONTORA_TOKEN` from local daemon commands when `web.token` is empty, so a daemon started with `KONTORA_WEB_TOKEN` does not need the token in the config. A refused connection now suggests `kontora start`.
@@ -14,6 +24,79 @@
 - Add asynchronous hooks and automation triggers for ticket creation, status changes, and worktree removal.
 - Let Lua plugins read and change Kontora state, run automations with input, and handle lifecycle events.
 - Reject graph conditions that can run without a compatible result. Verdict comparisons must use declared values, and exit-code comparisons must use integers from 0 to 255. An invalid config prevents startup. If a reload fails, the daemon keeps its previous config.
+
+## [0.45.0](https://github.com/worksonmyai/kontora/compare/v0.44.0...v0.45.0) - 2026-12-21
+
+- Release 0.45.0
+- Group plugin help by task and align agent guidance with daemon behavior
+- Keep Show more in place during board refreshes
+- Add review evidence and GitHub checks (#253)
+- Test remote plugin commands and workflow recovery (#254)
+- Add local plugin package lifecycle commands (#252)
+- Compose release workflows with portable API 2 plugins
+- Add remote plugin views and ticket commands (#250)
+- Trace plugin attempts and explain workflow waits (#251)
+- Refresh plugin views by instance (#249)
+- Preserve plugin wait trigger chains and align diagnostics (#248)
+- Fix plugin API 2 execution and recovery errors (#246)
+- Defer WebKit checks to PR CI when local startup fails
+- Split out workflow probe recovery for tickets without a wait
+- Fix Forge and board checks on main
+- Apply failure policies to dropped Claude streams (#243)
+- Fix ticket scheduling and workflow recovery (#244)
+- Add remote Kontora servers to the web board (#245)
+- Index ticket relations and query board snapshots outside lock (#242)
+- Dim other projects' tickets when hovering a sidebar project
+- Show ticket states and filter by state on the phone board
+- Show why a ticket paused and what to do next
+- Prevent stale ticket autosaves and reduce phone rendering work (#240)
+- Reduce idle file checks, Git processes and hidden tab refreshes (#241)
+- Show ticket state first and group desktop board cards by state (#238)
+- Reduce terminal redraws and release idle background viewers
+- Start Git comparisons alongside off-page ticket lookups
+- Share concurrent Git comparisons after checking the current refs
+- Defer release highlights until the board can show them
+- Ship the Settings YAML codec with the Settings screen
+- Read cost and dependencies alongside off-page ticket lookups
+- Use promoted activity fields in the bootstrap test fixture
+- Return the first review outcome with the queue and read each next outcome on demand
+- Warm screen and terminal assets on navigation intent
+- Request phone lists immediately on Home and column navigation
+- Load the first board windows and activity counts with one bootstrap query
+- Discard obsolete startup reads when the event stream changes
+- Render long phone descriptions in complete Markdown blocks
+- Let Archive, Stats, Today and Settings open before board counters arrive
+- Load Settings, Stats and Automations data alongside their templates
+- Adapt search delays to typing speed and response time
+- Read dependencies and branch changes alongside ticket details
+- Prefetch the next outcome in the review queue
+- Refresh visible Activity when a running ticket writes output
+- Load board windows and counters while the event stream connects
+- Render phone columns in batches and keep rows mounted for Back
+- Read direct tickets while the browser subscribes to updates
+- Load secondary screens on demand and prioritize startup scripts
+- Prebuild web assets for Make, Docker and release binaries
+- Open the review queue from one ordered snapshot of ticket IDs
+- Share Stats queries and reuse completed run usage across polls
+- Skip unchanged stopped launches in journal polls
+- Share tmux window polling across runs on the same server
+- Check board ownership once for ordinary ticket writes
+- Check Git merge state only when ticket inputs change
+- Speed up ticket reads, Archive refreshes and terminal startup
+- Support unattended runs and defer launches when storage is low
+- Speed up ticket and chat loading, archive queries and automation saves
+- Page ticket Activity and keep long chats and ticket navigation responsive
+- Make the floating chat button draggable (#237)
+- Speed up Activity, ticket details and web startup
+- Load web terminal history on demand and stop flashing during redraws
+- Clear stopped graph runs on Run and explain exits (#236)
+- Update agent guidance for Lua plugins and workflow graphs (#235)
+- Extend Lua plugin API for workflows, commands and views (#232)
+- Speed up web board updates, startup and ticket details (#234)
+- Speed up web terminal attachment and replay (#231)
+- Replace the New ticket page with a composer dialog (#233)
+- Let pull request and branch tickets take over a Done ticket's checkout
+- Stop non-ticket notes from blocking worktree cleanup
 
 ## [0.42.0](https://github.com/worksonmyai/kontora/compare/v0.41.0...v0.42.0) - 2026-12-08
 

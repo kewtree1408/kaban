@@ -10,6 +10,8 @@ import (
 	"github.com/kewtree1408/kaban/internal/launchjournal"
 	"github.com/kewtree1408/kaban/internal/process"
 	"github.com/kewtree1408/kaban/internal/ticket"
+	"github.com/kewtree1408/kaban/internal/ticket/app"
+	"github.com/kewtree1408/kaban/internal/ticket/store"
 	"github.com/kewtree1408/kaban/internal/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,7 +31,7 @@ func workflowWaitActionFixture(t *testing.T) *resultFixture {
 	}
 	require.NoError(t, f.tkt.SetField("graph_state", state))
 	f.write(t)
-	f.d.tickets[f.tkt.ID] = newTicketState(f.tkt, f.path)
+	f.d.installTicketLocked(f.tkt.ID, newTicketState(f.tkt, f.path))
 	return f
 }
 
@@ -77,13 +79,115 @@ func TestWorkflowWaitOperatorBypassRefused(t *testing.T) {
 	}
 }
 
+func checkDeploymentRetryRefusals(t *testing.T, d *Daemon, path string, parked *ticket.Ticket) {
+	t.Helper()
+	cfg := d.config()
+	offline := app.New(d.config, store.NewDiskRepo(cfg.TicketsDir), app.NoopRuntime{})
+	_, err := offline.Retry(parked.ID)
+	require.ErrorIs(t, err, app.ErrInvalidState)
+	_, err = offline.SetStatus(parked.ID, ticket.StatusOpen)
+	require.ErrorIs(t, err, app.ErrInvalidState)
+	require.ErrorIs(t, d.MoveTicket(parked.ID, "open"), web.ErrInvalidState)
+	require.ErrorIs(t, d.SetStage(parked.ID, "report"), web.ErrInvalidState)
+	require.ErrorIs(t, d.PauseTicket(parked.ID), web.ErrInvalidState)
+	record := ticketCheckoutPath(cfg, parked.ID)
+	require.NoError(t, os.Rename(record, record+".missing"))
+	require.ErrorIs(t, d.RetryTicket(parked.ID), web.ErrInvalidState)
+	require.NoError(t, os.Rename(record+".missing", record))
+	journal := workflowControlPath(cfg, parked.ID)
+	require.NoError(t, os.WriteFile(journal, []byte("{}"), 0o600))
+	require.ErrorIs(t, d.RetryTicket(parked.ID), web.ErrInvalidState)
+	require.NoError(t, os.Remove(journal))
+	for _, tc := range []struct {
+		name string
+		edit func(*ticket.Ticket)
+	}{
+		{"foreign claim", func(tk *ticket.Ticket) { require.NoError(t, tk.SetField("claimed_by", "other")) }},
+		{"definition changed", func(tk *ticket.Ticket) { tk.GraphState.DefinitionFingerprint = "stale" }},
+		{"missing registration", func(tk *ticket.Ticket) { tk.GraphState.PendingDeployment = nil }},
+		{"missing edge", func(tk *ticket.Ticket) { tk.GraphState.Transitions = nil }},
+		{"changed loop count", func(tk *ticket.Ticket) { tk.GraphState.LoopCounts["budget"] = 0 }},
+		{"changed checkout", func(tk *ticket.Ticket) { tk.GraphState.PendingDeployment.Worktree = "other" }},
+		{"changed branch", func(tk *ticket.Ticket) { tk.GraphState.PendingDeployment.Branch = "other" }},
+		{"changed repository", func(tk *ticket.Ticket) { tk.GraphState.PendingDeployment.Repository = "other" }},
+		{"failed edge after success", func(tk *ticket.Ticket) { tk.GraphState.Transitions[0].Port = "failed" }},
+		{"wrong loop port", func(tk *ticket.Ticket) { tk.GraphState.Transitions[1].Port = "exhausted" }},
+		{"different invocation", func(tk *ticket.Ticket) { tk.GraphState.LastResult.InvocationID = "other" }},
+		{"different history result", func(tk *ticket.Ticket) {
+			tk.History[0].RunOutcome = ticket.RunOutcomeFailed
+			require.NoError(t, tk.SetField("history", tk.History))
+		}},
+	} {
+		tk := parked.Clone()
+		tc.edit(tk)
+		require.NoError(t, tk.SetField("graph_state", tk.GraphState))
+		saveWorkflowWaitTestTicket(t, path, tk)
+		before, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.ErrorIs(t, d.RetryTicket(tk.ID), web.ErrInvalidState, tc.name)
+		after, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, before, after, tc.name)
+	}
+	saveWorkflowWaitTestTicket(t, path, parked)
+}
+
+func checkDeploymentReentry(t *testing.T, h *testHarness, cfg *config.Config, path string, parked *ticket.Ticket) {
+	t.Helper()
+	id := parked.ID
+	offline := app.New(app.Static(cfg), store.NewDiskRepo(cfg.TicketsDir), app.NoopRuntime{})
+	for _, tc := range []struct {
+		name, status, stage string
+	}{
+		{"paused", "paused", parked.Stage},
+		{"moved to open", "open", parked.Stage},
+		{"changed cursor", "paused", "report"},
+		{"manual todo", "todo", parked.Stage},
+		{"manual todo at producer", "todo", "report"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tk := parked.Clone()
+			require.NoError(t, tk.SetField("stage", tc.stage))
+			require.NoError(t, tk.SetField("status", tc.status))
+			require.NoError(t, tk.SetField("last_error", ""))
+			saveWorkflowWaitTestTicket(t, path, tk)
+			t.Cleanup(func() { saveWorkflowWaitTestTicket(t, path, parked) })
+			before := h.readTask(id + ".md")
+			d := h.newDaemon(cfg, WithRunner(func(context.Context, RunnerParams) (process.Result, error) {
+				t.Fatal("pending registration must not launch the producer")
+				return process.Result{}, nil
+			}))
+			require.NoError(t, d.initialScan(h.tasksDir))
+			if tk.Status == ticket.StatusTodo {
+				d.runTicket(t.Context(), id)
+				got := h.readTask(id + ".md")
+				require.Equal(t, ticket.StatusPaused, got.Status)
+				require.Equal(t, parked.GraphState, got.GraphState)
+				require.Equal(t, parked.History, got.History)
+				return
+			}
+			if tc.stage != parked.Stage {
+				require.ErrorIs(t, d.RetryTicket(id), web.ErrInvalidState)
+				_, err := offline.Retry(id)
+				require.ErrorIs(t, err, app.ErrInvalidState)
+			}
+			require.ErrorIs(t, d.RunTicket(id), web.ErrInvalidState)
+			require.ErrorIs(t, d.MoveTicket(id, "todo"), web.ErrInvalidState)
+			_, err := offline.SetStatus(id, ticket.StatusTodo)
+			require.ErrorIs(t, err, app.ErrInvalidState)
+			require.Equal(t, before, h.readTask(id+".md"))
+			require.Empty(t, d.queuedIDs())
+		})
+	}
+}
+
 func TestWorkflowWaitMoveDoesNotRetryUnobservedWait(t *testing.T) {
 	f := workflowWaitActionFixture(t)
 	// The watcher has not yet seen the wait. Move's fallback must not treat
 	// a refusal from Run as permission for an implicit wait Retry.
 	cached := f.tkt.Clone()
 	cached.GraphState.Wait = nil
-	f.d.tickets[f.tkt.ID] = newTicketState(cached, f.path)
+	f.d.installTicketLocked(f.tkt.ID, newTicketState(cached, f.path))
 	before := f.h.readTask(f.tkt.ID + ".md")
 	require.ErrorIs(t, f.d.MoveTicket(f.tkt.ID, "todo"), web.ErrInvalidState)
 	assert.Equal(t, before, f.h.readTask(f.tkt.ID+".md"))
@@ -93,7 +197,7 @@ func TestWorkflowWaitDeleteAndClaimUseDurableAuthority(t *testing.T) {
 	f := workflowWaitActionFixture(t)
 	cached := f.tkt.Clone()
 	cached.GraphState.Wait = nil
-	f.d.tickets[f.tkt.ID] = newTicketState(cached, f.path)
+	f.d.installTicketLocked(f.tkt.ID, newTicketState(cached, f.path))
 	require.ErrorIs(t, f.d.DeleteTicket(f.tkt.ID), web.ErrInvalidState)
 	require.FileExists(t, f.path)
 	for _, disarmed := range []bool{false, true} {
@@ -245,7 +349,7 @@ func TestWorkflowWaitScheduleRefusesHandEditedOpenWait(t *testing.T) {
 	require.NoError(t, f.tkt.SetField("status", "open"))
 	require.NoError(t, f.tkt.SetSchedule(time.Now().Add(-time.Hour)))
 	f.write(t)
-	f.d.tickets[f.tkt.ID] = newTicketState(f.tkt, f.path)
+	f.d.installTicketLocked(f.tkt.ID, newTicketState(f.tkt, f.path))
 	f.d.promoteDueSchedules(time.Now())
 	got := f.h.readTask(f.tkt.ID + ".md")
 	assert.Equal(t, ticket.StatusOpen, got.Status)

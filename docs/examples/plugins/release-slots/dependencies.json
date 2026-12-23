@@ -1,0 +1,8 @@
+{
+  "libraries": {
+    "lib/slots.lua": {
+      "path": "deps/slots.lua",
+      "sha256": "4b423aa175c1952a89e8544b565e96692145c8fe9ce476f2e8dcaacf7c39bd7e"
+    }
+  }
+}

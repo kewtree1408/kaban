@@ -7,7 +7,7 @@ const AGENT_PICKER_FOCUS_FRAMES = 6;
 
 const AGENT_PICKER_CONTROL = `
 <div class="relative" data-agent-picker-control>
-  <button x-show="_agentPickerPopoverSupported" type="button"
+  <button x-show="_agentPickerPopoverSupported || pickerHost === 'create'" type="button"
           :id="agentPickerTriggerID(pickerHost)"
           :disabled="agentPickerDisabled(pickerHost)"
           :aria-labelledby="agentPickerLabelID(pickerHost) + ' ' + agentPickerValueID(pickerHost)"
@@ -16,6 +16,9 @@ const AGENT_PICKER_CONTROL = `
           :aria-controls="agentPickerListID(pickerHost)"
           :aria-invalid="!!agentPickerIssue(pickerHost) || null"
           :aria-describedby="agentPickerDescribedBy(pickerHost)"
+          :aria-description="pickerHost === 'create' ? createAgentSummary() || null : null"
+          :title="pickerHost === 'create' ? createAgentSummary() || null : null"
+          :data-set="pickerHost === 'create' ? String(!!createForm.agent && !!createTouched.agent) : null"
           :style="agentPickerIssue(pickerHost) ? { border: '2px solid rgb(var(--settings-error))' } : {}"
           @click="toggleAgentPicker(pickerHost)"
           @keydown.enter.prevent="openAgentPicker(pickerHost)"
@@ -23,12 +26,22 @@ const AGENT_PICKER_CONTROL = `
           @keydown.arrow-down.prevent="openAgentPicker(pickerHost)"
           class="w-full box-border flex items-center gap-2 bg-surface-800 border font-mono cursor-pointer text-left focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-accent"
           :class="agentPickerTriggerClass(pickerHost)">
-    <span class="w-[5px] h-[5px] rounded-full shrink-0" :style="agentPickerDotStyle(agentPickerValue(pickerHost), pickerHost)"></span>
-    <span :id="agentPickerValueID(pickerHost)" class="flex-1 min-w-0 truncate" :class="agentPickerValue(pickerHost) ? 'text-tx' : 'text-tx-3'" x-text="agentPickerLabel(pickerHost)"></span>
+    <span x-show="pickerHost !== 'create'" class="agent-picker-dot w-[5px] h-[5px] rounded-full shrink-0" :style="agentPickerDotStyle(agentPickerValue(pickerHost), pickerHost)"></span>
+    <template x-if="pickerHost === 'create'">
+      <span class="contents">
+        <svg class="nt-pill-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2m16 0h2m-7-1v2m-6-2v2"/></svg>
+        <span class="nt-pill-k" aria-hidden="true">Agent</span>
+        <span :id="agentPickerValueID(pickerHost)" class="nt-pill-v" :class="createForm.agent && 'font-mono'" x-text="createAgentPillValue()"></span>
+      </span>
+    </template>
+    <span x-show="pickerHost !== 'create'" class="flex-1 min-w-0 truncate">
+      <span :id="pickerHost === 'create' ? null : agentPickerValueID(pickerHost)" :class="agentPickerValue(pickerHost) ? 'text-tx' : 'text-tx-3'" x-text="agentPickerLabel(pickerHost)"></span>
+    </span>
     <span x-show="pickerHost === 'edit' && agentRunningCount(agentPickerValue(pickerHost)) > 0" class="font-mono text-[10.5px] text-tx-log whitespace-nowrap shrink-0" x-text="pickerHost === 'edit' ? agentRunningCount(agentPickerValue(pickerHost)) + ' running' : ''"></span>
-    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="text-surface-600 shrink-0" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    <svg x-show="pickerHost !== 'create'" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="text-surface-600 shrink-0" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
   </button>
 
+  <template x-if="pickerHost !== 'create'">
   <select x-show="!_agentPickerPopoverSupported"
           :id="agentPickerFallbackID(pickerHost)"
           :aria-labelledby="agentPickerLabelID(pickerHost)"
@@ -45,11 +58,13 @@ const AGENT_PICKER_CONTROL = `
       <option :value="row.value" :disabled="row.disabled" x-text="agentPickerOptionLabel(row)"></option>
     </template>
   </select>
+  </template>
 
   <p x-show="agentPickerIsSettingsHost(pickerHost) && agentPickerHint(pickerHost).trim()" :id="agentPickerHintID(pickerHost)"
      class="mt-2 text-sm text-tx-2" x-text="agentPickerHint(pickerHost)"></p>
 
-  <div x-show="_agentPickerPopoverSupported" :id="agentPickerPanelID(pickerHost)" popover="manual" role="presentation"
+  <div x-show="_agentPickerPopoverSupported || (pickerHost === 'create' && agentPickerIsOpen(pickerHost))"
+       :id="agentPickerPanelID(pickerHost)" popover="manual" role="presentation" :popover="_agentPickerPopoverSupported ? 'manual' : null"
        data-agent-picker-panel
        class="agent-picker-popover agent-picker-pop bg-surface-850 border border-surface-700 rounded-[10px] shadow-[0_22px_54px_-16px_rgba(0,0,0,.8)] overflow-hidden text-tx">
     <div x-show="agentPickerHasFilter(pickerHost)" class="flex items-center gap-2 px-[11px] py-[9px] border-b border-surface-700/70">
@@ -105,6 +120,8 @@ const AGENT_PICKER_CONTROL = `
         <span class="font-mono text-[11px] text-surface-600">agents live in the config on the daemon host</span>
       </div>
     </div>
+
+    <p x-show="pickerHost === 'create' && createAgentSummary()" class="nt-pop-foot font-mono" x-text="pickerHost === 'create' ? createAgentSummary() : ''"></p>
 
     <div x-show="pickerHost === 'init'" class="flex items-center gap-2.5 px-[11px] py-[7px] border-t border-surface-700/70 bg-surface-900/60">
       <span class="font-mono text-[10px] text-surface-600">&#8593;&#8595; move</span>
@@ -177,11 +194,6 @@ export function kabanAgentPicker() {
         if (e.target.closest && e.target.closest('[data-agent-picker-control]')) return;
         self.closeAgentPicker(false);
       });
-      listen(document, 'scroll', function(e) {
-        if (!self._agentPickerOpenHost) return;
-        if (e.target.closest && e.target.closest('[data-agent-picker-panel]')) return;
-        self.closeAgentPicker(false);
-      }, true);
       const reposition = function() {
         if (!self._agentPickerOpenHost || self._agentPickerResizeFrame !== null) return;
         self._agentPickerResizeFrame = requestAnimationFrame(function() {
@@ -189,6 +201,25 @@ export function kabanAgentPicker() {
           if (!self._agentPickerDestroyed && !self._appDestroyed) self.positionAgentPicker();
         });
       };
+      listen(document, 'scroll', function(e) {
+        const host = self._agentPickerOpenHost;
+        if (!host || e.target.closest?.('[data-agent-picker-panel]')) return;
+        const formScrollport = host === 'create' ? '#new-view .nt-layer'
+          : host === 'automations' ? '#automations-view .automations-editor-layout' : null;
+        // A field can scroll its text back into place on blur without moving the trigger.
+        if (formScrollport && e.target.matches?.('input, textarea') && e.target.closest(formScrollport)) return;
+        if (formScrollport && e.target.matches?.(formScrollport)) {
+          // Focusing the trigger can scroll the form just before the picker opens.
+          const trigger = document.getElementById(self.agentPickerTriggerID(host));
+          const rect = trigger?.getBoundingClientRect();
+          const scrollport = e.target.getBoundingClientRect();
+          if (rect && rect.bottom > scrollport.top && rect.top < scrollport.bottom) {
+            reposition();
+            return;
+          }
+        }
+        self.closeAgentPicker(false);
+      }, true);
       listen(window, 'resize', reposition);
       // Capture the same viewport instance for removal, not a later getter.
       const viewport = window.visualViewport;
@@ -241,6 +272,7 @@ export function kabanAgentPicker() {
         return !!this.settingsSaving || !target || this.currentView !== 'settings' || this.settingsSection !== section;
       }
       if (host === 'move') return !this.moveRunEditing || this.claimSubmitting || !!this.moveRunError;
+      if (host === 'create') return !!this.createSubmitting;
       return host === 'automations' && !!(this.automationsPending || this.automationsCreate);
     },
 
@@ -321,10 +353,9 @@ export function kabanAgentPicker() {
     agentPickerBlankLabel(host) {
       if (host === 'settings-default') return 'Infer default agent';
       if (host === 'settings-assistant') return 'Disabled (no AI turns)';
-      if (!this.agentPickerPipeline(host)) return 'default agent';
-      return host === 'create' || host === 'mobile-create'
-        ? 'default (each stage picks its own)'
-        : 'default (per stage)';
+      if (!this.agentPickerPipeline(host)) return host === 'create' ? 'Default agent' : 'default agent';
+      if (host === 'create') return "Each stage's default";
+      return host === 'mobile-create' ? 'default (each stage picks its own)' : 'default (per stage)';
     },
 
     agentPickerLabel(host) {
@@ -536,7 +567,7 @@ export function kabanAgentPicker() {
       const open = this.agentPickerIsOpen(host);
       const classes = {
         init: 'h-[39px] rounded-[7px] pl-3 pr-2.5 text-[13px] text-tx',
-        create: 'h-[36px] rounded px-2 text-sm text-tx-2',
+        create: 'nt-pill',
         automations: 'h-[36px] rounded px-2 text-sm text-tx-2',
         edit: 'h-8 rounded px-2 text-[13px] text-tx-2',
         move: 'h-[30px] rounded px-2 text-[12px] text-tx-2',
@@ -544,6 +575,7 @@ export function kabanAgentPicker() {
         'settings-default': 'min-h-[44px] rounded px-3 text-base text-tx',
         'settings-assistant': 'min-h-[44px] rounded px-3 text-base text-tx',
       };
+      if (host === 'create') return classes.create;
       const border = host === 'init'
         ? (open ? 'border-accent hover:border-accent' : 'border-edge-input hover:border-edge-hover')
         : (open ? 'border-accent/40 hover:border-accent/40' : 'border-surface-700/50 hover:border-edge-hover');
@@ -581,7 +613,7 @@ export function kabanAgentPicker() {
     },
 
     async openAgentPicker(host) {
-      if (this.agentPickerDisabled(host) || !this._agentPickerPopoverSupported || this._agentPickerDestroyed || this._appDestroyed) return;
+      if (this.agentPickerDisabled(host) || (!this._agentPickerPopoverSupported && host !== 'create') || this._agentPickerDestroyed || this._appDestroyed) return;
       this.closeAgentPicker(false);
       const sequence = this._agentPickerOpenSequence;
       const state = this.agentPickerState(host);
@@ -596,19 +628,20 @@ export function kabanAgentPicker() {
       if (sequence !== this._agentPickerOpenSequence || !this.agentPickerIsOpen(host) || this._agentPickerDestroyed || this._appDestroyed) return;
       if (this.agentPickerDisabled(host)) { this.closeAgentPicker(false); return; }
       const panel = document.getElementById(this.agentPickerPanelID(host));
-      if (!panel || typeof panel.showPopover !== 'function') {
-        state.open = false;
-        this._agentPickerOpenHost = null;
-        this._agentPickerPopoverSupported = false;
+      if (!panel) {
+        this.closeAgentPicker(false);
+        if (host !== 'create') this._agentPickerPopoverSupported = false;
         return;
       }
-      try {
-        panel.showPopover();
-      } catch (e) {
-        state.open = false;
-        this._agentPickerOpenHost = null;
-        this._agentPickerPopoverSupported = false;
-        return;
+      if (this._agentPickerPopoverSupported) {
+        try {
+          panel.showPopover();
+        } catch (e) {
+          this._agentPickerPopoverSupported = false;
+          if (host !== 'create') { this.closeAgentPicker(false); return; }
+          await this.$nextTick();
+          if (sequence !== this._agentPickerOpenSequence || !this.agentPickerIsOpen(host)) return;
+        }
       }
       this.positionAgentPicker();
       this.focusAgentPicker(host);
@@ -658,7 +691,7 @@ export function kabanAgentPicker() {
         if (sequence !== self._agentPickerOpenSequence || !self.agentPickerIsOpen(host) || self._agentPickerDestroyed || self._appDestroyed) return;
         const id = self.agentPickerHasFilter(host) ? self.agentPickerFilterID(host) : self.agentPickerListID(host);
         const target = document.getElementById(id);
-        if (target && target.offsetParent) {
+        if (target && (target.offsetParent || (host === 'create' && target.getClientRects?.().length))) {
           target.focus({ preventScroll: true });
           return;
         }

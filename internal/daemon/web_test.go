@@ -731,7 +731,7 @@ func TestDaemon_DeleteTicket_RejectsOutsideTicketsDir(t *testing.T) {
 	tkt, err := ticket.ParseFile(outsidePath)
 	require.NoError(t, err)
 
-	d.tickets[tkt.ID] = &ticketState{ticket: tkt, filePath: outsidePath}
+	d.installTicketLocked(tkt.ID, &ticketState{ticket: tkt, filePath: outsidePath})
 
 	err = d.DeleteTicket(tkt.ID)
 	require.ErrorContains(t, err, "outside tickets dir")
@@ -1512,6 +1512,63 @@ path: %s
 	require.NoError(t, <-errCh)
 }
 
+func TestDaemon_GetChangesCache(t *testing.T) {
+	h := newHarness(t)
+	d := h.newDaemon(h.cfg)
+	repo := h.repoDir
+	tk := &ticket.Ticket{ID: "tst-chg", Path: repo, Branch: "feature", BaseBranch: "origin/release"}
+	d.installTicketLocked(tk.ID, &ticketState{ticket: tk})
+	get := func() web.ChangesInfo {
+		t.Helper()
+		changes, err := d.GetChanges(tk.ID)
+		require.NoError(t, err)
+		return changes
+	}
+	mustGit(t, repo, "update-ref", "refs/remotes/origin/release", "main")
+	mustGit(t, repo, "branch", "feature")
+	writeFileOnBranch(t, repo, "feature", "a.txt", "one\n")
+
+	trace := filepath.Join(t.TempDir(), "git.trace")
+	t.Setenv("GIT_TRACE", trace)
+	for _, remote := range []string{"", "https://example.com/owner/repo", ""} {
+		mustGit(t, repo, "config", "remote.origin.url", remote)
+		changes := get()
+		assert.Equal(t, remote, changes.Remote)
+		assert.Equal(t, "origin/release", changes.Base)
+		require.Len(t, changes.Commits, 1)
+		require.Len(t, changes.Files, 1)
+		assert.Equal(t, "add a.txt", changes.Commits[0].Subject)
+		assert.Equal(t, "a.txt", changes.Files[0].Path)
+		changes.Commits[0].Subject = "mutated"
+		changes.Files[0].Path = "mutated"
+	}
+	commands, err := os.ReadFile(trace)
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(commands), "git log "))
+	assert.Equal(t, 1, strings.Count(string(commands), "git diff "))
+
+	writeFileOnBranch(t, repo, "feature", "b.txt", "two\n")
+	mustGit(t, repo, "tag", "feature", "main")
+	changes := get()
+	assert.Len(t, changes.Commits, 2)
+	assert.Len(t, changes.Files, 2)
+
+	mustGit(t, repo, "update-ref", "refs/remotes/origin/release", "refs/heads/feature")
+	changes = get()
+	assert.Empty(t, changes.Commits)
+	assert.Empty(t, changes.Files)
+
+	// A local branch takes precedence over a remote-tracking branch with the same name.
+	mustGit(t, repo, "branch", "origin/release", "main")
+	assert.Len(t, get().Files, 2)
+	mustGit(t, repo, "tag", "-f", "feature", "refs/heads/feature")
+	mustGit(t, repo, "branch", "-D", "feature")
+	changes = get()
+	assert.Equal(t, "feature", changes.Branch)
+	assert.Empty(t, changes.Commits)
+	assert.Empty(t, changes.Files)
+}
+
 func TestDaemon_GetChain(t *testing.T) {
 	h := newHarness(t)
 	d := h.newDaemon(h.cfg)
@@ -1729,7 +1786,7 @@ created: 2026-01-01T00:00:00Z
 `)
 	tk, err := ticket.ParseFile(path)
 	require.NoError(t, err)
-	d.tickets["tst-rinit"] = newTicketState(tk, path)
+	d.installTicketLocked("tst-rinit", newTicketState(tk, path))
 
 	srv, err := web.New(d, d.broker, "127.0.0.1", 0, "", nil, d.tmuxSession, testLogger(t))
 	require.NoError(t, err)
@@ -1738,8 +1795,9 @@ created: 2026-01-01T00:00:00Z
 
 	c := remote.New("http://"+srv.Addr(), "")
 	require.NoError(t, c.Init("tst-rinit", web.InitTicketRequest{
-		Pipeline: "one-stage",
-		Path:     h.repoDir,
+		Pipeline:   "one-stage",
+		Path:       h.repoDir,
+		BaseBranch: new("release/next"),
 	}))
 
 	// The foreign ticket is now kaban-managed, todo, at the first stage.
@@ -1749,6 +1807,7 @@ created: 2026-01-01T00:00:00Z
 	assert.Equal(t, "one-stage", result.Pipeline)
 	assert.Equal(t, "step1", result.Stage)
 	assert.Equal(t, h.repoDir, result.Path)
+	assert.Equal(t, "release/next", result.BaseBranch)
 }
 
 func TestDaemon_RawConfig(t *testing.T) {
@@ -2296,18 +2355,18 @@ func TestDaemon_CreateTicket_ProjectDefaults(t *testing.T) {
 	}
 }
 
-func TestDaemon_GetConfig_ExposesMaxRetries(t *testing.T) {
+func TestDaemon_GetConfig_ExposesStageMetadata(t *testing.T) {
 	h := newHarness(t)
 	d := h.newDaemon(h.cfg)
 
-	var retry web.PipelineInfo
+	infos := map[string]web.PipelineInfo{}
 	for _, p := range d.GetConfig().PipelineInfos {
-		if p.Name == "retry-stage" {
-			retry = p
-		}
+		infos[p.Name] = p
 	}
-	require.Equal(t, []string{"step1"}, retry.Stages)
-	assert.Equal(t, []int{1}, retry.MaxRetries)
+	assert.Equal(t, []string{"step1"}, infos["retry-stage"].Stages)
+	assert.Equal(t, []int{1}, infos["retry-stage"].MaxRetries)
+	assert.Equal(t, []string{"step1", "step2"}, infos["two-stage"].Stages)
+	assert.Equal(t, []string{"agent1", "agent2"}, infos["two-stage"].StageAgents)
 }
 
 // newPiActivityPoller exposes the same tape and cursor fields for a live ticket
@@ -2332,7 +2391,7 @@ func newPiActivityPoller(t *testing.T, kind string) (*Daemon, string, func(int, 
 	path := h.writeTicket(id+".md", h.taskMD(id, "in_progress", "one-stage"))
 	tk, err := ticket.ParseFile(path)
 	require.NoError(t, err)
-	d.tickets[id] = newTicketState(tk, path)
+	d.installTicketLocked(id, newTicketState(tk, path))
 	d.setLiveRun(id, liveRun{stage: stage, params: RunnerParams{SessionDir: dir}})
 	return d, filepath.Join(dir, "s.jsonl"), func(after int, etag string) (web.ActivityInfo, error) {
 		return d.GetActivity(web.ActivityQuery{ID: id, Stage: stage, After: after, IfNoneMatch: etag})
@@ -2589,7 +2648,7 @@ history:
 `)
 	tk, err := ticket.ParseFile(path)
 	require.NoError(t, err)
-	d.tickets[tk.ID] = newTicketState(tk, path)
+	d.installTicketLocked(tk.ID, newTicketState(tk, path))
 	dir := filepath.Join(h.logsDir, tk.ID)
 	require.NoError(t, os.MkdirAll(dir, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "review.log"), []byte("local"), 0o644))
@@ -2649,7 +2708,7 @@ history:
 			if tc.running {
 				require.NoError(t, tk.SetField("status", ticket.StatusInProgress))
 			}
-			d.tickets[tk.ID] = newTicketState(tk, path)
+			d.installTicketLocked(tk.ID, newTicketState(tk, path))
 			// Exact export works from the daemon's tracked ticket, not disk state.
 			require.NoError(t, os.Remove(path))
 			dir := session.TicketDir(h.logsDir, tk.ID)
@@ -2688,7 +2747,7 @@ func TestDaemon_GetLatestConditionLog(t *testing.T) {
 	path := h.writeTicket("tst-condition.md", "---\nid: tst-condition\npipeline: workflow\nstatus: paused\nstage: choose\n---\n# Condition logs\n")
 	tk, err := ticket.ParseFile(path)
 	require.NoError(t, err)
-	d.tickets[tk.ID] = newTicketState(tk, path)
+	d.installTicketLocked(tk.ID, newTicketState(tk, path))
 	dir := filepath.Join(h.logsDir, tk.ID, "conditions")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	// Exact named logs use the daemon's tracked ticket and never fall back.
@@ -2714,7 +2773,7 @@ func TestDaemon_ActivityPreviewAndExactIdentity(t *testing.T) {
 	tk, err := ticket.ParseFile(path)
 	require.NoError(t, err)
 	require.NoError(t, tk.SetField("history", []ticket.HistoryEntry{{Stage: "step1"}}))
-	d.tickets[tk.ID] = newTicketState(tk, path)
+	d.installTicketLocked(tk.ID, newTicketState(tk, path))
 	// Neither endpoint needs the ticket file or a store-wide prefix resolver.
 	require.NoError(t, os.Remove(path))
 	dir := filepath.Join(h.logsDir, tk.ID)
@@ -2784,7 +2843,7 @@ func TestDaemon_ActivityGraphVisitPreviews(t *testing.T) {
 				{Stage: "check", Run: 1, NodeVisitID: "execution.2", InvocationID: "inv-1"},
 				{Stage: "check", Run: 2, NodeVisitID: "execution.2", InvocationID: "inv-2"},
 			}))
-			d.tickets[tk.ID] = newTicketState(tk, path)
+			d.installTicketLocked(tk.ID, newTicketState(tk, path))
 			log := session.GraphLogPath(h.logsDir, tk.ID, "check", tc.visit)
 			require.NoError(t, os.MkdirAll(filepath.Dir(log), 0o755))
 			require.NoError(t, os.WriteFile(log, []byte("prefix "+tc.visit), 0o600))
@@ -2830,7 +2889,7 @@ func TestDaemon_ActivityValidatorTransitions(t *testing.T) {
 			path := h.writeTicket("tst-v.md", h.taskMD("tst-v", "paused", "one-stage"))
 			tk, err := ticket.ParseFile(path)
 			require.NoError(t, err)
-			d.tickets[tk.ID] = newTicketState(tk, path)
+			d.installTicketLocked(tk.ID, newTicketState(tk, path))
 			dir := filepath.Join(h.logsDir, tk.ID)
 			require.NoError(t, os.MkdirAll(dir, 0o755))
 			logPath := filepath.Join(dir, "step1.log")
@@ -2916,7 +2975,7 @@ history:
 `)
 	tk, err := ticket.ParseFile(path)
 	require.NoError(t, err)
-	d.tickets["tst-act"] = newTicketState(tk, path)
+	d.installTicketLocked("tst-act", newTicketState(tk, path))
 
 	logDir := filepath.Join(h.logsDir, "tst-act")
 	require.NoError(t, os.MkdirAll(logDir, 0o755))
@@ -3002,7 +3061,7 @@ history:
 			data, err := tk.Marshal()
 			require.NoError(t, err)
 			path := h.writeTicket(tk.ID+".md", string(data))
-			d.tickets[tk.ID] = newTicketState(tk, path)
+			d.installTicketLocked(tk.ID, newTicketState(tk, path))
 
 			logDir := filepath.Join(h.logsDir, tk.ID)
 			require.NoError(t, os.MkdirAll(logDir, 0o755))
@@ -3048,7 +3107,7 @@ stage: step1
 `)
 		tk, err := ticket.ParseFile(path)
 		require.NoError(t, err)
-		d.tickets[id] = newTicketState(tk, path)
+		d.installTicketLocked(id, newTicketState(tk, path))
 		return d
 	}
 
@@ -3346,9 +3405,10 @@ stage: step1
 		require.NotEmpty(t, q.IfNoneMatch)
 
 		out := filepath.Join(h.logsDir, id, "step1.0.events.json")
-		_, err = materializeSessionEvents(path, true, out, logfmt.Usage{})
+		_, err = d.materializeSessionEvents(path, true, out, logfmt.Usage{})
 		require.NoError(t, err)
 		d.tickets[id].ticket.Status = ticket.StatusDone
+		d.installTicketLocked(id, d.tickets[id])
 		delete(d.liveRuns, id)
 		finished, err := d.GetActivity(q)
 		require.NoError(t, err)

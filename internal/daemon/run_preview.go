@@ -3,6 +3,7 @@ package daemon
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -49,9 +50,22 @@ func (d *Daemon) selectRunPreview(cfg *config.Config, t *ticket.Ticket, preview 
 	definition := cfg.Pipelines[t.Pipeline]
 	switch {
 	case definition.IsGraph():
+		if hasOpenWorkflowInvocation(cfg, t) {
+			if err := d.checkOpenWorkflowRunPreview(cfg, t); err != nil {
+				preview.Kind = "graph"
+				return err
+			}
+			// Preview the cursor after recovery; only Run or Init can retire the invocation.
+			t = t.Clone()
+			t.InvocationID = ""
+			t.GraphState.LastResult = nil
+		}
 		return previewGraphRun(cfg, t, definition, preview)
 	case t.GraphState != nil:
 		preview.Kind = "graph"
+		if err := config.ValidateWorkflowFields(nil, t.GraphState); err != nil {
+			return err
+		}
 		return errWorkflowDefinitionChanged
 	case t.AnnotationReturnStatus != "":
 		preview.Kind = "annotation"
@@ -69,6 +83,22 @@ func (d *Daemon) selectRunPreview(cfg *config.Config, t *ticket.Ticket, preview 
 		return d.previewLegacyRun(cfg, t, definition, preview)
 	}
 	return nil
+}
+
+func (d *Daemon) checkOpenWorkflowRunPreview(cfg *config.Config, t *ticket.Ticket) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.checkOpenWorkflowRunLocked(t); err != nil {
+		return err
+	}
+	rec, err := loadExecution(cfg, t.ID)
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("previous workflow invocation journal is missing")
+	}
+	if err != nil {
+		return fmt.Errorf("read previous workflow invocation: %w", err)
+	}
+	return d.checkInvocationRecovery(t, rec, rec.Phase == "acknowledged" && workflowAcknowledgementMatches(t, rec))
 }
 
 func (d *Daemon) previewLegacyRun(cfg *config.Config, t *ticket.Ticket, definition config.PipelineDefinition, preview *web.RunPreview) error {
@@ -128,7 +158,7 @@ func previewGraphRun(cfg *config.Config, t *ticket.Ticket, definition config.Pip
 		if err != nil {
 			return err
 		}
-		if resolved.Kind == "check" || resolved.Kind == "action" {
+		if resolved.Kind == "check" || resolved.Kind == "action" || resolved.Kind == "artifact" {
 			preview.Kind = resolved.Kind
 		}
 		if resolved.Kind == "action" {

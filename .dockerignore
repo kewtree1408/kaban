@@ -2,3 +2,4 @@
 dist
 kaban
 *.tar.gz
+internal/web/assets.bin*

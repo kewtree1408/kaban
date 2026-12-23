@@ -20,6 +20,15 @@ import (
 	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
+func (d *Daemon) updateAutomationRun(id string, n uint64, change func(*automation.Run) error) (automation.Run, error) {
+	completions := automationCompletions{daemon: d}
+	run, err := d.automationStore.UpdateRunWithCompletion(id, n, change, completions.prepare)
+	if err == nil {
+		completions.publish()
+	}
+	return run, err
+}
+
 func (d *Daemon) executeAutomation(execution *automationExecution) (stopped bool) {
 	run := execution.run
 	defer func() {
@@ -89,7 +98,11 @@ func (d *Daemon) executeAutomation(execution *automationExecution) (stopped bool
 		return d.failAutomationRun(run, err, false)
 	}
 	brief := fmt.Sprintf("You are running automation %s, run %d. Do not assume a ticket or epic exists. Before ending, publish an explicit result with kaban result --input-file <absolute JSON file> %s. The JSON must contain outcome (complete or blocked), summary, and next_step when blocked. Follow the configured agent permissions. A successful process exit does not prove that the task is complete.", run.AutomationID, run.N, run.AutomationID)
-	message := rendered + "\n\n" + brief + resultRecoveryInstructions
+	recovery := resultRecoveryInstructions
+	if unattendedRun(launch.Env) {
+		recovery = unattendedInstructions + unattendedBlocked
+	}
+	message := rendered + "\n\n" + brief + recovery
 	var input string
 	if run.Bot != nil {
 		input, err = writeAutomationPrompt(launch.Paths.Dir, message)
@@ -151,11 +164,11 @@ func (d *Daemon) completeAutomationRun(ctx context.Context, run automation.Run, 
 	materialized.LogFile = launch.Paths.Agent
 	d.materializeAutomationAgentLogs(materialized, launch.Paths.Events, run.StartedAt)
 	outcome, summary := automationResult(ctx, run, result, runnerErr)
-	reason, _, detected := d.detectAgentError(launch.Agent.config(), materialized, 0, run.StartedAt, result)
-	if !detected && params.SessionID == "" && params.SessionDir == "" {
-		reason, _, detected = d.detectAgentError(launch.Agent.config(), params, 0, run.StartedAt, result)
+	reason, _, disposition := d.detectAgentError(launch.Agent.config(), materialized, 0, run.StartedAt, result, false)
+	if disposition == agentErrorNone && params.SessionID == "" && params.SessionDir == "" {
+		reason, _, disposition = d.detectAgentError(launch.Agent.config(), params, 0, run.StartedAt, result, false)
 	}
-	if detected {
+	if disposition != agentErrorNone {
 		outcome, summary = "failed", reason
 	}
 	logicalExit := result.ExitCode
@@ -170,7 +183,7 @@ func (d *Daemon) completeAutomationRun(ctx context.Context, run automation.Run, 
 		outcome, summary = "failed", automationContextError(ctx, run, hookErr).Error()
 	}
 	cost := automationRunCost(launch.Paths.Events, launch.Model)
-	updated, err := d.automationStore.UpdateRun(run.AutomationID, run.N, func(r *automation.Run) error {
+	updated, err := d.updateAutomationRun(run.AutomationID, run.N, func(r *automation.Run) error {
 		if r.Phase == "terminal" {
 			return automation.ErrConflict
 		}
@@ -210,7 +223,7 @@ func automationContextError(ctx context.Context, run automation.Run, cause error
 }
 
 func (d *Daemon) cancelUnlaunchedAutomation(run automation.Run) bool {
-	_, err := d.automationStore.UpdateRun(run.AutomationID, run.N, func(r *automation.Run) error {
+	_, err := d.updateAutomationRun(run.AutomationID, run.N, func(r *automation.Run) error {
 		if r.Phase == "terminal" {
 			return nil
 		}
@@ -385,7 +398,7 @@ func (d *Daemon) failAutomationRun(run automation.Run, cause error, uncertain bo
 	if uncertain {
 		phase = "recovery_required"
 	}
-	saved, err := d.automationStore.UpdateRun(run.AutomationID, run.N, func(r *automation.Run) error {
+	saved, err := d.updateAutomationRun(run.AutomationID, run.N, func(r *automation.Run) error {
 		if r.Phase == "terminal" {
 			return nil
 		}

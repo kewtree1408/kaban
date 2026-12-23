@@ -30,9 +30,10 @@ type skillTopic struct {
 var skillTopics = []skillTopic{
 	{"cli", "Every kaban verb, with common tasks, flags, examples and sample output", "skills/cli.md"},
 	{"tickets", "The ticket file: frontmatter fields, statuses and relations", "skills/tickets.md"},
-	{"pipelines", "Stages, pipelines, runs, and where logs and worktrees live", "skills/pipelines.md"},
+	{"pipelines", "Write and simulate workflow graphs, configure stages, inspect runs and worktrees", "skills/pipelines.md"},
+	{"artifacts", "Add workflow pages, build offline HTML or React and publish a verified revision", "skills/artifacts.md"},
 	{"config", "Config fields, including hooks, automations and notification channels", "skills/config.md"},
-	{"plugins", "Use, test and write Lua plugins for notification channels and workflow waits", "skills/plugins.md"},
+	{"plugins", "Build and test Lua packages, configure Pi tools, inspect attempts and manage installed packages", "skills/plugins.md"},
 }
 
 // Skills prints the built-in reference topics. It reads neither the config file
@@ -78,7 +79,8 @@ func skillList(w io.Writer) error {
 		return err
 	}
 	_, err := fmt.Fprint(w, "\nRun `kaban skills show <topic>` for one, or `kaban skills show <topic> SECTION` for one section of it.\n"+
-		"To create or change a config, start with `kaban setup --agent`.\n\n"+
+		"To create or change a config, start with `kaban setup --agent`.\n"+
+		"For a working Lua and YAML example, run `kaban skills show plugins 'Test a workflow action'`.\n\n"+
 		"Online CLI reference: "+CLIReferenceURL+"\n")
 	return err
 }
@@ -93,6 +95,14 @@ func skillHeadingList(w io.Writer, topic string) error {
 		if _, err := fmt.Fprintln(w, s.title); err != nil {
 			return err
 		}
+		if topic == "cli" && s.title == "kaban plugin" {
+			parent, _ := LookupCommand("plugin")
+			for _, child := range parent.Subcommands {
+				if _, err := fmt.Fprintln(w, s.title, child.Name); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -106,6 +116,16 @@ func skillShow(w io.Writer, topic, section string) error {
 	if section == "" {
 		_, err := io.WriteString(w, doc)
 		return err
+	}
+	if topic == "cli" {
+		name := strings.TrimPrefix(strings.ToLower(section), "kaban ")
+		if strings.HasPrefix(name, "plugin ") {
+			var help strings.Builder
+			if WriteCommandHelp(&help, name) {
+				_, err := fmt.Fprintf(w, "## kaban %s\n\n```text\n%s```\n", name, help.String())
+				return err
+			}
+		}
 	}
 	body, err := skillMatchSection(doc, section)
 	if err != nil {

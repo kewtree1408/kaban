@@ -634,6 +634,14 @@ func TestMetricsAgentErrorsRecordTheDetectionLayer(t *testing.T) {
 			},
 		},
 		{
+			name:     "Claude dropped stream follows stage failure policy",
+			agent:    config.Agent{Binary: "claude", Environment: map[string]string{"CLAUDE_CONFIG_DIR": t.TempDir()}},
+			wantKind: metrics.ErrorKindSessionAPI,
+			run: func(t *testing.T, p RunnerParams) {
+				writeDaemonClaudeSession(t, p, claudeDroppedStream(time.Now()))
+			},
+		},
+		{
 			name:     "pi session error",
 			agent:    config.Agent{Binary: "pi", FailurePatterns: []string{}},
 			wantKind: metrics.ErrorKindSessionAPI,
@@ -655,7 +663,7 @@ func TestMetricsAgentErrorsRecordTheDetectionLayer(t *testing.T) {
 				runner := func(_ context.Context, p RunnerParams) (process.Result, error) {
 					tt.run(t, p)
 					now := time.Now()
-					return process.Result{ExitCode: 0, StartedAt: now, ExitedAt: now}, nil
+					return process.Result{ExitCode: 0, StartedAt: now, ExitedAt: now, Termination: process.TerminationWindowGone}, nil
 				}
 
 				cfg := h.defaultConfig(tt.agent.Binary, tt.agent.Binary)
@@ -823,7 +831,7 @@ func TestMetricsReworkStopsBeforeItsAgent(t *testing.T) {
 			data, err := tk.Marshal()
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(filePath, data, 0o644))
-			d.tickets[tk.ID] = newTicketState(tk, filePath)
+			d.installTicketLocked(tk.ID, newTicketState(tk, filePath))
 			d.runTicket(context.Background(), tt.id)
 
 			paused, err := ticket.ParseFile(filePath)

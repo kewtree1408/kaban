@@ -53,8 +53,7 @@ func lookupTicketRow(source string, info web.TicketInfo) web.TicketLookupRow {
 }
 
 func (d *Daemon) lookupTicketRefs(refs []web.TicketLookupRef) []web.TicketLookupRow {
-	// Keep request order while looking up each source independently. There is
-	// no fallback from a missing ID to a ticket with that ID in another folder.
+	// A missing reference must not resolve to the same ID on another source.
 	hits := make([]web.TicketLookupRow, len(refs))
 	d.mu.Lock()
 	cfg := d.config()
@@ -64,15 +63,12 @@ func (d *Daemon) lookupTicketRefs(refs []web.TicketLookupRef) []web.TicketLookup
 		}
 	}
 	d.mu.Unlock()
-	d.secondaryMu.Lock()
+	boards := d.nonPrimaryBoards()
 	for i, ref := range refs {
-		if catalog := d.secondary[ref.Source]; ref.Source != "primary" && catalog != nil && catalog.source.Available {
-			if info, ok := catalog.board[ref.ID]; ok {
-				hits[i] = lookupTicketRow(ref.Source, info)
-			}
+		if info, ok := boards[ref.Source].board[ref.ID]; ok {
+			hits[i] = lookupTicketRow(ref.Source, info)
 		}
 	}
-	d.secondaryMu.Unlock()
 	rows := make([]web.TicketLookupRow, 0, len(refs))
 	seen := make(map[web.TicketLookupRef]bool, len(refs))
 	for i, hit := range hits {
@@ -108,7 +104,7 @@ func (d *Daemon) searchTicketLookup(ctx context.Context, req web.TicketLookupReq
 	total := 0
 	best := make([]ticketLookupHit, 0, req.Limit)
 	today := newBoardTodayFilter(req.Filters.Is)
-	consider := func(info web.TicketInfo, source, machine string, primary boardTodayTicket) {
+	consider := func(info web.TicketInfo, source, machine string, primary *boardRecord, reserved bool) {
 		if info.Status == string(ticket.StatusArchived) || (candidates && (!info.CanControl || info.Kind == string(ticket.KindEpic) || info.Parent != nil && info.Parent.ID == req.EpicID)) {
 			return
 		}
@@ -118,7 +114,7 @@ func (d *Daemon) searchTicketLookup(ctx context.Context, req web.TicketLookupReq
 			activity = *latest
 		}
 		if !matchesTicketLookup(info, machine, query, req.Filters, activity, func(flag string) bool {
-			return boardFlag(info, flag) || today.matches(flag, primary, info.WaitingForInput)
+			return boardFlag(info, flag) || today.matches(flag, primary, reserved, info.WaitingForInput)
 		}) {
 			return
 		}
@@ -146,12 +142,12 @@ func (d *Daemon) searchTicketLookup(ctx context.Context, req web.TicketLookupReq
 	if err := d.visitPrimaryLookup(ctx, req.EpicID, len(today.flags) > 0, consider); err != nil {
 		return web.TicketLookupResponse{}, err
 	}
-	// A secondary can only match through a legacy flag in a mixed OR query.
+	// Only the primary store has the history and reservations for Today filters.
 	if req.Scope == web.TicketLookupAllSources && (len(req.Filters.Is) == 0 || slices.ContainsFunc(req.Filters.Is, func(flag string) bool {
-		return flag != "needs-input" && slices.Contains(boardLegacyFlags[:], flag)
+		return slices.Contains(boardLegacyFlags[:], flag)
 	})) {
-		if err := d.visitSecondaryLookup(ctx, func(info web.TicketInfo, source, machine string) {
-			consider(info, source, machine, boardTodayTicket{})
+		if err := d.visitNonPrimaryLookup(ctx, func(info web.TicketInfo, source, machine string) {
+			consider(info, source, machine, nil, false)
 		}); err != nil {
 			return web.TicketLookupResponse{}, err
 		}
@@ -163,7 +159,7 @@ func (d *Daemon) searchTicketLookup(ctx context.Context, req web.TicketLookupReq
 	return out, nil
 }
 
-func (d *Daemon) visitPrimaryLookup(ctx context.Context, owner string, includeToday bool, visit func(web.TicketInfo, string, string, boardTodayTicket)) error {
+func (d *Daemon) visitPrimaryLookup(ctx context.Context, owner string, includeToday bool, visit func(web.TicketInfo, string, string, *boardRecord, bool)) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if owner != "" {
@@ -176,43 +172,29 @@ func (d *Daemon) visitPrimaryLookup(ctx context.Context, owner string, includeTo
 		}
 	}
 	cfg := d.config()
-	for _, ts := range d.tickets {
+	for id, entry := range d.ticketIndexes.nonarchived {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if ts.ticket.Status != ticket.StatusArchived {
-			var primary boardTodayTicket
-			if includeToday && primaryBoardVisible(cfg, ts.ticket) {
-				_, running := d.running[ts.ticket.ID]
-				primary = boardTodayTicket{ts.ticket, running}
-			}
-			visit(d.primaryBoardInfo(cfg, ts), "primary", d.instanceName, primary)
+		ts := d.tickets[id]
+		var primary *boardRecord
+		var reserved bool
+		if includeToday && entry.record.visible(cfg) {
+			_, reserved = d.running[entry.record.card.ID]
+			primary = entry.record
 		}
+		visit(d.primaryBoardInfo(cfg, ts), "primary", d.boardMachineName(), primary, reserved)
 	}
-	return nil
+	return ctx.Err()
 }
 
-func (d *Daemon) visitSecondaryLookup(ctx context.Context, visit func(web.TicketInfo, string, string)) error {
-	// Copy immutable map headers, not tickets, so a long search doesn't hold
-	// up the observers publishing new generations.
-	type sourceSnapshot struct {
-		id, name string
-		board    map[string]web.TicketInfo
-	}
-	d.secondaryMu.Lock()
-	sources := make([]sourceSnapshot, 0, len(d.secondary))
-	for id, catalog := range d.secondary {
-		if catalog.source.Available {
-			sources = append(sources, sourceSnapshot{id, catalog.source.Name, catalog.board})
-		}
-	}
-	d.secondaryMu.Unlock()
-	for _, source := range sources {
-		for _, info := range source.board {
+func (d *Daemon) visitNonPrimaryLookup(ctx context.Context, visit func(web.TicketInfo, string, string)) error {
+	for id, b := range d.nonPrimaryBoards() {
+		for _, info := range b.board {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			visit(info, source.id, source.name)
+			visit(info, id, b.source.Name)
 		}
 	}
 	return nil
@@ -256,14 +238,15 @@ func (d *Daemon) lookupTicketCounts(ctx context.Context) (*web.TicketLookupCount
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	cfg := d.config()
-	for _, ts := range d.tickets {
+	for id := range d.ticketIndexes.nonarchived {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		ts := d.tickets[id]
 		t := ts.ticket
 		status := string(t.Status)
 		active := t.IsRunning() && !t.IsPassiveEpic()
-		if t.Status == ticket.StatusArchived || (!cfg.IsBoardStatus(status) && !active) {
+		if !cfg.IsBoardStatus(status) && !active {
 			continue
 		}
 		if t.Kaban {
@@ -283,6 +266,9 @@ func (d *Daemon) lookupTicketCounts(ctx context.Context) (*web.TicketLookupCount
 			out.Projects[project] = counts
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -290,40 +276,54 @@ func (d *Daemon) lookupTicketEpics(ctx context.Context, id string) (web.TicketLo
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	cfg := d.config()
-	epics := make(map[string]map[string]*ticket.Ticket)
 	if id != "" {
 		ts := d.tickets[id]
 		if ts == nil || ts.ticket.Kind != ticket.KindEpic || ts.ticket.Status == ticket.StatusArchived {
 			return web.TicketLookupResponse{}, web.ErrTicketNotFound
 		}
-		epics[id] = map[string]*ticket.Ticket{id: ts.ticket}
-	} else {
-		for _, ts := range d.tickets {
-			t := ts.ticket
-			if t.Kind == ticket.KindEpic && t.Status != ticket.StatusArchived {
-				epics[t.ID] = map[string]*ticket.Ticket{t.ID: t}
-			}
+		group, err := d.lookupEpicGroupLocked(ctx, id, ts.ticket)
+		if err != nil {
+			return web.TicketLookupResponse{}, err
 		}
+		epic := d.buildLookupEpic(cfg, id, group, true)
+		return web.TicketLookupResponse{Epic: &epic}, nil
 	}
-	for _, ts := range d.tickets {
+	out := web.TicketLookupResponse{Epics: []web.TicketEpicLookup{}}
+	for id := range d.ticketIndexes.nonarchived {
 		if err := ctx.Err(); err != nil {
 			return web.TicketLookupResponse{}, err
 		}
-		t := ts.ticket
-		if group := epics[t.Parent]; group != nil && t.Kind != ticket.KindEpic && t.Status != ticket.StatusArchived {
-			group[t.ID] = t
+		t := d.tickets[id].ticket
+		if t.Kind != ticket.KindEpic {
+			continue
 		}
-	}
-	if id != "" {
-		epic := d.buildLookupEpic(cfg, id, epics[id], true)
-		return web.TicketLookupResponse{Epic: &epic}, nil
-	}
-	out := web.TicketLookupResponse{Epics: make([]web.TicketEpicLookup, 0, len(epics))}
-	for id, group := range epics {
+		group, err := d.lookupEpicGroupLocked(ctx, id, t)
+		if err != nil {
+			return web.TicketLookupResponse{}, err
+		}
 		out.Epics = append(out.Epics, d.buildLookupEpic(cfg, id, group, false))
+	}
+	if err := ctx.Err(); err != nil {
+		return web.TicketLookupResponse{}, err
 	}
 	slices.SortFunc(out.Epics, func(a, b web.TicketEpicLookup) int { return cmp.Compare(a.Ticket.ID, b.Ticket.ID) })
 	return out, nil
+}
+
+func (d *Daemon) lookupEpicGroupLocked(ctx context.Context, id string, epic *ticket.Ticket) (map[string]*ticket.Ticket, error) {
+	children := d.ticketIndexes.children[id]
+	group := make(map[string]*ticket.Ticket, len(children)+1)
+	group[id] = epic
+	for childID := range children {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		child := d.tickets[childID].ticket
+		if child.Kind != ticket.KindEpic && child.Status != ticket.StatusArchived {
+			group[childID] = child
+		}
+	}
+	return group, ctx.Err()
 }
 
 func (d *Daemon) buildLookupEpic(cfg *config.Config, id string, group map[string]*ticket.Ticket, expanded bool) web.TicketEpicLookup {

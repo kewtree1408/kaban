@@ -41,6 +41,10 @@ func (r *DiskRepo) Resolve(idOrPrefix string) (string, error) {
 	if !ticket.IsSafeID(idOrPrefix) {
 		return "", fmt.Errorf("unsafe ticket id %q", idOrPrefix)
 	}
+	// A departed exact ID must not resolve to a different ticket by prefix.
+	if err := ticket.CheckPeerTransfer(r.dir, idOrPrefix); err != nil {
+		return "", err
+	}
 	path := filepath.Join(r.dir, idOrPrefix+".md")
 	info, err := os.Lstat(path)
 	if err == nil {
@@ -144,7 +148,11 @@ func (r *DiskRepo) List() ([]*app.StoredTicket, error) {
 	var result []*app.StoredTicket
 	for _, path := range paths {
 		if r.archiveSnapshots {
-			st, err := r.Get(strings.TrimSuffix(filepath.Base(path), ".md"))
+			id := strings.TrimSuffix(filepath.Base(path), ".md")
+			if ticket.CheckPeerTransfer(r.dir, id) != nil {
+				continue
+			}
+			st, err := r.Get(id)
 			if err == nil {
 				result = append(result, st)
 			}
@@ -202,9 +210,9 @@ func readRegularTicket(path, id string, snapshot bool) (*app.StoredTicket, error
 		return nil, fmt.Errorf("ticket file %s has id %q, want %q", path, t.ID, id)
 	}
 	t.FilePath = path
-	st := &app.StoredTicket{Ticket: t, FilePath: path}
+	st := &app.StoredTicket{Ticket: t, FilePath: path, FileDigest: sha256.Sum256(raw)}
 	if snapshot {
-		st.ArchiveFingerprint = &app.ArchiveFingerprint{Digest: sha256.Sum256(raw), ModifiedAt: after.ModTime(), Mode: after.Mode()}
+		st.ArchiveFingerprint = &app.ArchiveFingerprint{Digest: st.FileDigest, ModifiedAt: after.ModTime(), Mode: after.Mode()}
 	}
 	return st, nil
 }
@@ -229,6 +237,9 @@ type diskMutationRepository struct {
 }
 
 func (r diskMutationRepository) Get(id string) (*app.StoredTicket, error) {
+	if err := ticket.CheckPeerTransfer(r.disk.dir, id); err != nil {
+		return nil, err
+	}
 	return r.disk.GetRegular(id)
 }
 
@@ -247,6 +258,12 @@ func (r diskMutationRepository) Save(st *app.StoredTicket) error {
 	}
 	current, err := r.Get(st.Ticket.ID)
 	if err != nil {
+		return err
+	}
+	if err := st.CheckFilePrecondition(current); err != nil {
+		return err
+	}
+	if err := st.CheckReviewPrecondition(current.Ticket); err != nil {
 		return err
 	}
 	if st.ArchiveFingerprint != nil && (current.ArchiveFingerprint == nil || !current.ArchiveFingerprint.Matches(*st.ArchiveFingerprint)) {

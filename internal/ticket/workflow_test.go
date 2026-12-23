@@ -67,6 +67,20 @@ func TestWorkflowPersistence(t *testing.T) {
 	}
 }
 
+func TestWorkflowFieldSnapshotRoundTrip(t *testing.T) {
+	for _, value := range []any{"\nkeep\n", "<<", "", false, 0, nil} {
+		original := pluginTicket(t, "")
+		state := workflowState()
+		state.TicketFields = map[string]WorkflowField{"selection": {Key: "triage.text", Contract: "contract", Value: value}}
+		require.NoError(t, original.SetField("graph_state", state))
+		data, err := original.Marshal()
+		require.NoError(t, err)
+		parsed, err := ParseBytes(data)
+		require.NoError(t, err)
+		require.Equal(t, state.TicketFields, parsed.GraphState.TicketFields)
+	}
+}
+
 func TestTicketWorkflowMutationRoundTrip(t *testing.T) {
 	original, err := ParseBytes([]byte("---\nid: graph\nstatus: todo\nstage: review\ncustom: retained\n---\n# Graph\n"))
 	require.NoError(t, err)
@@ -160,6 +174,28 @@ func TestGraphHandoffPersistenceAndRestart(t *testing.T) {
 	require.NotContains(t, string(retained), "diagnostic")
 }
 
+func TestGraphArtifactEvidencePersistence(t *testing.T) {
+	state := workflowState()
+	state.WorkResult, state.LastResult = state.LastResult, nil
+	state.WorkHandoff = &GraphHandoff{InvocationID: "invocation", HookWarnings: []string{"warning"}, Check: &GraphCheckHandoff{Output: "trace"}}
+	cloned := state.Clone()
+	*cloned.WorkResult.ExitCode = 7
+	cloned.WorkHandoff.Check.Output = "different"
+	cloned.WorkHandoff.HookWarnings[0] = "changed"
+	require.Zero(t, *state.WorkResult.ExitCode)
+	require.Equal(t, "trace", state.WorkHandoff.Check.Output)
+	require.Equal(t, "warning", state.WorkHandoff.HookWarnings[0])
+	journal, err := json.Marshal(state)
+	require.NoError(t, err)
+	var replay GraphState
+	require.NoError(t, json.Unmarshal(journal, &replay))
+	require.Equal(t, state, &replay)
+	restarted := &GraphState{ExecutionID: "fresh"}
+	restarted.RetainExecution(state)
+	require.Nil(t, restarted.WorkResult)
+	require.Nil(t, restarted.WorkHandoff)
+}
+
 func TestGraphStateRetainsDisplayEvidence(t *testing.T) {
 	previous := workflowState()
 	next := &GraphState{ExecutionID: "next"}
@@ -199,8 +235,58 @@ func TestGraphStateOlderDisplayEvidenceOmitted(t *testing.T) {
 			require.Equal(t, 2, state.LoopCounts["repair"])
 			require.NotContains(t, string(data), "node_templates")
 			require.NotContains(t, string(data), "loop_limits")
+			require.NotContains(t, string(data), "plugin_results")
+			require.NotContains(t, string(data), "frozen_bindings")
 		})
 	}
+}
+
+func TestPluginResultsSurviveJournalAndTicketReplay(t *testing.T) {
+	action := PluginResult{ExecutionID: "run", DefinitionFingerprint: "definition", Mode: "build/package", NodeID: "build",
+		Port: "ready", VisitID: "run.1", InvocationID: "invocation", Data: `{"version":"0001","id":9007199254740993,"ok":true}`}
+	checks := PluginResult{ExecutionID: "run", DefinitionFingerprint: "definition", Mode: "ci/checks", NodeID: "ci",
+		Port: "pass", VisitID: "run.1", WaitID: "checks", Data: `{"message":"a: b # 雪 <&>\n` + "\u0085\u2028" + `","disabled":false,"count":0}`}
+	manual := PluginResult{ExecutionID: "run", DefinitionFingerprint: "definition", Mode: "approval/review", NodeID: "approve",
+		Port: "approved", VisitID: "run.1", WaitID: "manual"}
+	state := &GraphState{Version: 2, ExecutionID: "run", DefinitionFingerprint: "definition", Visit: 2, VisitID: "run.2",
+		PluginResults:  map[string]PluginResult{"build": action, "ci": checks, "approve": manual},
+		FrozenBindings: map[string]PluginResult{"artifact": action, "checks": checks},
+		Transitions: []GraphTransition{
+			{From: "ci", Port: "pass", To: "approve", PluginResult: &checks},
+			{From: "approve", Port: "approved", To: "deploy", PluginResult: &manual},
+		},
+		WaitHistory: []WorkflowWait{{ID: "manual", FrozenBindings: map[string]PluginResult{"checks": checks}}},
+	}
+	history := []HistoryEntry{{Stage: "build", WorkflowExecutionID: "run", NodeVisitID: "run.1", InvocationID: "invocation", PluginResult: &action}}
+	journal, err := json.Marshal(Ticket{GraphState: state, History: history})
+	require.NoError(t, err)
+	var replay Ticket
+	require.NoError(t, json.Unmarshal(journal, &replay))
+	tk, err := ParseBytes([]byte("---\nid: graph\nstage: deploy\n---\n# Graph\n"))
+	require.NoError(t, err)
+	require.NoError(t, tk.SetField("graph_state", replay.GraphState))
+	require.NoError(t, tk.SetField("history", replay.History))
+	md, err := tk.Marshal()
+	require.NoError(t, err)
+	got, err := ParseBytes(md)
+	require.NoError(t, err)
+	require.Equal(t, state, got.GraphState)
+	require.Equal(t, history, got.History)
+
+	clone := got.Clone()
+	clone.History[0].PluginResult.Data = ""
+	clone.GraphState.Transitions[0].PluginResult.Data = ""
+	delete(clone.GraphState.FrozenBindings, "artifact")
+	delete(clone.GraphState.PluginResults, "ci")
+	delete(clone.GraphState.WaitHistory[0].FrozenBindings, "checks")
+	next := &GraphState{ExecutionID: "next"}
+	next.RetainExecution(got.GraphState)
+	require.Nil(t, next.PluginResults)
+	require.Nil(t, next.FrozenBindings)
+	require.Equal(t, state.Transitions, next.PreviousExecutions[0].Transitions)
+	next.PreviousExecutions[0].Transitions[0].PluginResult.Data = ""
+	require.Equal(t, state, got.GraphState)
+	require.Equal(t, history, got.History)
 }
 
 func TestLegacyWorkflowFieldsOmitted(t *testing.T) {

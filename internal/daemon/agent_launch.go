@@ -271,16 +271,13 @@ func (d *Daemon) resolveAutomationLaunch(run automation.Run, cfg *config.Config,
 		}
 	}
 	for _, event := range []string{config.HookWorktreeCreated, config.HookStageStart, config.HookStageEnd} {
-		launch.Hooks[event] = []hook.Spec{}
-		for _, spec := range cfg.HooksFor(run.Spec.Path, event) {
-			launch.Hooks[event] = append(launch.Hooks[event], hook.Spec{Name: spec.Name, Run: spec.Run, Timeout: spec.TimeoutOrDefault(), Fatal: spec.Fatal(event)})
-		}
+		launch.Hooks[event] = d.hookSpecs(cfg, run.Spec.Path, event)
 	}
 	return launch, nil
 }
 
 func automationReservedEnv(key string) bool {
-	return strings.HasPrefix(key, "KABAN_RESULT_") || strings.HasPrefix(key, "KABAN_OPERATOR_") || strings.HasPrefix(key, "KABAN_MANAGED_") || strings.HasPrefix(key, "KABAN_ASSISTANT_") || strings.HasPrefix(key, "KABAN_BOT_") || strings.HasPrefix(key, "KABAN_SUPERVISOR_") || key == "KABAN_TICKET_ID" || key == "KABAN_TICKET_FILE" || key == "KABAN_STAGE" || key == "KABAN_INVOCATION_ID" || key == "KABAN_CHECKPOINT_FILE" || key == "KABAN_AUTOMATION_ID" || key == "KABAN_RUN_NUMBER"
+	return key == "KABAN_ARTIFACT_DIR" || strings.HasPrefix(key, "KABAN_RESULT_") || strings.HasPrefix(key, "KABAN_OPERATOR_") || strings.HasPrefix(key, "KABAN_MANAGED_") || strings.HasPrefix(key, "KABAN_ASSISTANT_") || strings.HasPrefix(key, "KABAN_BOT_") || strings.HasPrefix(key, "KABAN_SUPERVISOR_") || key == "KABAN_TICKET_ID" || key == "KABAN_TICKET_FILE" || key == "KABAN_STAGE" || key == "KABAN_INVOCATION_ID" || key == "KABAN_CHECKPOINT_FILE" || key == "KABAN_AUTOMATION_ID" || key == "KABAN_RUN_NUMBER"
 }
 
 func (d *Daemon) automationLaunchEnv(cfg *config.Config, agent config.Agent, run automation.Run) map[string]string {

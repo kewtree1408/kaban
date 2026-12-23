@@ -71,23 +71,33 @@ func UpdateSelectedTicket(configPath, ticketsDir, input string, req web.UpdateTi
 	return result, err
 }
 
-func updateViaLocalDaemon(configPath, ticketsDir, input string, req web.UpdateTicketRequest, expectedBodyHash string) (web.TicketBodyReplacement, error) {
+// SelectedDaemonConnection loads only connection settings. A rejected plugin
+// or pipeline draft must not hide the running daemon's applied schema.
+func SelectedDaemonConnection(configPath, ticketsDir string) (*config.Config, error) {
 	connection, err := configload.LoadDaemonConnection(configPath)
 	if err != nil {
-		return web.TicketBodyReplacement{}, fmt.Errorf("load local daemon connection: %w", err)
+		return nil, fmt.Errorf("load local daemon connection: %w", err)
 	}
 	connection.ApplyEnvOverrides()
 	connection.SetTicketsDir(ticketsDir)
 	dir, err := config.DirectoryIdentity(connection.TicketsDir)
 	if err != nil {
-		return web.TicketBodyReplacement{}, err
+		return nil, err
 	}
 	connection.TicketsDir = dir
+	return connection, nil
+}
+
+func updateViaLocalDaemon(configPath, ticketsDir, input string, req web.UpdateTicketRequest, expectedBodyHash string) (web.TicketBodyReplacement, error) {
+	connection, err := SelectedDaemonConnection(configPath, ticketsDir)
+	if err != nil {
+		return web.TicketBodyReplacement{}, err
+	}
 	client, err := LocalClient(connection)
 	if err != nil {
 		return web.TicketBodyReplacement{}, err
 	}
-	id, err := ResolveTicketID(dir, input)
+	id, err := ResolveTicketID(connection.TicketsDir, input)
 	if err != nil {
 		return web.TicketBodyReplacement{}, err
 	}
@@ -171,6 +181,15 @@ func updateOnDisk(cfg *config.Config, id string, req web.UpdateTicketRequest, ex
 	return result, err
 }
 
+// refuseReservedUpdate keeps an in-place action's agent and checkout fixed,
+// the same as the daemon does.
+func refuseReservedUpdate(t *ticket.Ticket, req web.UpdateTicketRequest) error {
+	if req.Pipeline == nil && req.Path == nil && req.Agent == nil && req.Branch == nil && req.BaseBranch == nil {
+		return nil
+	}
+	return ticket.RefuseActionRun(t, "change the workflow, checkout or agent of")
+}
+
 func applyUpdate(cfg *config.Config, t *ticket.Ticket, req web.UpdateTicketRequest) error {
 	// Only a passive epic's derived status does not constrain brief editing.
 	// Agent epics use the same edit guard as ordinary work.
@@ -181,6 +200,15 @@ func applyUpdate(cfg *config.Config, t *ticket.Ticket, req web.UpdateTicketReque
 	if err := cfg.ValidateNotifyFields(req.Notify, req.NotifyChannels); err != nil {
 		return fmt.Errorf("%w: %v", web.ErrInvalidNotify, err)
 	}
+	if req.Inputs != nil {
+		return fmt.Errorf("%w: workflow inputs can only be edited through the daemon", app.ErrInvalidState)
+	}
+	if err := refuseReservedUpdate(t, req); err != nil {
+		return err
+	}
+	if err := app.ValidateCheckoutFields(t, req.Path, req.Branch, req.BaseBranch); err != nil {
+		return err
+	}
 
 	if req.Pipeline != nil {
 		// There is no project default to skip here, but "none" still has to
@@ -190,6 +218,9 @@ func applyUpdate(cfg *config.Config, t *ticket.Ticket, req web.UpdateTicketReque
 		if pipeline != t.Pipeline {
 			if err := app.ValidatePipelineEdit(cfg, t, pipeline); err != nil {
 				return err
+			}
+			if reason := app.CheckoutDeclarationConflict(cfg.Pipelines[pipeline].Inputs, t.Inputs); reason != "" {
+				return fmt.Errorf("%w: %s", app.ErrInvalidState, reason)
 			}
 			if err := t.SetField("pipeline", pipeline); err != nil {
 				return err

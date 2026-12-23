@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { kabanLifecycle } from '../ui/lifecycle.js';
+import { kabanReviewQueue } from '../ui/review_queue.js';
 import { kabanSources } from '../ui/sources.js';
 import { kabanDetail } from '../ui/detail.js';
 import { kabanTickets } from '../ui/tickets.js';
@@ -89,6 +90,364 @@ test('secondary status moves update only the source-qualified ticket', async () 
     assert.equal(a.secondaryTickets[0].status, 'done');
     assert.equal(a.tickets[0].status, 'paused');
   } finally { globalThis.fetch = oldFetch; }
+});
+
+function serverApp(fields = {}) {
+  const server = { id: 'server-studio', kind: 'server', name: 'Studio', available: true };
+  const ticket = { id: 'a', source: server.id, status: 'open', kaban: true, can_control: true, ...fields };
+  const a = app({ ticketSources: [server], secondaryTickets: [ticket],
+    _ownerConfigs: { [server.id]: { custom_statuses: ['studio_only'] } },
+    applyTicketUpdate: kabanTickets().applyTicketUpdate, isCollapsed: () => false,
+  });
+  a.selectedTicket = a.tickets[0];
+  return { a, ticket, server };
+}
+
+test('server actions and pending commands leave the selected local namesake alone', async t => {
+  const { a, ticket } = serverApp({ status: 'in_progress' });
+  const local = a.selectedTicket;
+  const wait = deferred();
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests.push([url, options.body]);
+    await wait.promise;
+    const status = url.endsWith('/pause') ? 'paused' : url.endsWith('/retry') ? 'todo' : JSON.parse(options.body).status;
+    return Response.json({ ...ticket, status });
+  });
+  const pending = a.dispatchLifecycle(ticket, 'pause');
+  assert.equal(a.lifecycleBusy('server-studio/a'), true);
+  assert.equal(a.lifecycleBusy('a'), false);
+  wait.resolve();
+  assert.equal((await pending).outcome, 'success');
+  assert.equal(a.secondaryTickets[0].status, 'paused');
+  a.plannotatorInFlight.a = 'local review';
+  assert.equal((await a.dispatchLifecycle('server-studio/a', 'retry')).outcome, 'success');
+  assert.equal((await a.moveTask('server-studio/a', 'waiting_external')).outcome, 'refused');
+  assert.equal((await a.moveTask('server-studio/a', 'studio_only')).outcome, 'success');
+  assert.deepEqual(requests, [
+    ['/api/servers/server-studio/tickets/a/pause', undefined],
+    ['/api/servers/server-studio/tickets/a/retry', undefined],
+    ['/api/servers/server-studio/tickets/a/move', '{"status":"studio_only"}'],
+  ]);
+  assert.equal(a.secondaryTickets[0].status, 'studio_only');
+  assert.equal(a.tickets[0], local);
+  assert.equal(a.selectedTicket, local);
+  assert.equal(local.status, 'paused');
+});
+
+test('palette drill-down and scheduling keep the server key through submission', async t => {
+  const { a, ticket } = serverApp({ scheduled_at: '2098-01-02T03:04:05Z' });
+  Object.assign(a, kabanPalette(), { closePalette() {}, scheduleChip() { return null; }, scheduleLabel() { return ''; } });
+  const rows = [a._paletteDrillRow(ticket), a._paletteScheduleDrillRow(ticket),
+    a._paletteScheduleRow(ticket, { key: 'later' }), ...a._paletteScheduleAlsoRows(ticket)];
+  for (const row of rows) assert.equal(row.ticketId, 'server-studio/a', row.id);
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json({ ...ticket, scheduled_at: '' }));
+  await a._paletteRunSchedule(rows.find(row => row.kind === 'scheduleclear'));
+  assert.deepEqual(request.mock.calls.map(call => call.arguments[0]), ['/api/servers/server-studio/tickets/a/schedule']);
+});
+
+test('server commands exclude local tools, bulk actions and offline writes', async t => {
+  const { a, ticket, server } = serverApp({ status: 'human_review', can_annotate: true, review_revision: 'review', stage: 'code', stages: ['code'] });
+  assert.equal(a.canSkipStage({ ...ticket, stages: ['code', 'publish'] }), true);
+  const requests = t.mock.method(globalThis, 'fetch', async () => Response.json(ticket));
+  for (const id of ['review', 'annotate', 'move:done', 'skip', 'restore', 'workflow-restart']) {
+    assert.equal(a._lifecycleAllowed(ticket, a.lifecycleCommand(ticket, id)), false, id);
+  }
+  assert.equal((await a.dispatchLifecycle(ticket, 'move:done', { isOwner: () => true })).outcome, 'refused');
+  a.lifecycleDraftBarrier = async () => { server.available = false; return true; };
+  assert.equal((await a.dispatchLifecycle(ticket, 'retry')).outcome, 'obsolete');
+  assert.deepEqual(a.lifecycleDestinations(ticket), []);
+  assert.deepEqual(a.lifecycleActions(ticket), []);
+  assert.equal((await a.dispatchLifecycle(ticket, 'move:done')).outcome, 'refused');
+  assert.equal(requests.mock.callCount(), 0);
+});
+
+const studioPath = '/api/servers/server-studio/tickets/a';
+const node = { node: 'review', preview_token: 'token' };
+
+test('server restart, archive, restore and delete run on the server and name it', async t => {
+  const graph = { status: 'paused', graph_definition: { nodes: [] }, graph_execution: { at_end: true } };
+  for (const [id, fields, request, sent, reply, toast] of [
+    ['workflow-restart', graph, {}, ['POST', '/workflow-restart', undefined], { status: 'todo' }],
+    ['workflow-restart-from', graph, { body: node }, ['POST', '/workflow-restart-from', JSON.stringify(node)], { status: 'todo' }, 'Studio · a: Restarted from review'],
+    ['archive', { status: 'done' }, { confirmed: true, note: 'old' }, ['POST', '/archive', '{"note":"old"}'], { status: 'archived' }],
+    ['restore', { status: 'archived' }, {}, ['POST', '/restore', undefined], { status: 'done' }, 'Studio · a restored'],
+    ['delete', { status: 'open' }, { confirmed: true }, ['DELETE', '', undefined], null],
+  ]) {
+    await t.test(id, async t => {
+      const { a, ticket, server } = serverApp(fields);
+      const local = a.selectedTicket;
+      const requests = [];
+      t.mock.method(globalThis, 'fetch', async (url, options) => {
+        requests.push([options.method, url, options.body]);
+        if (id === 'delete') assert.equal(options.headers['X-Kaban-Confirm'], 'delete-ticket-file');
+        return reply ? Response.json({ ...ticket, ...reply }) : new Response(null, { status: 204 });
+      });
+      const folder = { ...ticket, source: 'secondary', can_control: false };
+      assert.equal(a._lifecycleAllowed(folder, a.lifecycleCommand(folder, { id, ...request })), false);
+      server.available = false;
+      assert.equal(a._lifecycleAllowed(ticket, a.lifecycleCommand(ticket, { id, ...request })), false);
+      server.available = true;
+      assert.equal((await a.dispatchLifecycle(ticket, { id, ...request })).outcome, 'success');
+      assert.deepEqual(requests, [[sent[0], studioPath + sent[1], sent[2]]]);
+      assert.equal(a.secondaryTickets[0]?.status, reply?.status);
+      assert.equal(a.toast, toast);
+      assert.equal(a.tickets[0], local);
+      assert.equal(a.selectedTicket, local);
+    });
+  }
+});
+
+test('an older server refuses a new action without leaving its result unknown', async t => {
+  const { a, ticket } = serverApp({ status: 'done' });
+  const error = 'Studio does not support this yet. Upgrade Kaban on Studio.';
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ error }, { status: 501, headers: { 'X-Kaban-Not-Sent': '1' } }));
+  assert.equal((await a.dispatchLifecycle(ticket, { id: 'archive', confirmed: true })).outcome, 'failed');
+  assert.equal(a.error, error);
+  assert.equal(a.lifecycleNeedsReconciliation(ticket), false);
+  assert.equal(a.secondaryTickets[0].status, 'done');
+});
+
+test('a server wait is released on its server, and the command says where to run it', async t => {
+  const { a, ticket } = serverApp(humanWait());
+  Object.assign(a, { currentView: 'board', selectedTicket: { ...ticket }, reloadTicketDetail: async () => ({ ok: true }) });
+  const band = a.workflowReleaseBand();
+  assert.equal(band.machine, 'Studio');
+  assert.match(band.command, /^kaban release a --execution-id exec /);
+  assert.match(a.workflowReleaseInstructions(ticket), /^On Studio, run: kaban release a /);
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const { request_id, reason } = JSON.parse(options.body);
+    requests.push([url, reason]);
+    return requests.length > 1 ? Response.json({ error: 'Changed' }, { status: 409 }) : Response.json({ id: 'receipt', request_id });
+  });
+  await a.releaseWorkflowWait(a.workflowReleaseForm(), 'Checked');
+  assert.deepEqual(requests, [[studioPath + '/workflow-release', 'Checked']]);
+  assert.equal(a.workflowReleaseState().outcome, 'accepted');
+  assert.equal(a.workflowReleaseForm(), '');
+  a.secondaryTickets[0] = a.selectedTicket = { ...ticket, ...humanWait(2) };
+  await a.releaseWorkflowWait(a.workflowReleaseForm(), 'Checked');
+  assert.equal(a.workflowReleaseBand().meta, '409 from Studio');
+});
+
+for (const reply of ['not sent', 'receipt', 'none']) test(`a server release waits longer than the board does: ${reply}`, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { a, ticket } = serverApp(humanWait());
+  Object.assign(a, { currentView: 'board', selectedTicket: { ...ticket }, reloadTicketDetail: async () => ({ ok: true }) });
+  const response = deferred();
+  let sent;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => { sent = JSON.parse(options.body); return response.promise; });
+  const release = a.releaseWorkflowWait(a.workflowReleaseForm(), 'Checked');
+  await until(() => sent);
+  t.mock.timers.tick(90_000);
+  await Promise.resolve();
+  assert.equal(a.workflowReleaseState().outcome, 'pending');
+  if (reply === 'not sent') response.resolve(Response.json({ error: 'studio did not answer in time' }, { status: 502, headers: { 'X-Kaban-Not-Sent': '1' } }));
+  else if (reply === 'receipt') response.resolve(Response.json({ id: 'receipt', request_id: sent.request_id }));
+  else t.mock.timers.tick(10_000);
+  await release;
+  assert.equal(a.workflowReleaseState().outcome, { 'not sent': 'failed', receipt: 'accepted', none: 'uncertain' }[reply]);
+  assert.equal(!!a.workflowReleaseForm(), reply === 'not sent');
+});
+
+const studioOutcome = { source: 'server-studio', id: 'a', status: 'human_review', can_control: true,
+  title: 'Review on Studio', final_summary: 'First outcome', review_revision: 'first' };
+
+function studioReview() {
+  const { a, ticket, server } = serverApp({ ...studioOutcome, review_revision: 'detail' });
+  Object.assign(a, kabanReviewQueue(), { currentView: 'board', selectedTicket: { ...ticket },
+    rememberDialogTrigger() {}, reconcileOutput() {}, readBoardQuery() { assert.fail('Individual review must not load a queue'); } });
+  return { a, ticket, server };
+}
+
+test('server review allows a Done drop only to open the review dialog', async t => {
+  const { a, ticket } = studioReview();
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json(ticket));
+  const key = a.ticketKey(ticket);
+  const command = { id: 'review-complete', body: { review_revision: ticket.review_revision } };
+  assert.ok(a.lifecycleDestinations(ticket).some(c => c.status === 'open'));
+  assert.ok(!a.ticketMoves(ticket).some(c => c.status === 'done'));
+  assert.ok(a._lifecycleMoveStatuses(ticket, { allowReviewDialog: true }).includes('done'));
+  assert.equal((await a.moveTask(key, 'done')).outcome, 'refused');
+  assert.equal((await a.dispatchLifecycle(key, command)).outcome, 'refused');
+  assert.equal((await a.dispatchLifecycle(key, command, { reviewedTicket: ticket, isOwner: () => true })).outcome, 'refused');
+  assert.equal((await a.dispatchLifecycle(key, command, { reviewedTicket: studioOutcome })).outcome, 'refused');
+  // The card can lag behind a more recent detail read.
+  ticket.status = 'open';
+  assert.equal((await a.moveTask(key, 'done')).outcome, 'refused');
+  assert.equal(request.mock.callCount(), 0);
+});
+
+test('individual review posts only the inspected server revision and requires another review after a conflict', async t => {
+  const { a, ticket } = studioReview();
+  const local = a.tickets[0];
+  let outcome = studioOutcome;
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests.push([url, options.body ? JSON.parse(options.body) : options.cache]);
+    if (!options.method) return Response.json(outcome);
+    if (JSON.parse(options.body).review_revision !== outcome.review_revision) return Response.json({ error: 'Changed' }, { status: 409 });
+    return Response.json({ ...ticket, status: 'done' });
+  });
+  await a.openServerReview();
+  assert.equal(a.reviewQueueTitle(), 'Review on Studio');
+  assert.equal(a.reviewQueueOutcome(), 'First outcome');
+  assert.equal(a.reviewQueueCount, 0);
+  assert.equal(a.reviewQueueCanComplete(), true);
+  await a.reviewQueueSkip();
+  await a.reviewQueueOpenTicket();
+  outcome = { ...studioOutcome, final_summary: 'Second outcome', review_revision: 'second' };
+  a.applyTicketUpdate({ ...ticket, ...outcome });
+  await a.reviewQueueRecheck();
+  assert.equal(a.reviewQueueOutcome(), 'First outcome');
+  await a.reviewQueueComplete();
+  assert.match(a.reviewQueueErrorMessage(), /stale/i);
+  assert.equal(a.reviewQueueCanComplete(), false);
+  assert.equal(a.reviewQueueCanRefresh(), true);
+  await a.reviewQueueComplete();
+  await a.reviewQueueRefresh();
+  assert.equal(a.reviewQueueOutcome(), 'Second outcome');
+  assert.equal(a.reviewQueueCanComplete(), true);
+  assert.equal(requests.length, 3);
+  await a.reviewQueueComplete();
+  assert.deepEqual(requests, [
+    [studioPath + '/review-outcome', 'no-store'], [studioPath + '/review-complete', { review_revision: 'first' }],
+    [studioPath + '/review-outcome', 'no-store'], [studioPath + '/review-complete', { review_revision: 'second' }],
+  ]);
+  assert.equal(a.reviewQueueOpen, false);
+  assert.equal(a.selectedTicket.status, 'done');
+  assert.equal(a.tickets[0], local);
+  assert.equal(a.error, undefined);
+});
+
+test('uncertain server completion checks only the exact ticket and never replays', async t => {
+  for (const mode of ['confirmed', 'unchanged', 'wrong source', 'lost acknowledgement']) await t.test(mode, async t => {
+    const { a, ticket } = studioReview();
+    const requests = [];
+    let verified = mode !== 'wrong source';
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      requests.push([options.method || 'GET', url]);
+      if (url.endsWith('/review-outcome')) return Response.json(studioOutcome);
+      if (options.method === 'POST') {
+        if (mode === 'lost acknowledgement') throw new Error('Connection lost');
+        return Response.json({ id: ticket.id, status: 'done' }); // The local namesake cannot confirm the write.
+      }
+      return Response.json({ ...ticket, source: verified ? ticket.source : 'server-linux',
+        status: mode === 'unchanged' ? 'human_review' : 'done' });
+    });
+    await a.openServerReview();
+    await a.reviewQueueComplete();
+    assert.deepEqual(requests, [['GET', studioPath + '/review-outcome'], ['POST', studioPath + '/review-complete'], ['GET', studioPath]]);
+    assert.equal(a.lifecycleNeedsReconciliation(ticket), !verified);
+    assert.equal(a.lifecycleNeedsReconciliation('a'), false);
+    assert.equal(a.reviewQueueCanComplete(), false);
+    if (!verified || mode === 'unchanged') {
+      assert.match(a.reviewQueueErrorMessage(), /unconfirmed/i);
+      await a.reviewQueueComplete();
+      verified = true;
+      await a.reviewQueueRefresh();
+      assert.deepEqual(requests.slice(3), [['GET', mode === 'unchanged' ? studioPath + '/review-outcome' : studioPath]]);
+    }
+    assert.equal(a.reviewQueueOpen, mode === 'unchanged');
+    assert.equal(a.selectedTicket.status, mode === 'unchanged' ? 'human_review' : 'done');
+    assert.equal(a.tickets[0].status, 'paused');
+    assert.equal(a.error, undefined);
+  });
+});
+
+test('an individual review ignores late responses and stops unsent writes when the detail owner changes', async t => {
+  for (const phase of ['reading', 'saving', 'writing']) await t.test(phase, async t => {
+    const { a } = studioReview();
+    const wait = deferred();
+    let writes = 0;
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      if (options.method === 'POST') {
+        writes++;
+        await wait.promise;
+        return Response.json({ error: 'Changed' }, { status: 409 });
+      }
+      if (phase === 'reading') await wait.promise;
+      return Response.json(studioOutcome);
+    });
+    const opening = a.openServerReview();
+    let pending = opening;
+    if (phase !== 'reading') {
+      await opening;
+      if (phase === 'saving') a.lifecycleDraftBarrier = () => wait.promise;
+      pending = a.reviewQueueComplete();
+      if (phase === 'writing') await until(() => writes === 1);
+    }
+    a.selectedTicket = a.tickets[0];
+    a.reviewQueueSync();
+    a.error = 'Local error';
+    wait.resolve(true);
+    await pending;
+    assert.equal(a.reviewQueueOpen, false);
+    assert.equal(a.reviewQueueTicket, null);
+    assert.equal(a.error, 'Local error');
+    assert.equal(writes, phase === 'writing' ? 1 : 0);
+  });
+});
+
+test('server review rejects invalid outcomes and changes in availability', async t => {
+  for (const fields of [{ source: undefined }, { source: 'server-linux' }, { id: 'b' }, { can_control: false },
+    { review_revision: ' ' }, { final_summary: '' }, { status: 'done' }]) {
+    const { a } = studioReview();
+    a.readTicketJSON = async () => ({ ...studioOutcome, ...fields });
+    await a.openServerReview();
+    assert.equal(a.reviewQueueCanComplete(), false, JSON.stringify(fields));
+    if ('source' in fields || 'id' in fields) assert.equal(a.reviewQueueTicket, null);
+  }
+  const { a, server } = studioReview();
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json(studioOutcome));
+  await a.openServerReview();
+  a.lifecycleDraftBarrier = async () => { server.available = false; return true; };
+  await a.reviewQueueComplete();
+  assert.equal(a.reviewQueueCanComplete(), false);
+  assert.match(a.reviewQueueErrorMessage(), /offline/);
+  assert.equal(request.mock.callCount(), 1);
+});
+
+test('an uncertain server run reads only the owner and never repeats the write', async t => {
+  for (const mode of ['lost', 'gateway', 'local acknowledgement', 'wrong ticket', 'wrong owner on refresh']) await t.test(mode, async t => {
+    const { a, ticket } = serverApp();
+    const local = a.selectedTicket;
+    const calls = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      calls.push([options.method || 'GET', url]);
+      if (options.method === 'POST') {
+        if (mode === 'gateway') return Response.json({ error: 'Connection lost' }, { status: 502 });
+        if (mode === 'local acknowledgement') return Response.json({ ...local, status: 'done' });
+        if (mode === 'wrong ticket') return Response.json({ ...ticket, id: 'b', status: 'done' });
+        throw new Error('Connection lost');
+      }
+      assert.equal(options.cache, 'no-store');
+      return Response.json({ ...ticket, status: 'todo', source: mode === 'wrong owner on refresh' ? 'server-linux' : ticket.source });
+    });
+    const result = await a.dispatchLifecycle(ticket, 'queue-saved');
+    assert.equal(result.outcome, 'uncertain');
+    const blocked = mode === 'wrong owner on refresh';
+    assert.equal(result.resolution, blocked ? 'refresh-required' : 'review-required');
+    assert.equal(a.lifecycleNeedsReconciliation(ticket), blocked);
+    if (blocked) assert.equal((await a.dispatchLifecycle(ticket, 'queue-saved')).outcome, 'blocked');
+    assert.deepEqual(calls, [['POST', '/api/servers/server-studio/tickets/a/run'], ['GET', '/api/servers/server-studio/tickets/a']]);
+    assert.equal(a.lifecycleNeedsReconciliation(local), false);
+    assert.equal(a.selectedTicket, local);
+    assert.equal(a.tickets[0], local);
+    assert.equal(a.secondaryTickets[0].status, blocked ? 'open' : 'todo');
+    assert.equal(a.secondaryTickets.length, 1);
+  });
+});
+
+test('a server write that was not sent fails without a check of the owner', async t => {
+  const { a, ticket } = serverApp();
+  const request = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ error: 'Connection refused by studio' }, { status: 502, headers: { 'X-Kaban-Not-Sent': '1' } }));
+  const result = await a.dispatchLifecycle(ticket, 'queue-saved');
+  assert.equal(result.outcome, 'failed');
+  assert.equal(a.error, 'Connection refused by studio');
+  assert.equal(a.lifecycleNeedsReconciliation(ticket), false);
+  assert.equal(request.mock.callCount(), 1);
 });
 
 test('lifecycle labels distinguish immediate runs, setup, and the retry stage', () => {
@@ -227,7 +586,7 @@ test('only inspected live human waits with safe revisions can be released', () =
 test('release receipts never replace ticket state and lost replies reconcile by request ID', async () => {
   const fetchBefore = globalThis.fetch;
   try {
-    for (const outcome of ['accepted', 'conflict', 'lost', 'lost with receipt']) {
+    for (const outcome of ['accepted', 'conflict', 'not sent', 'lost', 'lost with receipt']) {
       const t = humanWait();
       const a = app({ tickets: [t], selectedTicket: t });
       let sent, reloads = 0;
@@ -248,6 +607,7 @@ test('release receipts never replace ticket state and lost replies reconcile by 
         assert.equal(sent, undefined, 'never resend automatically');
         sent = JSON.parse(options.body);
         if (outcome === 'accepted') return { ok: true, json: async () => ({ id: 'r', request_id: sent.request_id }) };
+        if (outcome === 'not sent') return Response.json({ error: 'Connection refused by studio' }, { status: 502, headers: { 'X-Kaban-Not-Sent': '1' } });
         if (outcome === 'conflict') return { ok: false, status: 409, json: async () => ({ error: 'stale wait' }) };
         throw new Error('link dropped');
       };
@@ -255,8 +615,14 @@ test('release receipts never replace ticket state and lost replies reconcile by 
       assert.deepEqual(sent, { execution_id: 'exec', wait_id: 'wait-1', revision: 1, request_id: a.workflowReleaseState().requestID, reason: 'Continue' });
       assert.ok(sent.request_id);
       assert.equal(reloads, 1);
-      assert.equal(a.workflowReleaseForm(), '');
       const [message] = a.workflowReleaseMessages();
+      if (outcome === 'not sent') {
+        assert.equal(message, 'Connection refused by studio');
+        assert.ok(a.workflowReleaseForm(), 'a refused release can be sent again');
+        sent = undefined;
+        continue;
+      }
+      assert.equal(a.workflowReleaseForm(), '');
       if (outcome === 'accepted' || outcome === 'lost with receipt') assert.match(message, /^Release accepted/);
       if (outcome === 'accepted') assert.equal(a.selectedTicket.graph_execution.wait.id, 'wait-1');
       if (outcome === 'lost') {
@@ -407,19 +773,25 @@ test('draft barrier drains latest ordinary draft, epic debounce and notification
   }
 });
 
-test('new keystrokes during an ordinary save are acknowledged before execution', async () => {
-  const a = app(); const calls = []; const first = deferred();
-  a.selectedTicket = { ...a.tickets[0], description: 'old' };
+function editingApp() {
+  const a = app();
+  a.selectedTicket = { ...a.tickets[0], description: 'old', edit_revision: 'ticket:initial' };
   a.editing = true; a._editorGeneration = 1; a._editorTicketKey = 'a'; a._bodyLead = '';
   a.editForm = { body: 'old', path: '', agent: '', branch: '', base_branch: '', pipeline: '' };
   a._loadEditorDraft(a.selectedTicket, a._ordinaryEditorDraft());
+  return a;
+}
+
+test('new keystrokes during an ordinary save are acknowledged before execution', async () => {
+  const a = editingApp(); const calls = []; const first = deferred();
   a.editForm.body = 'first';
   const oldFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
     const body = options.body ? JSON.parse(options.body) : null;
     calls.push([options.method, url, body]);
     if (calls.length === 1) await first.promise;
-    return { ok: true, json: async () => ({ ...a.tickets[0], description: body?.description || 'latest', status: options.method === 'POST' ? 'todo' : 'paused' }) };
+    const edit_revision = calls.length === 1 ? 'ticket:intermediate' : 'ticket:latest';
+    return { ok: true, json: async () => ({ ...a.tickets[0], edit_revision, description: body?.description || 'latest', status: options.method === 'POST' ? 'todo' : 'paused' }) };
   };
   try {
     const save = a.saveEdit();
@@ -428,30 +800,64 @@ test('new keystrokes during an ordinary save are acknowledged before execution',
     a.editForm.body = 'latest';
     first.resolve(); await save;
     assert.equal((await execution).outcome, 'success');
-    assert.deepEqual(calls.map(([method, url]) => [method, url]), [['PUT', '/api/tickets/a'], ['PUT', '/api/tickets/a'], ['POST', '/api/tickets/a/retry']]);
-    assert.equal(calls[1][2].description, 'latest');
+    assert.deepEqual(calls, [
+      ['PUT', '/api/tickets/a/edit', { expected_edit_revision: 'ticket:initial', description: 'first' }],
+      ['PUT', '/api/tickets/a/edit', { expected_edit_revision: 'ticket:intermediate', description: 'latest' }],
+      ['POST', '/api/tickets/a/retry', null],
+    ]);
     assert.equal(a._editorSaves.a.ack.description, 'latest');
   } finally { globalThis.fetch = oldFetch; }
 });
+
+for (const failure of ['conflict', 'missing revision', 'wrong source', 'lost response']) {
+  test(`an edit ${failure} stops queued saves and blocks execution without losing the latest draft`, async t => {
+    const a = editingApp(), first = deferred(), calls = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      calls.push([options.method, url, JSON.parse(options.body || 'null')]);
+      await first.promise;
+      if (failure === 'lost response') throw new TypeError('Connection lost');
+      if (failure === 'conflict') return { ok: false, status: 409, json: async () => ({ error: 'Ticket changed' }) };
+      const ack = { ...a.tickets[0], description: 'first' };
+      if (failure === 'wrong source') Object.assign(ack, { source: 'other', edit_revision: 'other:next' });
+      return { ok: true, status: 200, json: async () => ack };
+    });
+    a.editForm.body = 'first';
+    const saving = a.saveEdit();
+    await until(() => calls.length === 1);
+    a.editForm.body = 'latest';
+    const queued = a.saveEdit();
+    first.resolve();
+    assert.equal(await saving, false);
+    assert.equal(await queued, false);
+    assert.equal((await a.dispatchLifecycle('a', 'retry')).outcome, 'save-failed');
+    assert.deepEqual(calls, [['PUT', '/api/tickets/a/edit', { expected_edit_revision: 'ticket:initial', description: 'first' }]]);
+    assert.equal(a._editorSaves.a.ack.description, 'old');
+    assert.equal(a._editorSaves.a.draft.description, 'latest');
+    assert.equal(a.editForm.body, 'latest');
+  });
+}
 
 test('epic execution drains the actual brief debounce and retains failed drafts', async () => {
   for (const ok of [true, false]) {
     const a = app(); const calls = [];
     a.tickets[0] = { ...a.tickets[0], kind: 'epic', epic_execution: 'agent' };
-    a.selectedEpic = a._epicDetail = { ...a.tickets[0], description: 'old' };
+    a.selectedEpic = a._epicDetail = { ...a.tickets[0], description: 'old', edit_revision: 'brief:initial' };
     a.editForm = { body: 'new brief' }; a._editorGeneration = 1;
     a._loadEditorDraft(a.selectedEpic, { description: 'old' });
     a._epicBriefDebounce = setTimeout(() => assert.fail('debounce was not drained'), 1000);
     const oldFetch = globalThis.fetch;
     globalThis.fetch = async (url, options) => {
-      calls.push([url, options.method]);
-      return { ok, json: async () => ok ? { ...a.tickets[0], description: 'new brief', status: options.method === 'POST' ? 'todo' : 'paused' } : { error: 'save denied' } };
+      calls.push([url, options.method, options.body ? JSON.parse(options.body) : null]);
+      return { ok, status: ok ? 200 : 409, json: async () => ok ? { ...a.tickets[0], description: 'new brief', edit_revision: 'brief:saved', status: options.method === 'POST' ? 'todo' : 'paused' } : { error: 'save denied' } };
     };
     try {
       const result = await a.dispatchLifecycle('a', 'retry');
       assert.equal(result.outcome, ok ? 'success' : 'save-failed');
       assert.equal(a._epicBriefDebounce, null);
-      assert.deepEqual(calls.map(c => c[1]), ok ? ['PUT', 'POST'] : ['PUT']);
+      assert.deepEqual(calls, [
+        ['/api/tickets/a/edit', 'PUT', { expected_edit_revision: 'brief:initial', description: 'new brief' }],
+        ...(ok ? [['/api/tickets/a/retry', 'POST', null]] : []),
+      ]);
       assert.equal(a.editForm.body, 'new brief');
     } finally { clearTimeout(a._epicBriefDebounce); globalThis.fetch = oldFetch; }
   }
@@ -461,7 +867,7 @@ for (const boundary of ['initially read-only', 'permission revoked', 'detail per
   test(`epic brief retains forbidden drafts without trapping navigation: ${boundary}`, async t => {
     const a = app();
     a.tickets[0] = { ...a.tickets[0], kind: 'epic', epic_execution: 'agent', can_edit: boundary !== 'initially read-only' };
-    a.selectedEpic = a._epicDetail = { ...a.tickets[0], description: 'old' };
+    a.selectedEpic = a._epicDetail = { ...a.tickets[0], description: 'old', edit_revision: 'brief:initial' };
     a.editForm = { body: 'old' }; a._editorGeneration = 1;
     a._loadEditorDraft(a.selectedEpic, { description: 'old' });
     a._blockAnchor = () => null; a._anchorEditor = () => {}; a.$nextTick = fn => fn();
@@ -490,7 +896,7 @@ for (const boundary of ['initially read-only', 'permission revoked', 'detail per
     assert.equal(a.selectedEpic, null);
     assert.equal(a._editorSaves.a.draft.description, 'retained brief');
     assert.equal(writes, 0);
-    a._loadEditorDraft({ id: 'a' }, { description: 'old' });
+    a._loadEditorDraft({ id: 'a', edit_revision: 'brief:initial' }, { description: 'old' });
     assert.equal(a._editorSaves.a.draft.description, 'retained brief');
     a._destroyEditorRetirements();
   });
@@ -499,13 +905,13 @@ for (const boundary of ['initially read-only', 'permission revoked', 'detail per
 test('epic permission loss during a brief write retains later typing without another PUT', async t => {
   const a = app(), ack = deferred(), calls = [];
   a.tickets[0] = { ...a.tickets[0], kind: 'epic', epic_execution: 'agent', can_edit: true };
-  a.selectedEpic = a._epicDetail = { ...a.tickets[0], description: 'old' };
+  a.selectedEpic = a._epicDetail = { ...a.tickets[0], description: 'old', edit_revision: 'brief:initial' };
   a.editForm = { body: 'submitted' }; a._editorGeneration = 1;
   a._loadEditorDraft(a.selectedEpic, { description: 'old' });
   t.mock.method(globalThis, 'fetch', async (_url, options) => {
     calls.push(options?.method || 'GET');
     if (options) await ack.promise;
-    return { ok: true, json: async () => ({ ...a.tickets[0], description: 'submitted' }) };
+    return { ok: true, json: async () => ({ ...a.tickets[0], description: 'submitted', edit_revision: 'brief:submitted' }) };
   });
   const save = a.epicFlushBrief();
   await until(() => calls.length === 1);
@@ -1300,7 +1706,10 @@ test('a scoped workflow command ignores detail-only trace but not a changed exec
     const ticket = { id: 'flow', status: 'todo', graph_execution: graph };
     const a = app({ boardScoped: true, tickets: [] });
     const command = a.lifecycleCommand(ticket, 'move:paused', ticket);
-    const fresh = { ...ticket, graph_execution: { ...graph, revision, transitions: [{ node: 'step' }] } };
+    const fresh = { ...ticket, graph_execution: { ...graph, revision,
+      transitions: [{ node: 'step' }],
+      overrides: [{ kind: 'set-stage', from: 'finish', to: 'step', revision: 1 }],
+    } };
     const calls = [];
     t.mock.method(globalThis, 'fetch', async (url, { method }) => {
       calls.push(url);

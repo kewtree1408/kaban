@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/event"
 	"github.com/stretchr/testify/require"
 )
 
@@ -102,7 +104,7 @@ func TestStoreReceiptsAndCursorTransaction(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, next, d2.Next)
 	require.Equal(t, d.Revision, d2.Revision)
-	replay, found, err := s.Allocate(id, "schedule", "slot", d.Next, next.Add(24*time.Hour), now.Add(time.Minute))
+	replay, found, err := s.Allocate(id, "schedule", "slot", d.Next, next.Add(24*time.Hour), next)
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, r, replay)
@@ -135,6 +137,82 @@ func TestStoreReceiptsAndCursorTransaction(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, runs, 4)
 	require.Greater(t, runs[0].N, runs[1].N)
+}
+
+func TestStoreScheduleReplayAfterClockRollback(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		delay, next time.Duration
+	}{
+		{"on time", 0, 24 * time.Hour},
+		{"missed two more slots", 49 * time.Hour, 72 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, id, _ := openTestStore(t)
+			d, err := s.Get(id)
+			require.NoError(t, err)
+			slot := d.Next
+			request := "schedule:" + slot.Format(time.RFC3339Nano)
+			run, replay, err := s.Allocate(id, "schedule", request, slot, slot.Add(24*time.Hour), slot)
+			require.NoError(t, err)
+			require.False(t, replay)
+
+			disabled := d.Spec
+			disabled.Enabled = false
+			require.NoError(t, s.Reconcile(map[string]Spec{d.Key: disabled}, slot.Add(time.Minute)))
+			require.NoError(t, s.Reconcile(map[string]Spec{d.Key: d.Spec}, slot.Add(-time.Minute)))
+			reset, err := s.Get(id)
+			require.NoError(t, err)
+			require.Equal(t, slot, reset.Next)
+
+			next := slot.Add(tc.next)
+			got, replay, err := s.AllocateWithOptions(id, "schedule", request, slot, next, slot.Add(tc.delay), AllocationOptions{
+				NumberFloor: func(string, Spec) uint64 { t.Fatal("replay checked run numbers"); return 0 },
+				Decide:      func(string, []Run) Admission { t.Fatal("replay decided overlap"); return Admission{} },
+				Prepare:     func(Run) (PreparedRun, error) { t.Fatal("replay prepared a run"); return PreparedRun{}, nil },
+				Completion:  func(Run) []event.Delivery { t.Fatal("replay prepared a completion"); return nil },
+			})
+			require.NoError(t, err)
+			require.True(t, replay)
+			require.Equal(t, run, got)
+
+			s = reopenTestStore(t, s)
+			after, err := s.Get(id)
+			require.NoError(t, err)
+			require.Equal(t, next, after.Next)
+			require.Equal(t, reset.Revision, after.Revision)
+			runs, err := s.Runs(id)
+			require.NoError(t, err)
+			require.Equal(t, []Run{run}, runs)
+		})
+	}
+}
+
+func TestStoreScheduleReplayRequiresCurrentDueSlot(t *testing.T) {
+	s, id, _ := openTestStore(t)
+	d, err := s.Get(id)
+	require.NoError(t, err)
+	slot, next := d.Next, d.Next.Add(24*time.Hour)
+	run, _, err := s.Allocate(id, "schedule", "", slot, time.Time{}, slot)
+	require.NoError(t, err)
+	checkUnchanged := func(now, proposed time.Time) {
+		t.Helper()
+		before := s.copyState()
+		got, replay, err := s.Allocate(id, "schedule", "", slot, proposed, now)
+		require.NoError(t, err)
+		require.True(t, replay)
+		require.Equal(t, run, got)
+		require.Equal(t, before, s.state)
+	}
+	checkUnchanged(slot.Add(-time.Minute), next)
+	checkUnchanged(next, next)
+	disabled := d.Spec
+	disabled.Enabled = false
+	require.NoError(t, s.Reconcile(map[string]Spec{d.Key: disabled}, slot))
+	checkUnchanged(slot, next)
+	require.NoError(t, s.Reconcile(map[string]Spec{d.Key: d.Spec}, slot.Add(-time.Minute)))
+	require.NoError(t, s.Reconcile(nil, slot))
+	checkUnchanged(slot, next)
 }
 
 func TestStoreCallbackAtomicityAndIsolation(t *testing.T) {
@@ -326,6 +404,10 @@ func TestStoreFailedAllocationIsAtomic(t *testing.T) {
 			require.NoError(t, err)
 			d := defs[0]
 			next := d.Next.Add(24 * time.Hour)
+			first, _, err := s.AllocateWithOptions(d.ID, "plugin", "first", time.Time{}, time.Time{}, now,
+				AllocationOptions{Plugin: "source", Input: json.RawMessage(`{"x":"<&>"}`)})
+			require.NoError(t, err)
+			before := bytes.Clone(s.data)
 			s.fault = func(current string) error {
 				if current == stage {
 					return errors.New("disk fault")
@@ -336,6 +418,8 @@ func TestStoreFailedAllocationIsAtomic(t *testing.T) {
 			require.ErrorIs(t, err, ErrUnavailable)
 			_, err = s.List()
 			require.ErrorIs(t, err, ErrUnavailable)
+			require.Equal(t, before, s.data)
+			require.Len(t, s.state.Runs, 1)
 			require.NoError(t, s.Close())
 			s, err = Open(root, "scope")
 			require.NoError(t, err)
@@ -344,16 +428,19 @@ func TestStoreFailedAllocationIsAtomic(t *testing.T) {
 			require.NoError(t, err)
 			runs, err := s.Runs(d.ID)
 			require.NoError(t, err)
+			require.Contains(t, runs, first)
 			if stage == "sync_dir" {
-				require.Len(t, runs, 1)
+				require.Len(t, runs, 2)
 				require.Equal(t, next, persisted.Next)
 			} else {
-				require.Empty(t, runs)
+				require.Equal(t, before, s.data)
+				require.Len(t, runs, 1)
 				require.Equal(t, d.Next, persisted.Next)
 			}
 			_, found, err := s.Allocate(d.ID, "schedule", "slot", d.Next, next, now)
 			require.NoError(t, err)
 			require.Equal(t, stage == "sync_dir", found)
+			requireFullSnapshot(t, s)
 		})
 	}
 }

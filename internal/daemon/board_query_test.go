@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,13 +17,231 @@ import (
 	"github.com/kewtree1408/kaban/internal/web"
 )
 
-func TestBoardQueryAndTicketLookupUnicodeParity(t *testing.T) {
-	d := &Daemon{instanceName: "İzmir", tickets: map[string]*ticketState{
-		"travel": {ticket: &ticket.Ticket{
-			ID: "travel", Body: "# İstanbul", Status: ticket.StatusDone,
-			Agent: "ΟΣ", Path: "/repos/travel", Parent: "ΟΔΟΣ",
-		}},
+func TestBoardQueryInProgressWaitingOrder(t *testing.T) {
+	wait := time.UnixMilli(-1).UTC()
+	oldRun := wait.Add(-time.Hour)
+	newRun := oldRun.Add(time.Minute)
+	d := &Daemon{
+		tickets: map[string]*ticketState{}, waiting: map[string]waitingState{},
+		secondary: map[string]*secondaryCatalog{
+			"team": {source: web.TicketSourceInfo{ID: "team", Available: true}, board: map[string]web.TicketInfo{
+				"remote": {ID: "remote", Source: "team", Title: "Remote", Status: "in_progress", Kaban: true,
+					ExecutionActive: true, StartedAt: &newRun, WaitingForInput: true, WaitingSince: new(wait.Add(-time.Second))},
+			}},
+		},
+	}
+	d.cfg.Store(&config.Config{})
+	add := func(id, title string, status ticket.Status, start time.Time, since *time.Time) {
+		d.installTicketLocked(id, &ticketState{ticket: &ticket.Ticket{
+			ID: id, Body: "# " + title, Status: status, Kaban: true, Created: &start, StartedAt: &start,
+		}})
+		if since != nil {
+			d.waiting[id] = waitingState{Since: *since}
+		}
+	}
+	add("run", "Active", ticket.StatusInProgress, newRun, nil)
+	add("oldest", "Oldest", ticket.StatusInProgress, oldRun, new(wait.Add(-time.Millisecond)))
+	// These four waits land in the same millisecond. Their nanoseconds would
+	// put them in the reverse of the desktop fallback order.
+	add("newer-run", "Waiting", ticket.StatusInProgress, newRun, new(wait.Add(900*time.Microsecond)))
+	add("id-a", "First", ticket.StatusInProgress, oldRun, new(wait.Add(800*time.Microsecond)))
+	add("id-b", "First", ticket.StatusInProgress, oldRun, new(wait.Add(700*time.Microsecond)))
+	add("id-0", "Last", ticket.StatusInProgress, oldRun, new(wait.Add(600*time.Microsecond)))
+	add("paused", "Paused", ticket.StatusPaused, newRun.Add(time.Minute), new(wait.Add(-time.Second)))
+
+	for _, tc := range []struct {
+		view, window string
+		want         []string
+	}{
+		{"desktop", "in_progress", []string{"oldest", "newer-run", "id-a", "id-b", "id-0", "run", "remote", "paused"}},
+		{"phone-column", "in_progress", []string{"run", "remote", "newer-run", "id-a", "id-b", "id-0", "oldest", "paused"}},
+		{"phone-home", ":input", []string{"newer-run", "id-0", "id-a", "id-b", "oldest"}},
+	} {
+		t.Run(tc.view, func(t *testing.T) {
+			q := web.BoardQueryRequest{View: tc.view, Windows: []web.BoardWindow{{Column: tc.window, Limit: 10}}}
+			if tc.view == "phone-column" {
+				q.Column, q.GroupBy = tc.window, "project"
+				q.Windows[0].Group = ":first"
+			}
+			require.NoError(t, q.Validate())
+			res := d.QueryBoard(t.Context(), q)
+			require.Len(t, res.Windows, 1)
+			var ids []string
+			for _, row := range res.Windows[0].Tickets {
+				ids = append(ids, row.ID)
+			}
+			assert.Equal(t, tc.want, ids)
+		})
+	}
+}
+
+func TestBoardQueryServerActivity(t *testing.T) {
+	d := boardQueryFixture(1, 0)
+	d.installTicketLocked("local", &ticketState{ticket: &ticket.Ticket{ID: "local", Status: ticket.StatusInProgress, Agent: "pi", Kaban: true}})
+	d.running["local"] = nil
+	source := web.TicketSourceInfo{ID: "server-build", Kind: "server", Name: "Studio", Available: true}
+	question := web.TicketInfo{ID: "question", Source: source.ID, Status: "building", Project: "api", Agent: "pi",
+		Kaban: true, ExecutionActive: true, WaitingForInput: true}
+	run := question
+	run.ID, run.WaitingForInput = "run", false
+	wait := question
+	wait.ID, wait.Status = "wait", "in_progress"
+	d.publishRemote(source, map[string]web.TicketInfo{
+		question.ID: question, run.ID: run, wait.ID: wait,
+		"draft": {ID: "draft", Source: source.ID, Status: "open"},
+	})
+
+	activity := d.BoardActivity()
+	assert.Equal(t, web.BoardActivity{
+		StatusCounts:     map[string]int{"in_progress": 4, "needsInput": 2, "done": 0, "paused": 0, "todo": 0},
+		RunningAgents:    1,
+		AgentRunning:     map[string]int{"pi": 1},
+		GlobalNeedsInput: 2,
+	}, activity)
+	q := web.BoardQueryRequest{View: "desktop", Machine: []web.BoardToken{{Value: "studio", Exact: true}},
+		Windows: []web.BoardWindow{{Column: "building", Limit: 5}, {Column: "in_progress", Limit: 1}}}
+	res := d.QueryBoard(t.Context(), q)
+	assert.Equal(t, activity, res.BoardActivity)
+	assert.Equal(t, []string{"building"}, res.Statuses)
+	assert.Equal(t, 2, res.Columns["open"].Total, "machine filters leave all drafts visible")
+	assert.Equal(t, 1, res.Columns["in_progress"].Total)
+	assert.Equal(t, map[string]int{"waiting": 1}, res.Columns["in_progress"].States)
+	assert.Equal(t, 2, res.NeedsInput)
+	assert.Equal(t, 2, res.Facets["is"]["needs-input"])
+	assert.Equal(t, 4, res.Facets["machine"]["studio"])
+	assert.Equal(t, web.BoardProjectStatus{HasRunning: true, Running: 3}, res.ProjectStatus["api"])
+	assert.ElementsMatch(t, []web.TicketInfo{question, run}, res.Windows[0].Tickets)
+	assert.Equal(t, []web.TicketInfo{wait}, res.Windows[1].Tickets)
+
+	q.Flags = []string{"needs-input"}
+	res = d.QueryBoard(t.Context(), q)
+	assert.Equal(t, 2, res.Total)
+	assert.Equal(t, []web.TicketInfo{question}, res.Windows[0].Tickets)
+	q = web.BoardQueryRequest{View: "phone-home", Source: source.ID, Windows: []web.BoardWindow{
+		{Column: ":input", Limit: 5}, {Column: ":progress", Limit: 5}, {Column: ":results", Limit: 5},
 	}}
+	phone := d.QueryBoard(t.Context(), q)
+	assert.Equal(t, activity, phone.BoardActivity)
+	assert.ElementsMatch(t, []web.TicketInfo{question, wait}, phone.Windows[0].Tickets)
+	assert.Equal(t, []web.TicketInfo{run}, phone.Windows[1].Tickets)
+	q.NeedsInput = true
+	filtered := d.QueryBoard(t.Context(), q)
+	assert.Equal(t, 2, filtered.Total)
+	assert.ElementsMatch(t, []web.TicketInfo{question, wait}, filtered.Windows[2].Tickets)
+
+	source.Available = false
+	d.publishRemote(source, nil)
+	offline := d.QueryBoard(t.Context(), q)
+	assert.Zero(t, offline.Total)
+	assert.Empty(t, offline.Statuses)
+	assert.Equal(t, d.BoardActivity(), offline.BoardActivity)
+	assert.Equal(t, 1, offline.StatusCounts["in_progress"])
+	assert.Zero(t, offline.GlobalNeedsInput)
+}
+
+func TestBoardQueryRunningAcrossServers(t *testing.T) {
+	d := boardQueryFixture(0, 0)
+	d.installTicketLocked("local", &ticketState{ticket: &ticket.Ticket{ID: "local", Status: ticket.StatusInProgress, Kaban: true}})
+	d.running["local"] = nil
+	d.secondary["team"].board["folder"] = web.TicketInfo{ID: "folder", Source: "team", Status: "in_progress", Kaban: true, ExecutionActive: true}
+	source := web.TicketSourceInfo{ID: "server-studio", Kind: "server", Available: true}
+	d.publishRemote(source, map[string]web.TicketInfo{
+		"remote":   {ID: "remote", Source: source.ID, Status: "in_progress", Kaban: true, ExecutionActive: true},
+		"question": {ID: "question", Source: source.ID, Status: "building", Kaban: true, ExecutionActive: true, WaitingForInput: true},
+		"idle":     {ID: "idle", Source: source.ID, Status: "in_progress", Kaban: true},
+		"external": {ID: "external", Source: source.ID, Status: "in_progress", ExecutionActive: true},
+	})
+
+	q := web.BoardQueryRequest{View: "desktop", Flags: []string{"running"}, Windows: []web.BoardWindow{{Column: ":results", Limit: 10}}}
+	board := d.QueryBoard(t.Context(), q)
+	require.Len(t, board.Windows, 1)
+	var ids []string
+	for _, row := range board.Windows[0].Tickets {
+		ids = append(ids, row.ID)
+	}
+	assert.ElementsMatch(t, []string{"local", "remote", "question"}, ids)
+	assert.Equal(t, d.BoardActivity().StatusCounts["in_progress"], board.Total)
+	assert.Equal(t, board.Total, board.Facets["is"]["running"])
+	lookup, err := d.LookupTickets(t.Context(), web.TicketLookupRequest{Mode: "search", Scope: "all", Limit: 10,
+		Filters: web.TicketLookupFilters{Is: q.Flags}})
+	require.NoError(t, err)
+	assert.Equal(t, board.Total, *lookup.Total)
+
+	q.Source = source.ID
+	assert.Equal(t, 2, d.QueryBoard(t.Context(), q).Total)
+	source.Available = false
+	d.publishRemote(source, nil)
+	assert.Zero(t, d.QueryBoard(t.Context(), q).Total)
+}
+
+func TestBoardQueryServerRetry(t *testing.T) {
+	d := &Daemon{}
+	d.cfg.Store(&config.Config{})
+	for _, name := range []string{"studio", "linux"} {
+		d.publishRemote(web.TicketSourceInfo{ID: "server-" + name, Kind: "server", Name: name}, nil)
+	}
+	for _, source := range []string{"primary", "server-studio", ""} {
+		d.QueryBoard(t.Context(), web.BoardQueryRequest{View: "desktop", Source: source, Retry: true})
+		for _, b := range d.remoteBoards() {
+			var requested bool
+			select {
+			case <-b.retry:
+				requested = true
+			default:
+			}
+			assert.Equal(t, source == "" || source == b.source.ID, requested, "source %q, server %q", source, b.source.ID)
+		}
+	}
+}
+
+func TestBoardQueryServerCannotSatisfyLocalDependency(t *testing.T) {
+	h := newHarness(t)
+	h.writeTicket("dep-a.md", h.depTaskMD("dep-a", "todo", "2026-01-02T00:00:00Z", "dep-b"))
+	d := h.newDaemon(h.cfg)
+	require.NoError(t, d.initialScan(h.tasksDir))
+	source := web.TicketSourceInfo{ID: "server-studio", Kind: "server", Name: "Studio", Available: true}
+	d.publishRemote(source, map[string]web.TicketInfo{"dep-b": {ID: "dep-b", Source: source.ID, Status: "done", Kaban: true}})
+	d.reconcileSecondaryDependencies()
+	res := d.QueryBoard(t.Context(), web.BoardQueryRequest{View: "desktop", Windows: []web.BoardWindow{{Column: "in_progress", Limit: 5}}})
+	assert.Equal(t, 1, res.Columns["done"].Total)
+	require.Len(t, res.Windows[0].Tickets, 1)
+	assert.False(t, res.Windows[0].Tickets[0].Ready)
+	assert.Equal(t, []string{"dep-b"}, res.Windows[0].Tickets[0].Blockers)
+	assert.Empty(t, d.queuedIDs())
+}
+
+func TestBoardColumnOrderWaitingTimestampFallback(t *testing.T) {
+	epoch := time.UnixMilli(0)
+	for _, tc := range []struct {
+		name                    string
+		leftStatus, rightStatus string
+		leftSince, rightSince   *time.Time
+		rightWaiting            bool
+		want                    int
+	}{
+		{"dated before undated despite rank", "paused", "in_progress", &epoch, nil, true, -1},
+		{"undated wait before nonwaiting", "paused", "in_progress", nil, nil, false, -1},
+		{"both undated fall back to rank", "paused", "in_progress", nil, nil, true, 1},
+		{"equal timestamps fall back to rank", "in_progress", "paused", &epoch, &epoch, true, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := func(status string, since *time.Time, waiting bool) *boardRow {
+				return new(newBoardRow(&boardCandidate{column: "in_progress", info: web.TicketInfo{Source: "primary", Status: status,
+					Kaban: true, ExecutionActive: true, WaitingForInput: waiting, WaitingSince: since}}))
+			}
+			left, right := row(tc.leftStatus, tc.leftSince, true), row(tc.rightStatus, tc.rightSince, tc.rightWaiting)
+			assert.Equal(t, tc.want, boardColumnOrder(left, right, true, nil))
+			assert.Equal(t, -tc.want, boardColumnOrder(right, left, true, nil))
+		})
+	}
+}
+
+func TestBoardQueryAndTicketLookupUnicodeParity(t *testing.T) {
+	d := &Daemon{instanceName: "İzmir"}
+	d.installTicketLocked("travel", &ticketState{ticket: &ticket.Ticket{
+		ID: "travel", Body: "# İstanbul", Status: ticket.StatusDone,
+		Agent: "ΟΣ", Path: "/repos/travel", Parent: "ΟΔΟΣ",
+	}})
 	d.cfg.Store(&config.Config{Projects: map[string]config.Project{"İzmir UI": {Path: "/repos/travel"}}})
 
 	for _, tc := range []struct {
@@ -79,6 +298,41 @@ func TestBoardQueryAndTicketLookupUnicodeParity(t *testing.T) {
 	assert.Zero(t, d.QueryBoard(t.Context(), board).Total)
 }
 
+func TestBoardPauseHint(t *testing.T) {
+	now := time.Now()
+	blocked := ticket.HistoryEntry{Stage: "build", RunOutcome: ticket.RunOutcomeBlocked, NextStep: "Start Docker.", OutcomeReason: "No socket.", CompletedAt: &now}
+	for _, tc := range []struct {
+		name string
+		edit func(*ticket.Ticket)
+		want string
+	}{
+		{"blocked", nil, "Start Docker."},
+		{"waiting", func(tk *ticket.Ticket) { tk.History[0].RunOutcome = ticket.RunOutcomeWaiting }, "Start Docker."},
+		{"reason only", func(tk *ticket.Ticket) { tk.History[0].NextStep = "" }, "No socket."},
+		{"before launch", func(tk *ticket.Ticket) { tk.History, tk.LastError = nil, "No worktree." }, "No worktree."},
+		{"running again", func(tk *ticket.Ticket) { tk.Status = ticket.StatusInProgress }, ""},
+		{"newer attempt", func(tk *ticket.Ticket) { tk.StartedAt = new(now.Add(time.Second)) }, ""},
+		{"another visit", func(tk *ticket.Ticket) { tk.GraphState = &ticket.GraphState{VisitID: "other"} }, ""},
+		{"imported", func(tk *ticket.Ticket) { tk.ImportedHistoryCount = 1 }, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tk := &ticket.Ticket{ID: "example", Status: ticket.StatusPaused, Stage: "build", History: []ticket.HistoryEntry{blocked}}
+			if tc.edit != nil {
+				tc.edit(tk)
+			}
+			d := &Daemon{tickets: map[string]*ticketState{tk.ID: {ticket: tk}}}
+			d.cfg.Store(&config.Config{})
+			card := d.buildTicketInfo(d.config(), d.tickets[tk.ID], false)
+			assert.Equal(t, tc.want, card.PauseHint)
+			assert.Empty(t, card.History)
+			assert.Empty(t, card.LastError)
+			data, err := json.Marshal(pluginTicketInfo(card))
+			require.NoError(t, err)
+			assert.NotContains(t, string(data), `"pause_hint"`)
+		})
+	}
+}
+
 func TestBoardQueryTodayFlagsMatchTicketLookup(t *testing.T) {
 	now := time.Now()
 	start, next := todayDayBounds(now)
@@ -101,7 +355,7 @@ func TestBoardQueryTodayFlagsMatchTicketLookup(t *testing.T) {
 	d.cfg.Store(&config.Config{})
 	add := func(id string, tk ticket.Ticket) {
 		tk.ID, tk.Body, tk.Kaban = id, "# "+id, true
-		d.tickets[id] = &ticketState{ticket: &tk, modTime: now}
+		d.installTicketLocked(id, &ticketState{ticket: &tk, modTime: now})
 	}
 	add("shipped", ticket.Ticket{Status: ticket.StatusDone, CompletedAt: &start})
 	add("only-edited", ticket.Ticket{Status: ticket.StatusDone, Created: &start})
@@ -126,7 +380,10 @@ func TestBoardQueryTodayFlagsMatchTicketLookup(t *testing.T) {
 	add("malformed", ticket.Ticket{Status: ticket.StatusOpen, ScheduledAt: "in an hour"})
 	add("remotely-managed", ticket.Ticket{Status: ticket.StatusOpen, ScheduledAt: later.Format(time.RFC3339Nano), Managed: &ticket.ManagedOwnership{}})
 	failure := ticket.HistoryEntry{StartedAt: &start, CompletedAt: &start, RunOutcome: ticket.RunOutcomeFailed}
-	add("failed", ticket.Ticket{Status: ticket.StatusPaused, History: []ticket.HistoryEntry{failure, failure}})
+	futureFailure := failure
+	futureFailure.CompletedAt = new(next.Add(time.Hour))
+	add("failed", ticket.Ticket{Status: ticket.StatusPaused, History: []ticket.HistoryEntry{futureFailure, failure, futureFailure}})
+	add("future-failure", ticket.Ticket{Status: ticket.StatusPaused, History: []ticket.HistoryEntry{futureFailure}})
 	add("archived-failure", ticket.Ticket{Status: ticket.StatusArchived, History: []ticket.HistoryEntry{failure}})
 	add("hidden-failure", ticket.Ticket{Status: "foreign", History: []ticket.HistoryEntry{failure}})
 	add("imported-failure", ticket.Ticket{Status: ticket.StatusPaused, ImportedHistoryCount: 1, History: []ticket.HistoryEntry{failure}})
@@ -184,6 +441,50 @@ func TestBoardQueryTodayFlagsMatchTicketLookup(t *testing.T) {
 	assert.NotContains(t, d.QueryBoard(t.Context(), web.BoardQueryRequest{View: "desktop"}).Facets["is"], "failed-today")
 }
 
+func TestBoardQueryLocalDayGroups(t *testing.T) {
+	for _, tc := range []struct {
+		zone, date, start, next string
+	}{
+		{"America/Santiago", "2026-09-06", "2026-09-06T01:00:00-03:00", "2026-09-07T00:00:00-03:00"},
+		{"America/Havana", "2025-11-02", "2025-11-02T00:00:00-04:00", "2025-11-03T00:00:00-05:00"},
+	} {
+		t.Run(tc.zone, func(t *testing.T) {
+			start, err := time.Parse(time.RFC3339, tc.start)
+			require.NoError(t, err)
+			next, err := time.Parse(time.RFC3339, tc.next)
+			require.NoError(t, err)
+			d := &Daemon{tickets: map[string]*ticketState{}}
+			d.cfg.Store(&config.Config{})
+			for id, at := range map[string]time.Time{
+				"before": start.Add(-time.Millisecond), "start": start, "last": next.Add(-time.Millisecond), "next": next,
+			} {
+				d.installTicketLocked(id, &ticketState{ticket: &ticket.Ticket{ID: id, Kaban: true, Status: ticket.StatusDone, Created: &at}})
+			}
+			q := web.BoardQueryRequest{View: "phone-column", Column: "done", GroupBy: "day", TimeZone: tc.zone, Day: tc.date,
+				Windows: []web.BoardWindow{{Column: "done", Limit: 10}}}
+			for _, offset := range []int{0, 1, 6} {
+				q.Day = start.AddDate(0, 0, offset).Format(time.DateOnly)
+				require.NoError(t, q.Validate())
+				res := d.QueryBoard(t.Context(), q)
+				require.Len(t, res.Windows, 1)
+				page := res.Windows[0]
+				require.Len(t, page.TicketGroups, 4)
+				groups := make(map[string]string)
+				for i, row := range page.Tickets {
+					groups[row.ID] = page.TicketGroups[i]
+				}
+				key := map[int]string{0: "today", 1: "yesterday", 6: "week"}[offset]
+				assert.Equal(t, key, groups["start"])
+				assert.Equal(t, key, groups["last"])
+				assert.NotEqual(t, key, groups["before"])
+				if offset == 1 {
+					assert.Equal(t, "today", groups["next"])
+				}
+			}
+		})
+	}
+}
+
 func TestBoardQueryTodayDayEdges(t *testing.T) {
 	loc, err := time.LoadLocation("America/New_York")
 	require.NoError(t, err)
@@ -206,15 +507,18 @@ func TestBoardQueryTodayDayEdges(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Stored timestamps are often in UTC; day's zone is still the daemon's.
 			at := tc.at.UTC()
-			assert.Equal(t, tc.observed, filter.matches("shipped-today", boardTodayTicket{ticket: &ticket.Ticket{
+			matches := func(flag string, tk *ticket.Ticket) bool {
+				return filter.matches(flag, newBoardEntry(&ticketState{ticket: tk}).record, false, false)
+			}
+			assert.Equal(t, tc.observed, matches("shipped-today", &ticket.Ticket{
 				Status: ticket.StatusDone, CompletedAt: &at,
-			}}, false))
-			assert.Equal(t, tc.observed, filter.matches("failed-today", boardTodayTicket{ticket: &ticket.Ticket{
+			}))
+			assert.Equal(t, tc.observed, matches("failed-today", &ticket.Ticket{
 				Status: ticket.StatusPaused, History: []ticket.HistoryEntry{{CompletedAt: &at, ExitCode: 1}},
-			}}, false))
-			assert.Equal(t, tc.scheduledForToday, filter.matches("scheduled-today", boardTodayTicket{ticket: &ticket.Ticket{
+			}))
+			assert.Equal(t, tc.scheduledForToday, matches("scheduled-today", &ticket.Ticket{
 				Status: ticket.StatusOpen, Kaban: true, ScheduledAt: at.Format(time.RFC3339Nano),
-			}}, false))
+			}))
 		})
 	}
 }

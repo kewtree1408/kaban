@@ -1,4 +1,4 @@
-import { runPreviewKind, runReviewKey } from './run_confirm.js';
+import { runCheckoutStart, runPreviewKind, runReviewKey } from './run_confirm.js';
 
 const MONITOR_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>';
 
@@ -22,6 +22,7 @@ export function kabanSources() {
   const slots = new Map();
   const sourceSlots = new Map();
   const snapshots = new Set();
+  const configReads = new Map();
   let sourceSnapshot = null;
   let includedSources = new Set();
   let moveRunSequence = 0;
@@ -30,6 +31,7 @@ export function kabanSources() {
 
   return {
     ticketSources: [],
+    _ownerConfigs: {},
     ticketSourcesLoaded: false,
     _machineCounts: Object.create(null),
     secondaryTickets: [],
@@ -41,6 +43,7 @@ export function kabanSources() {
     claimRun: false,
     _claimKey: null,
     moveRunTicket: null,
+    moveRunInvocation: '',
     moveRunModal: false,
     moveRunLoading: false,
     moveRunError: '',
@@ -61,6 +64,14 @@ export function kabanSources() {
       return !!ticket?.source && ticket.source !== 'primary';
     },
 
+    isServer(ticket) {
+      return ticket?.source?.startsWith('server-') === true;
+    },
+
+    isFolder(ticket) {
+      return this.isSecondary(ticket) && !this.isServer(ticket);
+    },
+
     ticketKey(ticket) {
       if (typeof ticket === 'string') return ticket;
       return this.isSecondary(ticket) ? encodeURIComponent(ticket.source) + '/' + encodeURIComponent(ticket.id) : ticket?.id;
@@ -76,17 +87,110 @@ export function kabanSources() {
       return !!a && !!b && this.ticketKey(a) === this.ticketKey(b);
     },
 
+    serverAPI(source) {
+      if (!source || source === 'primary') return '/api';
+      if (!this.isServer({ source })) throw new Error('Invalid ticket server');
+      return '/api/servers/' + encodeURIComponent(source);
+    },
+
+    ticketResponseMatches(ticket, data) {
+      const target = this.ticketIdentity(ticket);
+      return !!target?.id && data?.id === target.id && this.sameTicket(target, data);
+    },
+
+    ownerConfig(ticket) {
+      return this.isServer(ticket) ? this._ownerConfigs[ticket.source] || null : this.configCache;
+    },
+
+    // A reconnect can miss a settings change on any server. Reload open
+    // forms and tickets now. Other servers can wait until the next read.
+    async invalidateOwnerConfig(source) {
+      if (source === undefined) {
+        const sources = new Set([...Object.keys(this._ownerConfigs), ...configReads.keys(), this.createSource,
+          this.selectedTicket?.source, this.initForm?.source, this.runConfirmBoardTicket?.source]);
+        return Promise.all([...sources].filter(id => this.isServer({ source: id })).map(id => this.invalidateOwnerConfig(id)));
+      }
+      const ticket = { source };
+      if (!this.isServer(ticket)) return;
+      configReads.delete(source);
+      delete this._ownerConfigs[source];
+      this.syncOwnerForms?.(source);
+      if (this._appDestroyed || this.needsAuth || this.serverOffline(ticket)) return;
+      const active = () => this.createSource === source || this.selectedTicket?.source === source ||
+        (this.initModal && this.initForm.source === source) || this.runConfirmBoardTicket?.source === source ||
+        this.transferTarget === source;
+      if (!active()) return;
+      try {
+        await this.loadOwnerConfig(ticket);
+      } catch (e) {
+        if (!active() || this._appDestroyed || this.needsAuth) return;
+        if (this.createSource === source) this.createError = this.createUnconfirmed || e.message;
+        else if (this.initModal && this.initForm.source === source) this.initError = e.message;
+        else this.error = e.message;
+      }
+    },
+
+    async loadOwnerConfig(ticket, { fresh = false } = {}) {
+      if (!this.isServer(ticket)) return this.configCache;
+      if (this.serverOffline(ticket)) throw new Error(this.sourceName(ticket) + ' is offline.');
+      const { source } = ticket;
+      if (!fresh && configReads.has(source)) return configReads.get(source);
+      if (!fresh && this._ownerConfigs[source]) return this._ownerConfigs[source];
+      // A null entry means the form is waiting for its first settings read.
+      this._ownerConfigs[source] ??= null;
+      const current = () => configReads.get(source) === read && !this._appDestroyed && !this.needsAuth;
+      const replacement = () => this._appDestroyed || this.needsAuth ? null : configReads.get(source) || this.ownerConfig(ticket);
+      const read = this.ticketRead(signal => this.readTicketJSON(this.serverAPI(source) + '/config', signal,
+        'Could not load settings from ' + this.sourceName(ticket), current, { cache: 'no-store' }))
+        .then(config => {
+          if (!current()) return replacement();
+          const previous = this.ownerConfig(ticket);
+          this._ownerConfigs[source] = config;
+          if (!previous || previous.revision !== config.revision) this.syncOwnerForms?.(source);
+          return config;
+        }, error => {
+          if (!current()) return replacement();
+          delete this._ownerConfigs[source];
+          throw error;
+        }).finally(() => {
+          if (configReads.get(source) === read) configReads.delete(source);
+        });
+      configReads.set(source, read);
+      return read;
+    },
+
     ticketURL(ticket, suffix = '', method = 'GET') {
       var t = this.ticketIdentity(ticket);
       if (!this.isSecondary(t) && t.id === 'archived' && !suffix && method === 'GET') return '/api/ticket/archived';
-      return (this.isSecondary(t) ? '/api/sources/' + encodeURIComponent(t.source) : '/api')
+      return (this.isFolder(t) ? '/api/sources/' + encodeURIComponent(t.source) : this.serverAPI(t.source))
         + '/tickets/' + encodeURIComponent(t.id) + suffix;
     },
 
     sourceLabel(ticket, source) {
       if (!this.isSecondary(ticket)) return 'primary';
       if (source === undefined) source = this.ticketSources.find(s => s.id === ticket.source);
-      return source?.path || ticket.source;
+      return this.isServer(ticket) ? source?.name || ticket.source : source?.path || ticket.source;
+    },
+
+    hasServerSources() {
+      return this.ticketSources.some(source => source.kind === 'server');
+    },
+
+    sourceFailureMessage(source) {
+      if (source.kind !== 'server') return (source.path || source.id) + ': ' + (source.error || 'Folder unavailable');
+      const name = source.name || source.id;
+      if (source.error === 'Connecting') return `Connecting to ${name}…`;
+      return `${name} is offline. Cached cards are read-only.` + (source.error ? ' ' + source.error : '');
+    },
+
+    serverOffline(ticket) {
+      return this.isServer(ticket) && (!!ticket._boardStale || !this.sourceAvailable(ticket));
+    },
+
+    liveTicketCount(tickets = []) {
+      let count = 0;
+      for (const ticket of tickets) if (!this.serverOffline(ticket)) count++;
+      return count;
     },
 
     localMachineName(fallback = 'this machine') {
@@ -111,7 +215,7 @@ export function kabanSources() {
     },
 
     remoteRunOwner(ticket) {
-      if (this._runOwnerIdentityStale || !this.executionActive(ticket)) return '';
+      if (this.isServer(ticket) || this._runOwnerIdentityStale || !this.executionActive(ticket)) return '';
       const local = this.localMachineName('');
       const owner = ticket.claimed_by;
       return local.trim() && owner?.trim() && owner !== local ? owner : '';
@@ -176,19 +280,21 @@ export function kabanSources() {
     },
 
     ticketCanEdit(ticket) {
-      return !!ticket && this.sourceAvailable(ticket) && (this.isSecondary(ticket) ? ticket.can_edit === true : ticket.can_edit !== false);
+      if (this.currentView === 'archive' && ticket?.status === 'archived') return false;
+      return !!ticket && !ticket._boardStale && this.sourceAvailable(ticket) && (this.isSecondary(ticket) ? ticket.can_edit === true : ticket.can_edit !== false);
     },
 
     ticketCanControl(ticket) {
+      if (this.isServer(ticket)) return !this.serverOffline(ticket) && ticket.can_control === true;
       return !!ticket && !this.isSecondary(ticket) && ticket.can_control !== false;
     },
 
     secondaryMoveStatuses(ticket) {
-      return this.sourceAvailable(ticket) ? (ticket.move_statuses || []) : [];
+      return this.isFolder(ticket) && this.sourceAvailable(ticket) ? (ticket.move_statuses || []) : [];
     },
 
     ticketCanClaim(ticket) {
-      return this.isSecondary(ticket) && this.sourceAvailable(ticket) && !this.sourceRelationSubmitting &&
+      return this.isFolder(ticket) && this.sourceAvailable(ticket) && !this.sourceRelationSubmitting &&
         !this.lifecycleBusy(ticket) && !this.lifecycleNeedsReconciliation(ticket) && ticket.can_claim === true;
     },
 
@@ -197,7 +303,7 @@ export function kabanSources() {
     },
 
     editorCanEdit(ticket = this.selectedTicket) {
-      return this.ticketCanEdit(ticket) && (this.isSecondary(ticket) || (!this.executionActive(ticket) && ['open', 'todo', 'paused'].concat(this.configCache?.custom_statuses || []).includes(ticket.status)));
+      return this.ticketCanEdit(ticket) && (this.isFolder(ticket) || (!this.executionActive(ticket) && ['open', 'todo', 'paused'].concat(this.ownerConfig(ticket)?.custom_statuses || []).includes(ticket.status)));
     },
 
     allBoardTickets() {
@@ -281,19 +387,19 @@ export function kabanSources() {
       sourceSnapshot = snapshot;
       const current = () => sourceSnapshot === snapshot && !this._appDestroyed && !this.needsAuth;
       try {
-        const catalog = await this.ticketRead(signal => this.readTicketJSON('/api/ticket-sources', signal, 'Failed to load ticket folders', current));
+        const catalog = await this.ticketRead(signal => this.readTicketJSON('/api/ticket-sources', signal, 'Failed to load ticket sources', current));
         if (!current()) return;
         const secondary = catalog.filter(source => source.id !== 'primary');
         this.ticketSources = catalog;
         this.sourcesError = null;
-        // Names can update while a folder read is pending. Keep the last ticket
-        // list visible until the new list snapshot is ready to reconcile.
+        // Machine names can change before the new ticket lists arrive.
         this.scheduleBoardFlush();
-        const folders = await Promise.all(secondary.map(async source => {
+        const lists = await Promise.all(secondary.map(async source => {
           if (!source.available) return { source, rows: null };
           try {
-            const list = await this.ticketRead(signal => this.readTicketJSON('/api/sources/' + encodeURIComponent(source.id) + '/tickets?archived=' + archived,
-              signal, 'Failed to load folder tickets', current));
+            const id = encodeURIComponent(source.id);
+            const url = source.kind === 'server' ? `/api/servers/${id}/tickets` : `/api/sources/${id}/tickets?archived=${archived}`;
+            const list = await this.ticketRead(signal => this.readTicketJSON(url, signal, 'Failed to load tickets', current));
             snapshot.replies.add(source.id);
             return { source, count: list.archived_count, rows: list.tickets.map(t => this.boardEntry({ ...t, source: source.id })) };
           } catch (e) {
@@ -307,13 +413,13 @@ export function kabanSources() {
         if (!current()) return;
         this.ticketSourcesLoaded = true;
         const selected = this.selectedTicket;
-        const failed = new Set(folders.filter(folder => folder.rows === null).map(folder => folder.source.id));
+        const failed = new Set(lists.filter(list => list.rows === null).map(list => list.source.id));
         const retained = this.secondaryTickets.filter(t => this.sourceInCatalog(t) &&
           (!exclude || t.status !== 'archived' || failed.has(t.source)));
         const counts = Object.create(null);
         const included = new Set();
-        for (const { source, rows, count } of folders) {
-          if (rows && exclude) {
+        for (const { source, rows, count } of lists) {
+          if (rows && exclude && source.kind !== 'server') {
             // The count misses archive moves from rows the response still lists.
             // It also misses moves from rows reported as non-archived after the response.
             counts[source.id] = count;
@@ -334,8 +440,8 @@ export function kabanSources() {
         for (const ticket of snapshot.archivedUpdates.values()) {
           if (this.sourceInCatalog(ticket) && !failed.has(ticket.source)) retained.push(ticket);
         }
-        this.secondaryTickets = this._mergeSnapshot(folders.flatMap(folder => folder.rows || [])
-          .concat(retained.filter(t => failed.has(t.source))), retained, touched);
+        const stale = retained.filter(t => failed.has(t.source)).map(t => this.isServer(t) ? { ...t, _boardStale: true } : t);
+        this.secondaryTickets = this._mergeSnapshot(lists.flatMap(list => list.rows || []).concat(stale), retained, touched);
         if (this.sourceFilter && this.sourceFilter !== 'primary' && !this.ticketSources.some(source => source.id === this.sourceFilter)) this.sourceFilter = '';
         this._indexSecondary();
         if (this.isSecondary(selected) && !this.sourceInCatalog(selected)) this.closeDetail();
@@ -353,9 +459,9 @@ export function kabanSources() {
       }
     },
 
-    applySecondaryUpdate(ticket) {
+    applySecondaryUpdate(ticket, { cardOnly = false } = {}) {
       if (!this.isSecondary(ticket)) return;
-      this._noteReconcileTicket?.(ticket);
+      if (!cardOnly) this._noteReconcileTicket?.(ticket);
       this._touchTicket(ticket);
       const key = this.ticketKey(ticket);
       const idx = this.secondarySlot(ticket);
@@ -387,13 +493,14 @@ export function kabanSources() {
         } else this.secondaryTickets[idx] = this.boardEntry(ticket);
       }
       if (this.sameTicket(this.selectedTicket, ticket)) {
+        this._selectedTicketUpdateSeq++;
+        if (cardOnly) return;
         if (this.editing && this.sourceAvailable(ticket) && !this.editorCanEdit(ticket)) {
           this.closeAgentPickerHost('edit');
           this.flushEditSave();
           this.editing = false;
           this.editingBody = false;
         }
-        this._selectedTicketUpdateSeq++;
         this.selectedTicket = this._mergeDetailProjection(this.selectedTicket, ticket);
       }
     },
@@ -429,7 +536,7 @@ export function kabanSources() {
 
     async saveSourceRelation() {
       var ticket = this.selectedTicket;
-      if (!this.isSecondary(ticket) || !this.ticketCanEdit(ticket) || this.sourceRelationSubmitting) return false;
+      if (!this.isFolder(ticket) || !this.ticketCanEdit(ticket) || this.sourceRelationSubmitting) return false;
       var draft = this.sourceRelationDraft(ticket);
       var ids = draft.targets.split(/[\s,]+/).filter(Boolean);
       var action = draft.action;
@@ -463,8 +570,17 @@ export function kabanSources() {
       finally { this.sourceRelationSubmitting = false; }
     },
 
-    async openMoveRun(ticket, { origin = globalThis.document?.activeElement, fromBoard = false } = {}) {
-      if (!this.ticketCanClaim(ticket) || this.claimSubmitting || this.detailLoading || this.interactionOwner()) return;
+    moveRunDestination() {
+      return { source: this.transferTarget || 'primary' };
+    },
+
+    moveRunConfig() {
+      return this.ownerConfig(this.moveRunDestination());
+    },
+
+    async openMoveRun(ticket, { origin = globalThis.document?.activeElement, fromBoard = false, destination } = {}) {
+      if (destination ? !this.transferMenuChoices(ticket).some(c => c.destination === destination) : !this.ticketCanClaim(ticket)) return;
+      if (this.claimSubmitting || this.detailLoading || this.interactionOwner()) return;
       this.closeMoveRun(false);
       const seq = ++moveRunSequence;
       const navigation = this._navigationSeq;
@@ -476,15 +592,28 @@ export function kabanSources() {
       moveRunOrigin = origin;
       moveRunFromBoard = fromBoard;
       this.moveRunLoading = true;
+      this.transferTarget = destination;
       this.moveRunTicket = ticket;
-      if (this.isMobile || fromBoard) {
+      if (this.isMobile || fromBoard || destination) {
         this.rememberDialogTrigger('move-run', origin);
         this.moveRunModal = true;
       }
       try {
         const key = this.ticketKey(ticket);
+        const blocked = destination && this.transferBlockReason(ticket);
+        if (blocked) throw new Error(blocked);
         if (!await this.lifecycleDraftBarrier(key)) throw new Error('Save the latest ticket changes before moving it.');
         if (!current()) return;
+        if (destination) {
+          if (this._noteHasTail(key)) await this._noteWaitForTail(key);
+          if (!current()) return;
+          if (destination !== 'primary') await this.loadOwnerConfig(this.moveRunDestination(), { fresh: true });
+          else if (!this.configCache) await this.loadConfigCache({ current });
+          if (!current()) return;
+          if (ticket.invocation_id) this.moveRunInvocation = ticket.invocation_id;
+          else await this.previewTransfer(current);
+          return;
+        }
         const fresh = await this._readRunPreview(ticket);
         if (!current()) return;
         if (!this.sameTicket(fresh, ticket) || !fresh.revision) throw new Error('Could not verify the source ticket.');
@@ -515,6 +644,34 @@ export function kabanSources() {
       }
     },
 
+    async prepareMoveRun() {
+      const ticket = this.moveRunTicket;
+      const destination = this.transferTarget;
+      const invocation = this.moveRunInvocation;
+      if (!invocation || this.moveRunLoading || this.claimSubmitting || this.moveRunError || !this.canTransferTo(ticket, destination)) return;
+      const seq = moveRunSequence;
+      const navigation = this._navigationSeq;
+      const current = () => seq === moveRunSequence && navigation === this._navigationSeq && !this._appDestroyed;
+      this.moveRunLoading = true;
+      try {
+        await this.transferRequest('prepare', { source: ticket.source || 'primary', destination, id: ticket.id, invocation_id: invocation });
+        if (!current()) return;
+        // The owner's ticket update can arrive during the refresh and supersede it.
+        const fresh = await this._lifecycleRefresh(ticket) || this.lifecycleResolve(ticket);
+        if (!current()) return;
+        if (!fresh || fresh.invocation_id || fresh.status !== 'open' || !this.canTransferTo(fresh, destination)) {
+          throw new Error('Could not verify the stopped run. Reopen the ticket and review the move again.');
+        }
+        this.moveRunTicket = fresh;
+        this.moveRunInvocation = '';
+        await this.previewTransfer(current);
+      } catch (e) {
+        if (current()) this.moveRunError = e.message;
+      } finally {
+        if (current()) this.moveRunLoading = false;
+      }
+    },
+
     closeMoveRun(restoreFocus = false) {
       if (!this.moveRunTicket) return;
       ++moveRunSequence;
@@ -523,7 +680,10 @@ export function kabanSources() {
       this.closeAgentPickerHost('move');
       this.moveRunModal = false;
       this.moveRunTicket = null;
+      this.moveRunInvocation = '';
       this.moveRunReviewed = null;
+      this.transferTarget = null;
+      this.transferReview = null;
       this.moveRunDraft = null;
       this.moveRunEditing = false;
       this.moveRunLoading = false;
@@ -536,8 +696,9 @@ export function kabanSources() {
 
     resetMoveRunSettings() {
       const { notify, notify_channels, ...settings } = savedMoveSettings(this.moveRunReviewed);
+      const config = this.moveRunConfig();
       this.moveRunDraft = { ...settings, notifyFollowsDefaults: notify === null,
-        notify: (notify ?? this.projectForPath(settings.path)?.notify ?? this.configCache?.default_notify ?? []).slice(),
+        notify: (notify ?? this.projectForPath(settings.path, config)?.notify ?? config?.default_notify ?? []).slice(),
         notifyChannels: notify_channels.slice() };
       this.moveRunValidationError = '';
     },
@@ -556,6 +717,21 @@ export function kabanSources() {
 
     async toggleMoveRunEdit() {
       this.closeAgentPickerHost('move');
+      if (this.transferTarget) this.moveRunValidationError = '';
+      if (this.transferTarget && this.moveRunEditing && !this.transferReviewed()) {
+        const seq = moveRunSequence;
+        const current = () => seq === moveRunSequence && !this._appDestroyed;
+        this.moveRunLoading = true;
+        try {
+          await this.previewTransfer(current);
+          if (!current()) return;
+        } catch (e) {
+          if (current()) this.moveRunValidationError = e.message;
+          return;
+        } finally {
+          if (current()) this.moveRunLoading = false;
+        }
+      }
       this.moveRunEditing = !this.moveRunEditing;
       if (this.moveRunEditing) {
         await this.$nextTick();
@@ -565,41 +741,49 @@ export function kabanSources() {
 
     moveRunPathChanged() {
       const draft = this.moveRunDraft;
-      if (draft.notifyFollowsDefaults) draft.notify = (this.projectForPath(draft.path)?.notify ?? this.configCache?.default_notify ?? []).slice();
+      const config = this.moveRunConfig();
+      if (draft.notifyFollowsDefaults) draft.notify = (this.projectForPath(draft.path, config)?.notify ?? config?.default_notify ?? []).slice();
     },
 
     moveRunView() {
-      const reviewed = this.moveRunReviewed;
+      const transfer = !!this.transferTarget;
+      const changes = this.moveRunChanges();
+      const verified = transfer && this.transferReviewed(changes);
+      const reviewed = verified ? this.transferReview.ticket : this.moveRunReviewed;
+      const config = this.moveRunConfig();
       const preview = reviewed?.run_preview;
       const epic = reviewed?.kind === 'epic';
       const draft = this.moveRunDraft;
       const settings = !!reviewed?.kaban && !epic;
-      const changes = this.moveRunChanges();
-      const pipelines = this.configCache?.pipelines || [];
-      const stored = reviewed ? savedMoveSettings(reviewed).pipeline : '';
-      const storedOption = this.configCache && stored && !pipelines.includes(stored) ? stored : '';
+      const pipelines = config?.pipelines || [];
+      const stored = this.moveRunReviewed ? savedMoveSettings(this.moveRunReviewed).pipeline : '';
+      const storedOption = config && stored && !pipelines.includes(stored) ? stored : '';
       const missing = !!storedOption && draft?.pipeline === storedOption;
       const setup = !!reviewed && !epic && (!settings || missing);
       const name = draft?.pipeline || '';
-      const info = this.configCache?.pipeline_infos?.find(row => row.name === name);
-      const stages = !missing && !Object.hasOwn(changes, 'pipeline') && !preview?.error ? preview?.stages || []
+      const info = config?.pipeline_infos?.find(row => row.name === name);
+      const changed = key => !verified && Object.hasOwn(changes, key);
+      const stages = !missing && !changed('pipeline') && !preview?.error ? preview?.stages || []
         : info?.graph_definition?.entry ? [info.graph_definition.entry] : info?.stages || [];
-      const previewChanged = ['pipeline', 'agent', 'path', 'branch', 'base_branch'].some(key => Object.hasOwn(changes, key));
-      const error = settings && !setup && (this.ticketRunInputBlock({ ...reviewed, source: 'primary', pipeline: name }) ||
-        (draft.agent && this.configCache?.agents && !this.configCache.agents.includes(draft.agent) ? `Agent ${draft.agent} is not configured here.` : '') ||
+      const previewChanged = ['pipeline', 'agent', 'path', 'branch', 'base_branch'].some(changed);
+      const error = settings && !setup && (this.ticketRunInputBlock({ ...reviewed, ...this.moveRunDestination(), pipeline: name }) ||
+        (draft.agent && config?.agents && !config.agents.includes(draft.agent) ? `Agent ${draft.agent} is not configured on ${this.sourceName(this.moveRunDestination())}.` : '') ||
         (!draft?.path.trim() ? 'Set a repository path to run here.' : '') ||
         (!previewChanged && (preview?.error || (!preview ? 'Could not read the saved run settings.' : ''))));
       const rows = settings ? [
         ['workflow', name || 'none', 'pipeline'],
-        ['agent', !Object.hasOwn(changes, 'agent') && !Object.hasOwn(changes, 'pipeline') ? preview?.agent || this.agentPickerLabel('move') : this.agentPickerLabel('move'), 'agent'],
-        ['branch', draft.branch || (!Object.hasOwn(changes, 'path') && !Object.hasOwn(changes, 'branch') ? preview?.branch : '') || 'automatic', 'branch'],
-        ['repo', Object.hasOwn(changes, 'path') ? draft.path : preview?.repo || draft.path, 'path'],
+        ['agent', !changed('agent') && !changed('pipeline') ? preview?.agent || this.agentPickerLabel('move') : this.agentPickerLabel('move'), 'agent'],
+        ['branch', draft.branch || (!changed('path') && !changed('branch') ? preview?.branch : '') || 'automatic', 'branch'],
+        ['repo', changed('path') ? draft.path : preview?.repo || draft.path, 'path'],
         ['base', draft.base_branch, 'base_branch'],
-        ['notify', draft.notifyFollowsDefaults ? 'inherit' : this.notifyLabel(draft), 'notify'],
+        ['starts', verified && runCheckoutStart(reviewed), 'starts'],
+        ['notify', draft.notifyFollowsDefaults ? 'inherit' : this.formSettings(config).notifyLabel(draft), 'notify'],
       ].filter(([, value]) => value) : [];
       return { settings, changes, storedOption, missing, stages, rows, error, setup, epic,
         kind: setup ? '' : previewChanged ? runPreviewKind({ stages, kind: info?.graph_definition ? 'graph' : '' }) : runPreviewKind(preview),
-        canMove: !!reviewed && !this.moveRunError && this.ticketCanClaim(reviewed),
+        canMove: !!reviewed && !this.moveRunError && !this.moveRunLoading && (transfer
+          ? verified && !this.moveRunEditing && this.canTransferTo(this.moveRunTicket, this.transferTarget)
+          : this.ticketCanClaim(reviewed)),
         canRun: !!reviewed && !error && !epic && (setup || settings),
         warnings: reviewed?.claim_warnings || [], blockers: reviewed?.blockers || [] };
     },
@@ -609,6 +793,8 @@ export function kabanSources() {
       if (!view.canMove || (run && !view.canRun) || this.moveRunLoading || this.claimSubmitting) return;
       const seq = moveRunSequence;
       this.moveRunValidationError = '';
+      if (this.transferTarget) return this.confirmTransfer({ run, setup: view.setup, fromBoard: moveRunFromBoard,
+        current: () => seq === moveRunSequence && !this._appDestroyed });
       const ok = await this.claimTicket(this.moveRunReviewed, { run, setup: view.setup, fromBoard: moveRunFromBoard,
         settings: Object.keys(view.changes).length ? view.changes : undefined,
         confirmCurrent: () => seq === moveRunSequence });
@@ -648,7 +834,7 @@ export function kabanSources() {
         if (!this.ticketCanClaim(current)) return false;
         if (selected && this.editing && state) {
           if (!this._sameEditorDraft(this._ordinaryEditorDraft(), state.ack)) return false;
-          if (this.descriptionText(current) !== state.ack.description) {
+          if (this.descriptionText(current) !== state.ack.description || current.revision !== state.sourceRevision) {
             this.error = 'The source description changed. Reopen the ticket before moving it here.';
             return false;
           }

@@ -3,6 +3,8 @@ import { workflowDeadline, workflowDuration } from './workflow_graph.js';
 // Semantic ticket commands. Transport adapters retain their existing workflows;
 // this mixin owns subject identity, conflict ownership and draft acknowledgement.
 const MOVE_STATUSES = ['open', 'todo', 'paused', 'human_review', 'done', 'cancelled'];
+const SERVER_COMMANDS = new Set(['initialize', 'start', 'queue-saved', 'retry', 'pause', 'move', 'cancel', 'skip', 'set-stage', 'schedule', 'review-complete',
+  'workflow-restart', 'workflow-restart-from', 'archive', 'restore', 'delete']);
 const labels = { open: 'Open', todo: 'Queued', paused: 'Paused', human_review: 'Human review', done: 'Done', cancelled: 'Cancelled' };
 const commands = {
   start: { endpoint: 'run', label: 'Run…' },
@@ -12,9 +14,11 @@ const commands = {
   cancel: { endpoint: 'move', status: 'cancelled', label: 'Cancel' },
   skip: { endpoint: 'skip', label: 'Skip stage' },
   archive: { endpoint: 'archive', label: 'Archive…' },
+  restore: { endpoint: 'restore', label: 'Restore' },
   delete: { endpoint: '', label: 'Delete ticket…' },
   annotate: { endpoint: 'plannotator-annotate', label: 'Annotate in Plannotator' },
   review: { endpoint: 'plannotator-review', label: 'Review diff in Plannotator' },
+  'review-complete': { endpoint: 'review-complete', label: 'Mark done', confirmStatus: 'done' },
   initialize: { endpoint: 'init', label: 'Set up and run…' },
   schedule: { endpoint: 'schedule', label: 'Schedule ticket' },
   'workflow-restart': { endpoint: 'workflow-restart', label: 'Restart workflow' },
@@ -31,7 +35,12 @@ const lifecycleReasons = {
   failed: 'The command failed.',
   uncertain: 'Result unknown.',
 };
+// The board waits up to 90 seconds for a server's reply to a write.
+const SERVER_RELEASE_TIMEOUT_MS = 100_000;
 const pickupExpired = 'The pickup time passed. Choose a new time.';
+
+// The board sets this header when a server request never reached its handler.
+const notSent = response => response.headers?.get?.('X-Kaban-Not-Sent') === '1';
 
 function scheduleBodyError(body, futureOnly) {
   if (body?.clear === true && body.scheduled_at === undefined) return '';
@@ -62,7 +71,7 @@ export function kabanLifecycle() {
 
     _humanWaitIdentity(ticket) {
       const x = ticket?.graph_execution, w = x?.wait;
-      if (!this.ticketCanControl(ticket) || !this.workflowWaiting(ticket) || this.executionActive(ticket) ||
+      if (this.isFolder(ticket) || !this.ticketCanControl(ticket) || !this.workflowWaiting(ticket) || this.executionActive(ticket) ||
           ticket.invocation_id || w.kind !== 'human' || w.phase !== 'pending' || w.disarmed || w.receipt ||
           w.invocation_id || !x.execution_id || !w.id || w.execution_id !== x.execution_id ||
           w.visit_id !== x.visit_id || w.node_id !== x.current_node ||
@@ -125,7 +134,8 @@ export function kabanLifecycle() {
 
     workflowReleaseBand() {
       const t = this.selectedTicket, x = t?.graph_execution, w = x?.wait;
-      if (!t || this.currentView === 'archive' || t.status === 'archived' || this.isSecondary(t)) return null;
+      if (!t || this.currentView === 'archive' || t.status === 'archived' || this.isFolder(t)) return null;
+      const machine = this.isServer(t) ? this.sourceName(t) : '';
       const human = this.workflowWaiting(t) && w.kind === 'human';
       const records = this._workflowReleaseRecords();
       const current = records[JSON.stringify([x?.execution_id, w?.id])];
@@ -137,9 +147,9 @@ export function kabanLifecycle() {
       const band = { node: human ? w.node_id : state?.node, meta: '', message: '',
         warnings: uncertain.filter(s => s !== state).map(s => `Release ${s.requestID} is still unconfirmed. Do not submit it again.`) };
       if (state?.outcome === 'uncertain') return { ...band, state: 'uncertain', label: 'release unconfirmed',
-        message: `The daemon did not confirm request ${state.requestID}. It may have accepted the release. Do not release this wait again.`,
+        message: `${machine || 'The daemon'} did not confirm request ${state.requestID}. It may have accepted the release. Do not release this wait again.`,
         meta: state.sentAt ? 'sent ' + age(state.sentAt) : '' };
-      if (state?.outcome === 'conflict') return { ...band, state: 'conflict', label: 'release refused', message: state.message, meta: '409 from daemon' };
+      if (state?.outcome === 'conflict') return { ...band, state: 'conflict', label: 'release refused', message: state.message, meta: '409 from ' + (machine || 'daemon') };
       if (state?.outcome === 'accepted') {
         const [execution, waitID] = JSON.parse(state.inspected);
         const sameRun = x?.execution_id === execution;
@@ -162,7 +172,7 @@ export function kabanLifecycle() {
         label: pending ? 'releasing…' : form ? 'needs release' : 'human wait',
         message: form ? predecessor + 'The workflow holds here until someone releases it.' : this.workflowReleaseInstructions(t),
         meta: (remaining.endsWith(' left') ? 'times out in ' + remaining.slice(0, -5) : remaining) + (remaining && timeout ? ' → ' + timeout : ''),
-        form, command: form && this.workflowReleaseInstructions(t), target: this.workflowPortTarget(t, 'released'), error: state?.message,
+        form, machine, command: form && this.workflowReleaseCommand(t), target: this.workflowPortTarget(t, 'released'), error: state?.message,
       };
     },
 
@@ -226,7 +236,7 @@ export function kabanLifecycle() {
           if (response.ok) {
             const receipt = await response.json();
             if (receipt?.id && receipt.request_id === body.request_id) return { outcome: 'accepted', receipt };
-          } else if (response.status >= 400 && response.status < 500) {
+          } else if ((response.status >= 400 && response.status < 500) || notSent(response)) {
             const failure = await response.json().catch(() => null);
             if (response.status === 409) {
               const message = 'Release refused. Refresh and inspect the current wait.';
@@ -235,7 +245,7 @@ export function kabanLifecycle() {
             return { outcome: 'failed', message: failure?.error || 'Release request failed.' };
           }
           return { outcome: 'uncertain' };
-        });
+        }, undefined, this.isServer(this.ticketIdentity(key)) ? SERVER_RELEASE_TIMEOUT_MS : undefined);
       } catch (_) {
         return { outcome: 'uncertain' };
       } finally {
@@ -273,7 +283,7 @@ export function kabanLifecycle() {
       const key = this.ticketKey(ticket);
       // Thin board rows can omit the historical trace from full ticket state.
       // Compare only the execution state used for lifecycle commands.
-      const { transitions, wait_history, previous_executions, ...graph } = ticket.graph_execution || {};
+      const { transitions, wait_history, overrides, previous_executions, ...graph } = ticket.graph_execution || {};
       return JSON.stringify([key, this._lifecycleReviewEpochs[key] || 0, ticket.status, this.executionActive(ticket),
         !!ticket.kaban, ticket.kind || '', ticket.stage || '', ticket.attempt || 0, ticket.pipeline || '',
         ticket.can_control !== false, ticket.can_annotate === true,
@@ -297,13 +307,15 @@ export function kabanLifecycle() {
         if (id === 'retry') {
           value.label = this.workflowWaitRetry(ticket)?.label ?? (ticket?.stage ? 'Run again from ' + ticket.stage : value.label);
         }
-        if (id === 'start' && ticket?.kind === 'epic') value.label = 'Start epic…';
+        if (id === 'start' && this.isServer(ticket)) value.label = 'Run on ' + this.sourceName(ticket) + (this.needsInitModal(ticket) ? '…' : '');
+        else if (id === 'start' && ticket?.kind === 'epic') value.label = 'Start epic…';
         else if (id === 'start' && ticket && !this.needsInitModal(ticket)) value.label = 'Run';
+        else if (id === 'restore' && this.isServer(ticket)) value.label = 'Restore on ' + this.sourceName(ticket);
       } else return null;
       // Capture the schedule payload with the descriptor, not a reference to a
       // live form. Queue always runs from the daemon's saved settings, bodyless.
       const body = id === 'queue-saved' ? undefined : id === 'schedule' && raw.body
-        ? { ...raw.body } : raw.body;
+        ? { ...raw.body } : id === 'review-complete' ? { review_revision: raw.body?.review_revision } : raw.body;
       return { ...value, id, ticketKey: raw.ticketKey ?? this.ticketKey(subject),
         expected: raw.expected ?? this._lifecycleState(ticket),
         ...(raw.confirmed ? { confirmed: true } : {}),
@@ -311,13 +323,17 @@ export function kabanLifecycle() {
         ...(raw.note !== undefined ? { note: raw.note } : {}) };
     },
 
-    _lifecycleMoveStatuses(ticket) {
-      if (this.isSecondary(ticket)) return this.secondaryMoveStatuses(ticket);
+    _lifecycleMoveStatuses(ticket, { allowReviewDialog = false } = {}) {
+      if (this.isFolder(ticket)) return this.secondaryMoveStatuses(ticket);
       if (!this.ticketCanControl(ticket) || ticket.status === 'archived') return [];
       if (ticket.kind === 'epic' && !this.epicIsAgent(ticket)) return [];
       if (ticket.graph_execution?.wait_authority) return ['paused', 'cancelled'].filter(status => status !== ticket.status);
-      const statuses = [...new Set(MOVE_STATUSES.concat(this.configCache?.custom_statuses || []))];
+      const statuses = [...new Set(MOVE_STATUSES.concat(this.ownerConfig(ticket)?.custom_statuses || []))];
+      // A card can lag behind its detail. Neither status picker nor drag may skip the owner's revision check.
+      const review = this.isServer(ticket) && (ticket.status === 'human_review' ||
+        (this.sameTicket(ticket, this.selectedTicket) && this.selectedTicket.status === 'human_review'));
       return statuses.filter(status => status !== ticket.status &&
+        (status !== 'done' || !review || (allowReviewDialog && ticket.status === 'human_review' && !this.executionActive(ticket))) &&
         (status !== 'todo' || !ticket.graph_execution?.at_end) &&
         (status !== 'paused' || this.executionActive(ticket) || this.workflowWaiting?.(ticket)));
     },
@@ -327,7 +343,13 @@ export function kabanLifecycle() {
       return this._lifecycleMoveStatuses(ticket).map(status => this.lifecycleCommand(subject, 'move:' + status, ticket));
     },
 
+    // Archive restores local tickets.
+    _canRestoreServerTicket(ticket) {
+      return this.isServer(ticket) && this.ticketCanControl(ticket) && ticket.status === 'archived';
+    },
+
     _lifecycleActionID(ticket) {
+      if (this._canRestoreServerTicket(ticket)) return 'restore';
       if (!this.ticketCanControl(ticket) || ticket.status === 'archived') return '';
       if (ticket.kind === 'epic' && !this.epicIsAgent(ticket)) return this.epicCanStart(ticket) ? 'start' : '';
       if (ticket.graph_execution?.at_end) return '';
@@ -365,9 +387,12 @@ export function kabanLifecycle() {
     _lifecycleAllowed(ticket, command) {
       if (command.kind.startsWith('copy-')) return !!ticket;
       if (this.lifecycleNeedsReconciliation(ticket)) return false;
-      if (this.isSecondary(ticket)) return command.kind === 'move' && !this.editorClaimLocked(ticket) && this._lifecycleMoveStatuses(ticket).includes(command.status);
+      if (this.isFolder(ticket)) return command.kind === 'move' && !this.editorClaimLocked(ticket) && this._lifecycleMoveStatuses(ticket).includes(command.status);
+      if (command.kind === 'restore') return this._canRestoreServerTicket(ticket);
       if (!this.ticketCanControl(ticket) || ticket.status === 'archived') return false;
-      if (ticket.id in (this.plannotatorInFlight || {}) && Object.hasOwn(this.plannotatorInFlight, ticket.id)) return false;
+      if (this.isServer(ticket) && !SERVER_COMMANDS.has(command.kind)) return false;
+      const key = this.ticketKey(ticket);
+      if (key in (this.plannotatorInFlight || {}) && Object.hasOwn(this.plannotatorInFlight, key)) return false;
       switch (command.kind) {
         case 'move': return this._lifecycleMoveStatuses(ticket).includes(command.status);
         case 'start': return this._lifecycleActionID(ticket) === 'start';
@@ -379,6 +404,8 @@ export function kabanLifecycle() {
         case 'set-stage': return !!command.stage && this.canSetStage(ticket);
         case 'annotate': return this.canAnnotateTicket(ticket);
         case 'review': return ticket.status === 'human_review' && !this.isGraphTicket(ticket) && (ticket.kind !== 'epic' || this.epicIsAgent(ticket));
+        case 'review-complete': return ticket.status === 'human_review' && !!ticket.final_summary?.trim() &&
+          !!ticket.review_revision?.trim() && ticket.review_revision === command.body?.review_revision;
         case 'workflow-restart': return this.canRestartGraph(ticket);
         case 'workflow-restart-from': return this.canRestartGraph(ticket) && !ticket.graph_execution?.wait_authority &&
           typeof command.body?.node === 'string' && !!command.body.node && typeof command.body.preview_token === 'string' && !!command.body.preview_token;
@@ -427,19 +454,23 @@ export function kabanLifecycle() {
       const key = this.ticketKey(subject);
       // A reviewed row can seed a command, but resolve the subject again before a write.
       const reviewed = key && this.ticketKey(reviewedTicket) === key ? reviewedTicket : null;
-      let ticket = revalidateExact ? reviewed : this.lifecycleResolve(subject);
-      const blocker = key && this.ticketKey(this._chainActionSubject) === key ? this._chainActionSubject : null;
+      // The daemon must compare the revision the reviewer saw, even if a newer board row is available.
+      const conditionalReview = request?.id === 'review-complete';
+      let ticket = revalidateExact || conditionalReview ? reviewed : this.lifecycleResolve(subject);
+      const blocker = !conditionalReview && key && this.ticketKey(this._chainActionSubject) === key ? this._chainActionSubject : null;
       const exact = revalidateExact || !!blocker || (!ticket && !!reviewed);
-      const resolveLocal = () => !exact && this.lifecycleResolve(key);
+      const resolveLocal = () => conditionalReview ? reviewed : !exact && this.lifecycleResolve(key);
       const command = this.lifecycleCommand(subject, request, ticket || reviewed);
       const batch = !!isOwner;
+      // A review dialog owns its errors, even if another ticket opens before the response arrives.
+      const reportError = !batch && !conditionalReview;
       const secondary = this.isSecondary(this.ticketIdentity(key));
       const owned = () => !this._appDestroyed && (!batch || isOwner());
       const reconcileAfterPost = !['annotate', 'review'].includes(command?.kind);
       let transportStarted = false;
       const result = (outcome, error = lifecycleReasons[outcome]) => ({ outcome, ticketKey: key,
         command: command?.id, transportStarted, ...(error ? { error } : {}) });
-      const refused = error => { if (!batch) this.error = error; return result('refused', error); };
+      const refused = error => { if (reportError) this.error = error; return result('refused', error); };
       const obsolete = () => {
         if (blocker && !batch && navigation === this._navigationSeq) {
           if (this._chainActionSubject === blocker) this._chainActionSubject = null;
@@ -448,10 +479,12 @@ export function kabanLifecycle() {
         return result('obsolete');
       };
       if (!owned()) return result('cancelled');
-      if (!command || command.ticketKey !== key) return result('refused');
+      if ((batch && secondary) || !command || command.ticketKey !== key || (command.kind === 'review-complete' && (!conditionalReview || !reviewed))) {
+        return result('refused');
+      }
       if (!command.kind.startsWith('copy-') && this.lifecycleNeedsReconciliation(key)) {
         const pending = this._lifecycleUncertain[key];
-        if (!batch) this.error = pending.error;
+        if (reportError) this.error = pending.error;
         return { ...result('blocked', pending.error), resolution: 'refresh-required', reconciliationId: pending.id };
       }
       if (!ticket && !command.expected) return result('refused');
@@ -487,13 +520,13 @@ export function kabanLifecycle() {
       // A descriptor is owned until all its awaited work completes. The lock is
       // per source-qualified ticket, never actionLoading/global selection.
       this.lifecyclePending = { __proto__: null, ...this.lifecyclePending, [key]: command.id };
-      if (!batch) this.error = null;
+      if (reportError) this.error = null;
       try {
         const saved = await this.lifecycleDraftBarrier(key);
         if (!owned()) return result('cancelled');
         if (!saved) {
           const error = this.notifyError || this.error || 'Latest ticket changes have not been saved successfully.';
-          if (!batch) this.error = error;
+          if (reportError) this.error = error;
           return result('save-failed', error);
         }
         ticket = resolveLocal() || await this._lifecycleReadSubject(key);
@@ -553,33 +586,39 @@ export function kabanLifecycle() {
           if (command.kind === 'archive') body = { note: command.note || '' };
           const requireStatus = this.boardScoped || batch || secondary || ['queue-saved', 'schedule', 'workflow-restart-from'].includes(command.kind);
           outcome = await this._lifecyclePost(key, command.endpoint, body,
-            command.kind === 'delete' ? 'DELETE' : 'POST', { reconcileAfterPost, reportError: !batch, requireStatus });
+            command.kind === 'delete' ? 'DELETE' : 'POST',
+            { reconcileAfterPost, reportError, requireStatus, confirmStatus: command.confirmStatus });
         }
         if (outcome?.outcome === 'uncertain' && reconcileAfterPost) {
           const reconciliationId = ++reconciliationSequence;
-          const error = outcome.error ? 'Result unknown: ' + outcome.error : lifecycleReasons.uncertain;
-          this._lifecycleUncertain[key] = { id: reconciliationId, expected: command.expected, error, reviewRequired: false };
+          const owner = this.isServer(ticket) ? this.sourceName(ticket) + ' · ' + ticket.id + ': ' : '';
+          const error = owner + (outcome.error ? 'Result unknown: ' + outcome.error : lifecycleReasons.uncertain);
+          this._lifecycleUncertain[key] = { id: reconciliationId, expected: command.expected, error, reviewRequired: false,
+            confirmStatus: command.confirmStatus };
           const resolution = await this.lifecycleReconcile(key, reconciliationId);
           const legacyMessage = !batch && !secondary && command.kind !== 'queue-saved';
           const message = legacyMessage && outcome.error
             ? (moves ? 'Move result' : 'Result') + ' uncertain; refresh before trying again: ' + outcome.error : error;
-          if (!batch) this.error = message;
+          if (reportError) this.error = message;
           return { ...result('uncertain', message), resolution, reconciliationId };
         }
         if (outcome?.outcome === 'success' && !suppressToast && !this._appDestroyed) {
+          const name = this.isServer(ticket) ? this.sourceName(ticket) + ' · ' + ticket.id : ticket.id;
           if (['start', 'queue-saved'].includes(command.kind) || (command.kind === 'initialize' && ticket.kind !== 'epic')) {
-            this.showToast(ticket.id + ': ' + (ticket.blockers?.length ? 'Queued' : 'Run requested'));
+            this.showToast(name + ': ' + (ticket.blockers?.length ? 'Queued' : 'Run requested'));
           } else if (command.kind === 'workflow-restart-from') {
-            this.showToast(ticket.id + ': Restarted from ' + command.body.node);
+            this.showToast(name + ': Restarted from ' + command.body.node);
+          } else if (command.kind === 'restore') {
+            this.showToast(name + ' restored');
           } else if (command.kind === 'retry') {
             const message = this.workflowWaiting?.(ticket) ? 'Wait re-arm requested' : 'Retry requested';
-            this.showToast(ticket.id + ': ' + message);
+            this.showToast(name + ': ' + message);
           }
         }
         return result(outcome?.outcome || 'failed', outcome?.error);
       } catch (e) {
         if (!transportStarted && !owned()) return result('cancelled');
-        if (!batch) this.error = e.message;
+        if (reportError) this.error = e.message;
         return result('failed', e.message);
       } finally {
         delete this.lifecyclePending[key];
@@ -669,13 +708,14 @@ export function kabanLifecycle() {
         }
         if (pending.reviewRequired) this._lifecycleReviewEpochs[key] = pending.id;
         delete this._lifecycleUncertain[key];
+        if (pending.confirmStatus === ticket.status) return 'confirmed';
         return pending.reviewRequired ? 'review-required' : 'retryable';
       } catch (_) { return 'refresh-required'; }
       finally { this._endSnapshot(touched); }
     },
 
     _lifecycleAcknowledges(key, updated, requireStatus = false) {
-      return !!updated?.id && this.ticketKey(updated) === key &&
+      return this.ticketResponseMatches(key, updated) &&
         (!requireStatus || (typeof updated.status === 'string' && !!updated.status));
     },
 
@@ -691,7 +731,9 @@ export function kabanLifecycle() {
       this.recomputeBoard();
     },
 
-    async _lifecyclePost(key, endpoint, body, method = 'POST', { reconcileAfterPost = false, reportError = true, requireStatus = reconcileAfterPost } = {}) {
+    async _lifecyclePost(key, endpoint, body, method = 'POST', {
+      reconcileAfterPost = false, reportError = true, requireStatus = reconcileAfterPost, confirmStatus,
+    } = {}) {
       const touched = this._beginSnapshot();
       try {
         const options = { method };
@@ -703,12 +745,12 @@ export function kabanLifecycle() {
           const failure = await response.json().catch(() => null);
           const message = failure?.error || (endpoint || 'Delete') + ' failed';
           // The write and its response are separate operations on the server.
-          if (reconcileAfterPost && response.status >= 500) throw new Error(message);
+          if (reconcileAfterPost && response.status >= 500 && !notSent(response)) throw new Error(message);
           if (reportError) this.error = message;
-          return { outcome: 'failed', error: message };
+          return { outcome: confirmStatus && response.status === 409 ? 'conflict' : 'failed', error: message };
         }
         const updated = method === 'DELETE' && response.status === 204 ? null : await response.json();
-        if (method !== 'DELETE' && !this._lifecycleAcknowledges(key, updated, requireStatus)) {
+        if (method !== 'DELETE' && (!this._lifecycleAcknowledges(key, updated, requireStatus) || (confirmStatus && updated.status !== confirmStatus))) {
           throw new Error('Invalid ticket acknowledgement');
         }
         // Keep intervening stream updates instead of applying the reply,

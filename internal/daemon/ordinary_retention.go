@@ -94,6 +94,7 @@ func (d *Daemon) finishOrdinaryRun(ctx context.Context, cancel context.CancelFun
 	}
 	cleanup := d.pendingOverrideCleanup[ticketID]
 	delete(d.pendingOverrideCleanup, ticketID)
+	_, wasRunning := d.running[ticketID]
 	hadPosition := d.workflowCardProgressLocked(d.tickets[ticketID]) != nil
 	if retained {
 		claim.cardProgress = web.WorkflowCardProgress{}
@@ -103,8 +104,12 @@ func (d *Daemon) finishOrdinaryRun(ctx context.Context, cancel context.CancelFun
 		if branchKey != "" && d.runningBranches[branchKey] == ticketID {
 			delete(d.runningBranches, branchKey)
 		}
+		if ts := d.tickets[ticketID]; ts != nil && ts.ticket.IsAgentEpic() {
+			// Reconciliation skips the epic while the previous turn owns its claim.
+			d.signalSupervisors()
+		}
 	}
-	if hadPosition {
+	if hadPosition || wasRunning && !retained {
 		d.publishTicketSnapshotLocked(ticketID)
 	}
 	if !retained && cleanup.expected != nil && cleanup.claim == claim {

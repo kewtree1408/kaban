@@ -14,6 +14,7 @@ export function kabanNotes() {
   let targetID = 0;
   const legacy = id => /^#\d+$/.test(id || '');
   const signature = n => JSON.stringify([n.text || '', n.at || '', n.author || '', n.author_kind || '']);
+  const noteSecond = at => Math.floor(Date.parse(at) / 1000);
   return {
     noteRecoveries: [],
     _noteRecoveryRevision: 0,
@@ -47,6 +48,8 @@ export function kabanNotes() {
     noteEditSubmitting: false,
     noteDeleteTarget: null,
     noteDeleteSubmitting: false,
+    // The note whose Markdown the clipboard refused; its source is shown for manual selection.
+    noteCopyFailed: null,
     // The pool the add-reaction button cycles. A picker would be the real
     // affordance; this is what the design ships with.
     noteEmojiPool: ['👍', '👀', '🎉', '🙏'],
@@ -57,7 +60,16 @@ export function kabanNotes() {
     // configured author, so the page has to name the same person to tell your
     // own notes apart from everyone else's.
     noteMe() {
-      return this.configCache?.author || '';
+      return this.ownerConfig(this.selectedTicket)?.author || '';
+    },
+
+    // Copies the note's own Markdown: no byline, no rendered HTML, and no
+    // request to the daemon, so it works on read-only tickets too.
+    async noteCopyMarkdown(n) {
+      if (!n?.text) return;
+      const id = n.id ?? null;
+      const copied = await this.workflowCopy(n.text, 'Markdown');
+      this.noteCopyFailed = copied ? null : id;
     },
 
     noteIsMine(n) {
@@ -80,7 +92,18 @@ export function kabanNotes() {
     },
 
     noteRole(n) {
-      return n?.author_kind === 'human' ? '' : (n?.author_kind || '');
+      const kind = n?.author_kind;
+      if (kind !== 'agent') return kind === 'human' ? '' : (kind || '');
+      const at = noteSecond(n.at), t = this.selectedTicket;
+      if (!Number.isFinite(at) || !n.author || !t) return kind;
+      // Notes store time to the second, not a run ID. Only name a stage
+      // when the author and time match and the stage is unambiguous.
+      const stages = new Set((t.history || []).filter(h => !h.kind && h.stage && h.agent === n.author &&
+        noteSecond(h.started_at) <= at && at <= noteSecond(h.completed_at)).map(h => h.stage));
+      if (t.stage && t.agent === n.author && noteSecond(t.started_at) <= at && this.runningRun()?.stage === t.stage) {
+        stages.add(t.stage);
+      }
+      return stages.size === 1 ? kind + ' · ' + stages.values().next().value : kind;
     },
 
     // "2h ago" / "just now" — a note's relative time, with the absolute one in
@@ -94,6 +117,10 @@ export function kabanNotes() {
 
     // ---- the feed ----------------------------------------------------------
 
+    noteHasLiveQuestion() {
+      return this.needsLiveInput(this.selectedTicket) && this.hasLiveTerminal(this.selectedTicket);
+    },
+
     // Top-level notes and lifecycle rows on one ascending timeline, with each
     // note's replies hanging off it.
     //
@@ -102,21 +129,33 @@ export function kabanNotes() {
     // note never disappears without being deleted.
     notesFeed() {
       var notes = this.selectedTicket?.notes || [];
-      var byID = {};
-      notes.forEach(function (n) { byID[n.id] = n; });
+      var ids = new Set(notes.map(n => n.id));
+      var replies = new Map();
+      notes.forEach(function (n) {
+        if (!n.parent_id) return;
+        if (!replies.has(n.parent_id)) replies.set(n.parent_id, []);
+        replies.get(n.parent_id).push(n);
+      });
 
       var items = [];
       notes.forEach((n) => {
-        if (n.parent_id && byID[n.parent_id]) return;
+        if (n.parent_id && ids.has(n.parent_id)) return;
         items.push({
           kind: 'note',
           key: 'n:' + n.id,
           at: n.at || '',
           note: n,
-          replies: notes.filter(function (r) { return r.parent_id === n.id; }),
+          replies: replies.get(n.id) || [],
         });
       });
-      if (notes.length) items = items.concat(this.noteLifecycleRows());
+      // A question from the live session is not a saved note. Its reply
+      // goes through the terminal, never through the note mutation routes.
+      if (this.noteHasLiveQuestion()) {
+        const t = this.selectedTicket;
+        items.push({ kind: 'question', key: 'live-question', at: t.waiting_since,
+          note: { author: t.agent, author_kind: 'agent', at: t.waiting_since } });
+      }
+      if (items.length) items = items.concat(this.noteLifecycleRows());
 
       // A note's `at` is free-form: a hand-written byline may not be a date at
       // all. Those sort to the front rather than to an arbitrary place.
@@ -125,13 +164,11 @@ export function kabanNotes() {
         if (isNaN(ta) && isNaN(tb)) return 0;
         if (isNaN(ta)) return -1;
         if (isNaN(tb)) return 1;
-        return ta - tb;
+        return ta - tb || Number(b.kind === 'event') - Number(a.kind === 'event');
       });
     },
 
-    // The lifecycle rows the history can support. Only completed agent runs are
-    // recorded, so a manual status move draws nothing; a pause is not a row
-    // either, but the daemon writes a note when it pauses, which is.
+    // Run boundaries, not manual status moves. The daemon writes pauses as notes.
     noteLifecycleRows() {
       var t = this.selectedTicket;
       if (!t) return [];
@@ -143,46 +180,44 @@ export function kabanNotes() {
             kind: 'event',
             key: 'e:' + i + ':start',
             at: h.started_at,
-            color: h.run > 0 ? 'amber' : 'indigo',
-            label: (h.run > 0 ? 'retried · stage ' : 'picked up · stage ') + stage,
-            meta: '',
+            label: stage + (h.run > 0 ? ' retried' : ' started'),
           });
         }
         if (h.completed_at) {
           var outcome = this.runOutcomeLabel(h);
-          var color = outcome === 'complete' ? 'green'
-            : outcome === 'blocked' ? 'amber'
-            : outcome === 'failed' || outcome === 'protocol_error' ? 'rose' : 'indigo';
+          var seconds = (Date.parse(h.completed_at) - Date.parse(h.started_at)) / 1000;
           rows.push({
             kind: 'event',
             key: 'e:' + i + ':end',
             at: h.completed_at,
-            color: color,
-            label: stage + ' · ' + outcome,
-            meta: this.noteRunMeta(h),
+            label: stage + (outcome === 'complete' ? ' finished' : ' · ' + outcome),
+            meta: seconds >= 0 ? this.formatSeconds(Math.round(seconds)) : '',
+            detail: this.noteRunEvidence(h),
           });
         }
       });
+      const live = t.started_at && this.runningRun();
+      if (live) {
+        rows.push({ kind: 'event', key: 'e:live', at: t.started_at,
+          label: live.stage + (live.run > 0 ? ' retried' : ' started') });
+      }
       if (t.status === 'human_review' && t.finished_at) {
-        rows.push({ kind: 'event', key: 'e:review', at: t.finished_at, color: 'mauve', label: 'moved to human review', meta: '' });
+        rows.push({ kind: 'event', key: 'e:review', at: t.finished_at, label: 'moved to human review' });
       }
       return rows;
     },
 
-    noteRunMeta(h) {
-      var meta = 'runner exit ' + (Number.isInteger(h.exit_code) ? h.exit_code : 'unknown');
-      if (h.outcome_reason) meta += ' · ' + h.outcome_reason;
-      if (h.invocation_id) meta += ' · invocation ' + h.invocation_id;
-      if (h.started_at && h.completed_at) {
-        var secs = Math.round((new Date(h.completed_at) - new Date(h.started_at)) / 1000);
-        var dur = this.formatSeconds(secs);
-        if (dur) meta += ' · ' + dur;
-      }
-      return meta;
+    noteRunEvidence(h) {
+      var detail = 'runner exit ' + (Number.isInteger(h.exit_code) ? h.exit_code : 'unknown');
+      if (h.outcome_reason) detail += ' · ' + h.outcome_reason;
+      if (h.invocation_id) detail += ' · invocation ' + h.invocation_id;
+      return detail;
     },
 
     noteCount() {
-      return (this.selectedTicket?.notes || []).filter(function (n) { return !n.parent_id; }).length;
+      const ticket = this.selectedTicket;
+      if (ticket?.document_deferred && !ticket.notes) return ticket.note_count;
+      return (ticket?.notes || []).filter(function (n) { return !n.parent_id; }).length;
     },
 
     // The header's right-hand meta: how long ago the newest note landed.
@@ -275,7 +310,7 @@ export function kabanNotes() {
       }
     },
 
-    _noteRetain(key, kind, text, ref, reason) {
+    _noteRetain(key, kind, text, ref, reason = '') {
       if (this.noteRecoveries.some(r => r.key === key && r.kind === kind && r.text === (text || '') &&
           r.ref?.id === ref?.id && !!r.ref?.unresolved === !!ref?.unresolved)) return;
       this.noteRecoveries.push({ id: ++recoveryID, key, kind, text: text || '', ref, reason });
@@ -284,7 +319,11 @@ export function kabanNotes() {
     noteRecoveryItems() {
       void this._noteRecoveryRevision;
       var key = this.ticketKey(this.selectedTicket);
-      return this.noteRecoveries.filter(r => r.key === key).map(r => ({ ...r, target: r.ref?.id, unresolved: !!r.ref?.unresolved }));
+      return this.noteRecoveries.filter(r => r.key === key).map(r => {
+        const chars = [...r.text.trim().replace(/\s+/g, ' ')];
+        const excerpt = chars.length > 120 ? chars.slice(0, 120).join('').trimEnd() + '…' : chars.join('');
+        return { ...r, excerpt, target: r.ref?.id, unresolved: !!r.ref?.unresolved };
+      });
     },
 
     noteDismissRecovery(id) {
@@ -292,22 +331,26 @@ export function kabanNotes() {
       this._notePruneTargets();
     },
 
-    // Restoring is explicit and never sends a mutation. Uncertain writes must
-    // be checked in the feed before the user chooses whether to submit again.
+    noteCanRestoreRecovery(r) {
+      if (!r || r.unresolved || !this.ticketCanEdit(this.selectedTicket)) return false;
+      if (r.kind === 'Add') return !this.noteDraft && !this.noteSubmitting;
+      if (!['Reply', 'Edit'].includes(r.kind) || this.noteReplyDraft || this.noteEditDraft) return false;
+      const target = this.selectedTicket.notes?.find(n => n.id === r.target);
+      return !!target && (r.kind === 'Reply' || this.noteIsMine(target));
+    },
+
+    // Restore only to the editor. An uncertain write must never replay.
     noteRestoreRecovery(id) {
       var r = this.noteRecoveryItems().find(r => r.id === id);
-      if (!r || r.unresolved || !this.ticketCanEdit(this.selectedTicket)) return;
-      if (r.kind === 'Add') {
-        if (this.noteDraft) return;
-        this.noteDraft = r.text;
-      } else if (r.kind === 'Reply' || r.kind === 'Edit') {
-        if (this.noteReplyDraft || this.noteEditDraft) return;
-        var n = this.selectedTicket.notes?.find(n => n.id === r.target);
-        if (!n || (r.kind === 'Edit' && !this.noteIsMine(n))) return;
+      if (!this.noteCanRestoreRecovery(r)) return;
+      if (r.kind === 'Add') this.noteDraft = r.text;
+      else {
+        var n = this.selectedTicket.notes.find(n => n.id === r.target);
         this['noteOpen' + r.kind](n);
         this['note' + r.kind + 'Draft'] = r.text;
-      } else return;
+      }
       this.noteDismissRecovery(id);
+      return r.kind;
     },
 
     _noteHasTail(key) {
@@ -459,7 +502,10 @@ export function kabanNotes() {
     // mutations; if a newer local snapshot overtakes an ack, re-read instead.
     async _noteRequest(path, method, body, failure, owner, target) {
       var t = this.selectedTicket;
-      if (!this.ticketCanEdit(t)) return false;
+      if (!this.ticketCanEdit(t) || t.document_deferred || this.detailLoading) {
+        if (owner) owner.pending = false;
+        return false;
+      }
       t = { ...t };
       body = body ? { ...body } : null;
       var id = this.ticketKey(t), epoch = this._noteDraftEpoch;
@@ -474,6 +520,10 @@ export function kabanNotes() {
       var previous = requests.get(id)?.promise;
       var request = (async () => {
         if (previous) await previous;
+        if (this.serverOffline(t)) {
+          retain(`Not sent: ${this.sourceName(t)} is offline.`);
+          return false;
+        }
         // Accepted commands outlive selection; the server checks captured-ticket permissions.
         if (ref?.unresolved) {
           retain('Not sent: the original note cannot be identified uniquely. Choose the intended note again.');
@@ -522,14 +572,14 @@ export function kabanNotes() {
           if (feedback()) this.error = reason;
           return false;
         }
-        // A successful status confirms the mutation even if its body is lost.
-        committed = true;
+        // For a server ticket, only the response body confirms which machine saved the note.
+        committed = !this.isServer(t);
         var full = await res.json();
-        if (full.id !== t.id || (full.source && full.source !== (t.source || 'primary'))) {
+        if (!this.ticketResponseMatches(t, full)) {
           committed = false;
           throw new Error('Invalid note acknowledgement');
         }
-        full = { ...full, source: t.source || full.source };
+        committed = true;
         if (!mine()) {
           // With no selected owner, the accepted ack can still resolve the next
           // queued command. Never do so over a snapshot that overtook it.
@@ -547,8 +597,7 @@ export function kabanNotes() {
           var fresh = await fetch(this.ticketURL(t));
           if (!fresh.ok) break;
           full = await fresh.json();
-          if (full.id !== t.id || (full.source && full.source !== (t.source || 'primary'))) break;
-          full = { ...full, source: t.source || full.source };
+          if (!this.ticketResponseMatches(t, full)) break;
           if (mine() && this._noteApplyTicket(id, full, update, acknowledged, snapshot)) return true;
           if (!mine() && snapshots.get(id) === targetSnapshot) {
             this._noteReconcileTicket(full);
@@ -574,9 +623,9 @@ export function kabanNotes() {
         var res = await fetch(this.ticketURL(ticket));
         if (!res.ok) throw new Error('Conversation refresh failed');
         var full = await res.json();
-        if (full.id !== ticket.id || (full.source && full.source !== (ticket.source || 'primary'))) throw new Error('Invalid conversation response');
+        if (!this.ticketResponseMatches(ticket, full)) throw new Error('Invalid conversation response');
         if (snapshot !== snapshots.get(key)) continue;
-        this._noteReconcileTicket({ ...full, source: ticket.source || full.source });
+        this._noteReconcileTicket(full);
         return;
       }
       throw new Error('Conversation refresh overtaken');
@@ -589,12 +638,12 @@ export function kabanNotes() {
       if (stale || this.ticketKey(this.selectedTicket) !== id || this.ticketKey(full) !== id) return false;
       this._noteReconcileTicket(full);
       if (this.ticketKey(this.selectedTicket) === id) {
-        if (this.editing) {
-          var description = this.descriptionText(this.selectedTicket);
+        const description = this.descriptionText(this.selectedTicket);
+        const unseen = this.isFolder(full) && description !== this.descriptionText(full);
+        if (this.editing && (unseen || !this.reconcileCleanEditor(full))) {
           var tail = this.descriptionTail(full);
           // Claim must use the revision of the description the user reviewed.
-          var revision = this.isSecondary(this.selectedTicket) && description !== this.descriptionText(full)
-            ? this.selectedTicket.revision : full.revision;
+          var revision = this.isFolder(full) ? this.selectedTicket.revision : full.revision;
           this.selectedTicket = { ...this.selectedTicket, notes: full.notes,
             description: description, description_tail: tail, body: description + tail, revision: revision,
             can_edit: full.can_edit, can_claim: full.can_claim, refusal_reason: full.refusal_reason, claim_warnings: full.claim_warnings };
@@ -623,7 +672,7 @@ export function kabanNotes() {
         if (text && !(kind === 'Edit' && text === editors.get(kind)?.initialText) &&
             !(owner?.pending && this._noteDraftCurrent(owner) && owner.text === text &&
               (!owner.targetRef || owner.targetRef.id === editors.get(kind)?.ref.id))) {
-          this._noteRetain(key, kind, text, editors.get(kind)?.ref || null, 'Unsent draft retained from this ticket.');
+          this._noteRetain(key, kind, text, editors.get(kind)?.ref || null);
         }
       }
       this.noteDraft = '';

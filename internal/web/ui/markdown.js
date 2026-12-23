@@ -6,6 +6,28 @@ import { reEscape } from './format.js';
 var mdCache = new Map();
 var MD_CACHE_MAX = 16;
 
+function cacheMarkdown(md, html) {
+  if (!mdCache.has(md) && mdCache.size >= MD_CACHE_MAX) mdCache.delete(mdCache.keys().next().value);
+  mdCache.set(md, html);
+  return html;
+}
+
+// Reference definitions can follow their links. Lex once, then split only
+// between complete blocks. Raw HTML can span blocks and needs one sanitizer pass.
+function* proseBatches(md) {
+  const tokens = marked.lexer(md);
+  let start = 0;
+  let size = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    size += tokens[i].raw.length;
+    if (i + 1 < tokens.length && size < 1000) continue;
+    const html = DOMPurify.sanitize(marked.parser(tokens.slice(start, i + 1)));
+    yield { html, last: i + 1 === tokens.length };
+    start = i + 1;
+    size = 0;
+  }
+}
+
 // Entities one summary may chip. The patterns below are heuristics: a dotted
 // lowercase run is an attribute path only most of the time, so the cap bounds a
 // wrong guess as well as a long body. The widest summary in the ticket corpus
@@ -21,6 +43,7 @@ var ENTITY_EXT = 'go|ts|tsx|js|jsx|mjs|cjs|json|md|ya?ml|toml|lock|css|html?|lis
 // pass authored prose gets. A match is checked against known tickets, never
 // trusted from its shape alone.
 var TICKET_ID_RE = '\\b[a-z]{2,8}-[a-z0-9]{4}\\b';
+var HAS_TICKET_ID = new RegExp(TICKET_ID_RE);
 
 // NodeFilter constants, spelled out rather than read off the global.
 var SHOW_TEXT = 4;
@@ -104,6 +127,20 @@ export function highlightMarkdown(src) {
   return out.join('\n');
 }
 
+// A saved report is prose, not a document with its own resources or controls.
+// Suppress raw HTML and images before any browser parser sees a URL. Keep link
+// labels, but only host-rendered captures and provenance can be opened.
+export function renderReviewMarkdown(md) {
+  const renderer = new marked.Renderer();
+  renderer.html = renderer.image = () => '';
+  renderer.link = function ({ tokens }) { return this.parser.parseInline(tokens); };
+  return DOMPurify.sanitize(marked.parse(md, { renderer }), {
+    ALLOWED_TAGS: ['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote',
+      'ul', 'ol', 'li', 'pre', 'code', 'strong', 'em', 'del', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
+    ALLOWED_ATTR: [], ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false,
+  });
+}
+
 // Marked separates trailing whitespace from raw HTML blocks. Keep that
 // whitespace in the preview so adjacent images or inline tags stay separated.
 function keepHTMLBlockSpacing(tokens) {
@@ -141,10 +178,7 @@ export function kabanMarkdown() {
           : undefined;
         html = DOMPurify.sanitize(marked.parse(md, options));
       } catch (e) { html = ''; }
-      // Insertion-ordered, so the first key is the least recently added.
-      if (mdCache.size >= MD_CACHE_MAX) mdCache.delete(mdCache.keys().next().value);
-      mdCache.set(md, html);
-      return html;
+      return cacheMarkdown(md, html);
     },
 
     // A qualified relation may name another folder; a bare mention stays in
@@ -204,6 +238,63 @@ export function kabanMarkdown() {
       this._markTicketIds(el, subject);
     },
 
+    setMobileDescription(el) {
+      const ticket = this.selectedTicket;
+      const visible = ticket && this.currentView === 'board' && this.detailTab === 'ticket' && !this.detailLoading && !this.mobileDescriptionFocused();
+      const editable = visible && this.mobileCanEditDescription();
+      const md = editable ? (this.editing ? this.editForm.body : this.descriptionText(ticket)) : ticket?.body;
+      if (el._proseFrame != null) {
+        if (visible && el._proseSrc === this._proseFingerprint(md, false, ticket, el)) return;
+        cancelAnimationFrame(el._proseFrame);
+        el._proseFrame = el._proseSrc = null;
+      }
+      if (!visible) return;
+      // Replacing an existing document in pieces would clamp the scroll offset.
+      if (!md || md.length < 12000 || el.hasChildNodes() || md.includes('<') || mdCache.has(md) || this.hasSavedDescriptionScroll()) {
+        this.setProse(el, md, ticket);
+        return;
+      }
+      const src = this._proseFingerprint(md, false, ticket, el);
+      el._proseSrc = src;
+      const batches = proseBatches(md);
+      const clock = globalThis.performance || Date;
+      let complete = '';
+      let budget = ENTITY_MAX;
+      const append = () => {
+        el._proseFrame = null;
+        if (!el.isConnected || this._appDestroyed || el._proseSrc !== src) return;
+        try {
+          // Lexing takes most of the first frame. Limit later frames by both
+          // elapsed time and batch count, since layout runs after this callback.
+          const count = complete ? 4 : 1;
+          const deadline = clock.now() + 4;
+          for (let i = 0; i < count; i++) {
+            const { value } = batches.next();
+            if (!value) break;
+            const { html, last } = value;
+            if (budget && HAS_TICKET_ID.test(html)) {
+              const fragment = document.createRange().createContextualFragment(html);
+              budget = this._markEntities(fragment, this._ticketRe(), ticket, budget);
+              el.appendChild(fragment);
+            } else {
+              el.insertAdjacentHTML('beforeend', html);
+            }
+            complete += html;
+            if (last) break;
+            if (i + 1 === count || clock.now() >= deadline) {
+              el._proseFrame = requestAnimationFrame(append);
+              return;
+            }
+          }
+          cacheMarkdown(md, complete);
+        } catch {
+          el.innerHTML = this.renderMarkdown(md);
+          this._markTicketIds(el, ticket);
+        }
+      };
+      append();
+    },
+
     // Plain text, not markdown. The notes tab renders a note through setProse
     // instead; this is what is left for anywhere a note has to read exactly as
     // it was typed. Ticket ids still become chips, so a note that answers
@@ -233,12 +324,13 @@ export function kabanMarkdown() {
     // the reader can open, so it earns a chip, while a sha or a filename in a
     // body is only the words someone typed.
     _markTicketIds(root, subject = this.selectedTicket || this.selectedEpic) {
+      if (root.textContent?.includes('-') === false) return;
       this._markEntities(root, this._ticketRe(), subject);
     },
 
     // Chip the entities in already-sanitised prose. One combined alternation,
     // so two patterns cannot claim overlapping text, and one pass.
-    _markEntities(root, re, subject = this.selectedTicket || this.selectedEpic) {
+    _markEntities(root, re, subject = this.selectedTicket || this.selectedEpic, budget = ENTITY_MAX) {
       re = re || this._entityRe(subject);
       var walker = document.createTreeWalker(root, SHOW_TEXT, {
         acceptNode: function (node) {
@@ -252,8 +344,8 @@ export function kabanMarkdown() {
       // wrap replaces the node it is standing on.
       var targets = [];
       for (var n = walker.nextNode(); n; n = walker.nextNode()) targets.push(n);
-      var budget = ENTITY_MAX;
       for (var i = 0; i < targets.length && budget > 0; i++) budget = this._wrapEntities(targets[i], re, budget, subject);
+      return budget;
     },
 
     // The ticket-id half of _entityRe on its own, for authored prose. Kept

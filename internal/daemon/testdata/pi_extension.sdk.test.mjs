@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
+import { pluginToolServer } from "./pi_plugin_tools.mjs";
 
 assert.ok(process.env.KABAN_PI_SDK_DIR, "Set KABAN_PI_SDK_DIR to the isolated npm installation");
 const sdkDir = path.resolve(process.env.KABAN_PI_SDK_DIR);
@@ -37,17 +38,18 @@ const usage = { input: 200, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 const checkpointArgs = { completed_phase: "one", next_phase: "two" };
 
-function fixture(t, automation = false, graph = false, wait = false) {
+function fixture(t, automation = false, graph = false, wait = false, overrides = {}) {
   const cwd = mkdtempSync(path.join(tmpdir(), "kaban-pi-sdk-"));
   const resultFile = path.join(cwd, "result artifact 雪.json");
   const env = { KABAN_RESULT_VERSION: wait ? "3" : graph ? "2" : "1", KABAN_INVOCATION_ID: "sdk-invocation",
     KABAN_RESULT_TICKET: automation ? "" : "sdk-ticket", KABAN_RESULT_STAGE: automation ? "" : "review", KABAN_RESULT_FILE: resultFile,
     KABAN_RESULT_AUTOMATION: automation ? "sdk-automation" : "", KABAN_RESULT_RUN_NUMBER: automation ? "7" : "",
     KABAN_RESULT_VERDICTS: graph ? '["approve","changes"]' : "",
-    KABAN_RESULT_ALLOW_OUTPUTS: graph && !automation ? "1" : "",
+    KABAN_RESULT_ALLOW_OUTPUTS: graph && !automation ? "1" : "", KABAN_ARTIFACT_DIR: "", KABAN_ARTIFACT_TITLE: "",
+    KABAN_PLUGIN_TOOLS: "", KABAN_PLUGIN_TOOL_TOKEN: "", KABAN_PLUGIN_TOOL_URL: "",
     KABAN_WORKFLOW_EXECUTION_ID: graph ? "workflow-1" : "", KABAN_NODE_VISIT_ID: graph ? "visit-2" : "",
     KABAN_DEFINITION_FINGERPRINT: graph ? "abc123" : "",
-    KABAN_WAKE_MAX: wait ? "3" : "", KABAN_CHECK_TIMEOUT: wait ? "1m" : "" };
+    KABAN_WAKE_MAX: wait ? "3" : "", KABAN_CHECK_TIMEOUT: wait ? "1m" : "", ...overrides };
   const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
   Object.assign(process.env, env);
   const originalFetch = globalThis.fetch;
@@ -291,13 +293,74 @@ for (const callback of ["onComplete", "onError"]) {
   }
 }
 
+test(`installed Agent ${sdkVersion}: only valid plugin arguments reach the daemon`, { timeout: 5000 }, async (t) => {
+  const { env, requests } = await pluginToolServer(t);
+  const { cwd } = fixture(t, false, true, false, env);
+  const tools = {};
+  factory({ on() {}, registerTool: (tool) => { tools[tool.name] = tool; } });
+  assert.equal(process.env.KABAN_PLUGIN_TOOL_TOKEN, undefined, "child processes must not inherit the token");
+  const name = "kaban_plugin_explain_ci";
+  const args = { format: "short", passed: true, limit: 3 };
+  const attempts = [
+    { ...args, passed: "true" }, { ...args, limit: "3" }, { ...args, limit: null },
+    { ...args, ticket_id: "other" }, { ...args, format: "other" }, { ...args, limit: 0 }, {}, args,
+  ];
+  const model = { id: "fake", provider: "offline-test", api: "offline-test" };
+  let turn = 0;
+  const agent = new Agent({
+    initialState: { model, tools: [wrapToolDefinition(tools[name], () => ({ cwd }))] },
+    convertToLlm, streamFn: () => streamMessage(++turn === 1 ? assistant(model,
+      attempts.map((input, i) => ({ type: "toolCall", id: `ci-${i}`, name, arguments: input })), "toolUse") :
+      assistant(model, [{ type: "text", text: "Done." }])),
+  });
+  t.after(() => agent.abort());
+  await agent.prompt("Explain the accepted CI checks.");
+  const results = agent.state.messages.filter((message) => message.role === "toolResult");
+  assert.deepEqual(results.map((result) => result.isError), attempts.map((input) => input !== args));
+  assert.equal(results.at(-1).content[0].text, "CI passed. 雪");
+  assert.doesNotMatch(JSON.stringify(agent.state.messages), /ktool_offline|api\/plugin-tools/);
+  assert.deepEqual(requests.map((request) => request.body), [{
+    ticket_id: "sdk-ticket", invocation_id: "sdk-invocation", visit_id: "visit-2", tool: "explain_ci", args,
+  }]);
+});
+
+const deliverySHA = "a".repeat(40);
 const deliveryOutputs = {
-  commit: { sha: "a".repeat(40), subject: "SDK delivery 雪" },
+  commit: { sha: deliverySHA, subject: "SDK delivery 雪" },
   pull_request: {
     url: "https://github.com/acme/widget/pull/42", base_branch: "main",
     head_branch: "feature/delivery", head_sha: "B".repeat(64),
   },
+  ci: [{ name: "Tests", url: "https://ci.example.test/42", sha: deliverySHA, status: "failed" }],
+  artifacts: [{ name: "Report", path: "out/report.json", media_type: "application/json", sha256: "c".repeat(64) }],
+  documents: [{ title: "Notes", path: "docs/notes.md", kind: "runbook" }, { title: "Decision", url: "https://docs.example.test/42" }],
+  issues: [{ title: "Follow up", url: "https://issues.example.test/42" }],
+  pushes: [{ repository: "https://git.example.test/acme/widget", branch: "feature/delivery", sha: deliverySHA }],
+  previews: [{ url: "https://preview.example.test/42", sha: deliverySHA, environment: "review", expires_at: "2026-02-01T04:05:06Z" }],
+  deployments: [{ environment: "staging", sha: deliverySHA, url: "https://staging.example.test/42", deployed_at: "2026-02-01T04:05:06Z" }],
+  releases: [{ tag: "v1", sha: deliverySHA, url: "https://release.example.test/42", version: "1.0" }],
 };
+const requiredOutputFields = {
+  commit: ["sha", "subject"], pull_request: ["url", "base_branch", "head_branch", "head_sha"],
+  ci: ["name", "url", "sha", "status"], artifacts: ["name", "path"], documents: ["title", "path"],
+  issues: ["title", "url"], pushes: ["repository", "branch", "sha"], previews: ["url", "sha"],
+  deployments: ["environment", "sha", "url"], releases: ["tag", "sha", "url"],
+};
+
+test(`installed SDK ${sdkVersion}: artifact document schema`, (t) => {
+  fixture(t, false, true, false, { KABAN_ARTIFACT_DIR: '/private/output', KABAN_ARTIFACT_TITLE: 'Review', KABAN_RESULT_VERDICTS: '[]' });
+  const tools = {};
+  factory({ on() {}, registerTool: tool => { tools[tool.name] = tool; } });
+  const tool = tools.kaban_result;
+  const page = { title: 'Review', path: 'page.html', kind: 'kaban-page-v1', sha256: 'a'.repeat(64) };
+  const validate = documents => validateToolArguments(tool, { name: tool.name, arguments: {
+    outcome: 'complete', summary: 'Review', outputs: { documents },
+  } });
+  assert.deepEqual(validate([page]).outputs.documents, [page]);
+  for (const documents of [[], [page, page], [{ ...page, title: 'Other' }], [{ ...page, sha256: 'bad' }], [{ ...page, path: '../page.html' }]]) {
+    assert.throws(() => validate(documents), /Validation failed for tool/);
+  }
+});
 
 for (const version of [2, 3]) {
   test(`installed SDK ${sdkVersion}: graph v${version} typed output schema`, (t) => {
@@ -308,16 +371,23 @@ for (const version of [2, 3]) {
     const args = { outcome: "complete", summary: "Done", verdict: "changes" };
     const validate = (arguments_) => validateToolArguments(tool, { name: tool.name, arguments: arguments_ });
     assert.deepEqual(validate(args), args, "outputs may be omitted");
-    for (const outputs of [{ commit: deliveryOutputs.commit }, { pull_request: deliveryOutputs.pull_request }, deliveryOutputs]) {
-      const params = { ...args, outputs };
-      assert.deepEqual(validate(params), params);
-    }
+    const mixed = { ...args, outputs: deliveryOutputs };
+    assert.deepEqual(validate(mixed), mixed);
     for (const [kind, value] of Object.entries(deliveryOutputs)) {
-      for (const field of Object.keys(value)) {
-        const incomplete = { ...value };
+      const params = { ...args, outputs: { [kind]: value } };
+      assert.deepEqual(validate(params), params);
+      const list = Array.isArray(value);
+      const schema = tool.parameters.properties.outputs.properties[kind];
+      if (list) {
+        assert.equal(schema.type, "array");
+        assert.equal(schema.items.additionalProperties, false);
+        assert.throws(() => validate({ ...args, outputs: { [kind]: [] } }), /Validation failed for tool/, `${kind} must not be empty`);
+      }
+      for (const field of requiredOutputFields[kind]) {
+        const incomplete = { ...(list ? value[0] : value) };
         delete incomplete[field];
-        assert.throws(() => validate({ ...args, outputs: { [kind]: incomplete } }), /Validation failed for tool/,
-          `${kind}.${field} is required`);
+        assert.throws(() => validate({ ...args, outputs: { [kind]: list ? [incomplete] : incomplete } }), /Validation failed for tool/,
+          `${kind}.${field} is required in this entry`);
       }
     }
     for (const [name, outputs] of [
@@ -328,20 +398,36 @@ for (const version of [2, 3]) {
       ["unknown commit field", { commit: { ...deliveryOutputs.commit, branch: "main" } }],
       ["short PR head SHA", { pull_request: { ...deliveryOutputs.pull_request, head_sha: "abc123" } }],
       ["unknown PR field", { pull_request: { ...deliveryOutputs.pull_request, draft: true } }],
+      ["unknown list entry field", { documents: [{ ...deliveryOutputs.documents[0], draft: true }] }],
+      ["both references", { documents: [{ ...deliveryOutputs.documents[0], url: "https://docs.example.test/42" }] }],
+      ["invalid CI status", { ci: [{ ...deliveryOutputs.ci[0], status: "green" }] }],
     ]) {
       assert.throws(() => validate({ ...args, outputs }), /Validation failed for tool/, name);
     }
   });
 }
 
-for (const [name, outputs] of [
-  ["null outputs", null],
-  ["numeric subject", { commit: { ...deliveryOutputs.commit, subject: 42 } }],
-  ["null commit beside valid PR", { ...deliveryOutputs, commit: null }],
-  ["numeric base branch", { pull_request: { ...deliveryOutputs.pull_request, base_branch: 42 } }],
+for (const [name, outputs, message, context = {}] of [
+  ["null outputs", null, /outputs must be a JSON object/],
+  ["numeric subject", { commit: { ...deliveryOutputs.commit, subject: 42 } }, /outputs\.commit\.subject must be a string/],
+  ["null commit beside valid PR", { ...deliveryOutputs, commit: null }, /outputs\.commit must be a JSON object/],
+  ["numeric base branch", { pull_request: { ...deliveryOutputs.pull_request, base_branch: 42 } }, /outputs\.pull_request\.base_branch must be a string/],
+  ["null list", { documents: null }, /outputs\.documents must be an array/],
+  ["object instead of list", { documents: deliveryOutputs.documents[0] }, /outputs\.documents must be an array/],
+  ["null list entry", { documents: [deliveryOutputs.documents[0], null] }, /outputs\.documents\[1\] must be a JSON object/],
+  ["numeric document title", { documents: [{ title: 42, path: "notes.md" }] }, /outputs\.documents\[0\]\.title must be a string/],
+  ["null document title", { documents: [{ title: null, path: "notes.md" }] }, /outputs\.documents\[0\]\.title must be a string/],
+  ["null optional field", { documents: [{ ...deliveryOutputs.documents[1], kind: null }] }, /outputs\.documents\[0\]\.kind must be a string/],
+  ...[
+    ["legacy ticket", { graph: false }],
+    ["graph check", { overrides: { KABAN_RESULT_ALLOW_OUTPUTS: "" } }],
+    ["graph automation", { automation: true, overrides: { KABAN_RESULT_ALLOW_OUTPUTS: "1" } }],
+    ["supervisor", { graph: false, overrides: { KABAN_RESULT_VERSION: "4" } }],
+  ].map(([kind, context]) => [`outputs from ${kind}`, deliveryOutputs, /Outputs require a complete graph agent result/, context]),
 ]) {
   test(`installed SDK ${sdkVersion}: result dispatch rejects ${name}`, { timeout: 5000 }, async (t) => {
-    const { cwd, resultFile, env } = fixture(t, false, true);
+    const { automation = false, graph = true, overrides } = context;
+    const { cwd, resultFile, env } = fixture(t, automation, graph, false, overrides);
     const tools = {};
     const submissions = [];
     factory({ on() {}, registerTool: (tool) => { tools[tool.name] = tool; },
@@ -364,7 +450,7 @@ for (const [name, outputs] of [
     const result = agent.state.messages.find((message) => message.role === "toolResult");
     assert.ok(result);
     assert.equal(result.isError, true);
-    assert.match(result.content[0].text, /outputs/);
+    assert.match(result.content[0].text, message);
     assert.deepEqual(submissions, []);
     assert.equal(existsSync(resultFile), false);
   });

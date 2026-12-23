@@ -107,6 +107,14 @@ parent: epic
 custom: &custom
   value: keep # custom comment
 copy: *custom
+plugin_fields:
+  format: kaban/v1
+  instances:
+    disabled:
+      identity: stored
+      version: 3
+      values:
+        priority: 2 # preserve without plugin
 history:
   - stage: code
     agent: pi
@@ -147,6 +155,10 @@ history:
 			require.NoError(t, err)
 			assert.Contains(t, string(out), "future_history_field: keep # history comment")
 			assert.Contains(t, string(out), "value: keep # custom comment")
+			assert.Contains(t, string(out), "priority: 2 # preserve without plugin")
+			fields, err := got.PluginFields()
+			require.NoError(t, err)
+			assert.Equal(t, ticket.PluginFieldNamespace{Identity: "stored", Version: 3, Values: map[string]any{"priority": 2}}, fields["disabled"])
 			assert.Contains(t, string(out), "copy: *custom")
 			assert.Contains(t, string(out), "imported_history_count: 1")
 			assert.Contains(t, string(out), "Description and notes stay.")
@@ -294,6 +306,8 @@ func TestTransferRefusalsLeaveSourceUntouched(t *testing.T) {
 		{name: "null ownership", fields: "managed: null\n"},
 		{name: "invalid custom alias", fields: "custom: &cycle {self: *cycle}\n"},
 		{name: "serialized custom type changes", fields: "custom: [2026-01-01T00:00:00Z]\n"},
+		{name: "attached files", fields: "inputs:\n  handoff: {type: file, id: 0123456789abcdef0123456789abcdef, name: a.zip, size: 3, sha256: " + strings.Repeat("ab", 32) + "}\n"},
+		{name: "action run", fields: "action_run: {id: act-1, template: fix, agent: claude, state: running, instance: other, invocation: inv-1, repository: /r, worktree: /w, branch: b, head: h}\n"},
 		{name: "stale markdown", setup: func(t *testing.T, req *TransferRequest) {
 			require.NoError(t, os.WriteFile(filepath.Join(req.SourceDir, req.ID+".md"), []byte("---\nid: "+req.ID+"\n---\n# Changed\n"), 0o644))
 		}},
@@ -349,6 +363,12 @@ func TestTransferRefusalsLeaveSourceUntouched(t *testing.T) {
 			require.Error(t, err)
 			if tc.name == "serialized custom type changes" {
 				require.ErrorContains(t, err, "normalized ticket changed preserved fields")
+			}
+			if tc.name == "attached files" {
+				require.ErrorContains(t, err, "attached files")
+			}
+			if tc.name == "action run" {
+				require.ErrorIs(t, err, ticket.ErrActionReserved)
 			}
 			_, err = os.Stat(filepath.Join(req.SourceDir, captureDirectory))
 			assert.ErrorIs(t, err, os.ErrNotExist)

@@ -444,6 +444,51 @@ func TestHandleGetTicket_Found(t *testing.T) {
 	assert.Equal(t, "ticket body here", tkt.Body)
 }
 
+type overviewService struct{ *mockService }
+
+func (s overviewService) GetTicketOverview(id string) (TicketInfo, error) {
+	if id == "review" {
+		return TicketInfo{ID: id, DocumentDeferred: true, NoteCount: new(0), Summary: "ready"}, nil
+	}
+	return s.GetTicket(id)
+}
+
+func TestHandleGetTicketViews(t *testing.T) {
+	const description = "\n# Issue å\r\n\r\n"
+	const tail = "## Notes\r\n\r\nold notes\n## Audit\nkept"
+	srv := startHandlerTestServer(t, overviewService{&mockService{tickets: []TicketInfo{
+		{ID: "review", Body: description + tail, Description: new(description), DescriptionTail: new(tail)},
+		{ID: "archived", Body: description + tail, Description: new(description), DescriptionTail: new(tail)},
+		{ID: "legacy", Body: "only body"},
+	}}})
+	for _, tc := range []struct {
+		path, body string
+		deferred   bool
+	}{
+		{"/api/tickets/review", description + tail, false},
+		{"/api/tickets/review?view=compact", "", false},
+		{"/api/tickets/review?view=overview", "", true},
+		{"/api/ticket/archived?view=overview", "", false},
+		{"/api/tickets/legacy?view=compact", "only body", false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			res := get(t, srv, tc.path)
+			require.Equal(t, http.StatusOK, res.statusCode)
+			var got TicketInfo
+			require.NoError(t, json.Unmarshal([]byte(res.body), &got))
+			require.Equal(t, tc.body, got.Body)
+			require.Equal(t, tc.deferred, got.DocumentDeferred)
+			if tc.deferred {
+				require.Equal(t, new(0), got.NoteCount)
+				require.Nil(t, got.Description)
+			} else if tc.body == "" {
+				require.Equal(t, description+tail, *got.Description+*got.DescriptionTail)
+			}
+		})
+	}
+	require.Equal(t, http.StatusBadRequest, get(t, srv, "/api/tickets/review?view=unknown").statusCode)
+}
+
 func TestHandleGetTicket_NotFound(t *testing.T) {
 	svc := &mockService{getErr: ErrTicketNotFound}
 	srv := startHandlerTestServer(t, svc)
@@ -989,6 +1034,43 @@ func TestHandleGetChanges_Success(t *testing.T) {
 	assert.Equal(t, "add feature", changes.Commits[0].Subject)
 	require.Len(t, changes.Files, 1)
 	assert.Equal(t, FileChangeInfo{Path: "a.go", Added: 10, Deleted: 2}, changes.Files[0])
+}
+
+type openingChangesMock struct{ mockService }
+
+func (m *openingChangesMock) GetOpeningChanges(id string) (OpeningChanges, error) {
+	switch id {
+	case "t-404":
+		return OpeningChanges{}, ErrTicketNotFound
+	case "t-arch":
+		return OpeningChanges{}, nil
+	}
+	return OpeningChanges{ID: id, Path: "~/repo", Base: "main", Branch: "feature"}, nil
+}
+
+func TestHandleGetOpeningChanges(t *testing.T) {
+	srv := startAuthTestServer(t, &openingChangesMock{}, "board-secret")
+	for _, tc := range []struct {
+		id     string
+		noAuth bool
+		status int
+	}{
+		{"t-001", true, http.StatusUnauthorized},
+		{"t-001", false, http.StatusOK},
+		{"t-404", false, http.StatusNotFound},
+		{"t-arch", false, http.StatusNoContent},
+	} {
+		headers := map[string]string{}
+		if !tc.noAuth {
+			headers["Authorization"] = "Bearer board-secret"
+		}
+		res := getWithHeaders(t, srv, "/api/tickets/"+tc.id+"/changes?view=opening", headers)
+		require.Equal(t, tc.status, res.statusCode)
+		if tc.status == http.StatusOK {
+			assert.Equal(t, "private, no-store", res.headers.Get("Cache-Control"))
+			assert.JSONEq(t, `{"id":"t-001","path":"~/repo","base_branch":"","base":"main","branch":"feature","files":null,"commits":null}`, res.body)
+		}
+	}
 }
 
 func TestHandleGetChanges_NotFound(t *testing.T) {
@@ -2007,6 +2089,16 @@ func TestHandleGetActivityTailBytes(t *testing.T) {
 }
 
 func TestHandleGetActivity(t *testing.T) {
+	page := func(q ActivityQuery) (ActivityInfo, error) {
+		read := logfmt.Event{Kind: "tool", Tool: "Read", ResultState: logfmt.ResultOK, Result: strings.Repeat("sample", 100)}
+		info := ActivityInfo{Source: "events", ETag: `"snapshot"`, Tape: &logfmt.Tape{
+			Totals: logfmt.Usage{Input: 42}, Events: []logfmt.Event{
+				{Kind: "model"}, {Kind: "text", Text: "note"}, read, read, read, {Kind: "text", Text: "last"},
+			},
+		}}
+		info.TrimEvents(q)
+		return info, nil
+	}
 	cases := []struct {
 		name       string
 		query      string
@@ -2016,6 +2108,60 @@ func TestHandleGetActivity(t *testing.T) {
 		wantETag   string
 		assert     func(t *testing.T, body string)
 	}{
+		{
+			name: "defer large captures by absolute position", query: "?limit=2&results=defer", activityFn: page,
+			wantStatus: http.StatusOK, wantETag: `"snapshot"`,
+			assert: func(t *testing.T, body string) {
+				var got ActivityInfo
+				require.NoError(t, json.Unmarshal([]byte(body), &got))
+				assert.Equal(t, []int{4}, got.DeferredResults)
+				assert.Empty(t, got.Tape.Events[0].Result)
+				assert.Equal(t, logfmt.ResultOK, got.Tape.Events[0].ResultState)
+			},
+		},
+		{
+			name: "retrieve one capture", query: "?limit=1&before=5", activityFn: page,
+			headers: map[string]string{"If-Match": `"snapshot"`}, wantStatus: http.StatusOK, wantETag: `"snapshot"`,
+			assert: func(t *testing.T, body string) {
+				var got ActivityInfo
+				require.NoError(t, json.Unmarshal([]byte(body), &got))
+				require.Len(t, got.Tape.Events, 1)
+				assert.Equal(t, 4, got.Offset)
+				assert.Equal(t, strings.Repeat("sample", 100), got.Tape.Events[0].Result)
+			},
+		},
+		{
+			name: "last events retain absolute positions and totals", query: "?limit=2", activityFn: page,
+			wantStatus: http.StatusOK, wantETag: `"snapshot"`,
+			assert: func(t *testing.T, body string) {
+				var got ActivityInfo
+				require.NoError(t, json.Unmarshal([]byte(body), &got))
+				require.Len(t, got.Tape.Events, 2)
+				assert.Equal(t, "last", got.Tape.Events[1].Text)
+				assert.Equal(t, 42, got.Tape.Totals.Input)
+				assert.Equal(t, 4, got.Offset)
+				assert.Equal(t, 2, got.PriorReads)
+				assert.Equal(t, 1, got.StepStart)
+			},
+		},
+		{
+			name: "earlier page excludes before", query: "?limit=200&before=4", activityFn: page,
+			headers: map[string]string{"If-Match": `"snapshot"`}, wantStatus: http.StatusOK, wantETag: `"snapshot"`,
+			assert: func(t *testing.T, body string) {
+				var got ActivityInfo
+				require.NoError(t, json.Unmarshal([]byte(body), &got))
+				require.Len(t, got.Tape.Events, 4)
+				assert.Zero(t, got.Offset)
+				assert.Equal(t, "note", got.Tape.Events[1].Text)
+			},
+		},
+		{
+			name: "changed snapshot cannot supply an earlier page", query: "?limit=200&before=4", activityFn: page,
+			headers: map[string]string{"If-Match": `"old"`}, wantStatus: http.StatusPreconditionFailed,
+		},
+		{name: "zero limit", query: "?limit=0", wantStatus: http.StatusBadRequest},
+		{name: "missing validator", query: "?limit=200&before=4", wantStatus: http.StatusBadRequest},
+		{name: "conflicting cursors", query: "?limit=200&after=2", wantStatus: http.StatusBadRequest},
 		{
 			name:  "structured tape",
 			query: "?stage=review&run=1",
@@ -2218,9 +2364,9 @@ func TestHandleGetStats(t *testing.T) {
 		},
 		{
 			name:       "range and filters reach the service",
-			query:      "?range=30d&project=kaban&pipeline=default",
+			query:      "?range=30d&project=kaban&pipeline=default&field=test%2Fready",
 			wantStatus: http.StatusOK,
-			wantQuery:  &StatsQuery{Days: 35, Project: "kaban", Pipeline: "default"},
+			wantQuery:  &StatsQuery{Days: 35, Project: "kaban", Pipeline: "default", Field: "test/ready"},
 		},
 		{
 			name:       "all range",
@@ -2613,7 +2759,25 @@ func TestHandleInit_Branch(t *testing.T) {
 		body       string
 		wantStatus int
 		wantBranch string
+		wantBase   *string
 	}{
+		{
+			name:       "base branch is passed through trimmed",
+			body:       `{"path":"~/projects/myrepo","base_branch":"  release/next  "}`,
+			wantStatus: http.StatusOK,
+			wantBase:   new("release/next"),
+		},
+		{
+			name:       "empty base branch clears the saved base",
+			body:       `{"path":"~/projects/myrepo","base_branch":""}`,
+			wantStatus: http.StatusOK,
+			wantBase:   new(""),
+		},
+		{
+			name:       "invalid base branch is rejected",
+			body:       `{"path":"~/projects/myrepo","base_branch":"bad branch"}`,
+			wantStatus: http.StatusBadRequest,
+		},
 		{
 			name:       "branch is passed through trimmed",
 			body:       `{"pipeline":"default","path":"~/projects/myrepo","branch":"  feat/login  "}`,
@@ -2630,9 +2794,9 @@ func TestHandleInit_Branch(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &mockService{}
-			var got string
+			var got InitTicketRequest
 			svc.initFn = func(_ string, req InitTicketRequest) error {
-				got = req.Branch
+				got = req
 				return nil
 			}
 			svc.getTicket = &TicketInfo{ID: "t-001", Kaban: true, Status: "todo"}
@@ -2640,7 +2804,8 @@ func TestHandleInit_Branch(t *testing.T) {
 
 			res := post(t, srv, "/api/tickets/t-001/init", tc.body)
 			assert.Equal(t, tc.wantStatus, res.statusCode)
-			assert.Equal(t, tc.wantBranch, got)
+			assert.Equal(t, tc.wantBranch, got.Branch)
+			assert.Equal(t, tc.wantBase, got.BaseBranch)
 		})
 	}
 }

@@ -1,6 +1,9 @@
 package app
 
 import (
+	"crypto/sha256"
+	"fmt"
+
 	"github.com/kewtree1408/kaban/internal/ticket"
 )
 
@@ -28,6 +31,19 @@ type StoredTicket struct {
 	FilePath string
 	// ArchiveFingerprint is supplied by repositories that read exact file snapshots.
 	ArchiveFingerprint *ArchiveFingerprint
+	// ExpectedReviewRevision, if set, must match the save-time reread.
+	ExpectedReviewRevision string
+	FileDigest             [sha256.Size]byte
+	GuardFile              bool
+}
+
+// The editor accepts new notes before the mutation starts. Once it copies the
+// tail, any change to the file would make the replacement unsafe.
+func (st *StoredTicket) CheckFilePrecondition(current *StoredTicket) error {
+	if st.GuardFile && (st.FileDigest == [sha256.Size]byte{} || st.FileDigest != current.FileDigest) {
+		return fmt.Errorf("%w: ticket changed during save; reload before retrying", ErrInvalidState)
+	}
+	return nil
 }
 
 // RuntimeHooks lets the service trigger daemon-specific side effects
@@ -82,16 +98,16 @@ type ListOptions struct{}
 // InitRequest carries parameters for initializing a ticket.
 // A passive epic requires explicit Status "todo"; initialization never starts children.
 type InitRequest struct {
-	Pipeline string
-	Path     string
-	Agent    string
-	Branch   string // git branch; if empty, the daemon names one from the ticket ID
-	Status   string // "open" or "todo"; defaults to "todo"
-	Stage    string // starting stage; if empty, defaults to first pipeline stage
+	Pipeline   string
+	Path       string
+	Agent      string
+	Branch     string  // git branch; if empty, the daemon names one from the ticket ID
+	BaseBranch *string // nil keeps the saved base. An empty string restores the repository default.
+	Status     string  // "open" or "todo"; defaults to "todo"
+	Stage      string  // starting stage; if empty, defaults to first pipeline stage
 	// Notify and NotifyChannels are the ticket's notification fields. A nil
 	// slice leaves what the ticket already carries alone; an empty non-nil one
-	// removes the field. The other fields cannot make that distinction, which
-	// is why they read an empty string as "leave alone" instead.
+	// removes the field. A plain string cannot make that distinction.
 	Notify         []string
 	NotifyChannels []string
 }

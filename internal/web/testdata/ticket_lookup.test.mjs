@@ -39,9 +39,52 @@ function lookupApp(t, ...mixins) {
 
 const row = (id, fields = {}) => ({ id, source: 'primary', title: id, status: 'open', ...fields });
 
-function nextFetch() {
-  return new Promise(resolve => setTimeout(resolve, 125));
-}
+test('a hidden epic rail drops late results and retries without reloading the open epic on return', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  globalThis.document = { hidden: false };
+  t.after(() => { delete globalThis.document; });
+  const { state, requests } = lookupApp(t, kabanBoardQuery(), kabanEpics(), { renderBoard() {} });
+  const ticket = row('parent', { kind: 'epic', can_control: true });
+  state.epicRefreshLookup();
+  requests[0].reply({ epics: [{ ticket }] });
+  await setImmediate();
+  assert.equal(state.epics[0].id, ticket.id);
+  state.epicRefreshLookup();
+  state.ticketLookupRefresh(ticket);
+  state.selectedEpic = ticket;
+  document.hidden = true;
+  t.mock.timers.tick(100);
+  assert.equal(requests[1].signal.aborted, true);
+  assert.deepEqual(state.epics, []);
+  assert.deepEqual(requests[2].body, { mode: 'epic', epic_id: ticket.id });
+  requests[2].reply({ epic: { ticket: { ...ticket, can_control: false }, children: [] } });
+  await setImmediate();
+  assert.equal(state.selectedEpic.can_control, false);
+  document.hidden = false;
+  state.resumeHiddenBoard();
+  state.resumeHiddenBoard();
+  state.selectedEpic = null;
+  assert.equal(requests.length, 4);
+  assert.equal(requests[3].body.mode, 'epics');
+  requests[1].reply({ epics: [{ ticket }] });
+  requests[3].reply({});
+  await setImmediate();
+  assert.deepEqual(state.epics, []);
+  assert.equal(state.epicRailError, true);
+  state._epicRefreshRail();
+  requests[4].reply({ epics: [{ ticket: row('new') }] });
+  await setImmediate();
+  assert.equal(state.epicRailError, false);
+  assert.equal(state.epics[0].id, 'new');
+  document.hidden = true;
+  state.ticketLookupRefresh(ticket);
+  assert.deepEqual(state.epics, []);
+  document.hidden = false;
+  state.resumeHiddenBoard();
+  t.mock.timers.tick(100);
+  assert.equal(requests.length, 6);
+  assert.equal(requests[5].body.mode, 'epics');
+});
 
 test('a replaced search owns both the HTTP body and the applied result', async t => {
   const { state, requests } = lookupApp(t);
@@ -183,6 +226,7 @@ test('unchanged prose retries invalidated identities and cached misses after a g
 });
 
 test('palette search and recent refs stay separate from the current page', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   const { state, requests } = lookupApp(t, kabanPalette(), kabanPaletteFilters(), kabanBoardFilters(), {
     epics: [],
     scopedBoard: { facets: { project: { kaban: 1 } } },
@@ -197,23 +241,70 @@ test('palette search and recent refs stay separate from the current page', async
   requests[0].reply({ tickets: [row('old', { source: 'team' })] });
   await recents;
   assert.equal(state._paletteRows[0].ticketId, 'team/old');
-  state.paletteQuery = 'ban';
+  state.paletteQuery = 'aba';
   state.onPaletteQueryChanged();
   assert.equal(state._paletteRows[state.paletteSel].value, 'kaban');
-  await nextFetch();
   assert.equal(requests[1].body.limit, 6);
   assert.equal(requests[1].body.scope, 'all');
-  requests[1].reply({ tickets: [row('ban-routing')], total: 20 });
+  requests[1].reply({ tickets: [row('aba-routing')], total: 20 });
   await setImmediate();
-  assert.equal(state._paletteRows[state.paletteSel].ticketId, 'ban-routing');
+  assert.equal(state._paletteRows[state.paletteSel].ticketId, 'aba-routing');
   assert.equal(state.paletteGroups[0].hint, '1 of 20 shown');
+  state.paletteHover(state._paletteRows[state.paletteSel].id);
+  state.ticketLookupRefresh();
+  state.ticketLookupRefresh();
+  t.mock.timers.tick(100);
+  t.mock.timers.tick(100);
+  assert.equal(requests.length, 3);
+  requests[2].reply({ tickets: [row('aba-new'), row('aba-routing')], total: 21 });
+  await setImmediate();
+  assert.equal(state._paletteRows[state.paletteSel].ticketId, 'aba-routing');
+});
+
+test('mention edits coalesce independently of palette searches and ignore superseded replies', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const { state, requests } = lookupApp(t, kabanAssistant(), { companionThread: () => null });
+  const mention = text => {
+    state.assistantDraft = '@' + text;
+    state.assistantDraftChanged();
+  };
+  mention('');
+  t.mock.timers.tick(40);
+  mention('f');
+  t.mock.timers.tick(15);
+  mention('fi');
+  const palette = state.ticketLookupSearch('palette', 'project:api', { scope: 'all', limit: 6, debounce: true });
+  assert.deepEqual(requests[0].body.filters.project, [{ value: 'api', exact: false }]);
+  requests[0].reply({ tickets: [] });
+  await palette;
+  t.mock.timers.tick(40);
+  mention('fix');
+  t.mock.timers.tick(79);
+  assert.equal(requests.length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(requests[1].body.query, 'fix');
+  mention('fixed');
+  assert.equal(requests[1].signal.aborted, true);
+  requests[1].reply({ tickets: [row('stale')] });
+  await setImmediate();
+  assert.deepEqual(state.assistantMenu.rows, []);
+  t.mock.timers.tick(99);
+  assert.equal(requests.length, 2);
+  t.mock.timers.tick(1);
+  assert.equal(requests[2].body.query, 'fixed');
+  requests[2].reply({ tickets: [row('fixed')] });
+  await setImmediate();
+  assert.equal(state.assistantMenu.rows[0].label, 'fixed');
+  mention('fixed2');
+  state.assistantEscape();
+  t.mock.timers.tick(200);
+  assert.equal(requests.length, 3);
 });
 
 test('assistant mentions only primary and ignores an answer after dismissal', async t => {
   const { state, requests } = lookupApp(t, kabanAssistant(), { companionThread: () => null });
   state.assistantDraft = '@off-page';
   state.assistantDraftChanged();
-  await nextFetch();
   assert.equal(requests[0].body.scope, 'primary');
   assert.equal(requests[0].body.limit, 8);
   state.assistantEscape();
@@ -233,7 +324,6 @@ test('Assistant keeps normal Enter and Tab behavior until a mention can be selec
   };
   state.assistantDraft = '@off';
   state.assistantDraftChanged();
-  await nextFetch();
   assert.deepEqual(state.assistantMenu.rows, []);
   assert.equal(press('Tab'), false);
   assert.equal(press('Enter', true), false);

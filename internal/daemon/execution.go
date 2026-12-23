@@ -2,9 +2,13 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/kewtree1408/kaban/internal/config"
@@ -24,11 +28,26 @@ type executionIdentity struct {
 	kind                                                                     ticket.Kind
 	annotation, status, runningStatus                                        ticket.Status
 	attempt                                                                  int
-	started                                                                  string
+	created, started                                                         string
 	kaban                                                                    bool
-	workflow, visit, definition                                              string
+	workflow, visit, definition, fields                                      string
 	revision                                                                 uint64
 	inputs                                                                   [32]byte
+}
+
+// Track the execution snapshot, never the editable plugin_fields subtree.
+func workflowFieldsDigest(s *ticket.GraphState) string {
+	if s == nil || len(s.TicketFields) == 0 && s.WorkResult == nil && s.WorkHandoff == nil {
+		return ""
+	}
+	// Keep the journal digest unchanged for graphs without artifact evidence.
+	var snapshot any = s.TicketFields
+	if s.WorkResult != nil || s.WorkHandoff != nil {
+		snapshot = []any{s.TicketFields, s.WorkResult, s.WorkHandoff}
+	}
+	data, _ := json.Marshal(snapshot)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 func executionOf(t *ticket.Ticket) executionIdentity {
@@ -39,8 +58,8 @@ func executionOf(t *ticket.Ticket) executionIdentity {
 		revision = t.GraphState.Revision
 	}
 	return executionIdentity{
-		workflow: workflow, visit: visit, definition: definition, revision: revision,
-		id: t.ID, pipeline: t.Pipeline, stage: t.Stage, path: t.Path,
+		workflow: workflow, visit: visit, definition: definition, revision: revision, fields: workflowFieldsDigest(t.GraphState),
+		id: t.ID, pipeline: t.Pipeline, stage: t.Stage, path: t.Path, created: ticketGeneration(t),
 		branch: t.Branch, base: t.BaseBranch, owner: t.ClaimedBy,
 		epic: t.EpicExecution, parent: t.Parent, kind: t.Kind,
 		annotation: t.AnnotationReturnStatus, status: t.Status, runningStatus: t.RunningStatus,
@@ -54,6 +73,8 @@ type executionClaim struct {
 	expected     executionIdentity
 	snapshot     *ticket.Ticket
 	cardProgress web.WorkflowCardProgress
+	stageStarted sync.Once
+	triggerChain []string
 }
 type executionContextKey struct{}
 
@@ -75,7 +96,9 @@ func (d *Daemon) executionMatchesLocked(ctx context.Context, snapshot, current *
 
 func (d *Daemon) patchExecution(ctx context.Context, snapshot *ticket.Ticket, filePath string, patch func(*ticket.Ticket) error) (*ticket.Ticket, error) {
 	var saved *ticket.Ticket
-	err := d.withTicketMutationOrigin(notify.OriginDaemon, func(repo app.MutationRepository) error {
+	// Check cancellation with the claim below. Once accepted, save the exit
+	// and its events together even if the task stops during the write.
+	err := d.withTicketMutationScope(context.WithoutCancel(ctx), notify.OriginDaemon, func(repo app.MutationRepository) error {
 		st, err := repo.Get(snapshot.ID)
 		if err != nil {
 			return err
@@ -135,6 +158,9 @@ func (d *Daemon) executionCurrent(ctx context.Context, snapshot *ticket.Ticket, 
 		if ctx.Err() != nil || st.FilePath != filePath || !d.executionMatchesLocked(ctx, snapshot, st.Ticket) {
 			return errExecutionChanged
 		}
+		if s := st.Ticket.GraphState; s != nil && s.WorkResult != nil {
+			return pipeline.ValidateArtifactEvidence(st.Ticket, d.config().Pipelines[st.Ticket.Pipeline].Graph)
+		}
 		return nil
 	})
 	return err == nil
@@ -183,6 +209,9 @@ func (d *Daemon) initializeExecution(cfg *config.Config, t *ticket.Ticket, now t
 	}
 	definition := cfg.Pipelines[t.Pipeline]
 	if t.GraphState != nil && !definition.IsGraph() {
+		if err := config.ValidateWorkflowFields(nil, t.GraphState); err != nil {
+			return err
+		}
 		return errWorkflowDefinitionChanged
 	}
 	runningStatus := ticket.StatusInProgress
@@ -218,6 +247,15 @@ func (d *Daemon) initializeExecution(cfg *config.Config, t *ticket.Ticket, now t
 	}
 	if err := t.SetRunningStatus(runningStatus); err != nil {
 		return err
+	}
+	// Older hand-written tickets can lack a generation. Persist it with the
+	// claim, before any opted-in runner or hook sees the ticket.
+	if t.Created == nil || t.Created.IsZero() {
+		if _, project, ok := cfg.ProjectFor(t.Path); ok && project.ReviewEvidence {
+			if err := t.SetField("created", now.UTC()); err != nil {
+				return err
+			}
+		}
 	}
 	_ = t.SetField("started_at", now.Format(time.RFC3339Nano))
 	return t.SetField("claimed_by", d.instanceName)
@@ -277,7 +315,7 @@ func (d *Daemon) claimExecution(ctx context.Context, cfg *config.Config, id stri
 			return err
 		}
 		t := st.Ticket
-		if ctx.Err() != nil || !t.Kaban || t.Status != ticket.StatusTodo || t.IsPassiveEpic() || t.HasOwnershipMetadata() {
+		if ctx.Err() != nil || !d.pickupEligible(t) || t.ActionRun != nil {
 			return errExecutionChanged
 		}
 		if t.Path != before.Path || t.Branch != before.Branch || t.AnnotationReturnStatus != before.AnnotationReturnStatus {
@@ -299,6 +337,9 @@ func (d *Daemon) claimExecution(ctx context.Context, cfg *config.Config, id stri
 		}
 		if !pickupDependenciesResolved(cfg, repo, t.Deps) {
 			return errExecutionChanged
+		}
+		if claimNeedsFileGuard(cfg, t) {
+			st.GuardFile = true
 		}
 		if err := d.initializeClaim(cfg, st, repo); err != nil {
 			return err
@@ -329,6 +370,9 @@ func (d *Daemon) claimExecution(ctx context.Context, cfg *config.Config, id stri
 			}
 			return err
 		}
+		// A plugin can queue the ticket while pickup resolves the repository.
+		// Use the chain committed with the claim, not the earlier snapshot.
+		claim.triggerChain = d.tickets[id].triggerChain
 		snapshot = t.Clone()
 		claim.snapshot = snapshot
 		filePath = st.FilePath
@@ -344,11 +388,16 @@ func (d *Daemon) claimExecution(ctx context.Context, cfg *config.Config, id stri
 	return taskCtx, cancel, snapshot, filePath, branchKey, nil
 }
 
+func claimNeedsFileGuard(cfg *config.Config, t *ticket.Ticket) bool {
+	graph := cfg.Pipelines[t.Pipeline].Graph
+	return t.GraphState != nil && t.GraphState.Continuation || graph != nil && len(graph.TicketFields) != 0
+}
+
 func pickupRepositoryIdentity(cfg *config.Config, before *ticket.Ticket) (string, error) {
 	if err := validateWorkflowLaunchInputs(cfg, before); err != nil {
 		return "", err
 	}
-	if before.AnnotationReturnStatus != "" && before.PullRequest() == nil {
+	if before.AnnotationReturnStatus != "" && !before.HasCheckoutInput() {
 		return "", nil
 	}
 	identity, err := worktree.CommonDir(expandTilde(before.Path))
@@ -377,4 +426,11 @@ func pickupDependenciesResolved(cfg *config.Config, repo app.MutationRepository,
 		}
 	}
 	return true
+}
+
+func refuseActionRun(t *ticket.Ticket, verb string) error {
+	if err := ticket.RefuseActionRun(t, verb); err != nil {
+		return fmt.Errorf("%w: %w", web.ErrInvalidState, err)
+	}
+	return nil
 }

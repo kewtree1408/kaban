@@ -14,7 +14,19 @@ import (
 	"github.com/kewtree1408/kaban/internal/tmux"
 )
 
-const paneHistoryDepth = 5000
+const (
+	paneHistoryDepth = 5000
+	// Keep enough rows for the first scroll while the browser requests older output.
+	paneInitialHistory = 128
+)
+
+type paneReset struct {
+	Type  string `json:"type"`
+	Cols  int    `json:"cols"`
+	Rows  int    `json:"rows"`
+	Bytes int    `json:"bytes"`
+	More  bool   `json:"more,omitempty"`
+}
 
 // The stdout reader must keep draining even when the browser stops reading:
 // tmux can otherwise stop reading the agent's pane as well.
@@ -28,6 +40,7 @@ type paneQueue struct {
 
 type panePacket struct {
 	reset      bool
+	more       bool
 	cols, rows int
 	data       []byte
 }
@@ -41,24 +54,33 @@ func (q *paneQueue) signal() {
 	}
 }
 
-func (q *paneQueue) push(p panePacket) bool {
+// push takes ownership of data. tmux can split a redraw into thousands of
+// one-byte events. Combine only bytes still waiting for the socket writer.
+func (q *paneQueue) push(data []byte) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if len(q.packets) >= 256 || q.bytes+len(p.data) > 2*1024*1024 {
+	if q.bytes+len(data) > 2*1024*1024 {
 		q.packets = nil
 		q.bytes = 0
 		return false
 	}
-	q.packets = append(q.packets, p)
-	q.bytes += len(p.data)
+	q.bytes += len(data)
+	if n := len(q.packets); n > 0 {
+		last := &q.packets[n-1]
+		if !last.reset && len(last.data)+len(data) <= ptyReadBufSize {
+			last.data = append(last.data, data...)
+			return true
+		}
+	}
+	q.packets = append(q.packets, panePacket{data: data})
 	q.signal()
 	return true
 }
 
-func (q *paneQueue) snapshot(s tmux.Snapshot) {
+func (q *paneQueue) snapshot(s tmux.Snapshot, more bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.packets = []panePacket{{reset: true, cols: s.Cols, rows: s.Rows, data: s.Data}}
+	q.packets = []panePacket{{reset: true, cols: s.Cols, rows: s.Rows, data: s.Data, more: more}}
 	q.bytes = len(s.Data)
 	q.signal()
 }
@@ -113,6 +135,7 @@ type paneStream struct {
 	pending      []*panePending
 	capturing    bool
 	checkingSize bool
+	historyDepth int
 	cols, rows   int
 }
 
@@ -157,14 +180,18 @@ func (p *paneStream) snapshot() error {
 		return nil
 	}
 	p.capturing = true
-	return p.schedule(paneCommand{line: p.control.SnapshotCommand(paneHistoryDepth), replies: 5, done: func(data [][]byte) error {
+	depth := p.historyDepth
+	return p.schedule(paneCommand{line: p.control.SnapshotCommand(depth), replies: 5, done: func(data [][]byte) error {
 		s, err := tmux.BuildSnapshot(data)
 		if err != nil {
 			return err
 		}
 		p.cols, p.rows = s.Cols, s.Rows
-		p.queue.snapshot(s)
 		p.capturing = false
+		if depth != p.historyDepth {
+			return p.snapshot()
+		}
+		p.queue.snapshot(s, depth < paneHistoryDepth && s.History > depth)
 		return nil
 	}})
 }
@@ -197,7 +224,7 @@ func (p *paneStream) checkSize() error {
 
 func (p *paneStream) readOutput() error {
 	for {
-		event, err := p.control.ReadEvent()
+		event, err := p.control.ReadPaneEvent()
 		if err != nil {
 			return err
 		}
@@ -206,7 +233,7 @@ func (p *paneStream) readOutput() error {
 			return nil
 		case "output":
 			if event.PaneID == p.control.PaneID && !p.capturing {
-				if !p.queue.push(panePacket{data: event.Data}) {
+				if !p.queue.push(event.Data) {
 					if err := p.snapshot(); err != nil {
 						return err
 					}
@@ -255,7 +282,8 @@ func writePanePackets(ctx context.Context, conn binaryWriter, q *paneQueue) erro
 			return ctx.Err()
 		}
 		if p.reset {
-			data, err := json.Marshal(clientMsg{Type: "reset", Cols: p.cols, Rows: p.rows})
+			frame := paneReset{Type: "reset", Cols: p.cols, Rows: p.rows, Bytes: len(p.data), More: p.more}
+			data, err := json.Marshal(frame)
 			if err != nil {
 				return err
 			}
@@ -288,7 +316,7 @@ func (s *Server) handlePaneTerminal(ctx context.Context, conn *websocket.Conn, i
 		conn.Close(websocket.StatusNormalClosure, "ticket terminal changed")
 		return
 	}
-	p := &paneStream{control: control, queue: newPaneQueue(), commands: make(chan paneCommand, 64), capturing: true}
+	p := &paneStream{control: control, queue: newPaneQueue(), commands: make(chan paneCommand, 64), capturing: true, historyDepth: paneInitialHistory}
 	// Resize before capturing so the first reset reports the pane's resulting
 	// dimensions rather than its detached size.
 	p.commands <- paneCommand{line: control.ResizeCommand(cols, rows), replies: 2, done: func(_ [][]byte) error {
@@ -332,6 +360,11 @@ func (s *Server) handlePaneTerminal(ctx context.Context, conn *websocket.Conn, i
 		wg.Wait()
 		s.log.Info("terminal session disconnected", "ticket", id, "view_session", viewer, "rw", rw, "stream", "pane")
 	}()
+	p.readClient(ctx, commandCtx, conn, rw, func() bool { return s.ticketTerminalMatches(id, target) })
+}
+
+func (p *paneStream) readClient(ctx, commandCtx context.Context, conn *websocket.Conn, rw bool, matches func() bool) {
+	historyRequested := false
 	for {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
@@ -342,9 +375,33 @@ func (s *Server) handlePaneTerminal(ctx context.Context, conn *websocket.Conn, i
 			continue
 		}
 		switch msg.Type {
+		case "history":
+			if historyRequested {
+				continue
+			}
+			historyRequested = true
+			// Only the output reader can start a capture and suppress concurrent pane output.
+			if p.command(commandCtx, paneCommand{line: p.control.SizeCommand(), replies: 1, done: func(_ [][]byte) error {
+				p.historyDepth = paneHistoryDepth
+				return p.snapshot()
+			}}) != nil {
+				return
+			}
+		case "mode":
+			if msg.RW == rw {
+				continue
+			}
+			if msg.RW && !matches() {
+				return
+			}
+			// The same FIFO orders the tmux permission change before subsequent input.
+			if p.command(commandCtx, paneCommand{line: p.control.ToggleInputCommand(), replies: 2}) != nil {
+				return
+			}
+			rw = msg.RW
 		case "resize":
 			if msg.Cols > 0 && msg.Rows > 0 {
-				if p.command(commandCtx, paneCommand{line: control.ResizeCommand(int(clampDim(msg.Cols)), int(clampDim(msg.Rows))), replies: 2}) != nil && ctx.Err() != nil {
+				if p.command(commandCtx, paneCommand{line: p.control.ResizeCommand(int(clampDim(msg.Cols)), int(clampDim(msg.Rows))), replies: 2}) != nil && ctx.Err() != nil {
 					return
 				}
 			}
@@ -356,7 +413,7 @@ func (s *Server) handlePaneTerminal(ctx context.Context, conn *websocket.Conn, i
 			for len(data) > 0 {
 				n := min(len(data), 256)
 				var line strings.Builder
-				fmt.Fprintf(&line, "send-keys -H -t %s", control.PaneID)
+				fmt.Fprintf(&line, "send-keys -H -t %s", p.control.PaneID)
 				for _, b := range data[:n] {
 					fmt.Fprintf(&line, " %02x", b)
 				}

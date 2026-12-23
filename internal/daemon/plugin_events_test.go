@@ -19,6 +19,7 @@ import (
 
 	"github.com/kewtree1408/kaban/internal/automation"
 	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/plugin/registry"
 	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/kewtree1408/kaban/internal/watcher"
 	"github.com/kewtree1408/kaban/internal/web"
@@ -250,7 +251,7 @@ func TestPluginEventAttributionCreateChild(t *testing.T) {
 func seedPluginEventTicket(h *testHarness, d *Daemon, id, content string) {
 	path := h.writeTicket(id+".md", content)
 	tk := h.readTask(id + ".md")
-	d.tickets[id] = newTicketState(tk, path)
+	d.installTicketLocked(id, newTicketState(tk, path))
 	d.events.Seed(id, string(tk.Status))
 }
 
@@ -282,7 +283,8 @@ func receivePluginEvent(t *testing.T, out <-chan event.Event, want string) event
 }
 
 func TestPluginEventsOverflowStatus(t *testing.T) {
-	d := startBlockedPluginEvent(t, newReloadHarness(t)).daemon
+	blocked := startBlockedPluginEvent(t, newReloadHarness(t))
+	d := blocked.daemon
 	before := d.ListPlugins()
 	require.Len(t, before, 1)
 	require.Equal(t, []string{"status_changed"}, before[0].Events)
@@ -290,8 +292,11 @@ func TestPluginEventsOverflowStatus(t *testing.T) {
 
 	// The first callback is still running, so none of these events can leave the queue.
 	const capacity, overflow = 64, 3
-	for range capacity + overflow {
+	for range capacity {
 		d.events.Publish(event.Event{Kind: event.StatusChanged, TicketID: "queued"})
+	}
+	for range overflow {
+		d.events.Publish(event.Event{Kind: event.StatusChanged, TicketID: "dropped"})
 	}
 	d.events.Publish(event.Event{Kind: event.TicketCreated, TicketID: "not-subscribed"})
 
@@ -303,6 +308,259 @@ func TestPluginEventsOverflowStatus(t *testing.T) {
 	require.NotNil(t, before[0].LastEventQueueDelayMS)
 	require.Equal(t, before[0].LastEventQueueDelayMS, after[0].LastEventQueueDelayMS)
 	require.Zero(t, after[0].CallbackFailures)
+
+	blocked.release()
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		page, err := d.pluginHistory.History(pluginwire.HistoryQuery{TicketID: "queued", Limit: 100})
+		require.NoError(c, err)
+		require.Len(c, page.Attempts, capacity)
+	}, 5*time.Second, 10*time.Millisecond)
+	page, err := d.pluginHistory.History(pluginwire.HistoryQuery{TicketID: "dropped"})
+	require.NoError(t, err)
+	require.Empty(t, page.Attempts)
+}
+
+func TestPluginEventsSubscriptionReload(t *testing.T) {
+	h := newReloadHarness(t)
+	const source = `local k=require('kaban')
+return k.plugin{name='provider',api_version=2,subscriptions={%s}}`
+	const watch = `{id='watch',event='worktree_removed',durable=false,handle=function(i)
+  if i.attempt==1 then error(k.retry_after('1h','private retry')) end
+  error(k.permanent('private failure'))
+end}`
+	path := writePluginEventScript(t, fmt.Sprintf(source, watch))
+	other := writePluginEventScript(t, `return require('kaban').plugin{name='other',api_version=2,
+ on={status_changed=function() end},subscriptions={
+  {id='watch',event='note_added',handle=function() end},
+  {id='index',event='ticket_created',handle=function() end}
+ }}`)
+	d := h.newDaemonWithConfig(t, h.yaml(configOpts{extra: fmt.Sprintf(`plugins_dir: %q
+plugins:
+  ci: {package: %q}
+  ci-extra: {package: %q}
+`, t.TempDir(), path, other)}))
+	startScheduleRegistry(t, d)
+	require.NoError(t, d.openPluginJournal(h.tasksDir))
+	overflowPluginQueues(t, d, map[string]int{
+		"subscription:ci/watch": 2, "plugin:ci-extra": 1,
+		"subscription:ci-extra/watch": 2, "subscription:ci-extra/index": 1,
+	})
+	bestEffort := []registry.SubscriptionStatus{{ID: "ci/watch", Event: "worktree_removed"}}
+	durable := []registry.SubscriptionStatus{{ID: "ci/watch", Event: "worktree_removed", Durable: true}}
+	check := func(wantSubscriptions []registry.SubscriptionStatus) {
+		t.Helper()
+		listed := d.ListPlugins()
+		inspected, err := d.PluginDiagnostics(t.Context())
+		require.NoError(t, err)
+		require.Len(t, listed, 2)
+		require.Len(t, inspected.Plugins, 2)
+		for i, want := range []int64{2, 4} {
+			require.Equal(t, listed[i].Name, inspected.Plugins[i].Name)
+			assert.Equal(t, want, listed[i].EventsDropped, listed[i].Name)
+			assert.Equal(t, want, inspected.Plugins[i].EventsDropped, listed[i].Name)
+		}
+		require.Equal(t, wantSubscriptions, listed[0].Subscriptions)
+		require.EqualValues(t, 2, d.events.QueueStatsSnapshot()["subscription:ci/watch"].Dropped)
+		require.Empty(t, listed[0].Events)
+		require.Nil(t, listed[0].LastEventQueueDelayMS)
+		require.NotNil(t, listed[1].LastEventQueueDelayMS)
+	}
+	check(bestEffort)
+	reload := func(sub string) error {
+		t.Helper()
+		require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, source, sub), 0o600))
+		return d.ReloadPlugin(t.Context(), "ci")
+	}
+	require.Error(t, reload("invalid syntax"))
+	require.NotNil(t, d.ListPlugins()[0].ReloadError)
+	check(bestEffort)
+	require.NoError(t, reload(""))
+	check(nil)
+	require.NoError(t, reload(watch))
+	check(bestEffort)
+	require.NoError(t, reload(strings.Replace(watch, "durable=false", "durable=true", 1)))
+	check(durable)
+	require.NoError(t, d.publishPluginObservation(event.Event{Kind: event.WorktreeRemoved, TicketID: "tst-retry", Title: "private title"}))
+	for i, now := range []time.Time{time.Now(), time.Now().Add(2 * time.Hour)} {
+		item, ok, err := d.pluginJournal.Claim(now)
+		require.NoError(t, err)
+		require.True(t, ok)
+		d.deliverPluginEvent(t.Context(), item)
+		check(durable)
+
+		page, err := d.pluginHistory.History(pluginwire.HistoryQuery{TicketID: "tst-retry"})
+		require.NoError(t, err)
+		require.Len(t, page.Attempts, i+1)
+		a := page.Attempts[0]
+		require.Equal(t, item.Event.ID, a.EventID)
+		require.Equal(t, i+1, a.Attempt)
+		require.Equal(t, pluginwire.Error, a.Outcome)
+		trace, err := d.pluginHistory.Trace(a.TraceID)
+		require.NoError(t, err)
+		data, err := json.Marshal(trace)
+		require.NoError(t, err)
+		require.NotContains(t, string(data), "private")
+		if i == 0 {
+			rows, err := d.PluginDeliveries(t.Context())
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			require.Equal(t, pluginwire.Retry, a.Decision)
+			require.Equal(t, rows[0].Next, a.RetryAt)
+			require.GreaterOrEqual(t, a.RetryAt.Sub(a.StartedAt), time.Hour)
+		} else {
+			require.NotEqual(t, page.Attempts[1].TraceID, a.TraceID)
+			require.Equal(t, pluginwire.Exhausted, a.Decision)
+			require.Zero(t, a.RetryAt)
+		}
+	}
+	out, err := d.PluginDiagnostics(t.Context())
+	require.NoError(t, err)
+	require.EqualValues(t, 1, out.Plugins[0].Retries)
+	require.EqualValues(t, 1, out.Plugins[0].Failed)
+}
+
+func TestPluginEventsDeliveryRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		outcome  pluginwire.Reason
+		decision pluginwire.Reason
+		replay   bool
+	}{
+		{"before-ack", pluginwire.OK, pluginwire.SaveFailed, true},
+		{"after-ack", pluginwire.OK, pluginwire.SaveFailed, false},
+		{"cancel", pluginwire.Canceled, pluginwire.Canceled, true},
+		{"reload", pluginwire.Unavailable, pluginwire.Quarantined, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newReloadHarness(t)
+			path := writePluginEventScript(t, `return require('kaban').plugin{name='provider',api_version=2,
+ subscriptions={{id='save',event='worktree_removed',durable=true,handle=function() end}}}`)
+			d := h.newDaemonWithConfig(t, h.yaml(configOpts{extra: fmt.Sprintf("plugins_dir: %q\nplugins: {ci: {package: %q}}\n", t.TempDir(), path)}))
+			startScheduleRegistry(t, d)
+			require.NoError(t, d.openPluginJournal(h.tasksDir))
+			query := pluginwire.HistoryQuery{TicketID: "tst-recovery"}
+			d.pluginJournal.Checkpoint = func(point string) error {
+				if point == tc.name {
+					page, err := d.pluginHistory.History(query)
+					require.NoError(t, err)
+					require.Empty(t, page.Attempts, "the journal has not confirmed the save")
+					return os.ErrPermission
+				}
+				return nil
+			}
+			require.NoError(t, d.publishPluginObservation(event.Event{ID: "one", Kind: event.WorktreeRemoved, TicketID: query.TicketID}))
+			item, ok, err := d.pluginJournal.Claim(time.Now())
+			require.NoError(t, err)
+			require.True(t, ok)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			switch tc.name {
+			case "cancel":
+				cancel()
+			case "reload":
+				h.writeConfig(t, h.yaml(configOpts{}))
+				require.NoError(t, d.ReloadPlugin(ctx, "ci"))
+			}
+			d.deliverPluginEvent(ctx, item)
+			page, err := d.pluginHistory.History(query)
+			require.NoError(t, err)
+			require.Len(t, page.Attempts, 1)
+			first := page.Attempts[0]
+			require.Equal(t, tc.outcome, first.Outcome)
+			require.Equal(t, tc.decision, first.Decision)
+			require.True(t, first.Failed)
+			require.Zero(t, first.RetryAt)
+			require.Equal(t, "ci", first.Plugin)
+			require.Equal(t, "ci/save", first.Callback)
+			require.Equal(t, 1, first.Attempt)
+
+			require.NoError(t, d.openPluginJournal(h.tasksDir))
+			next, ok, err := d.pluginJournal.Claim(time.Now())
+			require.NoError(t, err)
+			require.Equal(t, tc.replay, ok)
+			if ok {
+				d.deliverPluginEvent(t.Context(), next)
+				page, err = d.pluginHistory.History(query)
+				require.NoError(t, err)
+				require.Len(t, page.Attempts, 2)
+				replay := page.Attempts[0]
+				require.Equal(t, first.EventID, replay.EventID)
+				require.NotEqual(t, first.TraceID, replay.TraceID)
+				require.Equal(t, 2, replay.Attempt)
+				require.Equal(t, pluginwire.Acknowledged, replay.Decision)
+			}
+		})
+	}
+}
+
+func TestPluginEventsMixedDeclarations(t *testing.T) {
+	h := newReloadHarness(t)
+	path := writePluginEventScript(t, `return require('kaban').plugin{name='provider',api_version=2,
+ on={worktree_removed=function(e) assert(e.id=='one') end},
+ subscriptions={
+  {id='observe',event='worktree_removed',handle=function(i) assert(i.event.id=='one') end},
+  {id='save',event='worktree_removed',durable=true,handle=function(i) assert(i.event.id=='one') end}
+ }}`)
+	d := h.newDaemonWithConfig(t, h.yaml(configOpts{extra: fmt.Sprintf("plugins_dir: %q\nplugins: {ci: {package: %q}}\n", t.TempDir(), path)}))
+	startScheduleRegistry(t, d)
+	require.NoError(t, d.openPluginJournal(h.tasksDir))
+	results := make(chan string, 4)
+	d.events = event.New(event.Options{OnResult: func(name, result string, _ int64) { results <- name + ":" + result }})
+	d.applyEventConsumers(d.config())
+	d.events.Start(t.Context())
+	t.Cleanup(d.events.Stop)
+	require.NoError(t, d.publishPluginObservation(event.Event{
+		ID: "one", Kind: event.WorktreeRemoved, TicketID: "tst-source", Pipeline: "deploy",
+		ExecutionID: "exec", Stage: "build", InvocationID: "run", WaitID: "wait",
+	}))
+	item, ok, err := d.pluginJournal.Claim(time.Now())
+	require.NoError(t, err)
+	require.True(t, ok)
+	d.deliverPluginEvent(t.Context(), item)
+	rows, err := d.PluginDeliveries(t.Context())
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, "ci/save", rows[0].Subscription)
+	require.Equal(t, "acked", rows[0].State)
+	var got []string
+	for range 2 {
+		select {
+		case result := <-results:
+			got = append(got, result)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("waiting for event callbacks, got %v", got)
+		}
+	}
+	require.ElementsMatch(t, []string{"plugin:ci:ok", "subscription:ci/observe:ok"}, got)
+	status := d.ListPlugins()[0]
+	page, err := d.pluginHistory.History(pluginwire.HistoryQuery{TicketID: "tst-source"})
+	require.NoError(t, err)
+	require.Len(t, page.Attempts, 3)
+	var callbacks []string
+	for _, a := range page.Attempts {
+		callbacks = append(callbacks, a.Callback)
+		kind, policy, decision := "subscription", "best_effort", pluginwire.Accepted
+		switch a.Callback {
+		case "ci/worktree_removed":
+			kind = "event"
+		case "ci/save":
+			policy, decision = "durable", pluginwire.Acknowledged
+		}
+		require.Equal(t, pluginwire.Trigger{
+			Plugin: "ci", Kind: kind, Callback: a.Callback, EventID: "one", Attempt: 1,
+			TicketID: "tst-source", Workflow: "deploy", ExecutionID: "exec", NodeID: "build", InvocationID: "run", WaitID: "wait",
+		}, a.Trigger)
+		require.Equal(t, pluginwire.Resolution{Decision: decision, Policy: policy}, a.Resolution)
+		require.Equal(t, status.ActiveRuntime.InstallID, a.InstallID)
+		require.Equal(t, pluginwire.OK, a.Outcome)
+	}
+	require.ElementsMatch(t, []string{"ci/worktree_removed", "ci/observe", "ci/save"}, callbacks)
+	require.EqualValues(t, 3, status.Calls)
+	require.Equal(t, []string{"worktree_removed"}, status.Events)
+	require.ElementsMatch(t, []registry.SubscriptionStatus{
+		{ID: "ci/observe", Event: "worktree_removed"},
+		{ID: "ci/save", Event: "worktree_removed", Durable: true},
+	}, status.Subscriptions)
 }
 
 func TestPluginEventsReloadRemovesSubscription(t *testing.T) {
@@ -362,6 +620,17 @@ func TestPluginEventsQueueDelayAfterDequeue(t *testing.T) {
 				assert.Nil(c, status.LastRegistryQueueDelayMS)
 				assert.Zero(c, status.EventsDropped)
 			}, 5*time.Second, 10*time.Millisecond)
+			page, err := d.pluginHistory.History(pluginwire.HistoryQuery{TicketID: "queued-error"})
+			require.NoError(t, err)
+			require.Len(t, page.Attempts, 1)
+			attempt := page.Attempts[0]
+			require.Equal(t, before.ActiveRuntime.InstallID, attempt.InstallID)
+			require.Equal(t, pluginwire.Stopped, attempt.Decision)
+			if stale {
+				require.Equal(t, pluginwire.Unavailable, attempt.Outcome)
+			} else {
+				require.Equal(t, pluginwire.Error, attempt.Outcome)
+			}
 		})
 	}
 }

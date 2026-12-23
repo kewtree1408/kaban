@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { explainCI, pluginToolServer } from "./pi_plugin_tools.mjs";
 
 // ─── Fake ExtensionAPI ──────────────────────────────────────────────────────
 
@@ -140,9 +141,10 @@ function loadExtension(source, ticketID, resultEnv = {}) {
   // Use Function constructor to avoid strict-mode issues with eval.
   const factory = new Function(fullSource + "\nreturn __factory;")();
   const env = { ...resultEnv, KABAN_TICKET_ID: ticketID };
-  const keys = [...RESULT_ENV_KEYS, "KABAN_RESULT_AUTOMATION", "KABAN_RESULT_RUN_NUMBER", "KABAN_TICKET_ID",
-    "KABAN_RESULT_VERDICTS", "KABAN_RESULT_ALLOW_OUTPUTS", "KABAN_WORKFLOW_EXECUTION_ID", "KABAN_NODE_VISIT_ID", "KABAN_DEFINITION_FINGERPRINT",
-    "KABAN_WAKE_MAX", "KABAN_CHECK_TIMEOUT", "KABAN_EXIT_CODE_COMPLETION"];
+  const keys = [...RESULT_ENV_KEYS, "KABAN_UNATTENDED", "KABAN_RESULT_AUTOMATION", "KABAN_RESULT_RUN_NUMBER", "KABAN_TICKET_ID",
+    "KABAN_RESULT_VERDICTS", "KABAN_RESULT_ALLOW_OUTPUTS", "KABAN_ARTIFACT_DIR", "KABAN_ARTIFACT_TITLE", "KABAN_WORKFLOW_EXECUTION_ID", "KABAN_NODE_VISIT_ID", "KABAN_DEFINITION_FINGERPRINT",
+    "KABAN_WAKE_MAX", "KABAN_CHECK_TIMEOUT", "KABAN_EXIT_CODE_COMPLETION", "KABAN_ALLOW_STAGE_FAILURE",
+    "KABAN_PLUGIN_TOOLS", "KABAN_PLUGIN_TOOL_TOKEN", "KABAN_PLUGIN_TOOL_URL"];
   const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   try {
     for (const key of keys) {
@@ -378,6 +380,42 @@ for (const [name, source] of [["enabled", ENABLED_SOURCE], ["disabled", DISABLED
   });
 }
 
+for (const version of ["1", "2", "3"]) {
+  test(`v${version} stage failure needs permission and ends the invocation`, async (t) => {
+    const context = {
+      KABAN_RESULT_VERSION: version, KABAN_RESULT_VERDICTS: '["approve"]',
+      ...(version === "3" ? {
+        KABAN_WORKFLOW_EXECUTION_ID: "workflow-1", KABAN_NODE_VISIT_ID: "visit-2",
+        KABAN_WAKE_MAX: "3", KABAN_CHECK_TIMEOUT: "1m", KABAN_DEFINITION_FINGERPRINT: "abc123",
+      } : {}),
+    };
+    const payload = { outcome: "failed", summary: "Migration failed" };
+    const old = resultFixture(t, DISABLED_SOURCE, context);
+    assert.deepEqual(old.api.tools.kaban_result.parameters.properties.outcome.enum, ["complete", "blocked"]);
+    assert.doesNotMatch(old.api.tools.kaban_result.description, /Use failed/);
+    await assert.rejects(() => old.submit(payload), /complete or blocked/);
+    const { api, ctx, env, submit } = resultFixture(t, DISABLED_SOURCE, { ...context, KABAN_ALLOW_STAGE_FAILURE: "1" });
+    const tool = api.tools.kaban_result;
+    assert.deepEqual(tool.parameters.properties.outcome.enum, ["complete", "blocked", "failed"]);
+    assert.match(tool.description, /Use failed/);
+    if (version !== "1") {
+      const prompt = await api.fire("before_agent_start", { systemPrompt: "Original" }, ctx);
+      assert.match(prompt.systemPrompt, /Use failed/);
+    }
+    for (const extra of [{ next_step: "" }, { verdict: "approve" }, { outputs: null }, { wait: {} }, { reason: "extra" }]) {
+      assert.throws(() => tool.prepareArguments({ ...payload, ...extra }), /only outcome and summary/);
+      await assert.rejects(() => submit({ ...payload, ...extra }), /only outcome and summary/);
+    }
+    await assert.rejects(() => submit({ ...payload, summary: " " }), /nonblank/);
+    api.execHandler = async (_command, args) => {
+      assert.deepEqual(JSON.parse(readFileSync(args[2], "utf8")), payload);
+      return { code: 0, stdout: JSON.stringify({ accepted: true, invocation_id: env.KABAN_INVOCATION_ID, outcome: "failed" }) };
+    };
+    assert.match((await submit(payload)).content[0].text, /accepted: failed/);
+    await assert.rejects(() => submit(payload), /terminal.*blocked/i);
+  });
+}
+
 for (const key of RESULT_ENV_KEYS) {
   for (const value of [undefined, "", " \t"]) {
     test(`partial result context errors: ${key}=${JSON.stringify(value)}`, (t) => {
@@ -466,6 +504,54 @@ for (const verdicts of [[], ["approve", "changes"]]) {
 
 }
 
+test("unattended Pi refuses live questions without ending the turn or claiming a wait", async (t) => {
+  const marker = path.join(mkdtempSync(path.join(tmpdir(), "kaban-unattended-")), "wait.json");
+  t.after(() => rmSync(path.dirname(marker), { recursive: true, force: true }));
+  const { api, ctx, submit, env } = resultFixture(t, renderLocally(0, false, marker), {
+    KABAN_RESULT_VERSION: "2", KABAN_RESULT_VERDICTS: "[]", KABAN_EXIT_CODE_COMPLETION: "1", KABAN_UNATTENDED: "1",
+  });
+  const prompt = await api.fire("before_agent_start", { systemPrompt: "Keep the scope." }, ctx);
+  assert.match(prompt.systemPrompt, /^Keep the scope\./);
+  for (const text of [prompt.systemPrompt, api.tools.kaban_result.description]) {
+    assert.match(text, /Do not ask live questions/);
+    assert.match(text, /all feasible checks/);
+    assert.match(text, /Never assume approval/);
+    assert.match(text, /ticket note/);
+    assert.match(text, /blocked.*next_step/);
+    assert.doesNotMatch(text, /ask one concrete question|Wait for the reply/);
+  }
+  for (const name of ["ask_user_question", "question"]) {
+    const event = start(name, "call", { question: "Proceed?" });
+    const result = await api.fire("tool_call", event, ctx);
+    assert.equal(result.block, true);
+    assert.ok(!result.terminate);
+    assert.match(result.reason, /Unattended run/);
+    await api.fire("tool_execution_start", event, ctx);
+    assert.equal(existsSync(marker), false);
+  }
+  for (const toolName of ["bash", "kaban_note", "kaban_result"]) {
+    assert.equal(await api.fire("tool_call", { toolName }, ctx), undefined);
+  }
+  assert.equal(api.execCalls.length, 0);
+  api.execResult.stdout = JSON.stringify({ accepted: true, invocation_id: env.KABAN_INVOCATION_ID, outcome: "blocked" });
+  await submit({ outcome: "blocked", summary: "Local checks passed", next_step: "Approve the target account" });
+  assert.equal((await api.fire("tool_call", { toolName: "question" }, ctx)).terminate, true);
+  await api.fire("agent_settled", {}, ctx);
+  assert.equal(ctx.shutdownCalled(), 1);
+});
+
+test("question enforcement is opt-in and does not require marker or result support", async (t) => {
+  for (const mode of [undefined, "", "0", "true", "1"]) {
+    const api = loadExtension(DISABLED_SOURCE, "ticket", { KABAN_UNATTENDED: mode });
+    const result = await api.fire("tool_call", { toolName: "ask_user_question" });
+    assert.equal(!!result?.block, mode === "1");
+  }
+  const { api } = resultFixture(t, DISABLED_SOURCE, { KABAN_RESULT_VERSION: "4", KABAN_UNATTENDED: "1" });
+  assert.match((await api.fire("tool_call", { toolName: "question" })).reason, /yield with a question/);
+  const automation = loadExtension(DISABLED_SOURCE, undefined, { ...automationResultEnv(t), KABAN_UNATTENDED: "1" });
+  assert.doesNotMatch(automation.tools.kaban_result.description, /ticket note|live reply/);
+});
+
 test("an exit-code graph question can return without reporting a result", async (t) => {
   const marker = path.join(mkdtempSync(path.join(tmpdir(), "kaban-exit-question-")), "wait.json");
   t.after(() => rmSync(path.dirname(marker), { recursive: true, force: true }));
@@ -539,13 +625,150 @@ function waitFixture(t, overrides = {}, source = ENABLED_SOURCE) {
   return { ...fixture, wait: (params, signal) => fixture.api.tools.kaban_wait.execute("wait-call", params, signal, undefined, fixture.ctx) };
 }
 
+const graphAgent = {
+  KABAN_RESULT_VERSION: "2", KABAN_RESULT_VERDICTS: "[]", KABAN_RESULT_ALLOW_OUTPUTS: "1",
+  KABAN_WORKFLOW_EXECUTION_ID: "workflow-1", KABAN_NODE_VISIT_ID: "visit-2",
+};
+
+for (const version of [2, 3]) {
+  test(`graph v${version} registers only selected plugin tools and uses the captured invocation`, async (t) => {
+    const { env, requests } = await pluginToolServer(t);
+    const tools = [explainCI, { ...explainCI, name: "other",
+      parameters: { type: "object", additionalProperties: false, properties: {}, required: [] } }];
+    const grant = { ...env, KABAN_PLUGIN_TOOLS: JSON.stringify(tools), KABAN_RESULT_ALLOW_OUTPUTS: "1" };
+    const { api, ctx, submit } = version === 3 ? waitFixture(t, grant) : resultFixture(t, DISABLED_SOURCE, { ...graphAgent, ...grant });
+    assert.deepEqual(Object.keys(api.tools).filter((key) => key.startsWith("kaban_plugin_")),
+      ["kaban_plugin_explain_ci", "kaban_plugin_other"]);
+    for (const [index, descriptor] of tools.entries()) {
+      const args = index === 0 ? { format: "short", passed: false, limit: 3 } : {};
+      const tool = api.tools["kaban_plugin_" + descriptor.name];
+      assert.equal(tool.label, descriptor.label);
+      assert.equal(tool.description, descriptor.description);
+      assert.deepEqual(tool.parameters, descriptor.parameters);
+      const result = await tool.execute("call", args);
+      assert.deepEqual(result, { content: [{ type: "text", text: "CI passed. 雪" }], details: undefined });
+      const request = requests[index];
+      assert.equal(request.method, "POST");
+      assert.equal(request.url, "/api/plugin-tools");
+      assert.equal(request.headers.authorization, "Bearer " + env.KABAN_PLUGIN_TOOL_TOKEN);
+      assert.equal(request.headers["content-type"], "application/json");
+      assert.deepEqual(request.body, { ticket_id: "result-ticket", invocation_id: "invocation-123",
+        visit_id: "visit-2", tool: descriptor.name, args });
+    }
+    assert.deepEqual(api.execCalls, []);
+    const prompt = await api.fire("before_agent_start", { systemPrompt: "Start" }, ctx);
+    assert.doesNotMatch(JSON.stringify({ prompt, tools: api.tools, entries: api.entries }), /ktool_offline|api\/plugin-tools/);
+    await submit();
+    await assert.rejects(api.tools.kaban_plugin_explain_ci.execute("late", { format: "short" }), /no longer available/);
+    assert.equal(requests.length, tools.length);
+  });
+}
+
+test("plugin tools require a graph agent, a complete grant and the dedicated loopback route", async (t) => {
+  const { env } = await pluginToolServer(t);
+  const { env: stage } = resultFixture(t, DISABLED_SOURCE, graphAgent);
+  const automation = { ...stage, ...automationResultEnv(t), KABAN_RESULT_TICKET: "", KABAN_RESULT_STAGE: "", KABAN_RESULT_VERSION: "2" };
+  for (const [kind, context] of [
+    ["automation", automation], ["supervisor", { ...stage, KABAN_RESULT_VERSION: "4" }],
+    ["legacy ticket", { ...stage, KABAN_RESULT_VERSION: "1" }], ["check", { ...stage, KABAN_RESULT_ALLOW_OUTPUTS: "" }],
+    ["no grant", { ...stage, KABAN_PLUGIN_TOOLS: undefined }], ["no token", { ...stage, KABAN_PLUGIN_TOOL_TOKEN: "" }],
+    ["no visit", { ...stage, KABAN_NODE_VISIT_ID: "" }], ["no URL", { ...stage, KABAN_PLUGIN_TOOL_URL: "" }],
+    ["remote", { ...stage, KABAN_PLUGIN_TOOL_URL: "http://127.0.0.1.example.org/api/plugin-tools" }],
+    ["operator route", { ...stage, KABAN_PLUGIN_TOOL_URL: "http://127.0.0.1/api/tickets" }],
+    ["invalid JSON", { ...stage, KABAN_PLUGIN_TOOLS: "{" }],
+    ["duplicate", { ...stage, KABAN_PLUGIN_TOOLS: JSON.stringify([explainCI, explainCI]) }],
+    ["qualified ID", { ...stage, KABAN_PLUGIN_TOOLS: JSON.stringify([explainCI, { ...explainCI, name: "ci/explain" }]) }],
+  ]) {
+    const api = loadExtension(DISABLED_SOURCE, undefined, { ...env, ...context });
+    assert.deepEqual(Object.keys(api.tools).filter((key) => key.startsWith("kaban_plugin_")), [], kind);
+    assert.ok(api.tools.kaban_result, kind);
+  }
+});
+
+test("plugin tools refuse scope overrides, invalid scalars and retired calls before dispatch", async (t) => {
+  const { env, requests } = await pluginToolServer(t);
+  const stage = resultFixture(t, ENABLED_SOURCE, { ...graphAgent, ...env });
+  const tool = stage.api.tools.kaban_plugin_explain_ci;
+  const args = { format: "full" };
+  for (const extra of [{ ticket_id: "other" }, { tool: "other" }, { snapshot: {} }, { limit: 1.5 },
+    { passed: "false" }, { passed: null }, { format: "😀".repeat(2048) }]) {
+    await assert.rejects(tool.execute("bad", { ...args, ...extra }), /arguments/);
+  }
+  await assert.rejects(tool.execute("aborted", args, AbortSignal.abort()), /no longer available/);
+  writeFileSync(stage.env.KABAN_RESULT_FILE, "{}");
+  await assert.rejects(tool.execute("late", args), /no longer available/);
+  assert.deepEqual(requests, []);
+});
+
+test("a terminal report discards a plugin response already in flight", async (t) => {
+  const { env } = await pluginToolServer(t, (res) => {
+    writeFileSync(stage.env.KABAN_RESULT_FILE, "{}");
+    res.end(JSON.stringify({ text: "Late reply" }));
+  });
+  const stage = resultFixture(t, ENABLED_SOURCE, { ...graphAgent, ...env });
+  await assert.rejects(stage.api.tools.kaban_plugin_explain_ci.execute("call", { format: "short" }), /no longer available/);
+});
+
+for (const cancel of ["agent", "session"]) {
+  test(`plugin tool cancels an in-flight call on ${cancel} cancellation`, { timeout: 2000 }, async (t) => {
+    const controller = new AbortController();
+    const { env, requests } = await pluginToolServer(t, () => {
+      if (cancel === "agent") controller.abort();
+      else void api.fire("session_shutdown");
+    });
+    const { api } = resultFixture(t, DISABLED_SOURCE, { ...graphAgent, ...env });
+    await assert.rejects(api.tools.kaban_plugin_explain_ci.execute("call", { format: "short" }, controller.signal), /could not return/);
+    assert.equal(requests.length, 1);
+  });
+}
+
+for (const [name, status, body] of [
+  ["denied", 403, '{"text":"ktool_offline"}'], ["redirect", 307, ""], ["malformed", 200, "ktool_offline"],
+  ["wrong type", 200, '{"text":{}}'], ["over 8 KiB", 200, JSON.stringify({ text: "😀".repeat(2049) })],
+]) {
+  test(`plugin tool does not expose or retry a failed response: ${name}`, async (t) => {
+    const { env, requests } = await pluginToolServer(t, (res) => {
+      res.writeHead(status, { Location: "/api/tickets" });
+      res.end(body);
+    });
+    const { api } = resultFixture(t, DISABLED_SOURCE, { ...graphAgent, ...env });
+    await assert.rejects(api.tools.kaban_plugin_explain_ci.execute("call", { format: "short" }),
+      { message: "Kaban could not return a plugin tool result." });
+    assert.equal(requests.length, 1);
+  });
+}
+
+const deliverySHA = "a".repeat(40);
 const deliveryOutputs = {
-  commit: { sha: "a".repeat(40), subject: 'Ship "typed" output 雪 — $HOME' },
+  commit: { sha: deliverySHA, subject: 'Ship "typed" output 雪 — $HOME' },
   pull_request: {
     url: "https://github.com/acme/widget/pull/42", base_branch: "main",
     head_branch: "feature/delivery", head_sha: "B".repeat(64),
   },
+  ci: [{ name: "Tests", url: "https://ci.example.test/runs/42", sha: deliverySHA, status: "failed" }],
+  artifacts: [{ name: "Report", path: "out/report.json", media_type: "application/json", sha256: "c".repeat(64) }],
+  documents: [{ title: "Notes", path: "docs/notes.md", kind: "runbook" }, { title: "Decision", url: "https://docs.example.test/42" }],
+  issues: [{ title: "Follow up", url: "https://issues.example.test/42" }],
+  pushes: [{ repository: "https://git.example.test/acme/widget", branch: "feature/delivery", sha: deliverySHA }],
+  previews: [{ url: "https://preview.example.test/42", sha: deliverySHA, expires_at: "2026-02-01T04:05:06Z" }],
+  deployments: [{ environment: "staging", sha: deliverySHA, url: "https://staging.example.test/42" }],
+  releases: [{ tag: "v1", sha: deliverySHA, url: "https://release.example.test/42" }],
 };
+test('artifact agents report only the document from the local builder', (t) => {
+  const { api } = resultFixture(t, DISABLED_SOURCE, {
+    KABAN_RESULT_VERSION: '2', KABAN_RESULT_ALLOW_OUTPUTS: '1', KABAN_RESULT_VERDICTS: '[]', KABAN_ARTIFACT_DIR: '/private/output', KABAN_ARTIFACT_TITLE: 'Review',
+  });
+  const tool = api.tools.kaban_result;
+  const args = { outcome: 'complete', summary: 'Walkthrough' };
+  assert.throws(() => tool.prepareArguments(args), /outputs.documents/);
+  assert.throws(() => tool.prepareArguments({ ...args, outputs: deliveryOutputs }), /Unknown outputs/);
+  const doc = { title: 'Review', kind: 'kaban-page-v1', path: 'page.html', sha256: 'a'.repeat(64) };
+  assert.throws(() => tool.prepareArguments({ ...args, outputs: { documents: [{ ...doc, title: 'Other' }] } }), /title must match/);
+  const payload = { ...args, outputs: { documents: [doc] } };
+  assert.equal(tool.prepareArguments(payload), payload);
+  assert.equal(tool.prepareArguments({ outcome: 'failed', summary: 'Build failed' }).outcome, 'failed');
+});
+
 // Opt in to the same assertions against a freshly built Kaban binary (absolute path).
 const resultTestCLI = process.env.KABAN_PI_TEST_CLI;
 for (const version of ["2", "3"]) {
@@ -560,6 +783,25 @@ for (const version of ["2", "3"]) {
       ctx.cwd = path.dirname(env.KABAN_RESULT_FILE);
       if (useCLI) assert.ok(path.isAbsolute(resultTestCLI));
       const payload = { outcome: "complete", summary: "Done", outputs: deliveryOutputs };
+      const tool = api.tools.kaban_result;
+      for (const [kind, items] of Object.entries(deliveryOutputs)) {
+        if (!Array.isArray(items)) continue;
+        const schema = tool.parameters.properties.outputs.properties[kind];
+        assert.equal(schema.type, "array");
+        assert.equal(schema.minItems, 1);
+        assert.equal(schema.items.type, "object");
+        assert.equal(schema.items.additionalProperties, false);
+      }
+      assert.strictEqual(tool.prepareArguments(payload), payload);
+      for (const [documents, error] of [
+        [null, /outputs\.documents must be an array/],
+        [deliveryOutputs.documents[0], /outputs\.documents must be an array/],
+        [[deliveryOutputs.documents[0], null], /outputs\.documents\[1\] must be a JSON object/],
+        [[deliveryOutputs.documents[0], { title: null, path: "notes.md" }], /outputs\.documents\[1\]\.title must be a string/],
+        [[{ title: 42, path: "notes.md" }], /outputs\.documents\[0\]\.title must be a string/],
+      ]) {
+        assert.throws(() => tool.prepareArguments({ ...payload, outputs: { ...deliveryOutputs, documents } }), error);
+      }
       const ack = { accepted: true, invocation_id: env.KABAN_INVOCATION_ID, outcome: "complete" };
       const inputs = [];
       let inputFile;
@@ -1669,6 +1911,28 @@ test("answering the oldest question first leaves the newest on the marker", asyn
 
     assert.equal(readMarker(marker).tool_call_id, "call-2");
     assert.equal(readMarker(marker).question, "Q2");
+  });
+});
+
+test("timing counts overlapping questions once and keeps completed waits between polls", async (t) => {
+  await withMarker(t, async (api, marker) => {
+    let now = Date.parse("2026-01-01T10:00:00Z");
+    t.mock.method(Date, "now", () => now);
+    await api.fire("tool_execution_start", start("question", "a", {}));
+    now += 100;
+    await api.fire("tool_execution_start", start("ask_user_question", "b", {}));
+    await api.fire("tool_execution_end", end("question", "a"));
+    assert.equal(readMarker(marker).waiting_since, "2026-01-01T10:00:00.000Z");
+    now += 200;
+    await api.fire("tool_execution_end", end("ask_user_question", "b"));
+    now += 500;
+    await api.fire("tool_execution_start", start("question", "c", {}));
+    assert.equal(readMarker(marker).waiting_ms, 300);
+    assert.equal(readMarker(marker).waiting_since, "2026-01-01T10:00:00.800Z");
+    now += 100;
+    await api.fire("tool_execution_end", end("question", "c"));
+    assert.equal(existsSync(marker), false);
+    assert.deepEqual(readMarker(marker + ".timing"), { waiting_ms: 400 });
   });
 });
 

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/kewtree1408/kaban/internal/config"
 	"github.com/kewtree1408/kaban/internal/launchjournal"
 	"github.com/kewtree1408/kaban/internal/notify"
 	"github.com/kewtree1408/kaban/internal/process"
@@ -152,7 +153,7 @@ func (d *Daemon) unlaunchedClaimBinding(t *ticket.Ticket) launchjournal.ClaimBin
 	if err != nil || checkout == "" || worktree.CheckBranch(repo, checkout, t.Branch) != nil {
 		return launchjournal.ClaimBinding{}
 	}
-	if t.PullRequest() != nil && launchWorktreePath(checkout) != launchWorktreePath(d.worktrees.Path(filepath.Base(repo), t.ID)) {
+	if t.HasCheckoutInput() && launchWorktreePath(checkout) != launchWorktreePath(d.worktrees.Path(filepath.Base(repo), t.ID)) {
 		return launchjournal.ClaimBinding{}
 	}
 	return launchjournal.ClaimBinding{Repository: common, Branch: t.Branch, Worktree: launchWorktreePath(checkout), Pipeline: t.Pipeline, Stage: t.Stage}
@@ -186,18 +187,21 @@ func (d *Daemon) ticketLaunchResources(t *ticket.Ticket, dir string, annotation 
 // DirectRunner retain their own lifecycle/evidence contracts.
 func (d *Daemon) runTicketLaunch(ctx context.Context, t *ticket.Ticket, path string, p RunnerParams, binding ticketLaunchBinding) (process.Result, error) {
 	notStarted := process.Result{ExitCode: -1, ExitedAt: time.Now(), Termination: process.TerminationNotStarted}
-	authority := func() bool {
-		if binding.poll == "" {
-			return d.executionCurrent(ctx, t, path)
+	checkFields := func() error {
+		if t.GraphState == nil {
+			return nil
 		}
-		current, err := d.readLaunchAuthority(t.ID)
-		return ctx.Err() == nil && err == nil && !current.missing && current.execution == executionOf(t)
+		return config.ValidateWorkflowFields(d.config().Pipelines[t.Pipeline].Graph, t.GraphState)
 	}
+	authority := d.launchAuthorityCheck(ctx, t, path, binding.poll != "", checkFields)
 	if err := d.checkTicketLaunchInputs(ctx, d.config(), t, p.Dir, binding.poll != ""); err != nil {
 		return notStarted, err
 	}
+	if err := checkFields(); err != nil {
+		return notStarted, err
+	}
 	if !d.journalRunner {
-		if t.PullRequest() != nil && !authority() {
+		if (t.HasCheckoutInput() || t.GraphState != nil && len(t.GraphState.TicketFields) > 0) && !authority() {
 			return notStarted, errExecutionChanged
 		}
 		return d.runner(ctx, p)
@@ -206,7 +210,7 @@ func (d *Daemon) runTicketLaunch(ctx context.Context, t *ticket.Ticket, path str
 	if err != nil {
 		return notStarted, err
 	}
-	common, branch, worktreePath, err := d.ticketLaunchResources(t, p.Dir, binding.annotation && t.PullRequest() == nil)
+	common, branch, worktreePath, err := d.ticketLaunchResources(t, p.Dir, binding.annotation && !t.HasCheckoutInput())
 	if err != nil {
 		return notStarted, err
 	}
@@ -229,6 +233,25 @@ func (d *Daemon) runTicketLaunch(ctx context.Context, t *ticket.Ticket, path str
 	}
 	var captured tmux.WindowIdentity
 	d.bindLaunchCallbacks(&p, j, r, &captured, authority)
+	if t.GraphState != nil {
+		// Reload can publish after BeforeRelease. Keep the final field check
+		// and gate signal under d.mu, already held by the exit-code scope.
+		scope := p.withLaunchScope
+		p.withLaunchScope = func(release func() error) error {
+			checkedRelease := func() error {
+				if err := checkFields(); err != nil {
+					return err
+				}
+				return release()
+			}
+			if scope != nil {
+				return scope(checkedRelease)
+			}
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			return checkedRelease()
+		}
+	}
 	result, runErr := d.runner(ctx, p)
 	// Only a nonzero payload exit can hand off to a live failure shell.
 	debug := !p.RequireTermination && runErr == nil && result.ExitCode > 0 && result.Termination == process.TerminationUnknown
@@ -241,6 +264,19 @@ func (d *Daemon) runTicketLaunch(ctx context.Context, t *ticket.Ticket, path str
 		}
 	}
 	return d.finishTicketLaunch(j, r, captured, result, runErr, debug)
+}
+
+func (d *Daemon) launchAuthorityCheck(ctx context.Context, t *ticket.Ticket, path string, polling bool, checkFields func() error) func() bool {
+	return func() bool {
+		if checkFields() != nil {
+			return false
+		}
+		if !polling {
+			return d.executionCurrent(ctx, t, path)
+		}
+		current, err := d.readLaunchAuthority(t.ID)
+		return ctx.Err() == nil && err == nil && !current.missing && current.execution == executionOf(t)
+	}
 }
 
 func (d *Daemon) recordActionLaunch(t *ticket.Ticket, checkout string) (*launchjournal.Journal, launchjournal.Record, error) {
@@ -497,12 +533,36 @@ func (d *Daemon) reconcileTicketLaunchesContext(ctx context.Context, startup boo
 	return d.reconcileTicketLaunchesWithInspection(ctx, startup, inspect)
 }
 
+// A stopped launch can still release capacity after the first poll that saw it.
+func (d *Daemon) heldLaunchIDs() map[string]bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	held := make(map[string]bool)
+	for id := range d.launchHeld {
+		held[id] = true
+	}
+	for id := range d.recoveredReservations {
+		held[id] = true
+	}
+	for id, probe := range d.workflowProbes {
+		if probe != nil && probe.retained {
+			held[id] = true
+		}
+	}
+	return held
+}
+
 func (d *Daemon) reconcileTicketLaunchesWithInspection(ctx context.Context, startup bool, inspect func(tmux.WindowIdentity) (bool, error)) error {
 	j, err := d.ticketLaunchJournal()
 	if err != nil {
 		return err
 	}
-	records, err := j.List()
+	var records []launchjournal.Record
+	if startup {
+		records, err = j.List()
+	} else {
+		records, err = j.ListForReconciliation(d.heldLaunchIDs())
+	}
 	if err != nil {
 		return err
 	}
@@ -725,8 +785,9 @@ func (d *Daemon) reconcileStoppedLaunch(j *launchjournal.Journal, r launchjourna
 }
 
 func (d *Daemon) reconcileStoppedTicketLocked(r launchjournal.Record, authority launchAuthority, retained bool) {
-	path := filepath.Join(expandTilde(d.config().TicketsDir), r.TicketID+".md")
-	t, err := ticket.ParseFile(path)
+	id := r.TicketID
+	path := filepath.Join(expandTilde(d.config().TicketsDir), id+".md")
+	t, err := readTicketWithID(path, id)
 	if err != nil {
 		d.reserveUnparsedExecutionLocked(path)
 		return
@@ -735,9 +796,13 @@ func (d *Daemon) reconcileStoppedTicketLocked(r launchjournal.Record, authority 
 		return
 	}
 	if retained {
-		d.reconcileRetainedExecutionLocked(t, path)
-	} else if t.IsRunning() && t.Kaban && !t.IsPassiveEpic() {
-		if !d.reconcileExecutionLocked(t, path) {
+		_, _ = d.reconcileRetainedExecutionLocked(t, path)
+		return // Retained recovery handles its own publication and queueing.
+	}
+	if t.IsRunning() && t.Kaban && !t.IsPassiveEpic() {
+		if handled, err := d.reconcileExecutionLocked(t, path); err != nil {
+			return
+		} else if !handled {
 			before := t.Clone()
 			_ = t.SetField("status", string(ticket.StatusTodo))
 			if err := d.writeTicketLocked(t, path, notify.OriginObserved); err != nil {
@@ -745,7 +810,7 @@ func (d *Daemon) reconcileStoppedTicketLocked(r launchjournal.Record, authority 
 				d.reserveRecoveredExecutionLocked(t)
 			}
 		}
-		d.setTicketState(t.ID, t, path)
+		d.setTicketState(id, t, path)
 	}
 	if t.Status == ticket.StatusTodo && *d.config().AutoPickUp {
 		d.enqueueAutomatic(t)

@@ -19,8 +19,11 @@ import { kabanBoard } from './board.js';
 import { kabanBots } from './bots.js';
 import { kabanBoardFilters } from './board_filters.js';
 import { kabanBoardQuery } from './board_query.js';
+import { kabanTicketFields } from './ticket_fields.js';
 import { kabanCreate } from './create.js';
+import { kabanCreateComposer } from './create_composer.js';
 import { kabanCompanion } from './companion.js';
+import { kabanArtifacts } from './artifacts.js';
 import { kabanDetail } from './detail.js';
 import { kabanDetailView } from './detail_view.js';
 import { kabanDialogs } from './dialogs.js';
@@ -29,14 +32,19 @@ import { kabanLifecycle } from './lifecycle.js';
 import { kabanEpics } from './epics.js';
 import { kabanFilter } from './filter.js';
 import { kabanIntention } from './intention.js';
+import { kabanFollowUp } from './follow_up.js';
 import { kabanMarkdown } from './markdown.js';
 import { kabanMobile } from './mobile.js';
 import { kabanNotes } from './notes.js';
 import { kabanNotify } from './notify.js';
 import { kabanPalette } from './palette.js';
-import { kabanPaletteFilters } from './palette_filters.js';
 import { kabanPond } from './pond.js';
+import { kabanPaletteFilters } from './palette_filters.js';
+import { kabanPluginCommands } from './plugin_commands.js';
+import { pluginForms } from './plugin_forms.js';
+import { kabanPlugins } from './plugins.js';
 import { kabanRelations } from './relations.js';
+import { kabanReviewQueue } from './review_queue.js';
 import { kabanRunConfirm } from './run_confirm.js';
 import { kabanSettings } from './settings.js';
 import { kabanSupervisor } from './supervisor.js';
@@ -44,6 +52,7 @@ import { statsDerive, kabanStats } from './stats.js';
 import { kabanTerminal, termState } from './terminal.js';
 import { kabanTickets } from './tickets.js';
 import { kabanTicketInputs } from './ticket_inputs.js';
+import { kabanTransfers } from './transfers.js';
 import { kabanToday } from './today.js';
 import { kabanTicketLookup } from './ticket_lookup.js';
 import { kabanSources } from './sources.js';
@@ -77,8 +86,12 @@ function kaban() {
     kabanTickets(),
     kabanTicketLookup(),
     kabanSources(),
+    kabanTransfers(),
+    kabanTicketFields(),
     kabanCreate(),
+    kabanCreateComposer(),
     kabanAgentPicker(),
+    kabanArtifacts(),
     kabanDetail(),
     kabanDetailView(),
     kabanDialogs(),
@@ -88,12 +101,17 @@ function kaban() {
     kabanBoard(),
     kabanBoardFilters(),
     kabanBoardQuery(),
+    kabanReviewQueue(),
     kabanFilter(),
     kabanIntention(),
+    kabanPond(),
+    kabanFollowUp(),
     kabanTerminal(),
     kabanPalette(),
     kabanPaletteFilters(),
-    kabanPond(),
+    kabanPluginCommands(),
+    pluginForms(),
+    kabanPlugins(),
     kabanMarkdown(),
     kabanNotes(),
     kabanNotify(),

@@ -1,4 +1,4 @@
-import { resourceOwner, mountSortableResource } from './board.js';
+import { resourceOwner, mountSortableResource, ownCardMenuPlacement } from './board.js';
 
 // Epic roll-ups for the rail, board cards and epic page.
 //
@@ -47,17 +47,19 @@ var EPIC_DONE_STATUSES = { done: true, closed: true };
 // own columns carry: moveTask posts it to /move without a separate run/retry
 // request or resetting the stage's attempt counter.
 var EPIC_GROUPS = [
-  { key: 'in_progress', label: 'in flight', statuses: ['in_progress', 'todo', 'paused'], dropStatus: 'todo' },
-  { key: 'human_review', label: 'review', statuses: ['human_review'], dropStatus: 'human_review' },
-  { key: 'open', label: 'open', statuses: ['open'], dropStatus: 'open' },
-  { key: 'done', label: 'done', statuses: ['done', 'closed', 'cancelled'], dropStatus: 'done' },
+  { key: 'in_progress', label: 'In flight', statuses: ['in_progress', 'todo', 'paused'], dropStatus: 'todo' },
+  { key: 'human_review', label: 'In review', statuses: ['human_review'], dropStatus: 'human_review' },
+  { key: 'open', label: 'Open', statuses: ['open'], dropStatus: 'open' },
+  { key: 'done', label: 'Finished', statuses: ['done', 'closed', 'cancelled'], dropStatus: 'done' },
 ];
 
 export function kabanEpics() {
   const sortableLists = new Map();
+  let railDeferred = false;
   return {
     // The rail has its own rollups. Only the open epic loads children.
     epics: [],
+    epicRailError: false,
     _epicScope: null,
     _epicMembershipSeq: 0,
     _epicCandidateResults: null,
@@ -77,9 +79,68 @@ export function kabanEpics() {
     epicMutationPending: Object.create(null),
     _epicMutationTails: Object.create(null),
     _epicNeedsRefresh: Object.create(null),
+    epicProgressMarkup: `
+      <div class="epic-progress-readout">
+        <strong x-text="epicRollup(selectedEpic?.id).done + ' of ' + epicRollup(selectedEpic?.id).total + ' done'"></strong>
+        <span class="text-tx-3" x-text="epicBreakdown(selectedEpic?.id)"></span>
+      </div>
+      <div class="epic-progress-bar" aria-hidden="true">
+        <template x-for="segment in epicProgressSegments(selectedEpic?.id)" :key="segment.status">
+          <span :style="{ flexGrow: segment.count, background: segment.fill }"></span>
+        </template>
+      </div>`,
+    epicHolderMarkup: `
+      <template x-if="epicRollup(selectedEpic?.id).holder">
+        <div class="epic-holder" x-data="{ get holder() { return epicRollup(selectedEpic?.id).holder } }" :data-status="holder?.status">
+          <div class="min-w-0">
+            <p class="epic-holder-label" x-text="holder?.status === 'paused' ? 'Paused sub-ticket' : 'Waiting for you'"></p>
+            <p class="text-tx-2 break-words"><strong class="text-tx-hi" x-text="holder?.title || holder?.id"></strong>
+              <span x-text="holder?.status === 'paused' ? 'is paused.' : 'is in human review.'"></span>
+              The epic cannot finish until this sub-ticket is resolved.
+            </p>
+          </div>
+          <div class="epic-holder-actions">
+            <button type="button" class="btn-outline" @click="if (holder) openTicketRef(holder)">Open ticket</button>
+            <button type="button" class="btn-outline" @click="epicApproveHolder()"
+                    x-show="holder?.status === 'human_review'"
+                    :disabled="lifecycleBusy(holder) || !ticketCanControl(holder)">Mark done</button>
+          </div>
+        </div>
+      </template>`,
+    epicChildStageMarkup: `
+      <span class="epic-stage-segments" aria-hidden="true" x-show="r.stage_count > 1">
+        <template x-for="(segment, i) in epicChildStageSegments(r)" :key="i">
+          <span :data-stage-state="segment"></span>
+        </template>
+      </span>
+      <span class="epic-child-meta" :title="childStageLine(r)" x-text="childStageLine(r)"></span>`,
+    epicNotesMarkup: `
+      <p x-show="!(selectedEpic?.notes || []).length" class="text-sm text-tx-3">No notes yet.</p>
+      <template x-for="n in (selectedEpic?.notes || [])" :key="n.id">
+        <article class="mb-3 pb-3 border-b border-surface-700/40">
+          <div class="flex flex-wrap items-baseline gap-x-2 mb-1 text-[13px] text-tx-3">
+            <span class="font-medium text-tx-2" x-text="n.author"></span>
+            <time :datetime="n.at" :title="formatAbsDate(n.at)" x-text="noteAgo(n.at)"></time>
+          </div>
+          <div class="ticket-prose ticket-read text-[13px]" x-effect="setProse($el, n.text)"></div>
+        </article>
+      </template>`,
+    epicBriefTailMarkup: `
+      <p class="mb-2 text-[12px] text-tx-3">Sections after the brief are read-only here.</p>
+      <div class="ticket-prose ticket-read" x-effect="setProse($el, descriptionTail(selectedEpic))"></div>`,
     epicPickerMarkup: `
       <div class="epic-management">
-        <button type="button" @click="epicToggleCandidates()" :aria-expanded="epicCandidateOpen" :disabled="!ticketCanControl(selectedEpic)">Add existing ticket</button>
+        <div class="epic-add-tools">
+          <form class="epic-add-form" @submit.prevent="epicAddChild()">
+            <span aria-hidden="true">+</span>
+            <input type="text" data-epic-add-input x-model="epicAddDraft"
+                   @keydown.escape.stop="epicAddDraft = ''; $el.blur()"
+                   :disabled="epicAddBusy || !ticketCanControl(selectedEpic)" aria-label="New sub-ticket title"
+                   :placeholder="isMobile ? 'New sub-ticket title' : 'Add a sub-ticket: type a title, then press Enter'">
+            <button type="submit" x-show="isMobile && epicAddDraft.trim()" :disabled="epicAddBusy || !ticketCanControl(selectedEpic)" class="btn-outline">Add</button>
+          </form>
+          <button type="button" class="btn-outline" @click="epicToggleCandidates()" :aria-expanded="epicCandidateOpen" :disabled="!ticketCanControl(selectedEpic)">Add existing ticket</button>
+        </div>
         <template x-if="epicCandidateOpen">
         <div class="epic-candidate-picker">
           <label>Search tickets
@@ -102,7 +163,16 @@ export function kabanEpics() {
         </div>
         </template>
         <p role="alert" x-show="epicManagementErrors[selectedEpic?.id]" x-text="epicManagementErrors[selectedEpic?.id]"></p>
-        <p class="text-tx-3" x-show="epicRetainedOrderRefs().length" x-text="'Stored order also retains: ' + epicRetainedOrderRefs().join(', ')"></p>
+        <p class="epic-order-note" x-show="epicRetainedOrderRefs().length">
+          The stored order also lists <span class="font-mono text-tx-2" x-text="epicRetainedOrderRefs().join(', ')"></span>,
+          <span x-text="epicRetainedOrderRefs().length === 1 ? 'which is not a sub-ticket of this epic.' : 'which are not sub-tickets of this epic.'"></span>
+        </p>
+      </div>`,
+    epicChildMenuMarkup: `
+      <div class="epic-child-actions" x-data="epicMenuOwner()" @click.outside="closeMenu()" @keydown.escape="dismissMenu($event)">
+        <button type="button" class="epic-more-button" x-ref="menuTrigger" @click="toggleMenu()" :aria-expanded="menuOpen"
+                :aria-label="'More actions for ' + r.id">⋯</button>
+        <div x-show="menuOpen" x-ref="menuPanel" class="card-menu epic-action-menu" x-html="epicChildActionsMarkup"></div>
       </div>`,
     epicChildActionsMarkup: `
       <div class="epic-child-controls" @click.stop x-show="ticketCanControl(r) && ticketCanControl(selectedEpic)">
@@ -176,8 +246,7 @@ export function kabanEpics() {
     _epicRollupFor(epic, children) {
       // childRowFromEvent derives what the sub-ticket table's stage and elapsed
       // columns read — stage position and the wall bounds of the whole run —
-      // from a board ticket, which carries neither. Done once here so the
-      // table, the "next up" band and the holder pill all get it.
+      // from a board ticket, which carries neither.
       var self = this;
       var ordered = this._epicOrderChildren(epic, children).map(function (c) {
         return Object.assign({}, c, self.childRowFromEvent(c));
@@ -243,20 +312,58 @@ export function kabanEpics() {
 
     // ---- scoped reads -----------------------------------------------------
 
-    epicRefreshLookup() {
+    epicRefreshLookup({ rail = true } = {}) {
       if (!this.boardScoped || this.currentView !== 'board') return;
+      if (rail) this._epicRefreshRail();
+      if (this.selectedEpic) void this._epicLoadScope(this.selectedEpic.id);
+      if (this.epicCandidateOpen) this.epicSearchCandidates(this.epicCandidateQuery);
+    },
+
+    _epicResumeRail() {
+      if (railDeferred) this._epicRefreshRail();
+    },
+
+    _epicRefreshRail() {
+      if (!this.boardScoped || this.currentView !== 'board' || this._appDestroyed || this.needsAuth) return;
+      this.epicRailError = false;
+      if (globalThis.document?.hidden) {
+        this.ticketLookupCancel('epic-rail');
+        if (!railDeferred) {
+          railDeferred = true;
+          this.epics = [];
+          this._epicRollup = {};
+        }
+        return;
+      }
+      if (railDeferred && !this.boardAwaitingRefresh) this.renderBoard();
+      railDeferred = false;
       void this.ticketLookupRun('epic-rail', { mode: 'epics' }, {
         current: () => this.currentView === 'board',
+        fail: () => { this.epicRailError = true; },
         apply: data => {
-          if (!Array.isArray(data.epics)) return;
+          if (!Array.isArray(data.epics)) {
+            this.epicRailError = true;
+            return;
+          }
+          const before = this._epicRollup;
           this.epics = data.epics.map(row => row.ticket);
           this._epicRollup = Object.fromEntries(data.epics.map(row => [row.ticket.id, this._epicLookupRollup(row)]));
           if (this.paletteOpen && !this.paletteScope) this.recomputePalette();
-          this.renderBoard();
+          // Cards draw only the breadcrumb from the lookup.
+          if (!this._sameEpicBreadcrumbs(before, this._epicRollup)) this.renderBoard();
         },
       });
-      if (this.selectedEpic) void this._epicLoadScope(this.selectedEpic.id);
-      if (this.epicCandidateOpen) this.epicSearchCandidates(this.epicCandidateQuery);
+    },
+
+    // What a card's epic breadcrumb draws.
+    epicBreadcrumbKey(epic) {
+      return epic ? [epic.id, epic.title, epic.done, epic.total].join(':') : '';
+    },
+
+    _sameEpicBreadcrumbs(before, after) {
+      const ids = Object.keys(after);
+      return Object.keys(before).length === ids.length &&
+        ids.every(id => Object.hasOwn(before, id) && this.epicBreadcrumbKey(before[id]) === this.epicBreadcrumbKey(after[id]));
     },
 
     _epicLookupRollup(row) {
@@ -339,58 +446,65 @@ export function kabanEpics() {
       return 'text-surface-600';
     },
 
-    // "1 running · 1 review · 2 open" under the donut. Statuses with no child
-    // are left out, so the line stays one row.
-    epicBreakdown(id) {
-      var rollup = this.epicRollup(id);
-      var counts = rollup.counts;
-      var parts = [];
-      var say = function (n, word) { if (n) parts.push(n + ' ' + word); };
-      say(rollup.activeCount, 'running');
-      say(counts.todo, 'Queued');
-      say(counts.paused, 'paused');
-      say(counts.human_review, 'review');
-      say(counts.open, 'open');
-      say(counts.cancelled, 'cancelled');
-      return parts.join(' · ');
+    epicProgressSegments(id) {
+      const { counts, done } = this.epicRollup(id);
+      const labels = new Map([
+        ['in_progress', 'in progress'], ['todo', 'queued'], ['paused', 'paused'], ['human_review', 'in review'],
+        ['open', 'open'], ['done', 'done'], ['cancelled', 'cancelled'],
+      ]);
+      const statuses = [...new Set([...labels.keys(), ...Object.keys(counts)])].filter(status => status !== 'closed');
+      return statuses.flatMap(status => {
+        const count = status === 'done' ? done : counts[status];
+        if (!count) return [];
+        const fill = status === 'open' ? 'hsl(var(--st-open) / .4)' : epicMeterSegment('', status).fill;
+        return [{ status, count, fill, label: labels.get(status) ?? this.statusLabel(status) }];
+      });
     },
 
-    // The donut's conic-gradient. Written whole rather than assembled from a
-    // Tailwind class, because Tailwind scans for literal class strings.
-    epicDonutStyle(id) {
-      var turn = (this.epicRollup(id).pct / 100).toFixed(4);
-      return 'background: conic-gradient(hsl(var(--st-done)) 0turn ' + turn + 'turn, rgb(var(--surface-700)) ' + turn + 'turn 1turn)';
+    epicBreakdown(id) {
+      return this.epicProgressSegments(id).filter(segment => segment.status !== 'done')
+        .map(({ count, label }) => count + ' ' + label).join(' · ');
+    },
+
+    epicChildStageSegments(row) {
+      if (!(row.stage_count > 1)) return [];
+      const current = row.stage_index - 1;
+      return Array.from({ length: row.stage_count }, (_, i) =>
+        EPIC_DONE_STATUSES[row.status] || i < current ? 'complete'
+          : i === current && (this.executionActive(row) || row.status === 'human_review' || row.status === 'paused') ? 'current' : 'next');
     },
 
     epicStatusHue(status) {
       return EPIC_STATUS_HUE[status] || null;
     },
 
-    // The sub-ticket table's groups, empty ones dropped. The open group is the
-    // one that takes the inline add row.
+    // Keep an empty Open group so a drag can move sub-tickets back to Open.
     epicGroups() {
       var children = this.epicRollup(this.selectedEpic ? this.selectedEpic.id : '').children;
       var self = this;
       var known = new Set(EPIC_GROUPS.flatMap(g => g.statuses));
       var extra = [...new Set(children.map(c => c.status).filter(s => !known.has(s)))].sort();
-      var groups = EPIC_GROUPS.concat(extra.map(s => ({ key: s, label: s, statuses: [s] })));
+      var groups = EPIC_GROUPS.concat(extra.map(s => ({ key: s, label: this.statusLabel(s), statuses: [s] })));
+      let position = 0;
+      const retained = new Set(this.selectedEpic?.child_order);
       return groups.map(function (g) {
         var rows = children.filter(function (c) { return g.statuses.indexOf(c.status) >= 0; });
         return {
           key: g.key,
           label: g.label,
-          hue: EPIC_STATUS_HUE[g.key],
+          hue: EPIC_STATUS_HUE[g.key] || '--st-open',
           count: rows.length,
           addRow: g.key === 'open',
           rows: rows.map(function (c, i) {
-            return Object.assign({}, c, { ord: i + 1, titleColor: self._epicRowTitleClass(c) });
+            return { ...c, ord: i + 1, position: ++position, unlisted: retained.size > 0 && !retained.has(c.id),
+              showStatus: g.statuses.length > 1, titleColor: self._epicRowTitleClass(c) };
           }),
         };
       }).filter(function (g) { return g.count > 0 || g.addRow; });
     },
 
     _epicRowTitleClass(c) {
-      if (c.status === 'cancelled') return 'text-surface-600 line-through decoration-surface-600/60';
+      if (c.status === 'cancelled') return 'text-tx-3 line-through';
       if (c.status === 'done') return 'text-tx-3';
       return 'text-tx';
     },
@@ -429,30 +543,74 @@ export function kabanEpics() {
       this.epicEditingBrief = false;
     },
 
-    epicDescription(ticket) {
-      if (!ticket) return '';
-      return [ticket.path, this.epicIsAgent(ticket) ? 'supervisor · ' + this.statusLabel(ticket.status) : 'passive epic',
-        ticket.agent, ticket.branch || 'no branch yet'].filter(Boolean).join(' · ');
+    epicFocusAdd() {
+      if (!this.ticketCanControl(this.selectedEpic)) return;
+      const focus = () => {
+        const pane = this.isMobile ? '.mobile-epic' : '.epic-view';
+        document.querySelector(pane + ' [data-epic-add-input]')?.focus();
+      };
+      if (this.epicTab === 'children') focus();
+      else {
+        this.epicSwitchTab('children');
+        this.$nextTick(focus);
+      }
+    },
+
+    async epicCopyOverviewLink() {
+      const epic = this.selectedEpic;
+      if (!epic) return;
+      const url = new URL('#/e/' + encodeURIComponent(epic.id), this.standaloneURL());
+      try { await navigator.clipboard.writeText(url.href); }
+      catch { this.error = 'Could not copy the epic link.'; }
+    },
+
+    epicMenuOwner() {
+      let placement;
+      return {
+        menuOpen: false,
+        toggleMenu() {
+          if (this.menuOpen) return this.closeMenu(true);
+          this.menuOpen = true;
+          this.$nextTick(() => {
+            if (!this.menuOpen || !this.$el.isConnected) return;
+            const { menuTrigger, menuPanel } = this.$refs;
+            placement = ownCardMenuPlacement(this.$el, menuTrigger, menuPanel, menuPanel.querySelector('.epic-child-controls'));
+          });
+        },
+        dismissMenu(event) {
+          if (!this.menuOpen) return;
+          event.stopPropagation();
+          this.closeMenu(true);
+        },
+        closeMenu(restore = false) {
+          if (!this.menuOpen) return;
+          this.menuOpen = false;
+          placement?.dispose();
+          placement = null;
+          if (restore) this.$refs.menuTrigger.focus();
+        },
+        destroy() { placement?.dispose(); },
+      };
     },
 
     epicSupervisorActions() {
       var epic = this.selectedEpic;
       if (!epic) return [];
       var self = this, actions = [];
-      if (this.epicCanStart(epic)) actions.push({ label: 'start epic', run: () => self.epicStart() });
+      if (this.epicCanStart(epic)) actions.push({ label: 'Start epic', primary: true, run: () => self.epicStart() });
       if (!this.epicIsAgent(epic)) return actions;
-      actions.push({ label: 'watch agent', run: () => self.epicWatchAgent() });
-      actions.push({ label: 'run details', run: () => self.epicRunDetails() });
+      actions.push({ label: 'Watch agent', run: () => self.epicWatchAgent() });
+      actions.push({ label: 'Run details', run: () => self.epicRunDetails() });
       if (this.executionActive(epic)) {
-        actions.push({ label: 'pause supervisor', run: () => self.epicAction('pause') });
+        actions.push({ label: 'Pause supervisor', title: 'Stops only the supervisor. Child agents keep running.', run: () => self.epicAction('pause') });
       }
       if (['paused', 'done', 'cancelled'].includes(epic.status)) {
-        actions.push({ label: epic.status === 'paused' ? 'retry supervisor' : 'restart supervisor', run: () => self.epicAction('retry') });
+        actions.push({ label: epic.status === 'paused' ? 'Retry supervisor' : 'Restart supervisor', primary: true, run: () => self.epicAction('retry') });
       }
       if (epic.status === 'human_review') {
-        actions.push({ label: 'review supervisor', run: () => self.startPlannotatorReview(epic) });
-        actions.push({ label: 'approve', run: () => self.epicAction('move', 'done') });
-        actions.push({ label: 'send back', run: () => self.epicAction('retry') });
+        actions.push({ label: 'Review supervisor', run: () => self.startPlannotatorReview(epic) });
+        actions.push({ label: 'Approve', primary: true, run: () => self.epicAction('move', 'done') });
+        actions.push({ label: 'Send back', run: () => self.epicAction('retry') });
       }
       return actions;
     },
@@ -469,6 +627,7 @@ export function kabanEpics() {
     epicSwitchTab(tab, load = true) {
       if (['session', 'activity', 'supervisor'].includes(tab) && !this.epicIsAgent(this.selectedEpic)) return;
       if (tab === 'supervisor') this.supervisorOpen();
+      var leftSession = tab !== this.epicTab && this.epicTab === 'session';
       if (tab !== this.epicTab) this._invalidateRawLog();
       this.epicTab = tab;
       if (tab !== 'activity') {
@@ -477,6 +636,8 @@ export function kabanEpics() {
         this._stopActivityPoll();
       }
       if (this.isMobile && tab !== 'session') this.closeTerminal();
+      else if (leftSession) this.scheduleTerminalSuspend?.();
+      if (tab === 'session') this.cancelTerminalSuspend?.();
       if (tab === 'session' && this.terminalWanted()) {
         this.$nextTick(() => {
           if (!this.terminalWanted()) return;
@@ -585,14 +746,14 @@ export function kabanEpics() {
               () => mine() && !superseded());
             if (!mine()) return;
             if (superseded()) continue;
-            if (full.id !== id) throw new Error('Invalid epic detail');
+            if (this.ticketKey(full) !== id) throw new Error('Invalid epic detail');
             if (this._isPreMoveSnapshot(full)) return;
             var previous = this.selectedEpic;
-            var keepDraft = this._epicDetail?.id === id && (this.epicEditingBrief || this._epicBriefSave ||
-              this._epicBriefLead + this.editForm.body !== this._editorSaves[id]?.ack.description);
+            const opening = this._epicDetail?.id !== id;
             this._epicDetail = full;
             this.selectedEpic = full;
-            if (!keepDraft) this._epicLoadBrief(full);
+            if (opening) this._epicLoadBrief(full);
+            else this.reconcileCleanEditor(full);
             if (!this.epicBriefWritable(full)) this._epicRetainBrief();
             var index = this.tickets.findIndex(t => t.id === id);
             if (index >= 0) {
@@ -946,9 +1107,7 @@ export function kabanEpics() {
       });
     },
 
-    // The inline add row and "+ sub-ticket" both land here: one POST
-    // /api/tickets carrying the epic's parent and path, which is what
-    // submitCreateTicket posts for an ordinary ticket.
+    // Like submitCreateTicket, send the parent and repository path in one request.
     async epicAddChild() {
       var title = this.epicAddDraft.trim();
       if (!title || !this._epicSelectedOwner() || this.epicAddBusy) return;
@@ -974,10 +1133,8 @@ export function kabanEpics() {
     // held aside and put back on save, so a round-trip through the editor does
     // not move the first line.
     _epicLoadBrief(ticket) {
-      var state = this._loadEditorDraft(ticket, { description: this.descriptionText(ticket) });
-      var text = state.draft.description;
-      this._epicBriefLead = text.startsWith('\n') ? '\n' : '';
-      this.editForm.body = text.slice(this._epicBriefLead.length);
+      var state = this._loadEditorDraft(ticket, this._editorSnapshot(ticket));
+      this._showEditorDraft(state.draft);
     },
 
     // A click on a rendered section opens the editor with that section left
@@ -1001,6 +1158,7 @@ export function kabanEpics() {
     // Losing the window is an application switch, so the draft is saved but the
     // editor stays open, which is what blurBodyEdit does for a ticket.
     epicBlurBriefEdit() {
+      if (!this.epicEditingBrief) return;
       if (!document.hasFocus()) {
         this.epicFlushBrief();
         return;
@@ -1011,7 +1169,8 @@ export function kabanEpics() {
     epicDebounceBrief() {
       this.epicBriefSaved = false;
       if (this._epicBriefDebounce) clearTimeout(this._epicBriefDebounce);
-      this._epicBriefDebounce = setTimeout(() => this.epicSaveBrief(), 800);
+      if (this.editorComposing) return;
+      this._epicBriefDebounce = setTimeout(() => this.epicFlushBrief(), 800);
     },
 
     epicFlushBrief() {
@@ -1023,13 +1182,15 @@ export function kabanEpics() {
     },
 
     epicSaveBrief() {
-      if (this._epicBriefSave) return this._epicBriefSave;
       if (!this.selectedEpic || this._epicDetail?.id !== this.selectedEpic.id) return true;
       var id = this.selectedEpic.id;
       var generation = this._editorGeneration;
       var state = this._editorSaves[id];
       if (!state) return true;
-      if (!state.failed && this._epicBriefLead + this.editForm.body === state.ack.description) return true;
+      state.draft.description = this._epicBriefLead + this.editForm.body;
+      if (this._epicBriefSave) return this._epicBriefSave;
+      if (state.blockReason || this.editorComposing) return false;
+      if (!state.failed && this._sameEditorDraft(state.draft, state.ack)) return true;
       if (!this.epicBriefWritable()) {
         this._epicRetainBrief();
         this.error = 'The unsaved epic brief is retained. Editing is no longer permitted.';
@@ -1040,10 +1201,11 @@ export function kabanEpics() {
       // A second PUT must not overtake the first or let navigation drop a newer draft.
       this._epicBriefSave = (async () => {
         while (this.selectedEpic?.id === id) {
-          var body = this._epicBriefLead + this.editForm.body;
-          if (!state.failed && body === state.ack.description) return true;
+          state.draft.description = this._epicBriefLead + this.editForm.body;
+          if (this.editorComposing) return false;
+          if (!state.failed && this._sameEditorDraft(state.draft, state.ack)) return true;
           if (!this.epicBriefWritable()) { this._epicRetainBrief(); return false; }
-          if (!await this._queueEditorSave(id, { description: body }, generation)) return false;
+          if (!await this._queueEditorSave(id, state.draft, generation)) return false;
         }
         return true;
       })().finally(() => {

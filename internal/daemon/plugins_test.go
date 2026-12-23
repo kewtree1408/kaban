@@ -13,7 +13,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/kewtree1408/kaban/internal/automation"
 	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/event"
 	"github.com/kewtree1408/kaban/internal/plugin/registry"
 	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/kewtree1408/kaban/internal/web"
@@ -157,6 +159,243 @@ return require('kaban').plugin {
 	require.Nil(t, r.List()[0].ReloadError)
 }
 
+func TestPluginPackageReload(t *testing.T) {
+	h := newReloadHarness(t)
+	dir := t.TempDir()
+	root := filepath.Join(dir, "provider")
+	module := filepath.Join(root, "lib", "checks", "version.lua")
+	require.NoError(t, os.MkdirAll(filepath.Dir(module), 0o700))
+	require.NoError(t, os.WriteFile(module, []byte(`return 'first'`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "plugin.lua"), []byte(`
+local version = require('checks.version')
+return require('kaban').plugin {
+  name='provider', version=version, api_version=2, permissions={'tickets.read'},
+  commands={{id='version', label='Version', scope='board', result={{name='version', type='string'}},
+    run=function() return {version=version} end}},
+  views={{id='info', kind='page', label='Info',
+    render=function() return {components={{type='text',text=version}}} end}},
+  subscriptions={{id='changed', event='worktree_removed', durable=true,
+    handle=function() assert(version=='second') end}},
+  waits={{mode='build', default_poll='1m', min_poll='1s', ports={'pass'},
+    probe=function() return {summary=version} end}},
+}`), 0o600))
+	configText := func(grants string) string {
+		return h.yaml(configOpts{extra: fmt.Sprintf("plugins_dir: %q\nplugins: {ci: {package: provider, grants: [%s]}}\n", dir, grants)})
+	}
+	d := h.newDaemonWithConfig(t, configText("tickets.read"))
+	// The module can change after the startup load but before the daemon starts watching it.
+	require.NoError(t, atomicWriteFile(module, []byte(`return 'second'`), 0o600))
+	runDaemon(t, d)
+	wait := func(match func(registry.Status) bool) registry.Status {
+		t.Helper()
+		var status registry.Status
+		require.Eventually(t, func() bool {
+			rows := d.ListPlugins()
+			if len(rows) != 1 || rows[0].ActiveRuntime == nil {
+				return false
+			}
+			status = rows[0]
+			return match(status)
+		}, 5*time.Second, 20*time.Millisecond)
+		return status
+	}
+	assertReload := func(status registry.Status, decision pluginwire.Reason) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			history, err := d.pluginHistory.History(pluginwire.HistoryQuery{Plugin: "ci"})
+			if err != nil {
+				return false
+			}
+			for _, a := range history.Attempts {
+				if a.Kind == "reload" && a.InstallID == status.ActiveRuntime.InstallID && a.Decision == decision {
+					return a.Version == status.ActiveRuntime.Version && a.Outcome == ""
+				}
+			}
+			return false
+		}, 5*time.Second, 20*time.Millisecond)
+	}
+	loaded := wait(func(s registry.Status) bool { return s.ActiveRuntime.Version == "second" })
+	require.Equal(t, []string{"tickets.read"}, loaded.Grants)
+	catalog, err := d.PluginCatalog(t.Context(), "")
+	require.NoError(t, err)
+	require.NoError(t, atomicWriteFile(module, []byte(`local =`), 0o600))
+	failed := wait(func(s registry.Status) bool { return s.State == "error" })
+	require.Equal(t, loaded.ActiveRuntime, failed.ActiveRuntime)
+	assertReload(failed, pluginwire.Failed)
+	require.Equal(t, "ci/build", d.GetConfig().WaitModes[0].Mode)
+	waitForPluginSummary(t, d, "second")
+	cmd, err := d.RunPlugin(t.Context(), pluginwire.CommandRequest{
+		Board: catalog.Board, Revision: catalog.Revision, Source: "primary", Command: "ci/version", RequestID: "version",
+	})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"version":"second"}`, string(cmd.Result))
+	view, err := d.PluginView(t.Context(), pluginwire.ViewRequest{
+		Board: catalog.Board, Revision: catalog.Revision, Source: "primary", View: "ci/info",
+	})
+	require.NoError(t, err)
+	require.Equal(t, []pluginwire.Component{{Type: "text", Text: "second"}}, view.Components)
+	require.NoError(t, d.publishPluginObservation(event.Event{Kind: event.WorktreeRemoved, TicketID: "tst-reload"}))
+	require.Eventually(t, func() bool {
+		rows, err := d.PluginDeliveries(t.Context())
+		return err == nil && len(rows) == 1 && rows[0].Subscription == "ci/changed" && rows[0].State == "acked"
+	}, 5*time.Second, 20*time.Millisecond)
+
+	require.NoError(t, atomicWriteFile(module, []byte(`return 'third'`), 0o600))
+	fixed := wait(func(s registry.Status) bool { return s.ActiveRuntime.Version == "third" })
+	require.NotEqual(t, loaded.ActiveRuntime.InstallID, fixed.ActiveRuntime.InstallID)
+	assertReload(fixed, pluginwire.Applied)
+	added := filepath.Join(root, "lib", "new", "extra.lua")
+	require.NoError(t, os.MkdirAll(filepath.Dir(added), 0o700))
+	require.NoError(t, atomicWriteFile(added, []byte(`return {}`), 0o600))
+	wait(func(s registry.Status) bool { return s.ActiveRuntime.SourceSHA256 != fixed.ActiveRuntime.SourceSHA256 })
+	require.NoError(t, os.Remove(added))
+	removed := wait(func(s registry.Status) bool { return s.ActiveRuntime.SourceSHA256 == fixed.ActiveRuntime.SourceSHA256 })
+
+	h.writeConfigAtomic(t, configText(""))
+	revoked := wait(func(s registry.Status) bool { return len(s.Grants) == 0 })
+	require.NotEqual(t, removed.ActiveRuntime.InstallID, revoked.ActiveRuntime.InstallID)
+	require.Equal(t, removed.ActiveRuntime.SourceSHA256, revoked.ActiveRuntime.SourceSHA256)
+	require.NoError(t, os.Remove(module))
+	failed = wait(func(s registry.Status) bool { return s.State == "error" })
+	require.Equal(t, revoked.ActiveRuntime, failed.ActiveRuntime)
+	waitForPluginSummary(t, d, "third")
+	require.NoError(t, atomicWriteFile(module, []byte(`return 'fourth'`), 0o600))
+	wait(func(s registry.Status) bool { return s.ActiveRuntime.Version == "fourth" })
+}
+
+func TestPluginSubscriptionReload(t *testing.T) {
+	for _, tc := range []struct {
+		name, edit, wantState string
+		fail                  bool
+	}{
+		{name: "unchanged", wantState: "pending"},
+		{name: "reordered grants", edit: "reorder", wantState: "pending"},
+		{name: "new settings", edit: "settings", wantState: "quarantined"},
+		{name: "new source", edit: "source", wantState: "quarantined"},
+		{name: "failed quarantine on replacement", edit: "source", fail: true},
+		{name: "failed quarantine on removal", edit: "remove", fail: true},
+		{name: "operator reconciles after removal", edit: "remove", wantState: "quarantined"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newReloadHarness(t)
+			const source = `return require('kaban').plugin{
+  name='ci',api_version=2,permissions={'state.read','state.write'},
+  settings={{name='label',type='string'}},
+  subscriptions={{id='watch',event='worktree_removed',durable=true,
+    handle=function(i) assert(i.plugin.settings.label=='first') end}},
+}`
+			path := writePluginEventScript(t, source)
+			cfg := h.yaml(configOpts{extra: fmt.Sprintf("plugins_dir: %q\nplugins: {ci: {package: %q, grants: [state.read, state.write], with: {label: first}}}\n", t.TempDir(), path)})
+			d := h.newDaemonWithConfig(t, cfg)
+			startScheduleRegistry(t, d)
+			require.NoError(t, d.openPluginJournal(h.tasksDir))
+			if tc.fail {
+				d.pluginJournal.Checkpoint = func(point string) error {
+					if point == "before-quarantine" {
+						return os.ErrPermission
+					}
+					return nil
+				}
+			}
+			e := event.Event{Kind: event.WorktreeRemoved, TicketID: "tst-reload"}
+			require.NoError(t, d.publishPluginObservation(e))
+			before := d.config()
+			routes := d.pluginSubscriptions.Load()
+			installed := d.ListPlugins()[0].ActiveRuntime
+			switch tc.edit {
+			case "reorder":
+				h.writeConfig(t, strings.Replace(cfg, "state.read, state.write", "state.write, state.read", 1))
+			case "settings":
+				h.writeConfig(t, strings.Replace(cfg, "label: first", "label: second", 1))
+			case "source":
+				require.NoError(t, os.WriteFile(path, []byte(source+"\n-- changed"), 0o600))
+			case "remove":
+				h.writeConfig(t, h.yaml(configOpts{}))
+			}
+			if tc.fail {
+				err := d.ReloadPlugin(t.Context(), "ci")
+				require.ErrorIs(t, err, os.ErrPermission)
+				require.ErrorContains(t, err, "reconciling plugin subscriptions")
+				require.Same(t, before, d.config())
+				require.Same(t, routes, d.pluginSubscriptions.Load())
+				status := d.ListPlugins()[0]
+				require.Equal(t, installed, status.ActiveRuntime)
+				require.NotNil(t, status.ReloadError)
+				require.NoError(t, d.invokeSubscription(t.Context(), routes.byID["ci/watch"], e, 1))
+				return
+			}
+			require.NoError(t, d.ReloadPlugin(t.Context(), "ci"))
+			rows, err := d.PluginDeliveries(t.Context())
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			require.Equal(t, tc.wantState, rows[0].State)
+			row := rows[0]
+			require.Equal(t, routes.byID["ci/watch"].Identity, row.Identity)
+			if tc.edit == "remove" {
+				require.Empty(t, d.pluginSubscriptions.Load().byID)
+				resolve := func(identity string) error {
+					return d.ResolvePluginDelivery(t.Context(), row.Subscription, row.EventID, identity)
+				}
+				require.ErrorContains(t, resolve("stale"), "conflict")
+				require.NoError(t, resolve(row.Identity))
+				require.ErrorContains(t, resolve(row.Identity), "conflict")
+				rows, err = d.PluginDeliveries(t.Context())
+				require.NoError(t, err)
+				require.Len(t, rows, 1)
+				require.Equal(t, "cancelled", rows[0].State)
+				require.NotZero(t, rows[0].ResolvedAt)
+				require.Equal(t, "operator reconciled", rows[0].Resolution)
+				return
+			}
+			s := d.pluginSubscriptions.Load().byID["ci/watch"]
+			require.Equal(t, d.ListPlugins()[0].ActiveRuntime.InstallID, s.generation)
+			require.Equal(t, tc.wantState == "pending", s.Identity == routes.byID["ci/watch"].Identity)
+		})
+	}
+}
+
+func TestRejectedReloadKeepsPendingSubscription(t *testing.T) {
+	h, d, _, _ := automationFixture(t)
+	require.NoError(t, d.openPluginJournal(h.tasksDir))
+	s := pluginSubscription{Subscription: "ci/watch", Identity: "current", name: "ci", kind: event.WorktreeRemoved}
+	routes := &pluginSubscriptions{byID: map[string]pluginSubscription{s.Subscription: s}, durable: []pluginSubscription{s}}
+	d.pluginSubscriptions.Store(routes)
+	require.NoError(t, d.publishPluginObservation(event.Event{Kind: s.kind, TicketID: "tst-reload"}))
+
+	before, err := d.PluginDeliveries(t.Context())
+	require.NoError(t, err)
+	require.Len(t, before, 1)
+	row := before[0]
+	var checked bool
+	d.pluginJournal.Checkpoint = func(point string) error {
+		if point == "after-quarantine" {
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+			defer cancel()
+			result := make(chan error, 1)
+			go func() { result <- d.ResolvePluginDelivery(ctx, row.Subscription, row.EventID, row.Identity) }()
+			select {
+			case err := <-result:
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+				checked = true
+			case <-time.After(time.Second):
+				t.Error("resolution did not wait for reload with the caller's context")
+			}
+		}
+		return nil
+	}
+	next := *d.config()
+	next.Automations = map[string]automation.Spec{"invalid": {}}
+	err = d.publishReloadConfig(&next, nil, func() { t.Fatal("installed a rejected candidate") })
+	require.True(t, checked)
+	require.ErrorContains(t, d.ResolvePluginDelivery(t.Context(), row.Subscription, row.EventID, row.Identity), "conflict")
+	require.ErrorIs(t, err, automation.ErrValidation)
+	require.Same(t, routes, d.pluginSubscriptions.Load())
+	rows, err := d.PluginDeliveries(t.Context())
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, "pending", rows[0].State)
+}
+
 func TestPluginReloadDiagnosticsForConfigFailure(t *testing.T) {
 	h := newReloadHarness(t)
 	path := filepath.Join(t.TempDir(), "ci.lua")
@@ -261,9 +500,31 @@ func TestPluginReloadFailureAttribution(t *testing.T) {
 				require.Equal(t, want, statuses[i])
 			}
 
+			diagnostics, err := d.PluginDiagnostics(t.Context())
+			require.NoError(t, err)
+			require.Len(t, diagnostics.Plugins, 2)
+			for _, p := range diagnostics.Plugins {
+				if tc.scope == "config" || p.Name == tc.candidate {
+					require.Equal(t, tc.scope, p.ReloadErrorScope)
+				} else {
+					require.Empty(t, p.ReloadErrorScope)
+					require.Equal(t, "loaded", p.Status)
+				}
+			}
 			h.writeConfig(t, h.yaml(configOpts{extra: initial}))
 			require.NoError(t, d.ReloadPlugin(t.Context(), "ci"))
 			require.Equal(t, before, d.ListPlugins())
+			history, err := d.pluginHistory.History(pluginwire.HistoryQuery{})
+			require.NoError(t, err)
+			require.Len(t, history.Attempts, 1, "clearing a reload error did not install a runtime")
+			failure := history.Attempts[0]
+			require.Equal(t, pluginwire.Failed, failure.Decision)
+			require.Equal(t, tc.candidate, failure.Plugin)
+			if tc.candidate == "ci" {
+				require.Equal(t, before[0].ActiveRuntime.InstallID, failure.InstallID)
+			} else {
+				require.Empty(t, failure.InstallID)
+			}
 			stop()
 			reloads := collect()["kaban.plugin.reloads"]
 			if tc.legacyNamed {

@@ -39,10 +39,13 @@ func (e *ScriptError) Error() string {
 func (e *ScriptError) Unwrap() error { return e.Err }
 
 type entry struct {
-	settings config.PluginSettings
-	channels map[string]config.PluginChannelType
-	waits    map[string]config.PluginWaitMode
-	actions  map[string]config.PluginActionMode
+	settings     config.PluginSettings
+	channels     map[string]config.PluginChannelType
+	waits        map[string]config.PluginWaitMode
+	actions      map[string]config.PluginActionMode
+	tools        map[string]config.PluginTool
+	webViews     map[string]pluginwire.WebViewDescriptor
+	ticketFields pluginwire.TicketFieldCatalog
 }
 
 type catalog map[string]entry
@@ -94,6 +97,9 @@ func (s Scripts) Describe(ctx context.Context, describe DescribeFunc) (config.Ca
 		if err != nil {
 			return nil, &ScriptError{Name: script.name, Path: script.path, Err: err}
 		}
+		if len(descriptor.TicketFields) > 0 && len(script.name) > pluginwire.MaxLocalIDLength {
+			return nil, &ScriptError{Name: script.name, Path: script.path, Err: fmt.Errorf("ticket_fields instance key cannot exceed %d bytes", pluginwire.MaxLocalIDLength)}
+		}
 		plugin, err := describeEntry(descriptor)
 		if err != nil {
 			return nil, &ScriptError{Name: script.name, Path: script.path, Err: err}
@@ -104,7 +110,11 @@ func (s Scripts) Describe(ctx context.Context, describe DescribeFunc) (config.Ca
 }
 
 func ConfiguredScriptPath(cfg *config.Config, key string) (string, error) {
-	dir, path := cfg.PluginsDir, cfg.Plugins[key].Path
+	plugin := cfg.Plugins[key]
+	dir, path := cfg.PluginsDir, plugin.SourcePath()
+	if err := plugin.ValidateSource(); err != nil {
+		return "", &config.PluginCandidateError{Name: key, Path: path, Err: fmt.Errorf("plugin %q: %w", key, err)}
+	}
 	if dir == "" {
 		dir = config.DefaultPluginsDir
 	}
@@ -139,6 +149,15 @@ func scriptPath(dir, path string) (string, error) {
 }
 
 func describeEntry(d pluginwire.Descriptor) (entry, error) {
+	if err := d.ValidateFieldSchemas(); err != nil {
+		return entry{}, err
+	}
+	if err := d.ValidateWorkflowDeclarations(); err != nil {
+		return entry{}, err
+	}
+	if err := pluginwire.ValidateWebViews(d.WebViews); err != nil {
+		return entry{}, err
+	}
 	p := entry{
 		settings: config.PluginSettings{Fields: Fields(d.Settings)},
 		channels: make(map[string]config.PluginChannelType, len(d.ChannelTypes)),
@@ -162,21 +181,59 @@ func describeEntry(d pluginwire.Descriptor) (entry, error) {
 		}
 		p.waits[mode.Mode] = config.PluginWaitMode{
 			Fields: Fields(mode.Fields), Ports: slices.Clone(mode.Ports), Needs: slices.Clone(mode.Needs),
-			DefaultPoll: defaultPoll, MinPoll: minPoll,
+			Inputs: slices.Clone(mode.Inputs), DefaultPoll: defaultPoll, MinPoll: minPoll,
+			Produces: contracts(mode.Produces), Accepts: contracts(mode.Accepts), PackageIdentity: d.PackageIdentity,
 		}
 	}
 	for _, action := range d.Actions {
-		p.actions[action.Name] = config.PluginActionMode{Fields: Fields(action.Fields), Ports: slices.Clone(action.Ports)}
+		p.actions[action.Name] = config.PluginActionMode{
+			Fields: Fields(action.Fields), Ports: slices.Clone(action.Ports), Inputs: slices.Clone(action.Inputs),
+			Produces: contracts(action.Produces), Accepts: contracts(action.Accepts), PackageIdentity: d.PackageIdentity,
+		}
+	}
+	if len(d.TicketFields) > 0 {
+		// Stored namespaces follow the declared package name across upgrades,
+		// not the installation digest or the package's release version.
+		if strings.TrimSpace(d.Name) == "" {
+			return entry{}, errors.New("ticket_fields require a package name")
+		}
+		p.ticketFields = make(pluginwire.TicketFieldCatalog, len(d.TicketFields))
+		for _, field := range d.TicketFields {
+			p.ticketFields[field.Name] = pluginwire.TicketFieldSchema{
+				TicketField: field.Clone(), Identity: d.Name, Version: pluginwire.TicketFieldVersion,
+			}
+		}
+	}
+	if len(d.Tools) > 0 {
+		p.tools = make(map[string]config.PluginTool, len(d.Tools))
+		for _, tool := range d.Tools {
+			if _, ok := p.tools[tool.ID]; ok {
+				return entry{}, fmt.Errorf("duplicate tool %q", tool.ID)
+			}
+			p.tools[tool.ID] = config.PluginTool{ToolDescriptor: copyTool(tool), PackageIdentity: d.PackageIdentity}
+		}
+	}
+	if len(d.WebViews) > 0 {
+		p.webViews = make(map[string]pluginwire.WebViewDescriptor, len(d.WebViews))
+		for _, view := range d.WebViews {
+			p.webViews[view.ID] = view
+		}
 	}
 	return p, nil
 }
 
 func Fields(in []pluginwire.Field) []config.PluginField {
-	out := make([]config.PluginField, 0, len(in))
-	for _, f := range in {
-		out = append(out, config.PluginField{
-			Name: f.Name, Type: f.Type, Required: f.Required, Enum: slices.Clone(f.Enum), Sensitive: f.Sensitive,
-		})
+	return pluginwire.PublicFields(in)
+}
+
+func contracts(in map[string]pluginwire.Contract) map[string]pluginwire.Contract {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]pluginwire.Contract, len(in))
+	for name, contract := range in {
+		contract.Fields = Fields(contract.Fields)
+		out[name] = contract
 	}
 	return out
 }
@@ -221,7 +278,8 @@ func (c catalog) WaitModes() []config.PluginWaitModeInfo {
 			mode := waits[name]
 			result = append(result, config.PluginWaitModeInfo{
 				Mode: key + "/" + name, Plugin: key, Fields: mode.Fields, Ports: mode.Ports, Needs: mode.Needs,
-				DefaultPoll: mode.DefaultPoll.String(), MinPoll: mode.MinPoll.String(),
+				Inputs: slices.Clone(mode.Inputs), DefaultPoll: mode.DefaultPoll.String(), MinPoll: mode.MinPoll.String(),
+				Produces: contracts(mode.Produces), Accepts: contracts(mode.Accepts),
 			})
 		}
 	}
@@ -235,6 +293,8 @@ func (c catalog) WaitMode(name string) (*config.PluginWaitMode, error) {
 		return nil, fmt.Errorf("%q: plugin %q is not configured", name, key)
 	}
 	if mode, ok := p.waits[kind]; ok {
+		mode.Inputs = slices.Clone(mode.Inputs)
+		mode.Produces, mode.Accepts = contracts(mode.Produces), contracts(mode.Accepts)
 		return &mode, nil
 	}
 	return nil, unknownType(name, key, "wait mode", slices.Sorted(maps.Keys(p.waits)))
@@ -247,7 +307,8 @@ func (c catalog) ActionModes() []config.PluginActionModeInfo {
 		for _, name := range slices.Sorted(maps.Keys(actions)) {
 			action := actions[name]
 			result = append(result, config.PluginActionModeInfo{
-				Mode: key + "/" + name, Plugin: key, Fields: action.Fields, Ports: action.Ports,
+				Mode: key + "/" + name, Plugin: key, Fields: action.Fields, Ports: action.Ports, Inputs: slices.Clone(action.Inputs),
+				Produces: contracts(action.Produces), Accepts: contracts(action.Accepts),
 			})
 		}
 	}
@@ -261,9 +322,53 @@ func (c catalog) ActionMode(name string) (*config.PluginActionMode, error) {
 		return nil, fmt.Errorf("%q: plugin %q is not configured", name, key)
 	}
 	if mode, ok := p.actions[kind]; ok {
+		mode.Inputs = slices.Clone(mode.Inputs)
+		mode.Produces, mode.Accepts = contracts(mode.Produces), contracts(mode.Accepts)
 		return &mode, nil
 	}
 	return nil, unknownType(name, key, "action mode", slices.Sorted(maps.Keys(p.actions)))
+}
+
+func copyTool(tool pluginwire.ToolDescriptor) pluginwire.ToolDescriptor {
+	tool.Fields = Fields(tool.Fields)
+	tool.Snapshot.Fields = Fields(tool.Snapshot.Fields)
+	return tool
+}
+
+func (c catalog) Tool(name string) (*config.PluginTool, error) {
+	key, id, _ := strings.Cut(name, "/")
+	p, ok := c[key]
+	if !ok {
+		return nil, fmt.Errorf("%q: plugin %q is not configured", name, key)
+	}
+	if tool, ok := p.tools[id]; ok {
+		tool.ToolDescriptor = copyTool(tool.ToolDescriptor)
+		return &tool, nil
+	}
+	return nil, unknownType(name, key, "tool", slices.Sorted(maps.Keys(p.tools)))
+}
+
+func (c catalog) TicketFields() pluginwire.TicketFieldCatalog {
+	out := make(pluginwire.TicketFieldCatalog)
+	for instance, p := range c {
+		for name, schema := range p.ticketFields {
+			schema.TicketField = schema.Clone()
+			out[instance+"/"+name] = schema
+		}
+	}
+	return out
+}
+
+func (c catalog) WebViews() []config.PluginWebViewInfo {
+	out := []config.PluginWebViewInfo{}
+	for _, key := range slices.Sorted(maps.Keys(c)) {
+		views := c[key].webViews
+		for _, id := range slices.Sorted(maps.Keys(views)) {
+			view := views[id]
+			out = append(out, config.PluginWebViewInfo{Plugin: key, ID: id, Kind: view.Kind, Label: view.Label})
+		}
+	}
+	return out
 }
 
 func unknownType(name, key, kind string, available []string) error {

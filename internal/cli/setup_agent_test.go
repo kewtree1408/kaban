@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kewtree1408/kaban/internal/config"
 )
 
 const validSetupConfig = `tickets_dir: ~/.kaban/tickets
@@ -24,6 +28,34 @@ pipelines:
       on_success: human_review
       on_failure: pause
 `
+
+func TestDocumentedTopLevelConfigKeys(t *testing.T) {
+	var want []string
+	for field := range reflect.TypeFor[config.Config]().Fields() {
+		key, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+		if field.IsExported() && key != "-" {
+			want = append(want, key)
+		}
+	}
+
+	_, list, ok := strings.Cut(agentSetupPrompt, "Top-level keys: ")
+	require.True(t, ok)
+	list, _, ok = strings.Cut(list, ".\n")
+	require.True(t, ok)
+	keys := strings.FieldsFunc(list, func(r rune) bool { return strings.ContainsRune("`, \n", r) })
+	assert.ElementsMatch(t, want, keys, "setup --agent")
+
+	var buf bytes.Buffer
+	require.NoError(t, Skills(&buf, []string{"show", "config", "Top-level fields"}))
+	var fields []string
+	for line := range strings.Lines(buf.String()) {
+		if strings.HasPrefix(line, "| `") {
+			cell, _, _ := strings.Cut(line[2:], "|")
+			fields = append(fields, strings.Split(strings.Trim(cell, " `"), "`, `")...)
+		}
+	}
+	assert.ElementsMatch(t, want, fields, "skills show config 'Top-level fields'")
+}
 
 func TestWriteAgentSetupPrompt(t *testing.T) {
 	cases := []struct {
@@ -149,8 +181,10 @@ projects:
 				"Epics never get pipelines; supervisors run standalone",
 				"not to change, clear or replace child pipelines", "stage definitions or project pipeline defaults",
 				"create children without `--pipeline`", "`init`, stage skipping, direct file edits, or pause/retry sequences",
-				"in one kickoff batch", "Only recorded kickoff approval", "open one PR at the approved destination",
-				"Children skip prohibited publication", "ask and wait", "cannot resolve the obstacle", "runtime enforcement",
+				"use `yield`", "`pull_request` decision on the epic page", "`kaban supervisor publish`",
+				"Notes and chat do not authorize publication", "runtime enforcement",
+				"`api_version = 2`", "kaban plugin test PACKAGE FILE.json", "'Plugin workflow inputs'",
+				"implement-test-review", "YOUR_TEST_COMMAND", "--scenario FILE.json",
 				"Ordinary operator commands remain available", "does not authorize commits or publication",
 				"Upgrade all clients and daemon binaries", "Older strict-YAML loaders reject the key",
 				"Do not add the key\nuntil compatible binaries are installed",
@@ -159,6 +193,7 @@ projects:
 				assert.Contains(t, out, want)
 			}
 			assert.NotContains(t, out, "request an operator decision")
+			assert.NotContains(t, out, "kickoff approval")
 			for _, want := range tc.want {
 				assert.Contains(t, out, want)
 			}

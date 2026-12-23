@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/kewtree1408/kaban/internal/config"
-	"github.com/kewtree1408/kaban/internal/logfmt"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/kewtree1408/kaban/internal/session"
 	"github.com/kewtree1408/kaban/internal/stats"
 	"github.com/kewtree1408/kaban/internal/ticket"
@@ -34,29 +34,12 @@ type statsCache struct {
 	results  map[string]statsResult
 	sidecars map[string]statsSidecar
 	today    todayCache
+	stat     func(string) (os.FileInfo, error)
 }
 
 type statsResult struct {
-	at     time.Time
-	result web.StatsInfo
-}
-
-// statsSidecar is one parsed tape sidecar. A sidecar is written once when a run
-// ends and never rewritten, so an unchanged modtime and size mean the cached
-// counts still hold and only an os.Stat is needed.
-//
-// missing records the other answer: a run that has ended and has no sidecar
-// never gains one, because the tape is written before the history row that
-// names the run. Remembering that keeps an install whose agent writes no tapes
-// from re-issuing a guaranteed-ENOENT stat per run on every poll.
-//
-// The map keeps one entry per run the logs dir holds and is never pruned. That
-// is a few dozen bytes per run against a directory the daemon writes itself.
-type statsSidecar struct {
-	modTime  time.Time
-	size     int64
-	metadata logfmt.TapeMetadata
-	missing  bool
+	at  time.Time
+	get func() web.StatsInfo
 }
 
 // statsTicket pairs each local run with its sidecar path. Sidecar indexes count
@@ -64,6 +47,7 @@ type statsSidecar struct {
 // stats.Run.Run counts stage attempts alone.
 type statsTicket struct {
 	ticket stats.Ticket
+	fields map[string]ticket.PluginFieldNamespace
 	// paths has one entry per projected run. An unsafe stage has an empty path.
 	paths []string
 }
@@ -78,20 +62,42 @@ func newStatsCache() *statsCache {
 // GetStats aggregates every tracked ticket, archived ones included, over the
 // requested window.
 func (d *Daemon) GetStats(q web.StatsQuery) (web.StatsInfo, error) {
-	now := time.Now()
-	cfg := d.config()
-	key := fmt.Sprintf("%d\x00%d\x00%s\x00%s", d.configRevision(cfg), q.Days, q.Project, q.Pipeline)
-	if cached, ok := d.stats.result(key, now); ok {
-		return cached, nil
-	}
+	return d.statsAt(q, time.Now())
+}
 
+func (d *Daemon) statsAt(q web.StatsQuery, now time.Time) (web.StatsInfo, error) {
+	cfg := d.config()
 	opts := stats.Options{
 		Now:      now,
 		Days:     q.Days,
 		Project:  q.Project,
 		Pipeline: q.Pipeline,
+		Field:    q.Field,
 	}
-	snapshot, live := d.statsSnapshot(cfg, now)
+	key := fmt.Sprintf("%d:%d:%q:%q", d.configRevision(cfg), q.Days, q.Project, q.Pipeline)
+	if q.Field != "" {
+		schema := cfg.TicketFields[q.Field]
+		switch {
+		case schema.Type == "bool":
+			opts.Values = []any{false, true}
+		case schema.Type == "string" && len(schema.Enum) != 0:
+			for _, v := range schema.Enum {
+				opts.Values = append(opts.Values, v)
+			}
+		default:
+			return web.StatsInfo{}, fmt.Errorf("%w: select a declared enum or boolean ticket field", web.ErrInvalidConfig)
+		}
+		// Publication advances boardVersion even on a field-only edit. Keep
+		// ordinary Stats queries on their original time-based cache policy.
+		key += fmt.Sprintf(":%q:%s:%d", q.Field, cfg.TicketFields.Revision(), d.pluginViews.boardVersion.Load())
+	}
+	return d.stats.result(key, now, func() web.StatsInfo {
+		return d.computeStats(cfg, opts)
+	}), nil
+}
+
+func (d *Daemon) computeStats(cfg *config.Config, opts stats.Options) web.StatsInfo {
+	snapshot, live := d.statsSnapshot(cfg, opts)
 	d.stats.fillUsage(snapshot, opts)
 
 	tickets := make([]stats.Ticket, len(snapshot))
@@ -100,8 +106,7 @@ func (d *Daemon) GetStats(q web.StatsQuery) (web.StatsInfo, error) {
 	}
 	result := stats.Compute(tickets, opts)
 	result.Live = live
-	d.stats.store(key, now, result)
-	return result, nil
+	return result
 }
 
 // statsSnapshot copies every ticket the daemon tracks into the aggregator's
@@ -110,8 +115,12 @@ func (d *Daemon) GetStats(q web.StatsQuery) (web.StatsInfo, error) {
 //
 // Unlike ListTickets this keeps every status. Archived tickets are the bulk of
 // any long window, and dropping them would report a fraction of the throughput.
-func (d *Daemon) statsSnapshot(cfg *config.Config, now time.Time) ([]statsTicket, stats.Live) {
-	out, live := d.statsTicketsLocked(cfg, now)
+func (d *Daemon) statsSnapshot(cfg *config.Config, opts stats.Options) ([]statsTicket, stats.Live) {
+	out, live := d.statsTicketsLocked(cfg, opts)
+	var catalog pluginwire.TicketFieldCatalog
+	if opts.Field != "" {
+		catalog = pluginwire.TicketFieldCatalog{opts.Field: cfg.TicketFields[opts.Field]}
+	}
 
 	// ProjectFor normalises every configured repo path on each call, so it runs
 	// outside d.mu and once per distinct ticket path. That lock is the one the
@@ -125,11 +134,16 @@ func (d *Daemon) statsSnapshot(cfg *config.Config, now time.Time) ([]statsTicket
 			projects[path] = name
 		}
 		out[i].ticket.Project = name
+		if len(out[i].fields) != 0 && stats.Selected(out[i].ticket, opts) {
+			values, _ := pluginwire.ProjectTicketFields(catalog, out[i].fields)
+			out[i].ticket.FieldValue = values[opts.Field]
+		}
 	}
 	return out, live
 }
 
-func (d *Daemon) statsTicketsLocked(cfg *config.Config, now time.Time) ([]statsTicket, stats.Live) {
+func (d *Daemon) statsTicketsLocked(cfg *config.Config, opts stats.Options) ([]statsTicket, stats.Live) {
+	start := stats.CurrentStart(opts)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -139,7 +153,7 @@ func (d *Daemon) statsTicketsLocked(cfg *config.Config, now time.Time) ([]statsT
 		Queued:  len(d.queue),
 	}
 	for _, item := range d.queue {
-		if wait := now.Sub(item.enqueuedAt).Milliseconds(); wait > live.OldestWaitMS {
+		if wait := opts.Now.Sub(item.enqueuedAt).Milliseconds(); wait > live.OldestWaitMS {
 			live.OldestWaitMS = wait
 		}
 	}
@@ -158,6 +172,16 @@ func (d *Daemon) statsTicketsLocked(cfg *config.Config, now time.Time) ([]statsT
 				StartedAt:   cloneTime(t.StartedAt),
 				CompletedAt: cloneTime(t.CompletedAt),
 			},
+		}
+		if opts.Field != "" && t.CompletedAt != nil && !t.CompletedAt.Before(start) &&
+			(t.Status == ticket.StatusDone || t.Status == ticket.StatusArchived) {
+			// Archived tickets have no board record. Detach their scalars
+			// while the same lock still protects the completion timestamps.
+			if record := d.ticketIndexes.nonarchived[t.ID].record; record != nil {
+				st.fields = record.fields
+			} else {
+				st.fields, _ = t.PluginFields()
+			}
 		}
 		st.ticket.History, st.paths = statsHistory(cfg, logsDir, t, time.Time{})
 		out = append(out, st)
@@ -283,7 +307,7 @@ func simpleTicketEnded(t *ticket.Ticket) bool {
 		return false
 	}
 	for i, h := range t.History {
-		if !t.IsImportedHistory(i) && h.Kind != ticket.KindAnnotation &&
+		if !t.IsImportedHistory(i) && h.Kind != ticket.KindAnnotation && h.Kind != ticket.KindAction &&
 			((h.StartedAt != nil && !h.StartedAt.Before(*t.StartedAt)) ||
 				(h.CompletedAt != nil && !h.CompletedAt.Before(*t.StartedAt))) {
 			return false
@@ -322,6 +346,8 @@ func (c *statsCache) fillUsage(tickets []statsTicket, opts stats.Options) {
 		if !stats.Selected(tickets[ti].ticket, opts) {
 			continue
 		}
+		var dir *fileIdentity
+		checkedDir := false
 		for ri := range tickets[ti].ticket.History {
 			run := &tickets[ti].ticket.History[ri]
 			if run.StartedAt == nil || run.StartedAt.Before(since) {
@@ -331,94 +357,31 @@ func (c *statsCache) fillUsage(tickets []statsTicket, opts stats.Options) {
 			if path == "" {
 				continue
 			}
-			model, usage, ok := c.sidecar(path, run.CompletedAt != nil)
-			if !ok {
-				continue
+			ended := run.CompletedAt != nil
+			if ended && !checkedDir {
+				checkedDir = true
+				var missing bool
+				dir, missing = c.sidecarDirectory(path)
+				if missing {
+					break
+				}
 			}
-			run.Model, run.Usage = model, usage
+			metadata, ok := c.lookupSidecar(path, ended, dir, opts.Now)
+			if ok {
+				run.Model, run.Usage = metadata.Model, statsUsage(metadata)
+			}
 		}
 	}
 }
 
-// sidecar reads one tape's metadata, through the cache. ended reports whether
-// the run is over, which is what makes an absent sidecar worth remembering.
-// The cache retains the four disjoint categories even though this Stats wrapper
-// folds CacheCreate and CacheRead into Usage.In.
-func (c *statsCache) sidecar(path string, ended bool) (string, *stats.Usage, bool) {
-	metadata, ok := c.sidecarMetadata(path, ended)
-	if !ok {
-		return "", nil, false
-	}
-	if metadata.Usage == nil {
-		return metadata.Model, nil, true
-	}
-	u := metadata.Usage
-	return metadata.Model, &stats.Usage{
-		In:          u.Input + u.CacheCreate + u.CacheRead,
-		Out:         u.Output,
-		CacheCreate: u.CacheCreate,
-		CacheRead:   u.CacheRead,
-	}, true
-}
-
-func (c *statsCache) sidecarMetadata(path string, ended bool) (logfmt.TapeMetadata, bool) {
+// Publish the computation before taking the snapshot. Tabs that miss the same
+// result share the walk, but another filter need not wait for it.
+func (c *statsCache) result(key string, now time.Time, compute func() web.StatsInfo) web.StatsInfo {
 	c.mu.Lock()
-	cached, cachedOK := c.sidecars[path]
-	c.mu.Unlock()
-	if cachedOK && cached.missing {
-		return logfmt.TapeMetadata{}, false
+	if entry, ok := c.results[key]; ok && now.Sub(entry.at) <= statsTTL {
+		c.mu.Unlock()
+		return entry.get()
 	}
-
-	info, err := os.Stat(path)
-	if err != nil {
-		if ended {
-			c.storeSidecar(path, statsSidecar{missing: true})
-		}
-		return logfmt.TapeMetadata{}, false
-	}
-	if cachedOK && cached.size == info.Size() && cached.modTime.Equal(info.ModTime()) {
-		return cached.metadata, true
-	}
-
-	metadata, err := readTapeMetadata(path)
-	if err != nil {
-		// A tape that fails to parse fails the same way next time. Remember the
-		// empty answer against its size and modtime, like any other read, so one
-		// corrupt file is not re-parsed on every poll.
-		metadata = logfmt.TapeMetadata{}
-	}
-	c.storeSidecar(path, statsSidecar{modTime: info.ModTime(), size: info.Size(), metadata: metadata})
-	return metadata, true
-}
-
-func readTapeMetadata(path string) (logfmt.TapeMetadata, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return logfmt.TapeMetadata{}, err
-	}
-	defer f.Close()
-	return logfmt.ReadTapeMetadata(f)
-}
-
-func (c *statsCache) storeSidecar(path string, entry statsSidecar) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.sidecars[path] = entry
-}
-
-func (c *statsCache) result(key string, now time.Time) (web.StatsInfo, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	entry, ok := c.results[key]
-	if !ok || now.Sub(entry.at) > statsTTL {
-		return web.StatsInfo{}, false
-	}
-	return entry.result, true
-}
-
-func (c *statsCache) store(key string, now time.Time, result web.StatsInfo) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	for k, entry := range c.results {
 		if now.Sub(entry.at) > statsTTL {
 			delete(c.results, k)
@@ -435,7 +398,10 @@ func (c *statsCache) store(key string, now time.Time, result web.StatsInfo) {
 		}
 		delete(c.results, oldest)
 	}
-	c.results[key] = statsResult{at: now, result: result}
+	get := sync.OnceValue(compute)
+	c.results[key] = statsResult{at: now, get: get}
+	c.mu.Unlock()
+	return get()
 }
 
 func cloneTime(t *time.Time) *time.Time {

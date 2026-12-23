@@ -1,8 +1,10 @@
 package lua
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -12,6 +14,8 @@ import (
 
 	"github.com/kewtree1408/kaban/internal/event"
 	"github.com/kewtree1408/kaban/internal/pluginwire"
+	"github.com/kewtree1408/kaban/internal/runoutput"
+	"github.com/kewtree1408/kaban/internal/session"
 	glua "github.com/yuin/gopher-lua"
 )
 
@@ -32,14 +36,105 @@ func WithCallbackAttempt(ctx context.Context, mark func()) context.Context {
 	return context.WithValue(ctx, callbackAttemptKey{}, mark)
 }
 
+func MarkCallbackAttempt(ctx context.Context) {
+	if mark, ok := ctx.Value(callbackAttemptKey{}).(func()); ok {
+		mark()
+	}
+}
+
 type raisedError struct {
 	message    string
 	permanent  bool
 	retryAfter time.Duration
 }
 
+type workflowResult struct {
+	Port    string          `json:"port"`
+	Summary string          `json:"summary"`
+	Output  string          `json:"output"`
+	Outputs json.RawMessage `json:"outputs"`
+	Data    json.RawMessage `json:"data"`
+}
+
+func (v *vm) workflowBindings(handler portHandler, bindings map[string]json.RawMessage) (map[string]json.RawMessage, error) {
+	if len(handler.produces) > 0 {
+		v.credentials = make(map[string]bool)
+	}
+	return pluginwire.ValidateBindings(handler.accepts, bindings)
+}
+
+func (v *vm) resultData(result workflowResult, handler portHandler, api2 bool) (json.RawMessage, error) {
+	if result.Data == nil {
+		return nil, nil
+	}
+	if !api2 {
+		return nil, errors.New(`unknown object member name "data": requires API 2`)
+	}
+	data, err := pluginwire.ValidateResultData(handler.produces, result.Port, result.Data)
+	if err != nil {
+		return nil, err
+	}
+	if err := v.checkCredentials(data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func (v *vm) containsCredential(value string) bool {
+	for secret := range v.credentials {
+		if strings.Contains(value, secret) {
+			return true
+		}
+	}
+	return false
+}
+
+func (v *vm) checkCredentials(data json.RawMessage) error {
+	if len(v.credentials) == 0 {
+		return nil
+	}
+	// Compare decoded strings because JSON can escape characters in a credential.
+	dec := jsontext.NewDecoder(bytes.NewReader(data))
+	for dec.PeekKind() != 0 {
+		token, err := dec.ReadToken()
+		if err != nil {
+			return err
+		}
+		if token.Kind() != '"' {
+			continue
+		}
+		if kind, n := dec.StackIndex(dec.StackDepth()); kind == '{' && n%2 == 1 {
+			continue // The contract already fixes the object keys.
+		}
+		if v.containsCredential(token.String()) {
+			return errors.New("data cannot contain credentials")
+		}
+	}
+	return nil
+}
+
+func (r workflowResult) decodeOutputs(api2 bool) (*runoutput.Outputs, error) {
+	if r.Outputs == nil {
+		return nil, nil
+	}
+	if !api2 {
+		return nil, errors.New(`unknown object member name "outputs": requires API 2`)
+	}
+	if r.Port == "" {
+		return nil, errors.New("outputs require a completed probe with a declared port")
+	}
+	return session.DecodeOutputs(r.Outputs)
+}
+
 func (p *Plugin) Probe(ctx context.Context, input ProbeInput) (ProbeResult, error) {
 	ctx = pluginwire.WithScope(ctx, pluginwire.Scope{Ticket: input.TicketID})
+	api2 := p.opts.PackageFiles != nil
+	var execState execCallState
+	if api2 {
+		ctx = context.WithValue(ctx, execCallKey{}, &execState)
+	} else {
+		input.DeliveryRepository, input.PreviousOutputs, input.Bindings = "", nil, nil
+	}
 	input.Settings = settingsOrEmpty(input.Settings)
 	input.Plugin.Settings = settingsOrEmpty(input.Plugin.Settings)
 	var result ProbeResult
@@ -48,19 +143,26 @@ func (p *Plugin) Probe(ctx context.Context, input ProbeInput) (ProbeResult, erro
 		if !ok {
 			return fmt.Errorf("unknown wait mode %q", input.Mode)
 		}
+		bindings, err := v.workflowBindings(wait, input.Bindings)
+		if err != nil {
+			return err
+		}
+		input.Bindings = bindings
 		return v.invoke(wait.fn, []any{input}, 1, func(value glua.LValue) error {
-			var err error
-			result, err = v.probeResult(value, wait.ports)
+			result, err = v.probeResult(value, wait, api2)
 			return err
 		})
 	})
+	if execState.uncertain != nil {
+		return ProbeResult{}, errors.Join(err, execState.uncertain)
+	}
 	if err != nil {
 		return ProbeResult{}, err
 	}
 	return result, nil
 }
 
-func (v *vm) probeResult(value glua.LValue, ports []string) (ProbeResult, error) {
+func (v *vm) probeResult(value glua.LValue, wait portHandler, api2 bool) (ProbeResult, error) {
 	if value == glua.LNil {
 		return ProbeResult{}, nil
 	}
@@ -68,15 +170,13 @@ func (v *vm) probeResult(value glua.LValue, ports []string) (ProbeResult, error)
 		return ProbeResult{}, err
 	}
 	var result struct {
-		Port       string `json:"port"`
-		Summary    string `json:"summary"`
-		Output     string `json:"output"`
+		workflowResult
 		RetryAfter string `json:"retry_after"`
 	}
 	if err := v.json.decodeResult(v.L.Context(), value, &result); err != nil {
 		return ProbeResult{}, err
 	}
-	if result.Port != "" && !slices.Contains(ports, result.Port) {
+	if result.Port != "" && !slices.Contains(wait.ports, result.Port) {
 		return ProbeResult{}, fmt.Errorf("returned undeclared port %q", result.Port)
 	}
 	var after time.Duration
@@ -87,13 +187,25 @@ func (v *vm) probeResult(value glua.LValue, ports []string) (ProbeResult, error)
 			return ProbeResult{}, err
 		}
 	}
-	return ProbeResult{Port: result.Port, Summary: result.Summary, Output: result.Output, RetryAfter: after}, nil
+	outputs, err := result.decodeOutputs(api2)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	data, err := v.resultData(result.workflowResult, wait, api2)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	return ProbeResult{Port: result.Port, Summary: result.Summary, Output: result.Output, Outputs: outputs, Data: data, RetryAfter: after}, nil
 }
 
 func (p *Plugin) Action(ctx context.Context, input ActionInput) (ActionResult, error) {
 	ctx = pluginwire.WithScope(ctx, pluginwire.Scope{Ticket: input.TicketID})
 	execState := new(execCallState)
 	ctx = context.WithValue(ctx, execCallKey{}, execState)
+	api2 := p.opts.PackageFiles != nil
+	if !api2 {
+		input.Commit, input.Repository, input.PreviousOutputs, input.Bindings = "", "", nil, nil
+	}
 	input.Settings = settingsOrEmpty(input.Settings)
 	input.Plugin.Settings = settingsOrEmpty(input.Plugin.Settings)
 	var result ActionResult
@@ -102,9 +214,14 @@ func (p *Plugin) Action(ctx context.Context, input ActionInput) (ActionResult, e
 		if !ok {
 			return fmt.Errorf("unknown action mode %q", input.Mode)
 		}
+		bindings, err := v.workflowBindings(action, input.Bindings)
+		if err != nil {
+			return err
+		}
+		input.Bindings = bindings
+		v.enablePublishing(p)
 		return v.invoke(action.fn, []any{input}, glua.MultRet, func(value glua.LValue) error {
-			var err error
-			result, err = v.actionResult(value, action.ports)
+			result, err = v.actionResult(value, action, api2)
 			return err
 		})
 	})
@@ -118,21 +235,29 @@ func (p *Plugin) Action(ctx context.Context, input ActionInput) (ActionResult, e
 	return result, nil
 }
 
-func (v *vm) actionResult(value glua.LValue, ports []string) (ActionResult, error) {
+func (v *vm) actionResult(value glua.LValue, action portHandler, api2 bool) (ActionResult, error) {
 	if err := v.json.checkObject(value); err != nil {
 		return ActionResult{}, err
 	}
-	var result ActionResult
+	var result workflowResult
 	if err := v.json.decodeResult(v.L.Context(), value, &result); err != nil {
 		return ActionResult{}, err
 	}
 	if result.Port == "" {
 		return ActionResult{}, errors.New("action result requires a port")
 	}
-	if !slices.Contains(ports, result.Port) {
+	if !slices.Contains(action.ports, result.Port) {
 		return ActionResult{}, fmt.Errorf("returned undeclared port %q", result.Port)
 	}
-	return result, nil
+	outputs, err := result.decodeOutputs(api2)
+	if err != nil {
+		return ActionResult{}, err
+	}
+	data, err := v.resultData(result, action, api2)
+	if err != nil {
+		return ActionResult{}, err
+	}
+	return ActionResult{Port: result.Port, Summary: result.Summary, Output: result.Output, Outputs: outputs, Data: data}, nil
 }
 
 func (p *Plugin) HandleEvent(ctx context.Context, e event.Event, plugin PluginContext) error {
@@ -290,6 +415,8 @@ func (p *Plugin) run(ctx context.Context, invoke func(*vm) error) error {
 	v.L.SetContext(ctx)
 	defer func() {
 		v.inCall = false
+		v.emitTopics = nil
+		v.credentials = nil
 		v.L.RemoveContext()
 	}()
 	err := invoke(v)
@@ -330,9 +457,10 @@ func (v *vm) invoke(fn *glua.LFunction, args []any, returns int, read func(glua.
 		}
 		L.Push(value)
 	}
-	if mark, ok := ctx.Value(callbackAttemptKey{}).(func()); ok {
-		mark()
+	if err := ctx.Err(); err != nil {
+		return err
 	}
+	MarkCallbackAttempt(ctx)
 	if err := L.PCall(len(args), returns, nil); err != nil {
 		return err
 	}

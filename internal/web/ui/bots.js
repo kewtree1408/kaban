@@ -68,6 +68,7 @@ export function kabanBots() {
   let read = null;
   let activity = null;
   let listSequence = 0;
+  let appliedSequence = -1;
   let listDirty = false;
   let listRefreshing = false;
   const floatingDrafts = new Map();
@@ -141,10 +142,18 @@ export function kabanBots() {
       if (!res.ok || !data) throw Object.assign(new Error(data?.error || 'Bots request failed (' + res.status + ').'), { status: res.status });
       return data;
     },
-    async botsLoadProfiles(signal) {
+    async botsLoadProfiles(signal, { join = false } = {}) {
+      // A failed first read leaves the caller to read and report its own error.
+      const shared = join && this._backgroundRead?.('bots', { join });
+      if (shared) {
+        const ok = await shared;
+        // botsLeave aborts the joined route and drops the shared read's data.
+        if (signal?.aborted || (ok && appliedSequence === listSequence)) return;
+      }
       const sequence = ++listSequence;
       const data = await this.botsRequest('', 'GET', undefined, signal);
       if (sequence === listSequence && !signal?.aborted && !this._appDestroyed) {
+        appliedSequence = sequence;
         this.botsRows = data.bots || [];
         this.botsAvailable = data.available === true;
         if (this.botsAvailable && this.assistantActiveBot && !this.botsRows.some(row => row.id === this.assistantActiveBot)) {
@@ -154,6 +163,8 @@ export function kabanBots() {
       return data;
     },
     async botsRefreshList() {
+      const shared = this._backgroundRead?.('bots');
+      if (shared) return shared.then(() => {});
       listDirty = true;
       if (listRefreshing) return;
       listRefreshing = true;
@@ -200,7 +211,7 @@ export function kabanBots() {
       this.botsError = '';
       try {
         if (!id) {
-          await this.botsLoadProfiles(controller.signal);
+          await this.botsLoadProfiles(controller.signal, { join: true });
         } else {
           const detail = await this.botsRequest(profilePath(id), 'GET', undefined, controller.signal);
           if (!current()) return false;
@@ -355,6 +366,16 @@ export function kabanBots() {
     },
     botsOpenQuestions() {
       return this.botsRows.reduce((count, row) => count + (row.open_questions || 0), 0);
+    },
+    // A reply preview is inside a link, so it must not render Markdown links.
+    botsRenderReplyPreview(node, reply) {
+      const parts = (reply || '').split(/((?<!`)`[^`\r\n]+`(?!`))/g);
+      node.replaceChildren(...parts.map((part, index) => {
+        if (index % 2 === 0) return document.createTextNode(part);
+        const code = document.createElement('code');
+        code.textContent = part.slice(1, -1);
+        return code;
+      }));
     },
     botsCount(n, singular, plural = singular + 's') { return (n ?? 0) + ' ' + (n === 1 ? singular : plural); },
     botsAge(time) {

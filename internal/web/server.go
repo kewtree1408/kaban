@@ -8,12 +8,15 @@ import (
 	"embed"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kewtree1408/kaban/internal/config"
@@ -34,7 +37,10 @@ type Server struct {
 	broker       *SSEBroker
 	httpSrv      *http.Server
 	log          *slog.Logger
-	listener     net.Listener
+	bindHosts    []string
+	port         int
+	listenMu     sync.Mutex
+	listeners    []net.Listener // Indexed like bindHosts; nil while unbound.
 	token        string
 	assets       map[string]*staticAsset
 	orchestrator OrchestratorService
@@ -43,9 +49,17 @@ type Server struct {
 	pocketID     *PocketID
 	version      string
 
+	boardID         string
+	peerCredentials []peerCredential
+	transferMu      sync.Mutex
+	peers           map[string]*PeerClient
+	peerStop        context.Context
+	stopPeers       context.CancelFunc
+
 	// browserSessionKey is per server, so a browser credential is not a shared
 	// API token or a credential for another daemon. Cookies still span ports.
 	browserSessionKey []byte
+	trustLoopback     bool
 
 	// wsPatterns is the resolved Host allowlist spelled the way
 	// coder/websocket matches origins.
@@ -65,6 +79,10 @@ func WithOrchestratorService(service OrchestratorService) ServerOption {
 }
 
 func WithAuthority(authority AuthorityConfig) ServerOption {
+	// The tool transport must recognize the same credentials as AuthorityMiddleware
+	// even if the caller changes its configuration after startup.
+	authority.Operators = slices.Clone(authority.Operators)
+	authority.Attempts = slices.Clone(authority.Attempts)
 	return func(s *Server) error { s.authority = &authority; return nil }
 }
 
@@ -74,6 +92,16 @@ func WithPocketID(auth *PocketID) ServerOption {
 			return fmt.Errorf("missing Pocket ID authentication")
 		}
 		s.pocketID = auth
+		return nil
+	}
+}
+
+func WithListenHosts(hosts []string) ServerOption {
+	return func(s *Server) error {
+		if len(hosts) == 0 {
+			return fmt.Errorf("at least one bind address is required")
+		}
+		s.bindHosts = slices.Clone(hosts)
 		return nil
 	}
 }
@@ -88,19 +116,24 @@ func WithBBOrigin(origin string) ServerOption {
 	}
 }
 
+// WithTrustLoopback admits direct loopback requests without the token.
+func WithTrustLoopback(trust bool) ServerOption {
+	return func(s *Server) error { s.trustLoopback = trust; return nil }
+}
+
 func New(svc TicketService, broker *SSEBroker, host string, port int, token string, allowedHosts []string, _ string, log *slog.Logger, options ...ServerOption) (*Server, error) {
 	assets, err := loadAssets()
 	if err != nil {
 		return nil, err
 	}
-	resolved := resolveAllowedHosts(host, allowedHosts)
 	s := &Server{
-		svc:        svc,
-		broker:     broker,
-		log:        log,
-		token:      token,
-		assets:     assets,
-		wsPatterns: wsOriginPatterns(resolved),
+		svc:       svc,
+		broker:    broker,
+		log:       log,
+		token:     token,
+		assets:    assets,
+		bindHosts: []string{host},
+		port:      port,
 	}
 
 	for _, option := range options {
@@ -120,6 +153,9 @@ func New(svc TicketService, broker *SSEBroker, host string, port int, token stri
 	if s.pocketID != nil && (s.authority != nil || s.bbFrame.origin != "") {
 		return nil, fmt.Errorf("cannot use Pocket ID with restricted authority or bb embedding")
 	}
+	if s.trustLoopback && (s.authority != nil || s.pocketID != nil) {
+		return nil, fmt.Errorf("web.trust_loopback cannot be used with Pocket ID or operator authority")
+	}
 	if s.token != "" && s.authority == nil && s.pocketID == nil {
 		s.browserSessionKey = make([]byte, 32)
 		_, _ = rand.Read(s.browserSessionKey)
@@ -129,13 +165,20 @@ func New(svc TicketService, broker *SSEBroker, host string, port int, token stri
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
+	mux.HandleFunc("GET /api/artifact-viewer", serveArtifactViewer)
 	mux.HandleFunc("GET /api/objectives", s.handleObjectives)
 	mux.HandleFunc("GET /api/objectives/{id}", s.handleObjective)
 	mux.HandleFunc("POST /api/objectives", s.handleObjectiveControl)
 	mux.HandleFunc("POST /api/objectives/{id}/controls", s.handleObjectiveControl)
 	s.registerSecondaryRoutes(mux)
+	s.peerStop, s.stopPeers = context.WithCancel(context.Background())
+	mux.HandleFunc("GET /api/servers/{source}/tickets", s.handleRemoteCards)
+	s.registerPeerOperations(mux, false)
+	s.registerPeerPluginRoutes(mux, false)
 	s.registerAutomationRoutes(mux)
 	s.registerBotRoutes(mux)
+	mux.HandleFunc("POST /api/transfers/{action}", s.handleTransfer)
+	mux.HandleFunc("POST /api/bootstrap", s.handleBootstrap)
 	mux.HandleFunc("POST /api/board/query", s.handleBoardQuery)
 	mux.HandleFunc("GET /api/board/activity", s.handleBoardActivity)
 	mux.HandleFunc("POST /api/archive/query", s.handleArchiveQuery)
@@ -144,14 +187,29 @@ func New(svc TicketService, broker *SSEBroker, host string, port int, token stri
 	mux.HandleFunc("GET /api/ticket/{id}", s.handleGetTicket)
 	mux.HandleFunc("GET /api/tickets", s.handleListTickets)
 	mux.HandleFunc("POST /api/tickets", s.handleCreateTicket)
+	mux.HandleFunc("POST /api/templates/preview", s.handleTemplatePreview)
+	mux.HandleFunc("POST /api/templates/create", s.handleTemplateCreate)
+	// Field-aware operations are direct only. Never register these on the peer mux.
+	s.registerTicketFields(mux)
+	mux.HandleFunc("POST /api/tickets/with-fields", s.handleCreateTicket)
+	mux.HandleFunc("POST /api/templates/preview/with-fields", s.handleTemplatePreview)
+	mux.HandleFunc("POST /api/templates/create/with-fields", s.handleTemplateCreate)
+	mux.HandleFunc("POST "+attachmentUploadPath, s.handleStageAttachment)
+	mux.HandleFunc("GET /api/tickets/{id}/files/{attachment}", s.handleTicketAttachment)
+	mux.HandleFunc("GET /api/tickets/{id}/runs/{invocation}/files/{capture}", s.handleTicketCapture)
+	mux.HandleFunc("POST /api/follow-ups/preview", s.handleFollowUpPreview)
+	mux.HandleFunc("POST /api/follow-ups/start", s.handleFollowUpStart)
+	mux.HandleFunc("POST /api/tickets/{id}/actions/{action}/stop", s.handleStopTicketAction)
+	mux.HandleFunc("POST /api/tickets/{id}/actions/{action}/release", s.handleReleaseTicketAction)
+	mux.HandleFunc("GET /api/tickets/{id}/actions/{action}/log", s.handleTicketActionLog)
 	mux.HandleFunc("GET /api/stats", s.handleGetStats)
 	mux.HandleFunc("GET /api/today", s.handleToday)
 	mux.HandleFunc("POST /api/today/briefing", s.handleToday)
-	mux.HandleFunc("GET /api/plugins", s.handleListPlugins)
-	mux.HandleFunc("POST /api/plugins/{name}/reload", s.handleReloadPlugin)
+	s.registerPluginRoutes(mux)
 	mux.HandleFunc("GET /api/config", s.handleConfig)
 	mux.HandleFunc("GET /api/notes/recent", s.handleRecentNotes)
 	mux.HandleFunc("GET /api/pr-lookup", s.handlePRLookup)
+	mux.HandleFunc("GET /api/branch-lookup", s.handleBranchLookup)
 	mux.HandleFunc("GET /api/whats-new", s.handleWhatsNew)
 	mux.HandleFunc("GET /api/config/raw", s.handleGetRawConfig)
 	mux.HandleFunc("PUT /api/config/raw", s.handlePutRawConfig)
@@ -173,6 +231,8 @@ func New(svc TicketService, broker *SSEBroker, host string, port int, token stri
 	mux.HandleFunc("POST /api/tickets/{id}/set-stage", s.handleSetStage)
 	mux.HandleFunc("POST /api/tickets/{id}/schedule", s.handleSchedule)
 	mux.HandleFunc("POST /api/tickets/{id}/move", s.handleMove)
+	mux.HandleFunc("GET /api/tickets/{id}/review-outcome", s.handleBoardReviewOutcome)
+	mux.HandleFunc("POST /api/tickets/{id}/review-complete", s.handleReviewComplete)
 	// This pattern is more specific than GET /api/tickets/{id}, so the mux
 	// prefers it: a ticket whose id is literally "archived" is unreachable by
 	// that path. Every other route reaches it.
@@ -195,6 +255,7 @@ func New(svc TicketService, broker *SSEBroker, host string, port int, token stri
 	mux.HandleFunc("POST /api/tickets/{id}/unparent-if", s.handleClearParentIf)
 	mux.HandleFunc("PUT /api/tickets/{id}/children", s.handleSetChildOrder)
 	mux.HandleFunc("PUT /api/tickets/{id}", s.handleUpdateTicket)
+	mux.HandleFunc("PUT /api/tickets/{id}/edit", s.handleEditTicket)
 	mux.HandleFunc("PUT /api/tickets/{id}/body", s.handleReplaceTicketBody)
 	mux.HandleFunc("POST /api/tickets/upload", s.handleUploadTickets)
 	mux.HandleFunc("GET /api/tickets/{id}/logs", s.handleGetLogs)
@@ -241,10 +302,16 @@ func New(svc TicketService, broker *SSEBroker, host string, port int, token stri
 		if s.browserSessionKey != nil {
 			authenticated = s.browserAuth(authenticated, routes)
 		}
+		if s.trustLoopback && s.token != "" {
+			authenticated = s.loopbackAccess(authenticated, routes)
+		}
 	}
+	resolved := resolveAllowedHosts(s.bindHosts, allowedHosts)
+	s.wsPatterns = wsOriginPatterns(resolved)
+	transports := s.peerTransport(s.botTransport(s.supervisorTransport(authenticated)))
+	transports = s.pluginToolTransport(s.pluginWebhookTransport(transports))
 	s.httpSrv = &http.Server{
-		Addr:              net.JoinHostPort(UnbracketHost(host), strconv.Itoa(port)),
-		Handler:           securityMiddleware(resolved, s.bbFrame, s.botTransport(s.supervisorTransport(authenticated))),
+		Handler:           securityMiddleware(resolved, s.bbFrame, transports),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	return s, nil
@@ -342,27 +409,97 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request, framed bool) boo
 	return true
 }
 
+// Start binds and serves every configured address that is not bound yet. The
+// error joins the addresses that failed; call Start again to retry only those.
 func (s *Server) Start() error {
-	ln, err := net.Listen("tcp", s.httpSrv.Addr)
-	if err != nil {
-		return fmt.Errorf("web server listen: %w", err)
-	}
-	s.listener = ln
-	go func() {
-		if err := s.httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
-			s.log.Error("web server error", "err", err)
-		}
-	}()
-	return nil
+	return s.StartContext(context.Background())
 }
 
-func (s *Server) Addr() string {
-	if s.listener == nil {
-		return ""
+// StartContext is Start with a context that ends a hostname lookup in progress.
+// Canceling it does not close bound addresses.
+func (s *Server) StartContext(ctx context.Context) error {
+	s.listenMu.Lock()
+	defer s.listenMu.Unlock()
+	if s.listeners == nil {
+		s.listeners = make([]net.Listener, len(s.bindHosts))
 	}
-	return s.listener.Addr().String()
+	port := s.port
+	if port == 0 {
+		// All addresses share one port, including those bound by a later call.
+		for _, ln := range s.listeners {
+			if ln != nil {
+				port = ln.Addr().(*net.TCPAddr).Port
+				break
+			}
+		}
+	}
+	var errs []error
+	for i, host := range s.bindHosts {
+		if s.listeners[i] != nil {
+			continue
+		}
+		ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", net.JoinHostPort(UnbracketHost(host), strconv.Itoa(port)))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("web server listen: %w", err))
+			continue
+		}
+		s.listeners[i] = ln
+		port = ln.Addr().(*net.TCPAddr).Port
+		go func() {
+			if err := s.httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
+				s.log.Error("web server error", "addr", ln.Addr(), "err", err)
+			}
+		}()
+	}
+	return errors.Join(errs...)
+}
+
+// Addr prefers a bound loopback address, then the first bound one. It returns
+// "" while nothing is bound.
+func (s *Server) Addr() string {
+	s.listenMu.Lock()
+	defer s.listenMu.Unlock()
+	first := ""
+	for _, ln := range s.listeners {
+		if ln == nil {
+			continue
+		}
+		addr := ln.Addr().(*net.TCPAddr)
+		if addr.IP.IsLoopback() {
+			return addr.String()
+		}
+		if first == "" {
+			first = addr.String()
+		}
+	}
+	return first
+}
+
+// Addrs returns the bound addresses in configured order.
+func (s *Server) Addrs() []string {
+	s.listenMu.Lock()
+	defer s.listenMu.Unlock()
+	addrs := make([]string, 0, len(s.listeners))
+	for _, ln := range s.listeners {
+		if ln != nil {
+			addrs = append(addrs, ln.Addr().String())
+		}
+	}
+	return addrs
 }
 
 func (s *Server) Shutdown(ctx context.Context) error {
-	return s.httpSrv.Shutdown(ctx)
+	if s.stopPeers != nil {
+		s.stopPeers()
+	}
+	err := s.httpSrv.Shutdown(ctx)
+	// Serve may not have registered every listener when shutdown begins.
+	s.listenMu.Lock()
+	defer s.listenMu.Unlock()
+	for _, ln := range s.listeners {
+		if ln != nil {
+			_ = ln.Close()
+		}
+	}
+	return err
 }

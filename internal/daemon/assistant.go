@@ -535,16 +535,26 @@ func (d *Daemon) AssistantActivity(q web.AssistantActivityQuery) (web.AssistantA
 		return web.AssistantActivityInfo{}, fmt.Errorf("%w: %v", web.ErrAssistantActivityUnavailable, err)
 	}
 
-	info := web.AssistantActivityInfo{
-		Evidence:    d.companionEvidenceInfo(q.ID),
-		Running:     stamp.running,
-		Autonomy:    thread.Autonomy,
-		Messages:    assistantMessages(store, thread),
-		Submissions: botSubmissionTurns(thread),
-	}
+	info := web.AssistantActivityInfo{Running: stamp.running}
 	if pending, ok := d.assistant.gate.Pending(q.ID); ok {
 		info.Gate = &pending
 	}
+	if q.BadgeOnly {
+		d.assistant.mu.Lock()
+		current := d.assistant.activityMatchesLocked(q.ID, stamp, partial)
+		d.assistant.mu.Unlock()
+		if !current {
+			return web.AssistantActivityInfo{}, web.ErrAssistantActivityUnavailable
+		}
+		data, _ := json.Marshal(info)
+		info.ETag = web.ContentETag(data, "-badge")
+		info.NotModified = info.ETag == q.IfNoneMatch
+		return info, nil
+	}
+	info.Evidence = d.companionEvidenceInfo(q.ID)
+	info.Autonomy = thread.Autonomy
+	info.Messages = assistantMessages(store, thread)
+	info.Submissions = botSubmissionTurns(thread)
 	info.Partial = partial.Text
 	info.PartialGen = partial.Gen
 	info.PartialTool = partial.Tool
@@ -588,7 +598,7 @@ func (d *Daemon) AssistantActivity(q web.AssistantActivityQuery) (web.AssistantA
 		return web.AssistantActivityInfo{NotModified: true, ETag: info.ETag}, nil
 	}
 	info.Tape = &tape
-	info.Offset = tape.SliceAt(transcriptAfter(q.After, q.IfNoneMatch))
+	info.Offset = tape.SliceAt(transcriptAfter(q.After, q.IfNoneMatch, version))
 	return info, nil
 }
 
@@ -671,7 +681,7 @@ func assistantETag(base string, turns int, info web.AssistantActivityInfo) strin
 	info.ETag = ""
 	info.NotModified = false
 	data, _ := json.Marshal(info)
-	return web.ContentETag(fmt.Appendf(data, "|%s|turns=%d", base, turns), transcriptETagSuffix)
+	return web.ContentETag(fmt.Appendf(data, "|%s|turns=%d", base, turns), transcriptSuffix(base))
 }
 
 // assistantSessionPath locates the JSONL this thread's agent writes to. A
@@ -1361,7 +1371,7 @@ func (d *Daemon) checkAssistantConnection() error {
 	// Assistant callbacks use the daemon bearer, never the browser session.
 	host, _, err := net.SplitHostPort(d.assistantCallbackAddr())
 	if err != nil || !net.ParseIP(host).IsLoopback() {
-		return fmt.Errorf("%w: Pocket ID requires a running loopback listener for assistant callbacks; check web.host, web.port, and the daemon log", web.ErrAssistantDisabled)
+		return fmt.Errorf("%w: Pocket ID requires a running loopback listener for assistant callbacks; check web.host or web.listen_hosts, web.port, and the daemon log", web.ErrAssistantDisabled)
 	}
 	return nil
 }

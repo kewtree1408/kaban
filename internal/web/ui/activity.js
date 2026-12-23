@@ -12,15 +12,27 @@ const confirmedRead = event => event?.kind === 'tool' && event.tool?.toLowerCase
 // took 27 ms to mount and 9 ms to tear down. Readers start at the newest event.
 export const TAPE_WINDOW_SIZE = 200;
 
-// How often the activity tab re-reads a running stage's transcript. Fast enough
-// that a tool call and its result land while the reader is still on the row,
-// slow enough that a poll costs one stat on the daemon when nothing changed.
+// Group writes from the same burst. Poll even if the event stream misses a write.
+const ACTIVITY_UPDATE_MS = 100;
 const ACTIVITY_POLL_MS = 2000;
+
+function activityPageData(data) {
+  for (const index of data.deferred_results || []) {
+    data.tape.events[index - (data.offset || 0)].resultDeferred = true;
+  }
+  return data;
+}
 
 // The activity tab: the transcript tape, its poller, and the stage ribbon.
 export function kabanActivity() {
+  const runsByHistory = new WeakMap();
+  let readingSeq = null;
+  let suspendedOutput = null;
+  let updatePending = false;
   return {
     _activityExplicit: false,
+    activityEarlierLoading: false,
+    activityEarlierError: false,
 
     // The newest run the transcript can show from history. Every history entry
     // describes a finished run, so the last one is the most recently completed
@@ -49,15 +61,25 @@ export function kabanActivity() {
       return this.runningRun() || this.latestCompletedRun();
     },
 
-    _resetActivity() {
+    activityTicketKey() {
+      const ticket = this.outputSubject();
+      if (!ticket || ticket.kind === 'automation' || this._appDestroyed || this.needsAuth || this.serverOffline(ticket)) return null;
+      return this.ticketKey(ticket);
+    },
+
+    _resetActivity({ keepRun = false } = {}) {
       this._invalidateStageLogs();
       this._invalidateRawLog();
       this._activityLoadSeq++;
-      this._activityExplicit = false;
       this._stopActivityPoll();
+      this._activityETag = null;
       this.activity = null;
-      this.activityStage = null;
-      this.activityRun = 0;
+      if (!keepRun) {
+        suspendedOutput = null;
+        this._activityExplicit = false;
+        this.activityStage = null;
+        this.activityRun = 0;
+      }
       this.activityLoading = false;
       this.activityError = null;
       this.expandedTools = {};
@@ -65,18 +87,21 @@ export function kabanActivity() {
     },
 
     _stopActivityPoll() {
+      updatePending = false;
       if (this._activityPoll !== null) clearTimeout(this._activityPoll);
       this._activityPoll = null;
-      this._activityETag = null;
+      this.activityEarlierLoading = false;
+      this.activityEarlierError = false;
       this._activityFailures = 0;
     },
 
     // Load one run's transcript, replacing everything the pane holds.
     async fetchActivity(stage, run) {
-      if (!this.outputSubject() || this.importedRun(stage, run)) return;
+      if (!this.activityTicketKey() || this.importedRun(stage, run)) return;
       this._invalidateStageLogs();
       this._invalidateRawLog();
       this._stopActivityPoll();
+      this._activityETag = null;
       this.activityStage = stage || '';
       this.activityRun = run || 0;
       this.activityLoading = true;
@@ -87,53 +112,68 @@ export function kabanActivity() {
       await this._loadActivity(stage, run, { merge: false });
     },
 
-    async _loadActivity(stage, run, { merge = false } = {}) {
-      if (!this.outputSubject() || this.importedRun(stage, run)) return;
-      var id = this.outputSubject().id;
-      var seq = ++this._activityLoadSeq;
-      var url = '/api/tickets/' + encodeURIComponent(id) + '/activity'
+    _activityURL(key, stage, run) {
+      return this.ticketURL(key, '/activity')
         + '?stage=' + encodeURIComponent(stage || '') + '&run=' + (run || 0) + '&log_tail_bytes=262144';
+    },
+
+    async _loadActivity(stage, run, { merge = false } = {}) {
+      const key = this.activityTicketKey();
+      if (!key || this.importedRun(stage, run)) return;
+      var seq = ++this._activityLoadSeq;
+      readingSeq = seq;
+      updatePending = false;
+      this.activityEarlierLoading = false;
+      const current = () => this._activityCurrent(key, stage, run, seq);
+      var url = this._activityURL(key, stage, run) + '&results=defer';
       var headers = {};
-      if (merge) {
-        url += '&after=' + stableTapeCount(this.tapeEvents());
-        if (this._activityETag) headers['If-None-Match'] = this._activityETag;
+      const running = this._activityIsRunning(stage, run);
+      const retryLive = running || !!this.activity?.live;
+      const poll = merge && running;
+      if (poll) {
+        url += '&after=' + ((this.activity?.offset || 0) + stableTapeCount(this.tapeEvents()));
+      } else {
+        // Completed runs ignore after. Revalidate only the pages already loaded.
+        url += '&limit=' + Math.max(this.tapeWindow, this.tapeEvents().length);
       }
+      if (merge && this._activityETag) headers['If-None-Match'] = this._activityETag;
       var data = null;
       var res = null;
       try {
         res = await fetch(url, { headers: headers });
         // A ribbon click or a ticket switch while this was in flight makes the
         // answer describe a run nobody is looking at.
-        if (!this._activityCurrent(id, stage, run, seq)) return;
+        if (!current()) return;
         if (res.status === 304) {
           this._activityFailures = 0;
           this.activityError = null;
-          this._armActivityPoll(stage, run, true);
+          this._armActivityPoll(stage, run, retryLive);
           return;
         }
         if (!res.ok) {
           var err = await res.json().catch(function () { return {}; });
-          if (!this._activityCurrent(id, stage, run, seq)) return;
+          if (!current()) return;
           this._activityFailed(merge, err.error || 'Failed to load activity');
-          this._armActivityPoll(stage, run, merge || this._activityIsRunning(stage, run));
+          this._armActivityPoll(stage, run, retryLive);
           return;
         }
-        data = await res.json();
+        data = activityPageData(await res.json());
       } catch (e) {
-        if (!this._activityCurrent(id, stage, run, seq)) return;
+        if (!current()) return;
         this._activityFailed(merge, 'Failed to load activity');
-        this._armActivityPoll(stage, run, merge || this._activityIsRunning(stage, run));
+        this._armActivityPoll(stage, run, retryLive);
         return;
       } finally {
-        if (this._activityCurrent(id, stage, run, seq)) this.activityLoading = false;
+        if (readingSeq === seq) readingSeq = null;
+        if (current()) this.activityLoading = false;
       }
-      if (!this._activityCurrent(id, stage, run, seq)) return;
+      if (!current()) return;
 
       this._activityFailures = 0;
       this.activityError = null;
       this._activityETag = res.headers.get('ETag');
       if (merge) {
-        this._mergeActivity(data);
+        this._mergeActivity(data, !poll);
       } else {
         this.activity = data;
         this.activityError = null;
@@ -145,9 +185,9 @@ export function kabanActivity() {
     // answer a later load has already superseded: the run ending starts a read
     // of the finished transcript while a poll is still in flight, and merging
     // that poll's partial tape afterwards would cut the transcript back down.
-    _activityCurrent(id, stage, run, seq) {
+    _activityCurrent(key, stage, run, seq) {
       return seq === this._activityLoadSeq
-        && this.outputSubject()?.id === id
+        && this.activityTicketKey() === key
         && this.activityStage === (stage || '') && this.activityRun === (run || 0);
     },
 
@@ -165,7 +205,7 @@ export function kabanActivity() {
 
     // Splice the new suffix onto the events already held. The server sends its
     // own cursor, which can walk back over tool rows whose results arrived late.
-    _mergeActivity(data) {
+    _mergeActivity(data, replace = false) {
       // A run with no structured record tails the plaintext log, which carries
       // no cursor: the payload is whole every time.
       if (!data.tape) {
@@ -178,8 +218,13 @@ export function kabanActivity() {
       }
       var existing = this.tapeEvents();
       var offset = data.offset || 0;
-      var events = existing.slice(0, offset).concat((data.tape && data.tape.events) || []);
-      var added = events.length - existing.length;
+      const base = this.activity?.offset || 0;
+      const keep = !replace && offset > 0 && offset >= base;
+      const events = keep ? existing.slice(0, offset - base).concat(data.tape.events || []) : data.tape.events || [];
+      const added = offset + (data.tape.events?.length || 0) - base - existing.length;
+      if (keep) {
+        data = { ...data, offset: base, step_start: this.activity.step_start, prior_reads: this.activity.prior_reads };
+      }
       const position = this._activityPosition();
       // A new object rather than a field write: the autoscroll effect watches
       // the activity property itself.
@@ -190,23 +235,42 @@ export function kabanActivity() {
       this._restoreActivityPosition(position, !this.logFollow);
     },
 
-    // Re-arm the two-second poll while the run is live and its pane is visible.
-    // A chained timeout, not an interval: it cannot stack requests on a slow
-    // daemon. Once the run ends the payload stops saying live, nothing is armed,
-    // and the completed transcript is what stays on screen.
+    _activityPaneOpen() {
+      return !this._appDestroyed && !this.needsAuth && this.currentView === 'board' && this.outputTab() === 'activity';
+    },
+
+    activityUpdated(key) {
+      if (updatePending || !key || !this._activityPaneOpen() || globalThis.document?.hidden) return;
+      if (this.activityTicketKey() !== key) return;
+      const stage = this.activityStage, run = this.activityRun;
+      if (!this._activityIsRunning(stage, run)) return;
+      // Even a 304 can predate the write. Let the current read finish before
+      // asking for the suffix with its latest cursor and validator.
+      updatePending = true;
+      if (readingSeq !== this._activityLoadSeq && !this.activityEarlierLoading) this._armActivityPoll(stage, run, true);
+    },
+
     _armActivityPoll(stage, run, live) {
       if (this._activityPoll !== null) {
         clearTimeout(this._activityPoll);
         this._activityPoll = null;
       }
-      if (!live || this.outputTab() !== 'activity' || !this.outputSubject()) return;
-      var self = this;
-      var id = this.outputSubject().id, seq = this._activityLoadSeq;
-      this._activityPoll = setTimeout(function () {
-        self._activityPoll = null;
-        if (!self._activityCurrent(id, stage, run, seq) || self.outputTab() !== 'activity') return;
-        self._loadActivity(stage, run, { merge: !!self.activity });
-      }, ACTIVITY_POLL_MS);
+      const key = this.activityTicketKey(), seq = this._activityLoadSeq;
+      if (!live || !key || !this._activityPaneOpen()) return;
+      const delay = updatePending ? ACTIVITY_UPDATE_MS : ACTIVITY_POLL_MS;
+      const timer = setTimeout(() => {
+        if (this._activityPoll !== timer) return;
+        this._activityPoll = null;
+        if (!this._activityCurrent(key, stage, run, seq) || !this._activityPaneOpen()) return;
+        if (readingSeq === seq || this.activityEarlierLoading) return;
+        if (globalThis.document?.hidden) {
+          updatePending = false;
+          this._armActivityPoll(stage, run, true);
+          return;
+        }
+        this._loadActivity(stage, run, { merge: !!this.activity });
+      }, delay);
+      this._activityPoll = timer;
     },
 
     _activityIsRunning(stage, run) {
@@ -217,14 +281,22 @@ export function kabanActivity() {
     // Artifact indexes count occurrences, not the stored attempt/graph visit.
     // Keep the original history index for cost lookup and never rewrite history.
     historyArtifactRuns(ticket = this.outputSubject()) {
-      var counts = Object.create(null);
-      return (ticket?.history || []).map((h, historyIndex) => {
+      const history = ticket?.history;
+      if (!history?.length) return [];
+      // Ticket refreshes replace the history array. A different array can have
+      // the same number of runs but different stage indexes or imported rows.
+      const cached = runsByHistory.get(history);
+      if (cached?.length === history.length) return cached;
+      const counts = Object.create(null);
+      const rows = history.map((h, historyIndex) => {
         var run = counts[h.stage] || 0;
         counts[h.stage] = run + 1;
         return { stage: h.stage, run, key: h.stage + '#' + run,
           historyIndex, history: h, imported: !!h.imported,
           label: (h.node_visit_id ? this.historyLabel(h) : h.stage + ' · attempt ' + (run + 1)) + (h.imported ? ' · imported' : '') };
       });
+      runsByHistory.set(history, Object.freeze(rows));
+      return rows;
     },
 
     historyArtifactRun(historyIndex, ticket = this.outputSubject()) {
@@ -238,7 +310,7 @@ export function kabanActivity() {
     outputRuns() {
       var t = this.outputSubject();
       if (!t) return [];
-      var runs = this.historyArtifactRuns(t);
+      var runs = this.historyArtifactRuns(t).slice();
       var live = this.runningRun();
       if (live) runs.push({ ...live, key: live.stage + '#' + live.run,
         label: t.graph_execution ? live.stage + ' · visit ' + t.graph_execution.visit + ' · attempt ' + ((t.graph_execution.attempt || 0) + 1) + ' · live' : live.stage + ' · attempt ' + (live.run + 1) + ' · live' });
@@ -272,7 +344,7 @@ export function kabanActivity() {
 
     // Show the transcript for one run and bring the activity tab forward.
     openActivity(stage, run) {
-      if (!this.outputSubject()) return;
+      if (!this.activityTicketKey()) return;
       this._resetActivity();
       this._activityExplicit = true;
       // Set the target before changing panes so tab handlers cannot load the
@@ -291,15 +363,55 @@ export function kabanActivity() {
       }
     },
 
+    resumeSuspendedOutput() {
+      if (suspendedOutput?.previous && this.activityTicketKey() === suspendedOutput.key) {
+        this.reconcileOutput(suspendedOutput.previous);
+      }
+    },
+
     reconcileOutput(previous, { openTerminal = true } = {}) {
-      var t = this.outputSubject();
+      // Automations can keep a board ticket selected while they own the terminal.
+      if (this.currentView === 'automations') return;
+      const t = this.outputSubject();
+      if (this.serverOffline(t)) {
+        if (!this.sameTicket(t, previous)) return;
+        suspendedOutput = { key: this.ticketKey(t), previous: null };
+        this.closeTerminal();
+        this.terminalRW = false;
+        this._resetActivity({ keepRun: true });
+        this.logViewContent = null;
+        this.resetChanges();
+        return;
+      }
       if (!t && previous) {
         this.closeTerminal();
         this._resetActivity();
         if (this.selectedEpic && ['session', 'activity'].includes(this.epicTab)) this.epicSwitchTab('children');
         return;
       }
-      if (!t || t.id !== previous?.id) return;
+      if (!this.sameTicket(t, previous)) return;
+      if (suspendedOutput && suspendedOutput.key === this.ticketKey(t)) {
+        // Keep the state before the first refresh. If the run finishes while hidden,
+        // the Session tab still needs to switch to Activity when the board returns.
+        suspendedOutput.previous ??= previous;
+        if (this.currentView !== 'board' || globalThis.document?.hidden || this._appDestroyed || this.needsAuth) return;
+        previous = suspendedOutput.previous;
+        suspendedOutput = null;
+        // The router may already have restarted the read on return to the board.
+        if (this._activityPaneOpen()) {
+          const target = this._activityExplicit ? { stage: this.activityStage, run: this.activityRun } : this.activityTarget();
+          const empty = !this.activity && !this.activityLoading;
+          if (target && (empty || target.stage !== this.activityStage || target.run !== this.activityRun)) {
+            this.fetchActivity(target.stage, target.run);
+          }
+          return;
+        }
+        if (this.outputTab() === 'logs' && this.logViewContent === null && !this.logViewLoading) {
+          this.fetchStageLogs(this.ticketKey(t), this.logViewStage);
+        }
+        if (this.terminalWanted()) openTerminal = true;
+      }
+      if (this.executionActive(t) && !this.hasLiveTerminal(previous)) void this.preloadTerminal?.(t);
       if (!this.executionActive(t)) {
         this.closeTerminal();
         this.terminalRW = false;
@@ -342,8 +454,8 @@ export function kabanActivity() {
       }
     },
 
-    outputReady(id) {
-      if (this.outputSubject()?.id !== id) return;
+    outputReady(key) {
+      if (!key || this.activityTicketKey() !== key) return;
       if (this.terminalWanted()) this.reconnectTerminal();
       else if (this.outputTab() === 'activity') {
         var run = this.activityStage === null ? this.activityTarget() : { stage: this.activityStage, run: this.activityRun };
@@ -359,17 +471,21 @@ export function kabanActivity() {
     },
 
     tapeEvents() {
-      return (this.activity && this.activity.tape && this.activity.tape.events) || [];
+      // Polls replace the array. Tracking every field in the stable prefix
+      // makes a one-event update depend on thousands of Alpine proxies.
+      const events = this.activity?.tape?.events || [];
+      return globalThis.Alpine?.raw ? Alpine.raw(events) : events;
     },
 
     activityRows() {
       const events = this.tapeEvents();
-      const start = this.hiddenTapeEventCount();
+      const base = this.activity?.offset || 0;
+      const start = this.hiddenTapeEventCount() - base;
       const live = !!this.activity?.live;
       const stable = live ? stableTapeCount(events) : events.length;
       const rows = [];
       const addEvent = (idx, groupKey) => rows.push({
-        ev: events[idx], idx, end: idx, key: this.toolKey(events[idx], idx), groupKey,
+        ev: events[idx], idx: base + idx, end: base + idx, key: this.toolKey(events[idx], base + idx), groupKey,
       });
       // Key each group by the streak's first read, even outside the window,
       // so loading earlier events preserves disclosure state.
@@ -387,14 +503,15 @@ export function kabanActivity() {
         const visibleStart = Math.max(i, start);
         // On a live tape, group only if the event immediately after the streak
         // is inside the stable prefix.
-        if (end - i >= 3 && (!live || end < stable)) {
-          const key = 'group:' + this.toolKey(events[i], i);
+        const prior = i === 0 ? this.activity.prior_reads || 0 : 0;
+        if (end - i + prior >= 3 && (!live || end < stable)) {
+          const key = 'group:' + (base + i - prior);
           let expanded = this.expandedTools[key];
           if (expanded === undefined) {
             expanded = false;
-            for (let j = i; j < end && !expanded; j++) expanded = this.toolExpanded(events[j], j);
+            for (let j = i; j < end && !expanded; j++) expanded = this.toolExpanded(events[j], base + j);
           }
-          rows.push({ key, idx: i, end: end - 1, count: end - i, earlier: visibleStart - i, expanded });
+          rows.push({ key, idx: base + i - prior, end: base + end - 1, count: end - i + prior, earlier: visibleStart - i + prior, expanded });
           if (expanded) for (let j = visibleStart; j < end; j++) addEvent(j, key);
         } else {
           for (let j = visibleStart; j < end; j++) addEvent(j);
@@ -407,9 +524,10 @@ export function kabanActivity() {
     activitySteps() {
       const events = this.tapeEvents();
       const start = this.hiddenTapeEventCount();
-      const firstModel = events.findIndex(ev => ev.kind === 'model');
+      const base = this.activity?.offset || 0;
+      const firstModel = base ? -1 : events.findIndex(ev => ev.kind === 'model');
       const hiddenModel = events[firstModel]?.model === this.activity?.tape?.model ? firstModel : -1;
-      const lastTool = this.activity?.live ? events.findLastIndex(ev => ev.kind === 'tool') : -1;
+      const lastTool = this.activity?.live ? base + events.findLastIndex(ev => ev.kind === 'tool') : -1;
       const entries = [];
       let step;
       let previous;
@@ -424,8 +542,9 @@ export function kabanActivity() {
         }
         if (ev?.kind === 'text' || !step) {
           const idx = Math.max(row.idx, start);
-          const keyIndex = entries.length === 0 ? this._activityStepStart(events, idx, hiddenModel) : idx;
-          step = { key: 'step:' + this.toolKey(events[keyIndex], keyIndex), idx, end: idx, ev: events[idx],
+          const first = entries.length === 0 ? this._activityStepStart(events, idx - base, hiddenModel) : idx - base;
+          const keyIndex = first === 0 && events[0].kind === 'tool' ? (this.activity.step_start ?? 0) : base + first;
+          step = { key: 'step:' + keyIndex, keyIndex, idx, end: idx, ev: events[idx - base],
             note: ev?.kind === 'text', tools: [], count: 0, programs: [], failed: 0 };
           if (previous && !this.tapePartial('time') && step.ev.time && previous.ev.time) {
             const elapsed = (Date.parse(step.ev.time) - Date.parse(previous.ev.time)) / 1000;
@@ -439,7 +558,7 @@ export function kabanActivity() {
         if (ev?.kind === 'text') continue;
         step.tools.push(row.count ? row : { ...row, running: row.idx === lastTool && !this.toolFailed(ev) && !toolResultRecorded(ev) });
         if (row.groupKey) continue;
-        const tool = row.count ? events[Math.max(row.idx, start)] : ev;
+        const tool = row.count ? events[Math.max(row.idx, start) - base] : ev;
         step.count += row.count ? row.count - row.earlier : 1;
         if (this.toolFailed(tool)) step.failed++;
         const program = activityProgramName(tool, this.activityToolInput(tool));
@@ -476,13 +595,61 @@ export function kabanActivity() {
     },
 
     hiddenTapeEventCount() {
-      return Math.max(0, this.tapeEvents().length - this.tapeWindow);
+      return (this.activity?.offset || 0) + Math.max(0, this.tapeEvents().length - this.tapeWindow);
     },
 
-    loadEarlierTapeEvents() {
-      const position = this._activityPosition();
-      this.tapeWindow = Math.min(this.tapeEvents().length, this.tapeWindow + TAPE_WINDOW_SIZE);
-      this._restoreActivityPosition(position, true);
+    async loadEarlierTapeEvents() {
+      if (this.activityEarlierLoading) return;
+      const before = this.activity?.offset || 0;
+      const size = this.tapeWindow + TAPE_WINDOW_SIZE;
+      const events = this.tapeEvents();
+      if (!before || events.length >= size) {
+        const position = this._activityPosition();
+        this.tapeWindow = Math.min(events.length, size);
+        this._restoreActivityPosition(position, true);
+        return;
+      }
+      // A page and a poll must not splice different versions of the same run.
+      const key = this.activityTicketKey();
+      if (!key) return;
+      const stage = this.activityStage, run = this.activityRun;
+      const seq = ++this._activityLoadSeq;
+      const current = () => this._activityCurrent(key, stage, run, seq);
+      clearTimeout(this._activityPoll);
+      this._activityPoll = null;
+      this.activityEarlierLoading = true;
+      this.activityEarlierError = false;
+      const url = this._activityURL(key, stage, run) + '&results=defer';
+      try {
+        let res;
+        if (this._activityETag) {
+          res = await fetch(url + '&limit=' + TAPE_WINDOW_SIZE + '&before=' + before,
+            { headers: { 'If-Match': this._activityETag }, cache: 'no-store' });
+          if (!current()) return;
+        }
+        const refresh = !res || res.status === 412;
+        if (refresh) res = await fetch(url + '&limit=' + size, { cache: 'no-store' });
+        if (!current()) return;
+        if (!res.ok) throw new Error();
+        const page = activityPageData(await res.json());
+        if (!current()) return;
+        const offset = page.offset || 0;
+        if (!page.tape || (!refresh && offset + page.tape.events.length !== before)) throw new Error();
+        const position = this._activityPosition();
+        if (!refresh) page.tape.events = page.tape.events.concat(events);
+        this._activityETag = res.headers.get('ETag');
+        // Updating the existing object avoids triggering follow-to-end on prepend.
+        Object.assign(this.activity, page, { offset, step_start: page.step_start, prior_reads: page.prior_reads, live: !!page.live });
+        this.tapeWindow = Math.min(page.tape.events.length, size);
+        this._restoreActivityPosition(position, true);
+      } catch {
+        if (current()) this.activityEarlierError = true;
+      } finally {
+        if (current()) {
+          this.activityEarlierLoading = false;
+          this._armActivityPoll(stage, run, !!this.activity.live || this._activityIsRunning(stage, run));
+        }
+      }
     },
 
     _activityPosition() {
@@ -587,7 +754,36 @@ export function kabanActivity() {
       return ev.input || (ev.arg || '').trimStart();
     },
 
+    async loadActivityResult(ev, idx, retry = false) {
+      if (!ev.resultDeferred || ev.resultLoading || (ev.resultError && !retry)) return;
+      // A stage switch or cursor rewind replaces the event. A verified append keeps it.
+      const key = this.activityTicketKey();
+      const current = () => key && this.activityTicketKey() === key &&
+        this.tapeEvents()[idx - (this.activity?.offset || 0)] === (globalThis.Alpine?.raw ? Alpine.raw(ev) : ev);
+      if (!current()) return;
+      ev.resultLoading = true;
+      ev.resultError = '';
+      const url = this._activityURL(key, this.activityStage, this.activityRun);
+      try {
+        const tag = this._activityETag;
+        if (!tag) throw new Error();
+        const res = await fetch(url + '&limit=1&before=' + (idx + 1), { headers: { 'If-Match': tag }, cache: 'no-store' });
+        if (!res.ok) throw new Error();
+        const page = await res.json();
+        const full = page.tape?.events?.[0];
+        if ((page.offset || 0) !== idx || full?.kind !== 'tool' || full.id !== ev.id || !full.result) throw new Error();
+        if (!current()) return;
+        ev.result = full.result;
+        ev.resultDeferred = false;
+      } catch {
+        if (current()) ev.resultError = 'Could not load the recorded result.';
+      } finally {
+        ev.resultLoading = false;
+      }
+    },
+
     activityToolResult(ev) {
+      if (ev.resultDeferred) return ev.resultError || 'Loading result…';
       if (ev.result || ev.summary) return ev.result || ev.summary;
       return toolResultRecorded(ev) || this.toolFailed(ev) ? 'No text in the recorded result.' : 'No result recorded.';
     },
@@ -801,10 +997,16 @@ export function kabanActivity() {
           frame = null;
           if (!alive()) return;
           if (!visible() || openingKey() !== openKey) return clearTooltip();
-          if (pending && pending.signature === signature() && !self.detailLoading) {
+          // Detail can render before its cost read. Reveal immediately, then
+          // account for the estimate narrowing the viewport once, unless input
+          // cancels the reveal or a newer cost request supersedes this one.
+          if (pending?.costSeq != null && pending.costSeq !== self._ticketCostSeq) pending = null;
+          if (pending && pending.signature === signature() && !self.detailLoading &&
+              (pending.costSeq == null || self.ticketCost)) {
             var target = [...viewport.querySelectorAll('[data-stage]')]
               .find(el => el.dataset.stage === pending.stage);
-            pending = null;
+            if (self.ticketCost || self._ticketCostSeq == null) pending = null;
+            else pending.costSeq = self._ticketCostSeq;
             if (target) {
               var bounds = viewport.getBoundingClientRect();
               var selected = target.getBoundingClientRect();
@@ -984,7 +1186,7 @@ export function kabanActivity() {
     stageMaxAttempts() {
       var t = this.selectedTicket;
       if (!t || t.graph_definition || t.graph_execution || !t.pipeline || !t.stage) return 0;
-      var infos = (this.configCache && this.configCache.pipeline_infos) || [];
+      var infos = this.ownerConfig(t)?.pipeline_infos || [];
       for (var i = 0; i < infos.length; i++) {
         if (infos[i].name !== t.pipeline) continue;
         var idx = (infos[i].stages || []).indexOf(t.stage);

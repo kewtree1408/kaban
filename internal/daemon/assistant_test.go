@@ -320,6 +320,8 @@ func (g *gateHarness) ask(t *testing.T, threadID, command string) {
 		text = g.tool
 	}
 	require.NoError(t, g.d.PostAssistantMessage(threadID, web.AssistantMessageRequest{Text: text}))
+	// An assertion can stop the test before it answers the pending call. Otherwise cleanup waits five minutes for approval.
+	t.Cleanup(func() { g.d.assistant.gate.Clear(threadID) })
 }
 
 func (g *gateHarness) finish(t *testing.T, threadID string) {
@@ -743,9 +745,11 @@ func waitForGate(t *testing.T, d *Daemon, id string) assistant.Pending {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		info, err := d.AssistantActivity(web.AssistantActivityQuery{ID: id})
-		require.NoError(t, err)
-		if info.Gate != nil {
-			return *info.Gate
+		if !errors.Is(err, web.ErrAssistantActivityUnavailable) {
+			require.NoError(t, err)
+			if info.Gate != nil {
+				return *info.Gate
+			}
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -767,7 +771,15 @@ func TestAssistantActivityCacheAndCursor(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "s.jsonl"), []byte(piSessionJSONL), 0o644))
 			calls := 0
 			d.transcripts.parse = func(r io.Reader, pi bool) (logfmt.Tape, error) { calls++; return parseTranscript(r, pi) }
-			first, err := d.AssistantActivity(web.AssistantActivityQuery{ID: thread.ID})
+			badge, err := d.AssistantActivity(web.AssistantActivityQuery{ID: thread.ID, BadgeOnly: true})
+			require.NoError(t, err)
+			require.Nil(t, badge.Tape)
+			require.NotEmpty(t, badge.ETag)
+			unchanged, err := d.AssistantActivity(web.AssistantActivityQuery{ID: thread.ID, BadgeOnly: true, IfNoneMatch: badge.ETag})
+			require.NoError(t, err)
+			require.True(t, unchanged.NotModified)
+			require.Zero(t, calls)
+			first, err := d.AssistantActivity(web.AssistantActivityQuery{ID: thread.ID, IfNoneMatch: badge.ETag})
 			require.NoError(t, err)
 			expected := cloneTape(*first.Tape, true)
 			for _, change := range []string{"partial", "partial grows", "approval", "message"} {

@@ -1,8 +1,17 @@
+import { activityList, activityPage } from './activity_pages.js';
+
+const pageStart = `
+<template x-for="page in pages" :key="page.key">
+  <div x-data="activityPage()" x-effect="watchPage(virtual)" :style="spacer ? { height: spacer + 'px' } : {}">
+    <template x-if="!spacer"><div>`;
+const pageEnd = `</div></template></div></template>`;
+
 const commandParts = parts => `<span class="activity-command-prefix" x-text="${parts}.prefix"></span><strong class="activity-command-program" x-text="${parts}.program"></strong><span x-text="${parts}.rest"></span>`;
 
 const commandBlock = `
-<div class="activity-command-block">
-  <template x-for="row in step.tools" :key="row.key">
+<div class="activity-command-block" x-data="activityList()" x-effect="syncActivityRows(step.tools)">
+  ${pageStart}
+  <template x-for="row in page.items" :key="row.key">
     <div tabindex="-1" :data-activity-row="row.key" :data-activity-start="row.idx" :data-activity-end="row.end">
       <template x-if="row.count">
         <button type="button" class="activity-disclosure activity-read-group" data-activity-disclosure="group"
@@ -56,7 +65,7 @@ const commandBlock = `
             </template>
           </div>
           <template x-if="chainOpen && activityCaptureExpanded(row.ev, row.idx)">
-            <div class="activity-capture">
+            <div class="activity-capture" x-effect="loadActivityResult(row.ev, row.idx)">
               <template x-if="activityToolInput(row.ev)">
                 <div>
                   <p><span x-text="row.ev.input ? 'Input' : 'Argument preview'"></span> <span x-show="row.ev.input_truncated">(clipped)</span></p>
@@ -66,6 +75,7 @@ const commandBlock = `
               <div>
                 <p>Result <span x-show="row.ev.truncated">(clipped)</span></p>
                 <pre x-text="activityToolResult(row.ev)"></pre>
+                <template x-if="row.ev.resultError"><button type="button" class="underline" @click="loadActivityResult(row.ev, row.idx, true)">Retry result</button></template>
               </div>
               <template x-if="row.ev.truncated && row.ev.result && row.ev.summary && row.ev.summary !== row.ev.result">
                 <div>
@@ -79,28 +89,26 @@ const commandBlock = `
       </template>
     </div>
   </template>
+  ${pageEnd}
 </div>`;
 
 const activityTape = `
-<div class="activity-tape" x-data="{
-    get steps() { return activitySteps() },
-    get commandSteps() { return this.steps.filter(step => step.count) },
-    get allExpanded() { return this.commandSteps.every(step => activityStepExpanded(step)) }
-  }">
+<div class="activity-tape" x-data="activityList()" x-effect="syncActivityRows(activitySteps())">
   <div class="activity-toolbar" x-show="activity.live || commandSteps.length">
     <p class="text-xs text-tx-3" x-show="activity.live">Run in progress. Recorded outcome and summary appear when it completes.</p>
     <button type="button" class="activity-disclosure activity-expand-all" x-show="commandSteps.length"
-            @click="toggleActivitySteps(commandSteps)" x-text="allExpanded ? 'Collapse all' : 'Expand all'"></button>
+            @click="toggleActivitySteps(commandSteps)" x-text="commandSteps.every(step => activityStepExpanded(step)) ? 'Collapse all' : 'Expand all'"></button>
   </div>
-  <template x-if="!steps.length && !activity.live">
+  <template x-if="!pages.length && !activity.live">
     <p class="font-mono text-xs text-tx-3">This run produced no recorded activity.</p>
   </template>
   <template x-if="hiddenTapeEventCount() > 0">
-    <button type="button" data-activity-earlier @click="loadEarlierTapeEvents()"
+    <button type="button" data-activity-earlier @click="loadEarlierTapeEvents()" :aria-disabled="activityEarlierLoading"
             class="activity-disclosure my-2 font-mono text-[11px] text-tx-3 border border-surface-700 rounded-md px-3 py-1 hover:text-tx hover:border-surface-600"
-            x-text="'load earlier events (' + hiddenTapeEventCount() + ' hidden)'"></button>
+            x-text="activityEarlierLoading ? 'Loading earlier events…' : activityEarlierError ? 'Could not load earlier events. Retry' : 'load earlier events (' + hiddenTapeEventCount() + ' hidden)'"></button>
   </template>
-  <template x-for="step in steps" :key="step.key">
+  ${pageStart}
+  <template x-for="step in page.items" :key="step.key">
     <div>
       <template x-if="step.model">
         <div class="flex items-center gap-3 py-2">
@@ -140,8 +148,9 @@ const activityTape = `
       </template>
     </div>
   </template>
+  ${pageEnd}
 </div>`;
 
 export function kabanActivityMarkup() {
-  return { activityTapeMarkup: activityTape };
+  return { activityTapeMarkup: activityTape, activityList, activityPage };
 }

@@ -4,13 +4,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/kewtree1408/kaban/internal/config"
 	"github.com/kewtree1408/kaban/internal/configload"
 	"github.com/kewtree1408/kaban/internal/event"
+	"github.com/kewtree1408/kaban/internal/plugin/packagefs"
 	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 )
 
 func WithPluginRegistry(plugins registry.Caller) Option {
@@ -43,9 +46,15 @@ func (d *Daemon) startPlugins(ctx context.Context, cfg *config.Config, plugins c
 	}
 	r := registry.New(ctx, d.instanceName, d.version, expandTilde(cfg.LogsDir), d.log, d.metrics)
 	r.SetHostFactory(d.pluginHost)
-	r.SetEventStats(func(name string) event.QueueStats { return d.events.QueueStats("plugin:" + name) })
+	r.SetEventStats(d.pluginEventStats)
 	d.scriptPaths = scriptPaths(plugins)
-	r.Replace(pluginSpecs(cfg, plugins))
+	specs := pluginSpecs(cfg, plugins)
+	r.Replace(specs)
+	// Damaged plugin data must not stop the board. Calls to the collection fail
+	// with the same message until the operator repairs it.
+	if err := d.checkRecordSnapshots(specs); err != nil {
+		d.log.Error("plugin records unavailable", "err", err)
+	}
 	d.pluginRuntime.Store(r)
 	closeRegistry := sync.OnceFunc(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -61,14 +70,43 @@ func (d *Daemon) startPlugins(ctx context.Context, cfg *config.Config, plugins c
 	}, nil
 }
 
+func (d *Daemon) pluginEventStats() map[string]event.QueueStats {
+	return d.pluginEventStatsWithDrops(nil)
+}
+
+func (d *Daemon) pluginEventStatsWithDrops(drops map[string][]pluginwire.QueueDrop) map[string]event.QueueStats {
+	byPlugin := make(map[string]event.QueueStats)
+	for consumer, queue := range d.events.QueueStatsSnapshot() {
+		kind, name, ok := strings.Cut(consumer, ":")
+		if !ok {
+			continue
+		}
+		if kind == "subscription" {
+			name, _, ok = strings.CutLast(name, "/")
+			if !ok {
+				continue
+			}
+		} else if kind != "plugin" {
+			continue
+		}
+		stats := byPlugin[name]
+		if kind == "plugin" {
+			// Only the shared on queue supplies last_event_queue_delay_ms.
+			stats.LastQueueDelay, stats.HasQueueDelay = queue.LastQueueDelay, queue.HasQueueDelay
+		}
+		stats.Dropped += queue.Dropped
+		byPlugin[name] = stats
+		if drops != nil && queue.Dropped > 0 {
+			drops[name] = append(drops[name], pluginwire.QueueDrop{Queue: consumer, Dropped: queue.Dropped})
+		}
+	}
+	return byPlugin
+}
+
 func pluginSpecs(cfg *config.Config, plugins configload.Plugins) map[string]registry.Spec {
 	specs := make(map[string]registry.Spec, len(plugins))
 	for name, plugin := range plugins {
-		entry := cfg.Plugins[name]
-		specs[name] = registry.Spec{
-			Path: plugin.Path, ConfiguredPath: entry.Path, With: entry.With,
-			Descriptor: plugin.Descriptor, Runtime: plugin.Runtime,
-		}
+		specs[name] = plugin.Spec(cfg.Plugins[name])
 	}
 	return specs
 }
@@ -84,15 +122,26 @@ func scriptPaths(plugins configload.Plugins) []string {
 }
 
 type scriptSnapshot struct {
-	path string
-	hash [sha256.Size]byte
+	path      string
+	hash      [sha256.Size]byte
+	isPackage bool
+}
+
+func (s scriptSnapshot) changed(ctx context.Context) bool {
+	if !s.isPackage {
+		return configload.ScriptChanged(ctx, s.path, s.hash)
+	}
+	snapshot, err := packagefs.Load(s.path)
+	return err != nil || snapshot.Digest != s.hash
 }
 
 func scriptSnapshots(plugins configload.Plugins) []scriptSnapshot {
 	snapshots := make([]scriptSnapshot, 0, len(plugins))
 	for _, plugin := range plugins {
 		if plugin.Path != "" {
-			snapshots = append(snapshots, scriptSnapshot{path: plugin.Path, hash: plugin.Runtime.ContentHash()})
+			snapshots = append(snapshots, scriptSnapshot{
+				path: plugin.Path, hash: plugin.Runtime.ContentHash(), isPackage: plugin.Descriptor.APIVersion == 2,
+			})
 		}
 	}
 	return snapshots

@@ -2,6 +2,7 @@ const runKinds = {
   annotation: 'Apply Plannotator annotations',
   rework: 'Plannotator rework',
   graph: 'Workflow graph',
+  artifact: 'Workflow graph · artifact',
   check: 'Workflow graph · check (no agent)',
   action: 'Workflow graph · plugin action (no agent)',
   condition: 'Workflow graph · next: command condition',
@@ -19,7 +20,11 @@ export function runReviewKey(ticket) {
   const preview = ticket.run_preview;
   const inputs = Object.keys(ticket.inputs || {}).sort().map(id => {
     const value = ticket.inputs[id];
-    return [id, typeof value === 'string' ? value : [value?.url, value?.head, value?.base]];
+    if (value?.type === 'git_branch') return [id, [value.project, value.branch, value.source, value.sha, value.base, value.base_sha]];
+    if (value?.type === 'github_pr_ref') return [id, [value.url, value.state, value.head_repo, value.head_branch, value.head_sha, value.base_branch]];
+    if (value?.type === 'file') return [id, [value.id, value.name, value.size, value.sha256]];
+    // Text and booleans count by value, so true and false differ.
+    return [id, typeof value === 'string' || typeof value === 'boolean' ? value : [value?.url, value?.head, value?.base]];
   });
   return JSON.stringify([preview && [preview.stages, preview.agent, preview.branch, preview.repo,
     preview.error, preview.kind, preview.action_mode, preview.config_revision], ticket.pipeline || '', ticket.stage || '',
@@ -27,28 +32,63 @@ export function runReviewKey(ticket) {
     ticket.agent_override ? ticket.agent : '', [...(ticket.blockers || [])].sort()]);
 }
 
+// Where a branch input's checkout starts. The daemon refuses the run if the
+// branch moved since the input was saved.
+export function runCheckoutStart(ticket) {
+  const value = Object.values(ticket?.inputs || {}).find(input => input?.type === 'git_branch');
+  if (!value?.sha) return '';
+  const from = value.source === 'origin' ? 'origin/' + value.branch : 'local ' + value.branch;
+  return `${value.sha.slice(0, 7)} on ${from} · merges from origin/${value.base}`;
+}
+
 export function kabanRunConfirm() {
   let previewSequence = 0;
-  let mobileOrigin = null;
+  let runOrigin = null;
   return {
     runConfirmOpen: false,
+    runConfirmBoardTicket: null,
     runConfirmLoading: false,
     runConfirmError: '',
     runConfirmPreview: null,
 
     async _readRunPreview(ticket) {
-      return this.ticketRead(signal => this.readTicketJSON(this.ticketURL(ticket), signal, 'Could not read the saved run settings.'));
+      return this.ticketRead(signal => this.readExactTicket(ticket, signal, 'Could not read the saved run settings.', undefined, { cache: 'no-store' }));
     },
 
-    async openRunConfirm(ticket) {
-      if (!this.lifecycleCanQueueSaved(ticket)) return this.dispatchLifecycle(ticket, 'start');
+    runConfirmTarget() {
+      return this.runConfirmBoardTicket || (this.sheet?.type === 'run' ? this.sheet.ticket : this.selectedTicket);
+    },
+
+    openBoardRun(key, expected, origin, { fromDrop = false } = {}) {
+      const ticket = this.lifecycleResolve(key);
+      const transfer = this.transferChoices(ticket).length > 0;
+      if ((!this.isServer(ticket) && !transfer) || this.lifecycleBusy(key) || this.interactionOwner() ||
+          expected !== this._lifecycleState(ticket) || !this._lifecycleMoveStatuses(ticket).includes('todo')) return;
+      if (this.needsInitModal(ticket) && (fromDrop || (!transfer && !this.lifecycleCanQueueSaved(ticket)))) {
+        return this.dispatchWithDialogOrigin('init', key, origin, () => this.dispatchLifecycle(key, 'start'));
+      }
+      return this.openRunConfirm(ticket, { fromBoard: true, origin });
+    },
+
+    _runPreviewMatches(fresh, command) {
+      return this.ticketResponseMatches(command.ticketKey, fresh) && this._lifecycleAllowed(fresh, command) &&
+        (command.kind !== 'retry' || this._lifecycleState(fresh) === command.expected);
+    },
+
+    async openRunConfirm(ticket, { fromBoard = false, origin: trigger } = {}) {
+      const retry = fromBoard && this._lifecycleActionID(ticket) === 'retry';
+      const setup = !retry && !this.lifecycleCanQueueSaved(ticket);
+      if (setup && !this.transferChoices(ticket).length) return this.dispatchLifecycle(ticket, 'start');
       const key = this.ticketKey(ticket);
+      const retryCommand = retry && this.lifecycleCommand(key, 'retry');
       const seq = ++previewSequence;
       const origin = globalThis.document?.activeElement;
       const sheet = this.sheet?.type === 'run' ? this.sheet : null;
-      mobileOrigin = sheet ? origin : null;
+      runOrigin = trigger || (sheet ? origin : this.$refs.runConfirmTrigger);
       const current = () => this.runConfirmOpen && seq === previewSequence && !this._appDestroyed &&
-        (sheet ? this.sheet === sheet : this.ticketKey(this.selectedTicket) === key);
+        (!sheet || this.sheet === sheet) && this.ticketKey(this.runConfirmTarget()) === key;
+      if (fromBoard) this.rememberDialogTrigger('run-confirm', trigger);
+      this.runConfirmBoardTicket = fromBoard ? this.ticketIdentity(key) : null;
       this.runConfirmOpen = true;
       this.runConfirmLoading = true;
       this.runConfirmError = '';
@@ -58,14 +98,20 @@ export function kabanRunConfirm() {
         if (!current()) return;
         const fresh = await this._readRunPreview(ticket);
         if (!current()) return;
-        if (!this.sameTicket(fresh, ticket) || !this._lifecycleCanQueueSaved(fresh)) throw new Error('The ticket changed. Close this dialog and try again.');
+        const command = retryCommand || this.lifecycleCommand(key, setup ? 'start' : 'queue-saved');
+        if (!this._runPreviewMatches(fresh, command)) throw new Error('The ticket changed. Close this dialog and try again.');
         const missingInputs = this.ticketRunInputBlock?.(fresh);
         if (missingInputs) throw new Error(missingInputs);
-        if (!fresh.run_preview) throw new Error('The daemon did not return a run preview.');
+        if (setup) {
+          this.runConfirmPreview = { command, setup: true };
+          return;
+        }
+        if (!retry && !fresh.run_preview) throw new Error('The daemon did not return a run preview.');
         this.runConfirmPreview = {
           ...fresh.run_preview,
-          command: this.lifecycleCommand(key, 'queue-saved'),
+          command,
           reviewKey: runReviewKey(fresh),
+          start: runCheckoutStart(fresh),
           blocker: this.ticketBlocker(fresh),
         };
       } catch (e) {
@@ -85,13 +131,15 @@ export function kabanRunConfirm() {
     closeRunConfirm(restoreFocus) {
       if (!this.runConfirmOpen) return;
       ++previewSequence;
+      const fromBoard = !!this.runConfirmBoardTicket;
+      this.runConfirmBoardTicket = null;
       this.runConfirmOpen = false;
       this.runConfirmLoading = false;
       this.runConfirmPreview = null;
       this.runConfirmError = '';
-      mobileOrigin = null;
+      runOrigin = null;
       if (this.sheet?.type === 'run') this.closeSheet(restoreFocus);
-      else if (restoreFocus) this.$refs.runConfirmTrigger?.focus({ preventScroll: true });
+      else if (restoreFocus && !fromBoard) this.$refs.runConfirmTrigger?.focus({ preventScroll: true });
     },
 
     ticketBlocker(ticket) {
@@ -101,7 +149,7 @@ export function kabanRunConfirm() {
       if (holder) return { id: holder.id, status: holder.status, missing: !!holder.missing, ref: holder };
       // Blocker IDs are unqualified. Use the resolved dependency before looking on the board.
       const dep = ticket.deps?.find(d => d.id === id);
-      const source = dep?.source || ticket.source || 'primary';
+      const source = this.isServer(ticket) ? ticket.source : dep?.source || ticket.source || 'primary';
       const ref = dep?.status || dep?.missing ? dep : this.sourceTicketById(id, { source });
       return { id, status: ref?.status, missing: !!ref?.missing,
         ref: { id, source, title: ref?.title, status: ref?.status, missing: !!ref?.missing } };
@@ -114,7 +162,7 @@ export function kabanRunConfirm() {
     },
 
     runConfirmBlockerMove(blocker = this.runConfirmPreview?.blocker) {
-      if (!blocker || blocker.missing) return null;
+      if (!blocker || blocker.missing || this.isServer(this.runConfirmTarget())) return null;
       return this.sheet?.type === 'run' ? this.chainResumeMove(blocker.ref) : this.chainResumeMove();
     },
 
@@ -122,13 +170,20 @@ export function kabanRunConfirm() {
       const preview = this.runConfirmPreview;
       const blocker = preview?.blocker;
       const move = this.runConfirmBlockerMove(blocker);
-      const error = this.runConfirmError || preview?.error || '';
+      const ticket = this.runConfirmTarget();
+      const choices = this.transferChoices(this.runConfirmBoardTicket ? this.lifecycleResolve(ticket) : ticket);
+      const machine = this.isServer(ticket) || choices.length ? ' on ' + this.sourceName(ticket) : '';
+      const error = this.runConfirmError || preview?.error || (this.serverOffline(ticket) ? this.sourceName(ticket) + ' is offline.' : '');
       return {
+        title: 'Run ' + (ticket?.id || '') + machine,
+        choices,
+        label: preview?.setup ? 'Set up' + machine + '…' : (blocker ? 'Queue' : 'Run') + machine,
         stages: preview?.stages || [],
         agent: preview?.agent || '',
         branch: preview?.branch || '',
         repo: preview?.repo || '',
-        kind: error ? '' : runPreviewKind(preview),
+        start: preview?.start || '',
+        kind: error || preview?.setup ? '' : preview?.command?.kind === 'retry' ? preview.command.label : runPreviewKind(preview),
         error,
         blocker: blocker ? {
           id: blocker.id,
@@ -142,20 +197,34 @@ export function kabanRunConfirm() {
       };
     },
 
+    chooseTransfer(destination) {
+      const ticket = this.lifecycleResolve(this.runConfirmTarget());
+      if (!this.runConfirmOpen || !this.canTransferTo(ticket, destination)) return;
+      const origin = runOrigin;
+      this.closeRunConfirm(false);
+      return this.openMoveRun(ticket, { destination, origin, fromBoard: !this.sameTicket(ticket, this.selectedTicket) });
+    },
+
     async confirmRun() {
       const preview = this.runConfirmPreview;
       if (!this.runConfirmOpen || !preview || this.runConfirmView().error) return;
-      const ticket = this.sheet?.type === 'run' ? this.sheet.ticket : this.selectedTicket;
+      const ticket = this.runConfirmTarget();
+      if (preview.setup) {
+        this.closeRunConfirm(false);
+        return this.dispatchLifecycle(ticket, preview.command);
+      }
       const seq = previewSequence;
+      const current = () => seq === previewSequence && this.runConfirmOpen && this.sameTicket(ticket, this.runConfirmTarget());
       const result = await this.dispatchLifecycle(ticket, preview.command, {
-        validateBeforeWrite: async current => {
-          const fresh = await this._readRunPreview(current);
-          return seq === previewSequence && this.sameTicket(fresh, current) && !this.ticketRunInputBlock?.(fresh) &&
-            this._lifecycleCanQueueSaved(fresh) && runReviewKey(fresh) === preview.reviewKey &&
+        validateBeforeWrite: async subject => {
+          if (!current()) return false;
+          const fresh = await this._readRunPreview(subject);
+          return current() && this._runPreviewMatches(fresh, preview.command) && !this.ticketRunInputBlock?.(fresh) &&
+            runReviewKey(fresh) === preview.reviewKey &&
             this.sameRunBlocker(preview.blocker, this.ticketBlocker(fresh));
         },
       });
-      if (seq !== previewSequence || !this.runConfirmOpen) return result;
+      if (!current()) return result;
       if (result.outcome === 'success') this.closeRunConfirm(true);
       else {
         this.runConfirmError = result.error || 'Run was not requested. Close this dialog and try again.';
@@ -172,7 +241,7 @@ export function kabanRunConfirm() {
     runBlockerFirst() {
       if (!this.runConfirmOpen || !this.runConfirmView().blocker?.action) return;
       const move = this.runConfirmBlockerMove();
-      const origin = mobileOrigin || this.$refs.runConfirmTrigger;
+      const origin = runOrigin || this.$refs.runConfirmTrigger;
       this.closeRunConfirm(true);
       return this.dispatchWithDialogOrigin('init', this.ticketKey(move.ref), origin, () =>
         this.lifecycleCanQueueSaved(move.ref)

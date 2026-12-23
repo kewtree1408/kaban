@@ -133,12 +133,119 @@ func TestServer_UISourceMapIsLinked(t *testing.T) {
 
 	resp := rawGet(t, srv, "/"+uiSourceMapAsset, nil)
 	require.Equal(t, http.StatusOK, resp.status)
-	var sourceMap struct {
-		Sources []string `json:"sources"`
+	sources := checkUISourceMap(t, resp.body, "tickets.js")
+	for _, entry := range []string{settingsEntry, statsEntry} {
+		assert.False(t, slices.ContainsFunc(sources, func(s string) bool { return strings.HasSuffix(s, entry) }),
+			"%s must not be in the startup bundle", entry)
 	}
-	require.NoError(t, json.Unmarshal(resp.body, &sourceMap))
-	assert.True(t, slices.ContainsFunc(sourceMap.Sources, func(s string) bool { return strings.HasSuffix(s, "tickets.js") }),
-		"the map does not name the UI modules: %v", sourceMap.Sources)
+}
+
+func checkUISourceMap(t *testing.T, body []byte, name string) []string {
+	t.Helper()
+	var sourceMap struct {
+		Sources        []string `json:"sources"`
+		SourcesContent []string `json:"sourcesContent"`
+		Mappings       string   `json:"mappings"`
+	}
+	require.NoError(t, json.Unmarshal(body, &sourceMap))
+	assert.NotEmpty(t, sourceMap.Mappings)
+	require.Len(t, sourceMap.SourcesContent, len(sourceMap.Sources))
+	i := slices.IndexFunc(sourceMap.Sources, func(s string) bool { return strings.HasSuffix(s, name) })
+	require.NotEqual(t, -1, i, "the map does not name %s: %v", name, sourceMap.Sources)
+	source, err := uiFS.ReadFile("ui/" + name)
+	require.NoError(t, err)
+	assert.Equal(t, string(source), sourceMap.SourcesContent[i])
+	return sourceMap.Sources
+}
+
+func TestServer_StartupStylesheet(t *testing.T) {
+	srv := newTestServer(t)
+	html := string(rawGet(t, srv, "/", nil).body)
+	require.Equal(t, 1, strings.Count(html, `rel="stylesheet"`))
+	link := regexp.MustCompile(`<link rel="stylesheet" href="([^"]+)">`).FindStringSubmatch(html)
+	require.NotNil(t, link)
+	assert.Less(t, strings.Index(html, link[0]), strings.Index(html, "<style>"))
+
+	bundle := rawGet(t, srv, link[1], gzipHeader())
+	require.Equal(t, http.StatusOK, bundle.status)
+	assert.Equal(t, "text/css; charset=utf-8", bundle.get("Content-Type"))
+	require.Equal(t, "gzip", bundle.get("Content-Encoding"))
+	body := gunzip(t, bundle.body)
+	assert.Equal(t, "/bundle/app.css?v="+strings.Trim(ContentETag(body, ""), `"`)[:12], link[1])
+	css := string(body)
+	assert.Contains(t, css, "url(/kotik.png)")
+	for _, family := range []string{"dm-sans", "jetbrains-mono"} {
+		font := "/vendor/fonts/" + family + "-latin"
+		assert.NotContains(t, html, `href="`+font+`.woff2" crossorigin`)
+		assert.Contains(t, css, "url("+font+".woff2)")
+		assert.Contains(t, css, "url("+font+"-ext.woff2)")
+	}
+
+	// Apart from the font paths, the bundle must contain the original files
+	// in cascade order. Old documents can still request each file separately.
+	css = strings.ReplaceAll(css, "url(/vendor/fonts/", "url(")
+	separateBytes := 0
+	for _, path := range []string{"/app.css", "/automations.css", "/bots.css", "/bot-chat.css", "/vendor/fonts/fonts.css"} {
+		source, err := staticFS.ReadFile("static" + path)
+		require.NoError(t, err)
+		resp := rawGet(t, srv, path, gzipHeader())
+		require.Equal(t, http.StatusOK, resp.status, path)
+		assert.True(t, bytes.Equal(source, gunzip(t, resp.body)), "standalone %s changed", path)
+		separateBytes += len(resp.body)
+		var ok bool
+		css, ok = strings.CutPrefix(strings.TrimSpace(css), strings.TrimSpace(string(source)))
+		require.True(t, ok, "missing or out of order: %s", path)
+	}
+	assert.Empty(t, strings.TrimSpace(css))
+	t.Logf("gzipped CSS: %d bytes in five requests, %d bytes in one", separateBytes, len(bundle.body))
+	assert.Less(t, len(bundle.body), separateBytes)
+}
+
+func TestServer_StartupScreens(t *testing.T) {
+	srv := newTestServer(t)
+	html := string(rawGet(t, srv, "/", nil).body)
+	require.NotContains(t, html, `src="/vendor/`)
+	require.NotContains(t, html, `src="/tips.js`)
+	require.NotContains(t, html, `rel="preload" as="font"`)
+	for _, view := range []string{"automations", "settings", "stats", "bots"} {
+		t.Run(view, func(t *testing.T) {
+			match := regexp.MustCompile(`data-screen="` + view + `" data-module="(/bundle/` + view + `-[0-9a-f]{16}\.js)"`).FindStringSubmatch(html)
+			require.NotNil(t, match)
+			module := rawGet(t, srv, match[1], nil)
+			require.Equal(t, http.StatusOK, module.status)
+			assert.Equal(t, cacheImmutable, module.get("Cache-Control"))
+			assert.Equal(t, "/bundle/"+view+"-"+strings.Trim(ContentETag(module.body, ""), `"`)[:16]+".js", match[1])
+			code, markup, ok := bytes.Cut(module.body, []byte("export default "))
+			require.True(t, ok)
+			if view == "settings" || view == "stats" {
+				entry, factory := settingsEntry, "createSettingsCodec"
+				if view == "stats" {
+					entry, factory = statsEntry, "createStatsCharts"
+				}
+				assert.True(t, bytes.Contains(code, []byte(factory)))
+				assert.False(t, bytes.Contains(code, []byte("import(")))
+				var link []byte
+				markup, link, ok = bytes.Cut(markup, []byte("\n//# sourceMappingURL="))
+				require.True(t, ok)
+				mapName := strings.TrimSpace(string(link))
+				resp := rawGet(t, srv, "/bundle/"+mapName, nil)
+				require.Equal(t, http.StatusOK, resp.status)
+				assert.Equal(t, cacheImmutable, resp.get("Cache-Control"))
+				assert.Equal(t, "application/json", resp.get("Content-Type"))
+				assert.Equal(t, view+"-"+strings.Trim(ContentETag(resp.body, ""), `"`)[:16]+".js.map", mapName)
+				checkUISourceMap(t, resp.body, entry)
+			} else {
+				assert.Empty(t, code)
+			}
+			var content string
+			require.NoError(t, json.Unmarshal(markup, &content))
+			assert.NotContains(t, html, content)
+			original, err := staticFS.ReadFile("static/index.html")
+			require.NoError(t, err)
+			assert.Contains(t, string(original), content)
+			assert.Greater(t, len(content), 10000)
+		})
+	}
 }
 
 // TestServer_VersionedAssetURLs covers the reload path: index.html is the one
@@ -146,20 +253,17 @@ func TestServer_UISourceMapIsLinked(t *testing.T) {
 // a content hash that makes its bytes cacheable without asking again.
 func TestServer_VersionedAssetURLs(t *testing.T) {
 	srv := newTestServer(t)
-	html := string(rawGet(t, srv, "/", nil).body)
+	page := rawGet(t, srv, "/", nil)
+	html := string(page.body)
 
 	cases := []struct {
 		path          string
 		wantVersioned bool
 	}{
 		{"/app.js", true},
-		{"/app.css", true},
+		{"/bundle/app.css", true},
 		{"/theme.js", true},
-		{"/tips.js", true},
-		{"/vendor/fonts/fonts.css", true},
-		// fonts.css names the fonts without a version, so the preloads must too.
-		{"/vendor/fonts/dm-sans-latin.woff2", false},
-		{"/vendor/alpinejs@3.17.6/cdn.min.js", false},
+		{"/bundle/runtime.js", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.path, func(t *testing.T) {
@@ -172,7 +276,11 @@ func TestServer_VersionedAssetURLs(t *testing.T) {
 			require.NotNil(t, versioned, "index.html does not version %s", tc.path)
 			assert.NotContains(t, html, `"`+tc.path+`"`)
 
-			current := rawGet(t, srv, tc.path+"?v="+versioned[1], gzipHeader())
+			url := tc.path + "?v=" + versioned[1]
+			if tc.path == "/app.js" {
+				assert.Equal(t, "<"+url+">; rel=preload; as=script", page.get("Link"))
+			}
+			current := rawGet(t, srv, url, gzipHeader())
 			require.Equal(t, http.StatusOK, current.status)
 			assert.Equal(t, cacheImmutable, current.get("Cache-Control"))
 			assert.Equal(t, rawGet(t, srv, tc.path, gzipHeader()).body, current.body)
@@ -292,6 +400,7 @@ func TestServer_DevStaticOverlay(t *testing.T) {
 		require.NoError(t, err)
 		defer resp.Body.Close()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Empty(t, resp.Header.Get("Link"), "a dev page must not preload the embedded bundle")
 		body, err := io.ReadAll(resp.Body)
 		require.NoError(t, err)
 		return string(body)
@@ -299,6 +408,15 @@ func TestServer_DevStaticOverlay(t *testing.T) {
 
 	assert.Contains(t, get("/"), "devStaticMarker_4e21")
 	assert.Contains(t, get("/app.css"), "--", "app.css is not in the working copy, so the embedded one serves")
+
+	source, err := staticFS.ReadFile("static/index.html")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(static, "index.html"), source, 0o600))
+	assert.True(t, get("/") == string(source), "dev must keep the original stylesheet links")
+	for _, edit := range []string{".first {}", ".second {}"} {
+		require.NoError(t, os.WriteFile(filepath.Join(static, "automations.css"), []byte(edit), 0o600))
+		assert.Equal(t, edit, get("/automations.css"))
+	}
 }
 
 // TestServer_DevBundleRebuilds covers the KABAN_WEB_DIR path. The asset

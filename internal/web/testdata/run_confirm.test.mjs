@@ -15,7 +15,7 @@ function setup(fields = {}, { nodes = [], tickets = [], secondary = [] } = {}) {
   const app = globalThis.kaban();
   const ticket = { id: 'subject', status: 'open', kaban: true, title: 'Main ticket', run_preview: savedPreview, ...fields };
   Object.assign(app, {
-    selectedTicket: { ...ticket }, tickets: [ticket, ...tickets], secondaryTickets: secondary,
+    selectedTicket: { description: '', edit_revision: 'subject:original', ...ticket }, tickets: [ticket, ...tickets], secondaryTickets: secondary,
     chain: { id: ticket.id, nodes },
     configCache: { default_agent: 'daemon-agent', projects: [{ name: 'Repo', path: '/repo', agent: 'project-agent' }] },
     $refs: {}, $nextTick: async () => {},
@@ -39,6 +39,8 @@ function stubFetch(t, app, reply) {
 }
 
 const writes = requests => requests.filter(({ method }) => method !== 'GET');
+const branchInput = { type: 'git_branch', project: 'Repo', branch: 'feature', source: 'local',
+  sha: 'a'.repeat(40), origin_sha: '', base: 'main', base_sha: 'b'.repeat(40) };
 
 test('queue reason identifies blockers without treating readiness as scheduler admission', () => {
   const cases = [
@@ -88,6 +90,7 @@ test('Run confirmation describes what Retry does for a disarmed blocker wait', (
 test('run preview shows daemon selection and never enables a broken pipeline', async t => {
   const cases = [
     ['legacy', savedPreview, ''],
+    ['artifact', { ...savedPreview, kind: 'artifact', stages: ['walkthrough'] }, 'Workflow graph · artifact'],
     ['check', { ...savedPreview, kind: 'check', stages: ['resume-check'], agent: undefined }, 'Workflow graph · check (no agent)'],
     ['action', actionPreview, 'Workflow graph · plugin action release/publish (no agent)'],
     ['condition', { ...savedPreview, kind: 'condition', stages: ['choose'], agent: undefined }, 'Workflow graph · next: command condition'],
@@ -136,6 +139,7 @@ test('managed Open uses the popover, restores focus, and posts bodyless /run fro
       const focus = [];
       app.$refs = { runConfirmTrigger: { focus: () => focus.push('trigger') }, runConfirmPrimary: { focus: () => focus.push('primary') } };
       await app.startEditing();
+      assert.equal(app.editing, true);
       await app.openRunConfirm(app.selectedTicket);
       assert.equal(app.runConfirmOpen, true);
       assert.deepEqual(focus, ['primary']);
@@ -155,6 +159,226 @@ test('managed Open uses the popover, restores focus, and posts bodyless /run fro
   }
 });
 
+function studioTicket(app, fields = {}) {
+  const server = { id: 'server-studio', kind: 'server', name: 'Studio', available: true };
+  app.ticketSources = [server];
+  const ticket = { ...app.tickets[0], source: server.id, can_control: true, can_annotate: true, ...fields };
+  app.secondaryTickets = [ticket];
+  app._ownerConfigs[server.id] = { custom_statuses: ['studio_only'] };
+  return ticket;
+}
+
+test('only an online, permitted direct peer offers a transfer', async t => {
+  const app = setup();
+  const remote = studioTicket(app);
+  const local = app.selectedTicket;
+  const pending = Promise.withResolvers();
+  t.mock.method(app, 'transferRequest', async (action, { source }) => {
+    assert.equal(action, 'capabilities');
+    if (source !== 'primary') throw new Error('not supported');
+    return pending.promise;
+  });
+  const old = app.refreshTransferCapabilities(app.ticketSources);
+  await app.refreshTransferCapabilities([]);
+  pending.resolve({ enabled: true });
+  await old;
+  assert.deepEqual(app.transferChoices(local), []);
+  await app.refreshTransferCapabilities(app.ticketSources);
+  assert.deepEqual(app.transferChoices(local), [{ destination: remote.source, label: 'Move to Studio…' }]);
+  assert.deepEqual(app.transferChoices(remote), []);
+  assert.deepEqual(app.transferChoices({ ...local, invocation_id: 'previous' }), app.transferChoices(local));
+  for (const fields of [{ source: 'folder' }, { kind: 'epic' }, { scheduled_at: 'later' }, { status: 'todo' },
+    { status: 'paused', invocation_id: 'previous' }, { invocation_id: 'previous', execution_active: true },
+    { execution_active: true }, { graph_execution: { wait: {} } }, { can_control: false }, { inputs: { doc: { type: 'file' } } }]) {
+    assert.deepEqual(app.transferChoices({ ...local, ...fields }), []);
+  }
+  app.ticketSources[0].available = false;
+  assert.deepEqual(app.transferChoices(local), []);
+});
+
+test('a stale transfer preview cannot authorize a move', async t => {
+  for (const mode of ['dismissed', 'wrong source', 'edited again', 'revision changed', 'queued', 'new draft', 'new config', 'server rejected']) await t.test(mode, async t => {
+    const app = setup({ path: '/repo' });
+    const remote = studioTicket(app);
+    const destination = remote.source;
+    app.transferRoutes = [{ source: 'primary', destination }];
+    t.mock.method(app, 'loadOwnerConfig', async () => app.ownerConfig(remote));
+    const calls = [];
+    t.mock.method(app, 'transferRequest', async (action, request) => {
+      calls.push(action);
+      if (mode === 'dismissed') app.closeMoveRun();
+      if (action === 'confirm') throw Object.assign(new Error('Source changed'), { refused: true });
+      return { revision: mode === 'revision changed' && request.settings ? 'new' : 'old', review: 'review',
+        ticket: mode === 'wrong source' ? app.selectedTicket : remote };
+    });
+    await app.openMoveRun(app.selectedTicket, { destination });
+    if (mode === 'edited again' || mode === 'revision changed') {
+      await app.toggleMoveRunEdit();
+      app.moveRunDraft.path = '/other';
+      await app.toggleMoveRunEdit();
+      if (mode === 'edited again') app.moveRunDraft.path = '/different';
+    }
+    if (mode === 'queued') app.tickets[0].status = 'todo';
+    if (mode === 'new draft') app.selectedTicket.edit_revision = 'new description';
+    if (mode === 'new config') app._ownerConfigs[destination].revision = 2;
+    await app.confirmMoveRun(true);
+    assert.equal(calls.filter(action => action === 'confirm').length, mode === 'server rejected' ? 1 : 0);
+    if (mode === 'server rejected') assert.equal(app.moveRunError, 'Source changed');
+    assert.equal(app.pendingTransfers.length, 0);
+    assert.equal(app.claimSubmitting, false);
+    if (mode === 'dismissed') assert.equal(app.transferReview, null);
+  });
+});
+
+test('a lost confirmation saves just the status query and never replays the run', async t => {
+  const app = setup({ path: '/repo' });
+  const remote = studioTicket(app);
+  const destination = remote.source;
+  app.transferRoutes = [{ source: 'primary', destination }];
+  t.mock.method(app, 'loadOwnerConfig', async () => app.ownerConfig(remote));
+  t.mock.method(localStorage, 'setItem', (key, value) => { localStorage[key] = value; });
+  t.mock.method(localStorage, 'getItem', key => localStorage[key]);
+  t.mock.method(localStorage, 'removeItem', key => { delete localStorage[key]; });
+  const calls = [];
+  const request = async (action, body) => {
+    calls.push({ action, body });
+    if (action === 'preview') return { ticket: remote, revision: 'original', review: 'reviewed' };
+    if (action === 'confirm') throw new Error('Connection lost');
+    return { state: 'completed', ticket: remote };
+  };
+  t.mock.method(app, 'transferRequest', request);
+  app.selectedTicket = null;
+  await app.openMoveRun(app.tickets[0], { fromBoard: true, destination });
+  await app.confirmMoveRun(true);
+  const query = { source: 'primary', destination, id: 'subject', operation: calls[1].body.operation };
+  assert.deepEqual(app.pendingTransfers, [{ ...query, error: 'Connection lost' }]);
+  assert.deepEqual(app.transferChoices(app.tickets[0]), []);
+  const next = setup();
+  t.mock.method(next, 'transferRequest', request);
+  t.mock.method(next, 'refreshTickets', async () => {});
+  const dispatch = t.mock.method(next, 'dispatchLifecycle');
+  next.restoreTransfers();
+  assert.deepEqual(next.pendingTransfers, [query]);
+  assert.equal(calls.length, 2);
+  await next.checkTransferStatus(next.pendingTransfers[0]);
+  assert.deepEqual(calls.slice(2), [{ action: 'status', body: query }]);
+  assert.equal(dispatch.mock.callCount(), 0);
+  next.restoreTransfers();
+  assert.deepEqual(next.pendingTransfers, []);
+});
+
+test('dragging a server card sets up or retries the owner without touching a local namesake', async t => {
+  for (const status of ['open', 'cancelled']) await t.test(status, async t => {
+    const app = setup();
+    const local = app.selectedTicket;
+    const ticket = studioTicket(app, { status, path: '/studio', base_branch: 'release' });
+    const calls = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      calls.push([options.method || 'GET', url]);
+      if (url.endsWith('/config')) return Response.json({ agents: ['studio-agent'] });
+      return Response.json(options.method === 'POST' ? { ...ticket, status: 'todo' } : ticket);
+    });
+    const original = globalThis.Sortable;
+    let drag;
+    globalThis.Sortable = class { constructor(el, options) { drag = options; } };
+    t.after(() => { globalThis.Sortable = original; });
+    t.mock.method(document, 'getElementById', () => null);
+    document.querySelectorAll = () => [];
+    t.after(() => { delete document.querySelectorAll; });
+    const item = { dataset: { ticketId: app.ticketKey(ticket), server: '' } };
+    const from = { dataset: { dropStatus: status }, children: [item], closest: () => null };
+    app.initSortable(from);
+    drag.onStart({ from, item });
+    const accepts = dropStatus => drag.group.put({ el: { dataset: { dropStatus } } }, { el: from }, item);
+    assert.equal(accepts('todo'), true);
+    assert.equal(accepts('studio_only'), true);
+    assert.equal(accepts('other_machine_only'), false);
+    await drag.onEnd({ item, from, to: { dataset: { dropStatus: 'todo' } } });
+    const url = '/api/servers/server-studio/tickets/subject';
+    assert.equal(app.moveRunTicket, null);
+    assert.equal(app.secondaryTickets[0].status, status);
+    if (status === 'open') {
+      assert.deepEqual(calls, [['GET', url], ['GET', '/api/servers/server-studio/config']]);
+      assert.equal(app.initModal, true, app.error);
+      assert.equal(app.initForm.ticketId, app.ticketKey(ticket));
+      assert.equal(app.initForm.base_branch, 'release');
+      assert.equal(app.initBaseBranchUnsupported(), true);
+      app.initForm.base_branch = 'main';
+      await app.submitInitTicket();
+      assert.match(app.initError, /Update Kaban on Studio/);
+      assert.equal(calls.length, 2);
+      app.initForm.base_branch = 'release';
+      assert.equal((await app.submitInitTicket()).outcome, 'success');
+      assert.deepEqual(calls.slice(2), [['GET', url], ['POST', url + '/init']]);
+    } else {
+      assert.deepEqual(calls, [['GET', url]]);
+      assert.equal(app.runConfirmView().label, 'Run on Studio');
+      assert.equal((await app.confirmRun()).outcome, 'success');
+      assert.deepEqual(calls, [['GET', url], ['GET', url], ['POST', url + '/retry']]);
+    }
+    assert.equal(app.secondaryTickets[0].status, 'todo');
+    assert.equal(app.selectedTicket, local);
+    assert.equal(app.tickets[0].status, 'open');
+    assert.equal(app.runConfirmOpen, false);
+  });
+});
+
+test('a server preview never starts a local namesake or its blocker', async t => {
+  for (const mode of ['wrong preview', 'wrong recheck', 'switch detail', 'offline']) await t.test(mode, async t => {
+    const app = setup({}, { tickets: [{ id: 'prereq', status: 'open', kaban: true }] });
+    const ticket = studioTicket(app, { blockers: ['prereq'], deps: [{ id: 'prereq', source: 'primary', status: 'open' }] });
+    app.selectedTicket = ticket;
+    const calls = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      calls.push([options.method || 'GET', url]);
+      const wrong = mode === 'wrong preview' || mode === 'wrong recheck' && calls.length === 2;
+      return Response.json(wrong ? app.tickets[0] : ticket);
+    });
+    await app.openRunConfirm(ticket);
+    if (mode === 'wrong preview') assert.match(app.runConfirmView().error, /ticket/i);
+    else {
+      assert.equal(app.runConfirmView().blocker.action, '');
+      assert.equal(app.ticketKey(app.runConfirmPreview.blocker.ref), 'server-studio/prereq');
+    }
+    if (mode === 'switch detail') app.selectedTicket = app.tickets[0];
+    if (mode === 'offline') app.ticketSources[0].available = false;
+    await app.confirmRun();
+    assert.ok(calls.every(([method, url]) => method === 'GET' && url === '/api/servers/server-studio/tickets/subject'));
+  });
+});
+
+test('phone server actions use a run sheet, exclude bulk selection and keep review local', async t => {
+  const app = setup();
+  const ticket = studioTicket(app);
+  app.isMobile = true;
+  app.mobileColumnKey = 'open';
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push([options.method || 'GET', url]);
+    return Response.json(ticket);
+  });
+  assert.equal(app.mobileSelectionAllowed(ticket), false);
+  assert.equal(app.mobileSheetActions(ticket).filter(row => row.label === 'Set status').length, 1);
+  await app.mobileQueueSaved(app.ticketKey(ticket));
+  assert.equal(app.sheet.type, 'run');
+  assert.equal(app.runConfirmView().label, 'Run on Studio');
+  assert.deepEqual(calls, [['GET', '/api/servers/server-studio/tickets/subject']]);
+  app.closeSheet();
+  ticket.status = 'human_review';
+  app.mobileColumnKey = 'human_review';
+  assert.equal(app.mobileSelectionAllowed(ticket), false);
+  assert.deepEqual(app.mobileReviewCommands(ticket), []);
+  assert.equal(app.mobilePrimaryAction(ticket).label, 'Run again');
+  assert.equal(app.detailPrimaryAction(ticket).id, 'retry');
+  assert.equal(app.detailMenuActions(ticket).some(item => item.id === 'annotate'), false);
+  ticket.status = 'done';
+  assert.doesNotMatch(app._cardMenuHTML(ticket), /Plannotator/);
+  assert.match(app._cardMenuHTML(ticket), /Archive…/);
+  ticket.status = 'archived';
+  assert.equal(app.mobilePrimaryAction(ticket).label, 'Restore on Studio');
+  assert.equal(app.detailPrimaryAction(ticket).label, 'Restore on Studio');
+});
+
 test('Confirm waits for pending changes and reports why a reviewed run was not sent', async t => {
   for (const [name, change] of [
     ['stage', { stage: 'plan' }],
@@ -162,10 +386,12 @@ test('Confirm waits for pending changes and reports why a reviewed run was not s
     ['repo', { run_preview: { ...savedPreview, repo: '/other' } }],
     ['agent', { run_preview: { ...savedPreview, agent: 'other' } }],
     ['workflow input', { inputs: { focus: 'Check the API contract' } }],
+    ['branch input start', { inputs: { target: { ...branchInput, sha: 'c'.repeat(40) } } }],
+    ['branch input base', { inputs: { target: { ...branchInput, base_sha: 'c'.repeat(40) } } }],
     ['blockers', { blockers: ['prereq'] }],
   ]) {
     await t.test(name, async st => {
-      const app = setup();
+      const app = setup({ inputs: { target: branchInput } });
       const requests = stubFetch(st, app);
       await app.openRunConfirm(app.selectedTicket);
       app.lifecycleDraftBarrier = async () => {
@@ -179,6 +405,17 @@ test('Confirm waits for pending changes and reports why a reviewed run was not s
       assert.deepEqual(writes(requests), []);
     });
   }
+});
+
+test('run review names where a branch input checkout starts', async t => {
+  const app = setup({ inputs: { target: { ...branchInput, source: 'origin' } } });
+  stubFetch(t, app);
+  await app.openRunConfirm(app.selectedTicket);
+  assert.equal(app.runConfirmView().start, 'aaaaaaa on origin/feature · merges from origin/main');
+  const plain = setup();
+  stubFetch(t, plain);
+  await plain.openRunConfirm(plain.selectedTicket);
+  assert.equal(plain.runConfirmView().start, '');
 });
 
 test('Confirm refuses an action reloaded under the same node ID', async t => {
@@ -333,4 +570,32 @@ test('a stale, missing or non-primary chain holder cannot start a primary namesa
     assert.equal(await app.runBlockerFirst(), undefined);
     assert.equal(dispatch.mock.callCount(), 0);
   }
+});
+
+test('run review key changes with every typed input value', async () => {
+  const { runReviewKey } = await import('../ui/run_confirm.js');
+  const base = { id: 'subject', pipeline: 'handoff', inputs: { dry_run: false, example: '  a\n  b', priority: 'low' } };
+  const variants = [
+    base,
+    { ...base, inputs: { ...base.inputs, dry_run: true } },
+    { ...base, inputs: { ...base.inputs, example: '  a\n b' } },
+    { ...base, inputs: { ...base.inputs, priority: 'high' } },
+    { ...base, inputs: { example: base.inputs.example, priority: 'low' } },
+  ];
+  assert.equal(new Set(variants.map(runReviewKey)).size, variants.length);
+
+  const ref = { type: 'github_pr_ref', url: 'https://github.com/acme/app/pull/7', state: 'open', head_repo: 'acme/app',
+    head_branch: 'fix', head_sha: 'a'.repeat(40), base_branch: 'main' };
+  const file = { type: 'file', id: '0'.repeat(32), name: 'a.zip', size: 3, sha256: 'b'.repeat(64) };
+  const typed = { ...base, inputs: { upstream: ref, handoff: file } };
+  const typedVariants = [
+    typed,
+    { ...typed, inputs: { ...typed.inputs, upstream: { ...ref, head_sha: 'c'.repeat(40) } } },
+    { ...typed, inputs: { ...typed.inputs, upstream: { ...ref, head_branch: 'other' } } },
+    { ...typed, inputs: { ...typed.inputs, upstream: { ...ref, base_branch: 'release' } } },
+    { ...typed, inputs: { ...typed.inputs, upstream: { ...ref, state: 'closed' } } },
+    { ...typed, inputs: { ...typed.inputs, handoff: { ...file, sha256: 'c'.repeat(64) } } },
+    { ...typed, inputs: { ...typed.inputs, handoff: { ...file, id: '1'.repeat(32) } } },
+  ];
+  assert.equal(new Set(typedVariants.map(runReviewKey)).size, typedVariants.length, 'a new commit or file invalidates the confirmation');
 });

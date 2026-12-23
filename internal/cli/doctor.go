@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	"github.com/kewtree1408/kaban/internal/plugin/registry"
 	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/kewtree1408/kaban/internal/process"
+	"github.com/kewtree1408/kaban/internal/web"
 )
 
 type DoctorOptions struct {
@@ -118,6 +120,7 @@ func DoctorWithOptions(configPath string, w io.Writer, opts DoctorOptions) error
 	}
 	checkLivePluginErrors(configPath, cfg, daemonRunning, check)
 	checkWebPort(cfg, daemonRunning, check)
+	checkRemoteServers(ctx, cfg, check)
 
 	fmt.Fprintln(w)
 	switch {
@@ -460,7 +463,7 @@ func checkPluginScript(ctx context.Context, cfg *config.Config, name, stateDir s
 		check("FAIL", label+" script", err.Error())
 		return registry.Spec{}, false
 	}
-	plugin, err := configload.LoadScript(ctx, name, path, stateDir)
+	plugin, err := configload.LoadConfigured(ctx, name, path, cfg.Plugins[name], lua.Options{StateDir: stateDir})
 	if _, ok := errors.AsType[*fs.PathError](err); ok {
 		check("FAIL", label+" script", err.Error())
 		return registry.Spec{}, false
@@ -480,7 +483,33 @@ func checkPluginScript(ctx context.Context, cfg *config.Config, name, stateDir s
 		return registry.Spec{}, false
 	}
 	check("OK", label+" descriptor", "valid")
-	return registry.Spec{Path: path, Descriptor: plugin.Descriptor, Runtime: plugin.Runtime, With: cfg.Plugins[name].With}, true
+	checkPluginProviders(label, plugin.Providers, check)
+	return registry.Spec{
+		Path: path, Descriptor: plugin.Descriptor, Runtime: plugin.Runtime,
+		With: cfg.Plugins[name].With, Grants: plugin.Grants, Providers: plugin.Providers,
+	}, true
+}
+
+// The daemon can have a different environment, so missing local prerequisites are warnings.
+func checkPluginProviders(label string, providers pluginwire.ProviderPolicy, check checkFunc) {
+	for _, name := range slices.Sorted(maps.Keys(providers.HTTP)) {
+		binding := providers.HTTP[name]
+		key := label + " provider.http:" + name
+		if binding.Credential != "" && os.Getenv(binding.Credential) == "" {
+			check("WARN", key, "configured credential is missing or empty")
+			continue
+		}
+		check("OK", key, "allowed methods: "+strings.Join(binding.Methods, ", "))
+	}
+	for _, name := range slices.Sorted(maps.Keys(providers.Exec)) {
+		profile := providers.Exec[name]
+		key := label + " provider.exec:" + name
+		if _, err := exec.LookPath(profile.Binary); err != nil {
+			check("WARN", key, "configured binary is missing or not executable")
+			continue
+		}
+		check("OK", key, fmt.Sprintf("allowed argument forms: %d", len(profile.Args)))
+	}
 }
 
 // doctorCatalog defers descriptor checks only where doctor has already
@@ -559,28 +588,63 @@ func secretFileMode(path string) (string, bool) {
 	return fmt.Sprintf("%s is readable by group or other (mode %04o)", path, info.Mode().Perm()), true
 }
 
+// checkRemoteServers is warn-only: a server may be a laptop that is asleep.
+func checkRemoteServers(ctx context.Context, cfg *config.Config, check checkFunc) {
+	if cfg == nil || len(cfg.RemoteServers) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	results := make([]error, len(cfg.RemoteServers))
+	var probes sync.WaitGroup
+	for i, server := range cfg.RemoteServers {
+		probes.Go(func() { results[i] = web.ProbeServer(ctx, server) })
+	}
+	probes.Wait()
+	for i, server := range cfg.RemoteServers {
+		label := fmt.Sprintf("Server %q", server.Name)
+		if warning, ok := secretFileMode(config.ExpandTilde(server.TokenFile)); ok {
+			check("WARN", label, warning)
+		}
+		if err := results[i]; err != nil {
+			check("WARN", label, err.Error())
+			continue
+		}
+		check("OK", label, server.URL+" accepts this board")
+	}
+}
+
 // checkWebPort is warn-only: a port the dashboard answers on is its own, not a
 // conflict. A running daemon is not proof of that on its own, because the
-// daemon carries on when its web server cannot listen, so the address is asked
-// directly.
+// daemon carries on and retries when it cannot bind an address, so each address
+// is asked directly.
 func checkWebPort(cfg *config.Config, daemonRunning bool, check checkFunc) {
 	if cfg == nil || cfg.Web.Enabled == nil || !*cfg.Web.Enabled {
 		return
 	}
-	addr := net.JoinHostPort(cfg.Web.Host, strconv.Itoa(cfg.Web.Port))
+	for _, host := range cfg.Web.BindHosts() {
+		addr := net.JoinHostPort(web.UnbracketHost(host), strconv.Itoa(cfg.Web.Port))
+		checkWebAddress(addr, daemonRunning, check)
+	}
+}
+
+func checkWebAddress(addr string, daemonRunning bool, check checkFunc) {
 	ln, err := net.Listen("tcp", addr)
 	if err == nil {
 		ln.Close()
 		check("OK", "Web port", fmt.Sprintf("%s is available", addr))
 		return
 	}
-	if servesDashboard(addr) {
-		check("OK", "Web port", fmt.Sprintf("%s is serving the kaban dashboard", addr))
-		return
+	detail := fmt.Sprintf("cannot listen on %s (%v)", addr, err)
+	if errors.Is(err, syscall.EADDRINUSE) {
+		if servesDashboard(addr) {
+			check("OK", "Web port", fmt.Sprintf("%s is serving the kaban dashboard", addr))
+			return
+		}
+		detail = fmt.Sprintf("%s is taken by another process (%v)", addr, err)
 	}
-	detail := fmt.Sprintf("%s is taken by another process (%v)", addr, err)
 	if daemonRunning {
-		detail += ", so the running daemon has no dashboard"
+		detail += ", so the running daemon is not serving this address; it keeps retrying"
 	}
 	check("WARN", "Web port", detail)
 }

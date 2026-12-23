@@ -7,6 +7,10 @@ export default function (pi) {
   const THRESHOLD = __CHECKPOINT_THRESHOLD__;
   const ENABLED = __CHECKPOINT_ENABLED__;
   const TICKET_ID = process.env.KABAN_TICKET_ID;
+  const UNATTENDED = process.env.KABAN_UNATTENDED === "1";
+  const PLUGIN_TOOL_TOKEN = process.env.KABAN_PLUGIN_TOOL_TOKEN;
+  // Shell tools and nested agents must not inherit the invocation credential.
+  delete process.env.KABAN_PLUGIN_TOOL_TOKEN;
   // Capture the daemon's invocation, never identities supplied by the model.
   const RESULT_CONTEXT = {
     KABAN_RESULT_VERSION: process.env.KABAN_RESULT_VERSION,
@@ -17,7 +21,10 @@ export default function (pi) {
     KABAN_RESULT_AUTOMATION: process.env.KABAN_RESULT_AUTOMATION,
     KABAN_RESULT_RUN_NUMBER: process.env.KABAN_RESULT_RUN_NUMBER,
     KABAN_RESULT_VERDICTS: process.env.KABAN_RESULT_VERDICTS,
+    KABAN_ALLOW_STAGE_FAILURE: process.env.KABAN_ALLOW_STAGE_FAILURE,
     KABAN_RESULT_ALLOW_OUTPUTS: process.env.KABAN_RESULT_ALLOW_OUTPUTS,
+    KABAN_ARTIFACT_DIR: process.env.KABAN_ARTIFACT_DIR,
+    KABAN_ARTIFACT_TITLE: process.env.KABAN_ARTIFACT_TITLE,
     KABAN_EXIT_CODE_COMPLETION: process.env.KABAN_EXIT_CODE_COMPLETION,
     KABAN_WORKFLOW_EXECUTION_ID: process.env.KABAN_WORKFLOW_EXECUTION_ID,
     KABAN_NODE_VISIT_ID: process.env.KABAN_NODE_VISIT_ID,
@@ -28,7 +35,12 @@ export default function (pi) {
   const RESULT_ENABLED = Object.values(RESULT_CONTEXT).some((v) => v !== undefined && v !== "");
   const WAIT_RESULT = RESULT_CONTEXT.KABAN_RESULT_VERSION === "3";
   const GRAPH_RESULT = RESULT_CONTEXT.KABAN_RESULT_VERSION === "2" || WAIT_RESULT;
+  const GRAPH_AGENT = GRAPH_RESULT && !RESULT_CONTEXT.KABAN_RESULT_AUTOMATION &&
+    RESULT_CONTEXT.KABAN_RESULT_ALLOW_OUTPUTS === "1";
+  const ARTIFACT = GRAPH_AGENT && !WAIT_RESULT && !!RESULT_CONTEXT.KABAN_ARTIFACT_DIR;
+  const pageInstructions = " A complete result requires exactly one outputs.documents entry from kaban artifact build (title, kind, path and sha256). Do not edit the checkout or publish externally.";
   const SUPERVISOR_RESULT = RESULT_CONTEXT.KABAN_RESULT_VERSION === "4";
+  const ALLOW_STAGE_FAILURE = RESULT_CONTEXT.KABAN_ALLOW_STAGE_FAILURE === "1";
   const EXIT_CODE_COMPLETION = RESULT_CONTEXT.KABAN_EXIT_CODE_COMPLETION === "1";
   let declaredVerdicts = [];
   if (RESULT_ENABLED) {
@@ -50,6 +62,8 @@ export default function (pi) {
     if (RESULT_CONTEXT.KABAN_RESULT_VERSION !== "1" && !GRAPH_RESULT && !SUPERVISOR_RESULT) {
       throw new Error("Unsupported KABAN_RESULT_VERSION.");
     }
+    if (RESULT_CONTEXT.KABAN_ARTIFACT_DIR && !ARTIFACT) throw new Error("Artifacts require a version 2 graph agent.");
+    if (ARTIFACT !== !!RESULT_CONTEXT.KABAN_ARTIFACT_TITLE) throw new Error("KABAN_ARTIFACT_DIR and KABAN_ARTIFACT_TITLE must be supplied together.");
     if (SUPERVISOR_RESULT && automationContext) {
       throw new Error("Supervisor results require an epic ticket invocation.");
     }
@@ -74,6 +88,9 @@ export default function (pi) {
           new Set(declaredVerdicts).size !== declaredVerdicts.length) {
         throw new Error("KABAN_RESULT_VERDICTS must contain distinct nonblank verdict strings without NUL.");
       }
+    }
+    if (RESULT_CONTEXT.KABAN_ALLOW_STAGE_FAILURE && (!ALLOW_STAGE_FAILURE || automationContext || SUPERVISOR_RESULT)) {
+      throw new Error("KABAN_ALLOW_STAGE_FAILURE requires 1 and a pipeline ticket invocation.");
     }
     if (RESULT_CONTEXT.KABAN_EXIT_CODE_COMPLETION &&
         (!EXIT_CODE_COMPLETION || !GRAPH_RESULT || WAIT_RESULT || automationContext || declaredVerdicts.length)) {
@@ -103,6 +120,8 @@ export default function (pi) {
   // flight. A null prototype so a tool call id of "constructor" cannot read a
   // function where an entry is meant.
   let openQuestions = Object.create(null);
+  let waitingSince = null;
+  let waitingMs = 0;
   let shutdownRequested = false;
   let checkpointPending = false;
   let compactionInFlight = false;
@@ -138,9 +157,33 @@ export default function (pi) {
     };
   });
 
-  pi.on("tool_call", function (_event, _ctx) {
+  let unattendedInstructions =
+    "Unattended run. Do not ask live questions or wait for replies. " +
+    "Use recorded decisions and safe, reversible defaults within scope. Never assume approval or waive required checks. " +
+    "Continue independent work and run all feasible checks. Record any limitations. ";
+  if (SUPERVISOR_RESULT) {
+    unattendedInstructions += "For a required decision, yield with a question and next_step.";
+  } else {
+    if (TICKET_ID && !RESULT_CONTEXT.KABAN_RESULT_AUTOMATION) {
+      unattendedInstructions += "If required work cannot continue, save the exact question and recommendation in a ticket note. ";
+    }
+    unattendedInstructions += RESULT_ENABLED
+      ? "If required work remains blocked, use kaban_result with outcome blocked and the exact operator action in next_step."
+      : "If required work remains blocked, follow the stage's failure instructions.";
+  }
+
+  if (UNATTENDED && !GRAPH_RESULT) {
+    pi.on("before_agent_start", function (event) {
+      return { systemPrompt: event.systemPrompt + "\n\n" + unattendedInstructions };
+    });
+  }
+
+  pi.on("tool_call", function (event, _ctx) {
     if (terminalResultPresent()) {
       return { block: true, reason: "A terminal Kaban result was published; further tools are blocked.", terminate: true };
+    }
+    if (UNATTENDED && isQuestionTool(event.toolName)) {
+      return { block: true, reason: unattendedInstructions };
     }
   });
 
@@ -222,14 +265,14 @@ export default function (pi) {
   // The daemon polls the marker path with no coordination, so the write goes to
   // a temp file in the same directory and is renamed in: a rename is atomic
   // within one directory, a partial write is not.
-  function writeMarker(entry) {
+  function writeMarker(entry, path = WAIT_MARKER) {
     var fs = nodeModule("node:fs");
     if (!fs || !WAIT_MARKER) return;
-    var tmp = WAIT_MARKER + ".tmp." + process.pid;
+    var tmp = path + ".tmp." + process.pid;
     try {
-      fs.mkdirSync(WAIT_MARKER.replace(/[/\\][^/\\]*$/, ""), { recursive: true });
+      fs.mkdirSync(path.replace(/[/\\][^/\\]*$/, ""), { recursive: true });
       fs.writeFileSync(tmp, JSON.stringify(entry));
-      fs.renameSync(tmp, WAIT_MARKER);
+      fs.renameSync(tmp, path);
     } catch (e) {
       try {
         fs.rmSync(tmp, { force: true });
@@ -280,13 +323,18 @@ export default function (pi) {
     continuationPending = false;
   });
 
-  if (WAIT_MARKER) {
+  if (WAIT_MARKER && !UNATTENDED) {
     pi.on("tool_execution_start", function (event, _ctx) {
       if (!event || !isQuestionTool(event.toolName)) return;
+      // Count overlapping questions once, from the first open to the last close.
+      var now = Date.now();
+      if (waitingSince === null) waitingSince = now;
       var entry = {
         tool: event.toolName,
         tool_call_id: event.toolCallId,
-        started_at: new Date().toISOString(),
+        started_at: new Date(now).toISOString(),
+        waiting_since: new Date(waitingSince).toISOString(),
+        waiting_ms: waitingMs,
         question: questionText(event.args),
       };
       openQuestions[event.toolCallId] = entry;
@@ -296,13 +344,20 @@ export default function (pi) {
     });
 
     pi.on("tool_execution_end", function (event, _ctx) {
-      if (!event || !isQuestionTool(event.toolName)) return;
+      if (!event || !isQuestionTool(event.toolName) || !openQuestions[event.toolCallId]) return;
       delete openQuestions[event.toolCallId];
       // Questions can be answered out of order, so the marker falls back to the
       // one still blocking rather than keeping the answered call's text.
       var next = oldestOpenQuestion();
-      if (next) writeMarker(next);
-      else removeMarker();
+      if (next) {
+        writeMarker(next);
+      } else {
+        waitingMs += Math.max(0, Date.now() - waitingSince);
+        waitingSince = null;
+        // The last answer removes the live marker, even between daemon polls.
+        writeMarker({ waiting_ms: waitingMs }, WAIT_MARKER + ".timing");
+        removeMarker();
+      }
     });
   }
 
@@ -331,6 +386,104 @@ export default function (pi) {
     // The daemon needs to distinguish an open question at shutdown from a returned tool.
     openQuestions = Object.create(null);
   });
+
+  async function pluginToolText(endpoint, body, signal) {
+    // Pi can route fetch through an HTTP proxy. Send the credential directly
+    // to the loopback listener and never follow redirects.
+    const response = await new Promise((resolve, reject) => {
+      const request = nodeModule("node:http").request(endpoint, {
+        method: "POST", agent: false, signal,
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + PLUGIN_TOOL_TOKEN },
+      }, resolve);
+      request.on("error", reject);
+      request.end(body);
+    });
+    if (response.statusCode !== 200) {
+      response.destroy();
+      throw new Error("Plugin tool request failed.");
+    }
+    // JSON escaping can expand an 8 KiB result to six times its size.
+    let size = 0;
+    const chunks = [];
+    for await (const chunk of response) {
+      size += chunk.length;
+      if (size > 64 * 1024) throw new Error("Plugin tool response is too large.");
+      chunks.push(chunk);
+    }
+    const { text } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (typeof text !== "string" || !text.trim() || Buffer.byteLength(text) > 8192) {
+      throw new Error("Invalid plugin tool result.");
+    }
+    return text;
+  }
+
+  function registerPluginTools() {
+    const visit = RESULT_CONTEXT.KABAN_NODE_VISIT_ID;
+    if (!GRAPH_AGENT || !visit?.trim() || !PLUGIN_TOOL_TOKEN?.trim()) return;
+
+    let tools, endpoint;
+    try {
+      tools = JSON.parse(process.env.KABAN_PLUGIN_TOOLS);
+      endpoint = new URL(process.env.KABAN_PLUGIN_TOOL_URL);
+    } catch {
+      return;
+    }
+    if (endpoint.protocol !== "http:" || endpoint.href !== endpoint.origin + "/api/plugin-tools" ||
+        !(endpoint.hostname === "[::1]" || /^127(?:\.\d+){3}$/.test(endpoint.hostname))) return;
+    if (!Array.isArray(tools) || !tools.length || tools.length > 8) return;
+    const names = new Set();
+    for (const tool of tools) {
+      if (typeof tool?.name !== "string" || !/^[a-z][a-z0-9_]{0,39}$/.test(tool.name) || names.has(tool.name) ||
+          typeof tool.label !== "string" || typeof tool.description !== "string" ||
+          tool.parameters?.type !== "object" || !tool.parameters.properties || tool.parameters.additionalProperties !== false) return;
+      names.add(tool.name);
+    }
+
+    const shutdown = new AbortController();
+    pi.on("session_shutdown", () => shutdown.abort());
+    for (const { name, label, description, parameters } of tools) {
+      // Pi coerces scalars and drops optional nulls before execute runs.
+      function checkArgs(args) {
+        if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Plugin tool arguments must be an object.");
+        for (const [key, value] of Object.entries(args)) {
+          if (!Object.hasOwn(parameters.properties, key)) throw new Error("Plugin tool arguments contain an unknown field.");
+          const type = parameters.properties[key].type;
+          if (type === "integer" ? !Number.isSafeInteger(value) : typeof value !== type) {
+            throw new Error("Plugin tool arguments must match the declared types.");
+          }
+        }
+        if (Buffer.byteLength(JSON.stringify(args)) > 8192) throw new Error("Plugin tool arguments exceed 8 KiB.");
+        return args;
+      }
+      pi.registerTool({
+        name: "kaban_plugin_" + name, label, description, parameters,
+        executionMode: "sequential",
+        prepareArguments: checkArgs,
+        async execute(_id, args, signal) {
+          if (terminalResultPresent() || terminalPublishing || shutdown.signal.aborted || signal?.aborted) {
+            throw new Error("The plugin tool is no longer available for this invocation.");
+          }
+          const body = JSON.stringify({
+            ticket_id: RESULT_CONTEXT.KABAN_RESULT_TICKET, invocation_id: RESULT_CONTEXT.KABAN_INVOCATION_ID,
+            visit_id: visit, tool: name, args: checkArgs(args),
+          });
+          const active = AbortSignal.any([signal, shutdown.signal, AbortSignal.timeout(3000)].filter(Boolean));
+          let text;
+          try {
+            text = await pluginToolText(endpoint, body, active);
+          } catch {
+            // Neither HTTP errors nor JSON parser messages belong in the transcript.
+            throw new Error("Kaban could not return a plugin tool result.");
+          }
+          if (active.aborted || terminalResultPresent() || terminalPublishing) {
+            throw new Error("The plugin tool is no longer available for this invocation.");
+          }
+          return { content: [{ type: "text", text }], details: undefined };
+        },
+      });
+    }
+  }
+  registerPluginTools();
 
   function registerHandoff(verb, acknowledgement) {
     pi.registerTool({
@@ -396,13 +549,23 @@ export default function (pi) {
   }
 
   if (RESULT_ENABLED) {
-    const blockedInstructions =
+    const outcomes = SUPERVISOR_RESULT ? ["yield", "complete", "blocked"] : ["complete", "blocked"];
+    if (ALLOW_STAGE_FAILURE) outcomes.push("failed");
+    const failureInstructions = ALLOW_STAGE_FAILURE
+      ? "Use failed to apply the stage's failure policy even on exit 0. Include only outcome and a nonblank summary explaining the failure. "
+      : "";
+    function checkFailureFields(args) {
+      if (args?.outcome === "failed" && Object.keys(args).some(key => key !== "outcome" && key !== "summary")) {
+        throw new Error("Failed results accept only outcome and summary.");
+      }
+    }
+    const blockedInstructions = UNATTENDED ? unattendedInstructions :
       "If a live reply could unblock required work, ask one concrete question before reporting blocked. " +
       "Say what decision, access, or evidence you need. " +
       "Wait for the reply in the same invocation, within the stage deadline. Continue if the reply resolves the obstacle. " +
       "If no live reply is possible or the obstacle remains, report blocked with next_step set to what would let you resume.";
     const resultProperties = {
-      outcome: { type: "string", enum: SUPERVISOR_RESULT ? ["yield", "complete", "blocked"] : ["complete", "blocked"] },
+      outcome: { type: "string", enum: outcomes },
       summary: { type: "string", minLength: 1 },
       next_step: { type: "string" },
     };
@@ -436,29 +599,52 @@ export default function (pi) {
     if (GRAPH_RESULT && declaredVerdicts.length) {
       resultProperties.verdict = { type: "string", enum: declaredVerdicts };
     }
-    const deliveryOutputs = GRAPH_RESULT && !RESULT_CONTEXT.KABAN_RESULT_AUTOMATION &&
-      RESULT_CONTEXT.KABAN_RESULT_ALLOW_OUTPUTS === "1";
-    if (deliveryOutputs) {
+    if (GRAPH_AGENT) {
       const text = { type: "string", minLength: 1 };
       const sha = { type: "string", pattern: "^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$" };
+      const url = { ...text, description: "Absolute HTTPS URL without credentials or a query string." };
+      const path = { ...text, description: "Clean worktree-relative path without traversal." };
+      const timestamp = { ...text, description: "RFC 3339 timestamp with uppercase T and either uppercase Z or a numeric offset. No leap seconds." };
+      const outputObject = (properties, required) => ({ type: "object", properties, required, additionalProperties: false });
+      const outputList = (properties, required) => ({ type: "array", items: outputObject(properties, required), minItems: 1 });
+      const referenceList = (properties, required) => {
+        const list = outputList({ ...properties, url, path }, required);
+        list.items.oneOf = [{ required: ["url"] }, { required: ["path"] }];
+        return list;
+      };
+      const status = { type: "string", enum: ["queued", "running", "passed", "failed", "cancelled", "skipped", "other"] };
+      const sha256 = { type: "string", pattern: "^[0-9a-fA-F]{64}$" };
       resultProperties.outputs = {
         type: "object",
         minProperties: 1,
         properties: {
-          commit: {
-            type: "object",
-            properties: { sha, subject: text },
-            required: ["sha", "subject"],
-            additionalProperties: false,
-          },
-          pull_request: {
-            type: "object",
-            properties: { url: text, base_branch: text, head_branch: text, head_sha: sha },
-            required: ["url", "base_branch", "head_branch", "head_sha"],
-            additionalProperties: false,
-          },
+          commit: outputObject({ sha, subject: text }, ["sha", "subject"]),
+          pull_request: outputObject({ url, base_branch: text, head_branch: text, head_sha: sha }, ["url", "base_branch", "head_branch", "head_sha"]),
+          ci: outputList({ name: text, url, sha, status }, ["name", "url", "sha", "status"]),
+          artifacts: referenceList({ name: text, media_type: text, sha256 }, ["name"]),
+          documents: referenceList({ title: text, kind: text }, ["title"]),
+          issues: outputList({ title: text, url }, ["title", "url"]),
+          pushes: outputList({ repository: url, branch: text, sha }, ["repository", "branch", "sha"]),
+          previews: outputList({ url, sha, environment: text, expires_at: timestamp }, ["url", "sha"]),
+          deployments: outputList({ environment: text, sha, url, deployed_at: timestamp }, ["environment", "sha", "url"]),
+          releases: outputList({ tag: text, sha, url, version: text }, ["tag", "sha", "url"]),
         },
         additionalProperties: false,
+      };
+    }
+    if (ARTIFACT) {
+      resultProperties.outputs = {
+        type: "object", additionalProperties: false, required: ["documents"],
+        properties: { documents: {
+          type: "array", minItems: 1, maxItems: 1,
+          items: {
+            type: "object", additionalProperties: false, required: ["title", "kind", "path", "sha256"],
+            properties: {
+              title: { type: "string", enum: [RESULT_CONTEXT.KABAN_ARTIFACT_TITLE] }, kind: { type: "string", enum: ["kaban-page-v1"] },
+              path: { type: "string", enum: ["page.html"] }, sha256: { type: "string", pattern: "^[0-9a-fA-F]{64}$" },
+            },
+          },
+        } },
       };
     }
     if (GRAPH_RESULT) {
@@ -479,7 +665,8 @@ export default function (pi) {
         } else {
           contract += "This node declares no verdicts; omit verdict. ";
         }
-        contract += blockedInstructions;
+        contract += failureInstructions + blockedInstructions;
+        if (ARTIFACT) contract += pageInstructions;
         if (WAIT_RESULT) contract += " Use kaban_wait to request a timer or condition wait with continuation instructions. Publication does not confirm daemon suspension.";
         return { systemPrompt: event.systemPrompt + "\n\n" + contract };
       });
@@ -488,6 +675,12 @@ export default function (pi) {
     function checkOutputTypes(value, schema, field) {
       if (schema.type === "string") {
         if (typeof value !== "string") throw new Error(field + " must be a string.");
+        if (schema.enum && !schema.enum.includes(value)) throw new Error(field + " must match " + JSON.stringify(schema.enum) + ".");
+        return;
+      }
+      if (schema.type === "array") {
+        if (!Array.isArray(value)) throw new Error(field + " must be an array.");
+        for (const [i, child] of value.entries()) checkOutputTypes(child, schema.items, field + "[" + i + "]");
         return;
       }
       if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -508,13 +701,13 @@ export default function (pi) {
           "complete requires evidence {head, verification, children: [{id, commit} or {id, disposition}]}; head is the full commit ID of the epic branch. " +
           "blocked requires next_step and is a last resort. Summary must be nonblank. Submits literal JSON without a shell. " +
           "Reporting does not kill the agent. Do not retry automatically on uncertain submission."
-        : "Report the current Kaban " + RESULT_KIND + " as complete or blocked. Use blocked only as a last resort. " +
+        : "Report the current Kaban " + RESULT_KIND + ". " + failureInstructions + "Use blocked only as a last resort. " +
         "Try permitted fixes. " + blockedInstructions + " " +
         "Summary must be nonblank. A blocked result requires a nonblank next_step. " +
         "Submits literal JSON without a shell. " +
         "The payload must fit 32,768 UTF-8 bytes and contain no NUL. " +
         "Reporting does not kill the agent. Do not retry automatically on uncertain submission." +
-        (deliveryOutputs ? " Complete results may include outputs for a verified commit or GitHub pull request." : "") +
+        (ARTIFACT ? pageInstructions : GRAPH_AGENT ? " Complete results may include verified delivery outputs: commit, GitHub pull request, and lists of CI runs, artifacts, documents, issues, pushes, previews, deployments, and releases. Recheck existing deliveries before retrying. Reporting grants no write permission and cannot release a workflow wait." : "") +
         (GRAPH_RESULT && declaredVerdicts.length
           ? " Complete results require one declared verdict: " + JSON.stringify(declaredVerdicts) + ". Blocked results may omit verdict."
           : ""),
@@ -526,20 +719,23 @@ export default function (pi) {
       },
       executionMode: "sequential",
       prepareArguments: function (args) {
+        checkFailureFields(args);
+        if (ARTIFACT && args?.outcome === "complete" && !args.outputs) throw new Error(pageInstructions.trim());
         if (args && Object.hasOwn(args, "outputs")) {
-          if (!deliveryOutputs || args.outcome !== "complete") throw new Error("Outputs require a complete graph agent result.");
+          if (!GRAPH_AGENT || args.outcome !== "complete") throw new Error("Outputs require a complete graph agent result.");
           checkOutputTypes(args.outputs, resultProperties.outputs, "outputs");
         }
         return args;
       },
       execute: async function (_toolCallId, params, signal, _onUpdate, ctx) {
         var outcome = params && params.outcome;
-        if (outcome !== "complete" && outcome !== "blocked" && !(SUPERVISOR_RESULT && outcome === "yield")) {
-          throw new Error(SUPERVISOR_RESULT ? "Outcome must be yield, complete or blocked." : "Outcome must be complete or blocked.");
+        if (!outcomes.includes(outcome)) {
+          throw new Error("Outcome must be " + outcomes.slice(0, -1).join(", ") + " or " + outcomes.at(-1) + ".");
         }
+        checkFailureFields(params);
         var payload = { outcome: outcome, summary: params.summary };
         if (params.outputs !== undefined) {
-          if (!deliveryOutputs || outcome !== "complete") throw new Error("Outputs require a complete graph agent result.");
+          if (!GRAPH_AGENT || outcome !== "complete") throw new Error("Outputs require a complete graph agent result.");
           payload.outputs = params.outputs;
         }
         for (var field of ["question", "children", "evidence"]) {

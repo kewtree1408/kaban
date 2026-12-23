@@ -20,6 +20,8 @@ import (
 
 	"github.com/kewtree1408/kaban/internal/metrics"
 	"github.com/kewtree1408/kaban/internal/plugin/lua"
+	"github.com/kewtree1408/kaban/internal/plugin/packagefs"
+	"github.com/kewtree1408/kaban/internal/plugin/worker"
 	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/kewtree1408/kaban/internal/process"
 )
@@ -64,6 +66,27 @@ func newRegistry(t *testing.T, logsDir string, rec *metrics.Recorder) *Registry 
 	r := New(t.Context(), "studio", "dev", logsDir, nil, rec)
 	t.Cleanup(func() { require.NoError(t, r.Close(context.Background())) })
 	return r
+}
+
+func TestPluginStatusSubscriptions(t *testing.T) {
+	d := pluginwire.Descriptor{
+		Name: "provider", APIVersion: 2, Events: []string{"status_changed"},
+		Subscriptions: []pluginwire.SubscriptionDescriptor{
+			{ID: "observe", Event: "note_added", Timeout: "1s"},
+			{ID: "save", Event: "ticket_created", Durable: true},
+		},
+	}
+	s := Status{Name: "ci"}
+	s.SetTypes(d)
+	require.Equal(t, []string{"status_changed"}, s.Events)
+	require.Equal(t, []SubscriptionStatus{
+		{ID: "ci/observe", Event: "note_added"},
+		{ID: "ci/save", Event: "ticket_created", Durable: true},
+	}, s.Subscriptions)
+	require.Equal(t, "observe", d.Subscriptions[0].ID)
+	s.SetTypes(pluginwire.Descriptor{})
+	require.Empty(t, s.Events)
+	require.Empty(t, s.Subscriptions)
 }
 
 func TestActionDispatch(t *testing.T) {
@@ -127,6 +150,11 @@ end}}}
 `
 
 func TestCallbackFailureRequiresHandlerAttempt(t *testing.T) {
+	t.Run("legacy", testLegacyCallbackFailures)
+	t.Run("package", testPackageCallbackFailures)
+}
+
+func testLegacyCallbackFailures(t *testing.T) {
 	r := newRegistry(t, "", nil)
 	spec := loadSpecWithOptions(t, actionFailureScript, "ci.lua", "", lua.Options{
 		Name: "ci", Exec: func(context.Context, lua.ExecRequest) (lua.ExecResult, error) {
@@ -158,6 +186,159 @@ func TestCallbackFailureRequiresHandlerAttempt(t *testing.T) {
 	require.EqualValues(t, 5, status.Errors)
 	require.EqualValues(t, 3, status.CallbackFailures)
 	require.Nil(t, status.LastRegistryQueueDelayMS)
+}
+
+func workerRegistry(t *testing.T, script string, opts lua.Options) *Registry {
+	t.Helper()
+	snapshot := packagefs.Snapshot{Files: map[string][]byte{"plugin.lua": []byte(script)}}
+	opts.Name = "ci"
+	p, desc, err := worker.Load(t.Context(), snapshot, opts, nil)
+	require.NoError(t, err)
+	r := newRegistry(t, "", nil)
+	r.Replace(map[string]Spec{"ci": {Descriptor: desc, Runtime: p}})
+	return r
+}
+
+func testPackageCallbackFailures(t *testing.T) {
+	const script = `
+local k = require('kaban')
+if os.clock() > 0 then error('package load failed') end
+local function check(i)
+  if i.ticket_id == 'raise' then error('handler error') end
+  if i.ticket_id == 'loop' then while true do end end
+  return true
+end
+return k.plugin{name='ci', api_version=2,
+  actions={{name='report', ports={'pass'}, run=function(i)
+    check(i)
+    if i.ticket_id == 'invalid' then return {port='unknown'} end
+    return {port='pass'}
+  end}},
+  hooks={{id='hook', event='stage_start', run=check}},
+  views={{id='card', kind='card_badge', label='Card', render=check}}}
+`
+	install := func(t *testing.T) (*Registry, *lua.FixtureClock) {
+		t.Helper()
+		clock := new(lua.FixtureClock)
+		return workerRegistry(t, script, lua.Options{FixtureClock: clock}), clock
+	}
+	t.Run("queue and load", func(t *testing.T) {
+		r, clock := install(t)
+		// Hold the workflow slot in preparation until the queued call expires.
+		_, err := r.PrepareAction("ci/report")(t.Context(), pluginwire.ActionInput{}, func(ctx context.Context) error {
+			ctx, cancel := context.WithTimeout(ctx, 25*time.Millisecond)
+			defer cancel()
+			_, err := r.Action(ctx, "ci/report", pluginwire.ActionInput{TicketID: "raise"})
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			return nil
+		})
+		require.NoError(t, err)
+		clock.Elapsed = time.Second // Fail the next worker's load, after admission.
+		_, err = r.Action(t.Context(), "ci/report", pluginwire.ActionInput{})
+		require.ErrorContains(t, err, "package load failed")
+		status := r.List()[0]
+		require.NotNil(t, status.LastRegistryQueueDelayMS)
+		require.EqualValues(t, 3, status.Calls)
+		require.EqualValues(t, 2, status.Errors)
+		require.EqualValues(t, 1, status.Timeouts)
+		require.Zero(t, status.CallbackFailures)
+	})
+	t.Run("action errors", func(t *testing.T) {
+		r, _ := install(t)
+		for range 2 {
+			_, err := r.Action(t.Context(), "ci/report", pluginwire.ActionInput{TicketID: "raise"})
+			require.ErrorContains(t, err, "handler error")
+		}
+		status := r.List()[0]
+		require.EqualValues(t, 2, status.Errors)
+		require.EqualValues(t, 2, status.CallbackFailures)
+	})
+	t.Run("invalid action result", func(t *testing.T) {
+		r, _ := install(t)
+		_, err := r.Action(t.Context(), "ci/report", pluginwire.ActionInput{TicketID: "invalid"})
+		require.ErrorContains(t, err, `returned undeclared port "unknown"`)
+		require.EqualValues(t, 1, r.List()[0].CallbackFailures)
+	})
+	for _, kind := range []string{"hook", "view"} {
+		t.Run(kind, func(t *testing.T) {
+			r, _ := install(t)
+			generation := r.Interactive()[0].Generation
+			invoke := func(input json.RawMessage) error {
+				if kind == "view" {
+					_, err := r.Project(t.Context(), "ci/card", generation, input)
+					return err
+				}
+				_, err := r.Invoke(t.Context(), kind, "ci/hook", generation, func(context.Context, pluginwire.PluginContext) (json.RawMessage, error) {
+					return input, nil
+				})
+				return err
+			}
+			// Valid JSON that cannot be converted to a Lua integer in the worker.
+			require.ErrorContains(t, invoke(json.RawMessage(`{"n":9007199254740992}`)), "decode input")
+			require.Zero(t, r.List()[0].CallbackFailures)
+			require.ErrorContains(t, invoke(json.RawMessage(`{"ticket_id":"raise"}`)), "handler error")
+			require.NoError(t, invoke(nil))
+			status := r.List()[0]
+			require.EqualValues(t, 3, status.Calls)
+			require.EqualValues(t, 2, status.Errors)
+			require.EqualValues(t, 1, status.CallbackFailures)
+		})
+	}
+	t.Run("timeout after entry", func(t *testing.T) {
+		r, _ := install(t)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		_, err := r.Action(ctx, "ci/report", pluginwire.ActionInput{TicketID: "loop"})
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		status := r.List()[0]
+		require.EqualValues(t, 1, status.Timeouts)
+		require.EqualValues(t, 1, status.Errors)
+		require.EqualValues(t, 1, status.CallbackFailures)
+	})
+}
+
+func TestCommandRefusalAccounting(t *testing.T) {
+	const script = `
+local k = require('kaban')
+return k.plugin{name='ci', api_version=2, commands={{
+  id='refresh', label='Refresh', scope='board', refusals={no_report='No CI report.'},
+  run=function(i)
+    if i.fail then error(k.permanent('no_report')) end
+    if i.log then k.log.info('refresh') end
+    return k.refuse('no_report')
+  end
+}}}
+`
+	r := workerRegistry(t, script, lua.Options{})
+	generation := r.Interactive()[0].Generation
+	invoke := func(input string, want pluginwire.Reason) error {
+		ctx, finish := observeAttempt(t, "command")
+		_, err := r.Invoke(ctx, "command", "ci/refresh", generation, func(context.Context, pluginwire.PluginContext) (json.RawMessage, error) {
+			return json.RawMessage(input), nil
+		})
+		trace := finish(want)
+		require.Equal(t, generation, trace.InstallID)
+		require.Equal(t, want, trace.Outcome)
+		return err
+	}
+	refusal, ok := errors.AsType[*pluginwire.CommandRefusal](invoke(`{}`, pluginwire.Refused))
+	require.True(t, ok)
+	require.Equal(t, "no_report", refusal.ID)
+	status := r.List()[0]
+	require.EqualValues(t, 1, status.Calls)
+	require.Zero(t, status.Errors)
+	require.Zero(t, status.CallbackFailures)
+
+	for _, input := range []string{`{"fail":true}`, `{"log":true}`} {
+		err := invoke(input, pluginwire.Error)
+		require.Error(t, err)
+		_, refused := errors.AsType[*pluginwire.CommandRefusal](err)
+		require.False(t, refused)
+	}
+	status = r.List()[0]
+	require.EqualValues(t, 3, status.Calls)
+	require.EqualValues(t, 2, status.Errors)
+	require.EqualValues(t, 2, status.CallbackFailures)
 }
 
 func TestRetiredCallbackFailureCounterLifetime(t *testing.T) {
@@ -232,7 +413,13 @@ func TestCallsAndStatus(t *testing.T) {
 	require.Equal(t, []pluginwire.DoctorRow{{Level: "ok", Name: "studio", Detail: "dev"}}, rows)
 	channel := pluginwire.Channel{Type: "ci/post", Secret: "dummy-secret"}
 	require.NoError(t, r.Deliver(t.Context(), channel, pluginwire.Event{}))
-	err = r.Deliver(t.Context(), channel, pluginwire.Event{Text: "fail"})
+	delivery, finish := observeAttempt(t, "deliver")
+	err = r.Deliver(delivery, channel, pluginwire.Event{Text: "fail"})
+	trace := finish(pluginwire.Stopped)
+	require.Equal(t, pluginwire.Error, trace.Outcome)
+	data, encodeErr := json.Marshal(trace)
+	require.NoError(t, encodeErr)
+	require.NotContains(t, string(data), channel.Secret)
 	callErr, ok := errors.AsType[*pluginwire.CallError](err)
 	require.True(t, ok)
 	require.True(t, callErr.Permanent)
@@ -557,6 +744,7 @@ func TestWaitingNotificationCannotUseReloadedChannelAndRuntime(t *testing.T) {
 					return route
 				}
 				original := publish(testScript, channel)
+				old := r.List()[0].ActiveRuntime
 				finish := make(chan struct{})
 				active := holdProbe(t.Context(), r, "ci", finish)
 				synctest.Wait()
@@ -587,7 +775,13 @@ func TestWaitingNotificationCannotUseReloadedChannelAndRuntime(t *testing.T) {
 					require.NotSame(t, original, next)
 					require.Len(t, queued, 1, "reload must release the stale waiter without waiting for the slot")
 					require.ErrorIs(t, <-queued, ErrNotificationRouteChanged)
-					require.ErrorIs(t, r.DeliverNotification(t.Context(), original, pluginwire.Event{}), ErrNotificationRouteChanged)
+					ctx, complete := observeAttempt(t, "deliver")
+					require.ErrorIs(t, r.DeliverNotification(ctx, original, pluginwire.Event{}), ErrNotificationRouteChanged)
+					trace := complete(pluginwire.Stopped)
+					require.Equal(t, old.InstallID, trace.InstallID)
+					require.Equal(t, old.Version, trace.Version)
+					require.Equal(t, pluginwire.Unavailable, trace.Outcome)
+					require.NotContains(t, trace.PhasesMS, "execution")
 				}
 				time.Sleep(2 * time.Second)
 				close(finish)
@@ -627,24 +821,33 @@ func TestQueuedCallDeadlineAndShutdown(t *testing.T) {
 		active := holdProbe(t.Context(), r, "ci", nil)
 		synctest.Wait()
 
-		deadline, cancel := context.WithTimeout(t.Context(), time.Second)
+		probe, finishTimeout := observeAttempt(t, "probe")
+		deadline, cancel := context.WithTimeout(probe, time.Second)
 		defer cancel()
 		input := pluginwire.ProbeInput{Mode: "ci/build"}
 		_, err := r.Probe(deadline, input)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		status := r.List()[0]
+		timedOut := finishTimeout(pluginwire.Retry)
+		require.Equal(t, status.ActiveRuntime.InstallID, timedOut.InstallID)
+		require.Equal(t, pluginwire.Timeout, timedOut.Outcome)
+		require.Equal(t, map[string]float64{"registry_queue": 1000}, timedOut.PhasesMS)
 		require.EqualValues(t, 1, status.Calls)
 		require.EqualValues(t, 1, status.Errors)
 		require.EqualValues(t, 1, status.Timeouts)
 		require.Zero(t, status.CallbackFailures)
 		require.Equal(t, new(1000.0), status.LastRegistryQueueDelayMS)
 
-		waiting, cancelWaiting := context.WithCancel(t.Context())
+		probe, finishCanceled := observeAttempt(t, "probe")
+		waiting, cancelWaiting := context.WithCancel(probe)
 		canceled := startProbe(func() (pluginwire.ProbeResult, error) { return r.Probe(waiting, input) })
 		synctest.Wait()
 		time.Sleep(2 * time.Second)
 		cancelWaiting()
 		require.ErrorIs(t, (<-canceled).err, context.Canceled)
+		trace := finishCanceled(pluginwire.Discarded)
+		require.Equal(t, pluginwire.Canceled, trace.Outcome)
+		require.Equal(t, map[string]float64{"registry_queue": 2000}, trace.PhasesMS)
 		status = r.List()[0]
 		require.EqualValues(t, 2, status.Calls)
 		require.EqualValues(t, 2, status.Errors)

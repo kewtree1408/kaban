@@ -1,7 +1,13 @@
 // The phone ticket list, detail panels, and navigation and action sheets.
 import { activeDialog, blockingInteraction, canReturnInteractionFocus, dialogFocusable, focusAvailable, stepDialogTab, syncInteractionCoverage } from './dialogs.js';
 import { boardDateInput } from './board_filter_time.js';
+import { filterSplitTerms, filterToken } from './filter.js';
+import { mobileGroupList } from './mobile_groups.js';
+import { CARD_STATES, cardStateKey } from './card_state.js';
+import { countStates } from './column_summary.js';
 import { isoWithOffset, localScheduleText, parseScheduleInput, pickerToScheduleText, schedulePresets } from './format.js';
+
+const phoneStates = ['running', 'paused', 'queued', 'idle', 'stale', 'unmerged', 'scheduled'];
 
 function intersectsList(el, bounds) {
   const rect = el.getBoundingClientRect();
@@ -17,7 +23,6 @@ export function kabanMobile() {
   let listProjection;
   let columnProjection;
   let listRestoreSequence = 0;
-  let restoringList = false;
   let listFocusObserver;
   const stopListFocusRecovery = () => {
     listFocusObserver?.disconnect();
@@ -44,6 +49,7 @@ export function kabanMobile() {
     mobileAgentFilter: '',
     _mobileWindowSize: listPageSize,
     mobileColumnPreferences: {},
+    _mobileListRestore: '',
     mobileSelecting: false,
     mobileSelection: [],
     mobileSelectAllMatching: false,
@@ -73,9 +79,10 @@ export function kabanMobile() {
           textQuery: this.parseFilterQuery(this.mobileColumnPreference()?.query || ''),
         };
       }
-      const picked = ![':attention', ':all'].includes(this.mobileStatusFilter);
+      const state = this.mobileStatePick();
+      const picked = !state && ![':attention', ':all'].includes(this.mobileStatusFilter);
       return {
-        view: 'phone-home', ...(picked && { column: this.mobileStatusFilter }), ...facets,
+        view: 'phone-home', ...(picked && { column: this.mobileStatusFilter }), ...(state && { state_pick: state }), ...facets,
         windows: this.mobileHomeFiltered() ? [{ column: ':results', limit: listPageSize }]
           : [':input', ':progress', 'open'].map(column => ({ column, limit: previewSize })),
         textQuery: this.parseFilterQuery(this.searchQuery),
@@ -90,15 +97,73 @@ export function kabanMobile() {
       return this.mobileScopedPage(column)?.total ?? this.scopedBoard?.columns?.[column]?.total ?? 0;
     },
 
+    mobileStatePick() {
+      return phoneStates.find(key => this.mobileStatusFilter === ':state:' + key);
+    },
+
+    mobileFilterByState(key, header) {
+      this.mobileStatusFilter = ':state:' + key;
+      this.$nextTick(() => header.querySelector('[data-clear-filters]')?.focus({ preventScroll: true }));
+    },
+
+    mobileStateCounts() {
+      if (this.mobileHomeFiltered()) return [];
+      const columns = this.boardScoped ? Object.values(this.scopedBoard?.columns || {}).map(col => col.states)
+        : [countStates(this.mobileTicketList().rows, this)];
+      return phoneStates.flatMap(key => {
+        const count = columns.reduce((sum, states) => sum + (states?.[key] || 0), 0);
+        return count ? [{ key, count, label: CARD_STATES[key].label }] : [];
+      });
+    },
+
+    mobileCardState(ticket) {
+      return cardStateKey(ticket, this);
+    },
+
+    mobileCardLabel(ticket) {
+      const key = this.mobileCardState(ticket);
+      const label = CARD_STATES[key].label;
+      if (!label) return this.mobileTicketStatus(ticket);
+      if (key === 'running' && !['in_progress', 'todo', 'paused'].includes(ticket.status)) {
+        return label + ' · ' + this.mobileTicketStatus(ticket);
+      }
+      return label;
+    },
+
     mobileFilterLabel() {
       if (this.mobileStatusFilter === ':attention') return 'Default';
+      const state = this.mobileStatePick();
+      if (state) return CARD_STATES[state].label;
       return this.columns.find(col => col.key === this.mobileStatusFilter)?.label || 'All statuses';
     },
 
     mobileFilterSummary() {
       return [this.mobileFilterLabel(), this.mobileProjectFilter && 'Project: ' + this.mobileProjectFilter,
-        this.mobileAgentFilter && 'Agent: ' + this.mobileAgentFilter, this.needsInputOnly && 'Needs input']
+        this.mobileAgentFilter && 'Agent: ' + this.mobileAgentFilter, this.needsInputOnly && 'Needs input',
+        ...(this.boardFieldSummary?.() || [])]
         .filter(Boolean).join(' · ');
+    },
+
+    mobileMachineOptions() {
+      const query = this.mobileColumnKey ? this.mobileColumnPreference()?.query : this.searchQuery;
+      const { machine } = this.parseFilterQuery(query);
+      const selected = machine.length === 1 && machine[0].exact ? machine[0].value : null;
+      const options = this.machineRows().map(row => ({
+        value: row.name, label: row.name + (row.available ? '' : ' (offline)'),
+        selected: row.name.toLowerCase() === selected, disabled: !row.available,
+      }));
+      if (machine.length && !options.some(option => option.selected)) {
+        options.push({ value: null, label: 'Custom search', selected: true, disabled: true });
+      }
+      return [{ value: '', label: 'All machines', selected: !machine.length }, ...options];
+    },
+
+    mobilePickMachine(name) {
+      const query = this.mobileColumnKey ? this.mobileColumnPreference()?.query : this.searchQuery;
+      const terms = filterSplitTerms(query).filter(term => filterToken(term)?.key !== 'machine');
+      if (name) terms.push('machine:=' + this._quoteFilterValue(name));
+      if (this.mobileColumnKey) this.mobileColumnQuery(terms.join(' '));
+      else this.searchQuery = terms.join(' ');
     },
 
     mobileFacetOptions(key) {
@@ -126,16 +191,20 @@ export function kabanMobile() {
         (this.secondaryTickets.length > 0 || this.ticketSources.some(source => source.id !== 'primary' && source.available))));
     },
 
+    mobileAvailableSources() {
+      return this.hasServerSources() ? 'available sources' : 'available folders';
+    },
+
     mobileIncompleteCount() {
       if (!this.ticketsLoadError && !this.ticketSourcesFailed()) return '';
       if (this.boardScoped && !this.scopedBoard) return '';
       const count = this.mobileHomeTotal();
-      return count + (count === 1 ? ' match' : ' matches') + (this.ticketsLoadError ? ' at last refresh' : ' from available folders');
+      return count + (count === 1 ? ' match' : ' matches') + (this.ticketsLoadError ? ' at last refresh' : ' from ' + this.mobileAvailableSources());
     },
 
     mobileWindowKey() {
       return JSON.stringify([this.mobileStatusFilter, this.mobileProjectFilter, this.mobileAgentFilter,
-        this.searchQuery, this.sourceFilter, this.needsInputOnly]);
+        this.searchQuery, this.sourceFilter, this.needsInputOnly, this.boardFieldSelection]);
     },
 
     mobileMatchedRows(text, { column = '', ignoreProject = false } = {}) {
@@ -146,9 +215,11 @@ export function kabanMobile() {
       facets.agent = exact(this.mobileAgentFilter);
       facets.text = '';
       const statuses = this.columns.find(col => col.key === column)?.statuses;
+      const state = column === this.mobileStatusFilter && this.mobileStatePick();
       const matched = new Map();
       for (const ticket of this.allBoardTickets()) {
         if (statuses && !statuses.includes(ticket.status)) continue;
+        if (state && (this.mobileCardState(ticket) !== state || (ticket.kind === 'epic' && !this.isSecondary(ticket) && !this.epicIsAgent(ticket)))) continue;
         if (this.sourceFilter && (ticket.source || 'primary') !== this.sourceFilter) continue;
         if (this.needsInputOnly && !this.needsLiveInput(ticket)) continue;
         if (project && this.ticketProjectName(ticket) !== project) continue;
@@ -162,8 +233,8 @@ export function kabanMobile() {
       const statuses = new Set(this.columns.find(col => col.key === 'in_progress')?.statuses || []);
       const ranked = [];
       for (const ticket of rows) {
-        const active = !this.isSecondary(ticket) && this.executionActive(ticket);
-        if (!statuses.has(ticket.status) && !active) continue;
+        const active = this.executionActive(ticket);
+        if (!statuses.has(ticket.status) && (!active || this.isFolder(ticket))) continue;
         const rank = this.needsLiveInput(ticket) ? 0 : active ? 1
           : ticket.status === 'paused' ? 2 : ticket.status === 'todo' ? 3 : 4;
         ranked.push({ ticket, rank, started: rank < 2 ? (Date.parse(ticket.started_at) || 0) : 0 });
@@ -174,10 +245,11 @@ export function kabanMobile() {
 
     mobileHomeFiltered() {
       return !!this.searchQuery.trim() || this.mobileStatusFilter !== ':attention' || this.needsInputOnly ||
-        !!this.mobileProjectFilter || !!this.mobileAgentFilter || !!this.sourceFilter;
+        !!this.mobileProjectFilter || !!this.mobileAgentFilter || !!this.sourceFilter || !!this.boardFieldCount?.();
     },
 
     mobileClearFilters() {
+      if (this.boardFieldCount?.()) this.boardFieldSet([], '');
       this.searchQuery = '';
       this.mobileStatusFilter = ':attention';
       this.mobileProjectFilter = '';
@@ -210,6 +282,7 @@ export function kabanMobile() {
 
     mobileScopedHomeEpics() {
       // Epic summaries are a separate scoped resource, not part of the status windows.
+      if (this.mobileStatePick() || this.boardFieldCount?.()) return [];
       const query = this.parseFilterQuery(this.searchQuery);
       const statuses = this.columns.find(col => col.key === this.mobileStatusFilter)?.statuses;
       return (this.epics || []).filter(epic => (!this.sourceFilter || this.sourceFilter === 'primary') &&
@@ -222,8 +295,9 @@ export function kabanMobile() {
     mobileScopedHomeProjection() {
       const columnByStatus = new Map(this.columns.flatMap(col => col.statuses.map(status => [status, col.key])));
       const byColumn = new Map(this.columns.map(col => [col.key, []]));
-      const waiting = this.mobileScopedPage(':input')?.tickets || [];
-      const progress = this.mobileScopedPage(':progress')?.tickets || [];
+      const input = this.mobileScopedPage(':input')?.tickets || [];
+      const waiting = input.filter(ticket => !this.serverOffline(ticket));
+      const progress = (this.mobileScopedPage(':progress')?.tickets || []).concat(input.filter(ticket => this.serverOffline(ticket)));
       const open = this.mobileScopedPage('open')?.tickets || [];
       const tickets = this.mobileHomeFiltered() ? this.mobileScopedPage(':results')?.tickets || []
         : [...waiting, ...progress, ...open];
@@ -245,7 +319,7 @@ export function kabanMobile() {
     },
 
     mobileHomeTotal() {
-      if (!this.boardScoped) return this.mobileTicketList().rows.length;
+      if (!this.boardScoped) return this.liveTicketCount(this.mobileTicketList().rows);
       return this.mobileHomeFiltered() ? this.mobileScopedTotal(':results') : this.scopedBoard?.total ?? 0;
     },
 
@@ -276,8 +350,8 @@ export function kabanMobile() {
         ];
       }
       if (!this.mobileHomeFiltered()) return [
-        ...(projection.waiting.length ? [{ key: 'input', label: 'Needs input', rows: projection.waiting }] : []),
-        { key: 'in_progress', label: 'In progress', rows: projection.progress.filter(t => !this.needsLiveInput(t)) },
+        ...(projection.waiting.length ? [{ key: 'input', label: 'Needs input', windowColumn: ':input', rows: projection.waiting }] : []),
+        { key: 'in_progress', label: 'In progress', windowColumn: ':progress', rows: projection.progress.filter(t => !this.needsLiveInput(t)) },
         { key: 'open', label: 'Open', rows: projection.open.slice(0, 4) },
       ];
       let remaining = this._mobileWindowKey === this.mobileWindowKey() ? this._mobileWindowSize : listPageSize;
@@ -287,6 +361,8 @@ export function kabanMobile() {
         return rows.length ? [{ ...group, rows }] : [];
       });
     },
+
+    mobileGroupList,
 
     mobileListGroups() {
       if (this.mobileColumnKey) return this.mobileColumnGroups();
@@ -328,6 +404,7 @@ export function kabanMobile() {
     },
 
     mobileClearColumnFilters() {
+      if (this.boardFieldCount?.()) this.boardFieldSet([], '');
       this.mobileColumnQuery('');
       this.mobileProjectFilter = '';
       this.mobileAgentFilter = '';
@@ -362,7 +439,7 @@ export function kabanMobile() {
     },
 
     mobileColumnTotal() {
-      return this.boardScoped ? this.mobileScopedTotal(this.mobileColumnKey) : this.mobileColumnRows().length;
+      return this.boardScoped ? this.mobileScopedTotal(this.mobileColumnKey) : this.liveTicketCount(this.mobileColumnRows());
     },
 
     mobileColumnCount() {
@@ -370,12 +447,12 @@ export function kabanMobile() {
         if (!this.scopedBoard) return '';
         const count = this.mobileColumnTotal();
         const oldest = this.mobileColumnKey === 'human_review' && this.scopedBoard.columns?.human_review?.oldest;
-        const scope = this.ticketsLoadError ? ' at last refresh' : this.ticketSourcesFailed() ? ' from available folders' : '';
+        const scope = this.ticketsLoadError ? ' at last refresh' : this.ticketSourcesFailed() ? ' from ' + this.mobileAvailableSources() : '';
         const label = scope ? (count === 1 ? 'match' : 'matches') : (count === 1 ? 'ticket' : 'tickets');
         return `${count} ${label}${scope}` +
           (oldest ? ' · Oldest ' + this.noteAgo(oldest) : '');
       }
-      const rows = this.mobileColumnRows();
+      const rows = this.mobileColumnRows().filter(t => !this.serverOffline(t));
       const oldest = this.mobileColumnKey === 'human_review' && rows.reduce((min, ticket) => {
         const time = this.mobileColumnTime(ticket);
         return time > 0 ? Math.min(time, min) : min;
@@ -474,7 +551,7 @@ export function kabanMobile() {
       const projection = this.mobileTicketList();
       return this.columns.filter(col => ['done', 'cancelled'].includes(col.key))
         .map(col => ({ key: col.key, label: col.label, count: this.boardScoped ? this.mobileScopedTotal(col.key)
-          : projection.byColumn.get(col.key)?.length || 0 }))
+          : this.liveTicketCount(projection.byColumn.get(col.key)) }))
         .concat({ key: ':epics', label: 'Epics', count: projection.epics.length });
     },
 
@@ -524,18 +601,18 @@ export function kabanMobile() {
       }
       const { progress, waiting, open, byColumn } = this.mobileTicketList();
       return [
-        { key: 'in_progress', label: 'In progress', count: progress.length },
+        { key: 'in_progress', label: 'In progress', count: this.liveTicketCount(progress) },
         { key: 'input', label: 'Needs input', count: waiting.length },
-        { key: 'open', label: 'Open', count: open.length },
-        { key: 'human_review', label: 'Human review', count: byColumn.get('human_review')?.length || 0 },
+        { key: 'open', label: 'Open', count: this.liveTicketCount(open) },
+        { key: 'human_review', label: 'Human review', count: this.liveTicketCount(byColumn.get('human_review')) },
       ];
     },
 
     mobileHomeTile(tile) {
       if (tile.key === 'human_review') return this.openMobileColumn(tile.key, false, tile.key);
       if (tile.key === 'input') {
-        const rows = this.boardScoped ? this.mobileScopedPage(':input')?.tickets ||
-          this.mobileScopedPage(':results')?.tickets?.filter(ticket => this.needsLiveInput(ticket)) || [] : this.mobileTicketList().waiting;
+        const rows = this.boardScoped ? (this.mobileScopedPage(':input')?.tickets || this.mobileScopedPage(':results')?.tickets || [])
+          .filter(ticket => this.needsLiveInput(ticket)) : this.mobileTicketList().waiting;
         if (tile.count === 1 && rows.length === 1) return this.openMobileTicket(rows[0]);
         return this.toggleNeedsInput();
       }
@@ -570,7 +647,7 @@ export function kabanMobile() {
     },
 
     mobileOpenTotal() {
-      return this.boardScoped ? this.mobileScopedTotal('open') : this.mobileTicketList().open.length;
+      return this.boardScoped ? this.mobileScopedTotal('open') : this.liveTicketCount(this.mobileTicketList().open);
     },
 
     mobileHasMore() {
@@ -602,7 +679,8 @@ export function kabanMobile() {
 
     mobileListSignature() {
       return this.mobileColumnKey ? JSON.stringify([this.mobileColumnKey, this.mobileColumnPreference()?.query || '',
-        this.mobileColumnMode(), this.mobileProjectFilter, this.mobileAgentFilter, this.sourceFilter, this.needsInputOnly]) : this.mobileWindowKey();
+        this.mobileColumnMode(), this.mobileProjectFilter, this.mobileAgentFilter, this.sourceFilter, this.needsInputOnly,
+        this.boardFieldSelection]) : this.mobileWindowKey();
     },
 
     mobileAcceptDetail(ticket, kind = 'ticket') {
@@ -627,7 +705,7 @@ export function kabanMobile() {
     },
 
     restoreMobileList() {
-      return restoringList;
+      return !!this._mobileListRestore;
     },
 
     _mobileListFocusFallback(list) {
@@ -642,12 +720,14 @@ export function kabanMobile() {
       stopListFocusRecovery();
       const sequence = ++listRestoreSequence;
       const column = this.mobileColumnKey;
-      restoringList = true;
+      // A history entry can point past the first batch even on a fresh page load.
+      this._mobileListRestore = position || 'start';
       // An SSE update can invalidate the opener before the pending board render.
       if (this._boardDirty) this.flushTicketUpdates();
+      if (focus && this.boardScoped && !this.loading) this.scopedBoardQueryChanged?.({ navigation: true });
       this.$nextTick(() => {
         if (sequence !== listRestoreSequence) return;
-        restoringList = false;
+        this._mobileListRestore = '';
         if (this._appDestroyed || !this.isMobile || this.currentView !== 'board' || this.mobileColumnKey !== column ||
             !this.mobileBoardListVisible() || (focus && blockingInteraction(this))) return;
         const list = this.$refs?.mobileCardList;
@@ -751,7 +831,9 @@ export function kabanMobile() {
     mobileCommitSwipe(ticket, command) {
       const key = this.ticketKey(ticket);
       this.mobileClearGesture();
-      if (this.mobileGestureCommandCurrent(key, command)) return this.dispatchLifecycle(key, command);
+      if (!this.mobileGestureCommandCurrent(key, command)) return;
+      if (command.id === 'queue-saved' && this.transferChoices(ticket).length) return this.openMobileRun(ticket, true);
+      return this.dispatchLifecycle(key, command);
     },
 
     mobileResetListInteraction() {
@@ -764,12 +846,14 @@ export function kabanMobile() {
     async mobileQueueSaved(ticket) {
       if (!this.lifecycleCanQueueSaved(ticket)) return;
       const key = this.ticketKey(ticket);
+      const current = this.lifecycleResolve(key);
+      if (this.isServer(this.ticketIdentity(key)) || this.transferChoices(current).length) return this.openMobileRun(current, true);
       return this.dispatchLifecycle(key, this.lifecycleCommand(key, 'queue-saved'));
     },
 
     mobileReviewCommands(subject) {
       const ticket = this.lifecycleResolve(subject);
-      if (ticket?.status !== 'human_review' || ticket.kaban !== true || this.executionActive(ticket) ||
+      if (this.isSecondary(ticket) || ticket?.status !== 'human_review' || ticket.kaban !== true || this.executionActive(ticket) ||
           !this.ticketCanControl(ticket) || (ticket.kind === 'epic' && !this.epicIsAgent(ticket))) return [];
       const commands = this.lifecycleActions(ticket).filter(command => command.id === 'retry');
       const done = this.lifecycleDestinations(ticket).find(command => command.id === 'move:done');
@@ -778,6 +862,7 @@ export function kabanMobile() {
     },
 
     mobileSelectionAllowed(ticket) {
+      if (this.isSecondary(ticket)) return false;
       if (this.mobileColumnKey === 'open') return this._lifecycleCanQueueSaved(ticket);
       return this.mobileColumnKey === 'human_review' && ticket.status === 'human_review' && ticket.kaban === true &&
         !this.executionActive(ticket) && this._lifecycleAllowed(ticket, { kind: 'move', status: 'done' });
@@ -785,7 +870,8 @@ export function kabanMobile() {
 
     mobileSelectionReason(ticket) {
       if (this.mobileSelectionAllowed(ticket)) return '';
-      if (this.isSecondary(ticket)) return 'From another ticket folder';
+      if (this.isServer(ticket)) return 'From ' + this.sourceName(ticket);
+      if (this.isFolder(ticket)) return 'From another ticket folder';
       if (!this.ticketCanControl(ticket)) return 'Ticket actions unavailable';
       if (this.lifecycleNeedsReconciliation(ticket)) return 'Refresh ticket first';
       if (ticket.scheduled_at) return 'Already scheduled';
@@ -801,7 +887,7 @@ export function kabanMobile() {
 
     mobileSelectionScope() {
       return JSON.stringify([this.mobileColumnKey, this.mobileColumnPreference()?.query || '',
-        this.mobileProjectFilter, this.mobileAgentFilter, this.sourceFilter, this.needsInputOnly]);
+        this.mobileProjectFilter, this.mobileAgentFilter, this.sourceFilter, this.needsInputOnly, this.boardFieldSelection]);
     },
 
     mobileResetSelection() {
@@ -1084,6 +1170,10 @@ export function kabanMobile() {
     },
 
     mobileTicketStatus(ticket) {
+      if (this.isServer(ticket)) {
+        if ((this.mobileColumnKey || this.mobileHomeFiltered()) && this.needsLiveInput(ticket)) return 'Needs input';
+        return this.detailStatusLabel(ticket.status);
+      }
       if (ticket.status === 'todo') return 'Queued';
       if (ticket.status === 'human_review') return 'Human review';
       if (ticket.status === 'paused') return 'Paused';
@@ -1106,8 +1196,8 @@ export function kabanMobile() {
     },
 
     mobileAssistantReturnRoute(ticket = this.mobileAssistantContext) {
-      return { view: 'board', ticketId: ticket?.kind === 'epic' ? null : ticket?.id,
-        epicId: ticket?.kind === 'epic' ? ticket.id : null, source: ticket?.source };
+      const epic = ticket?.kind === 'epic' && !this.isSecondary(ticket);
+      return { view: 'board', ticketId: epic ? null : ticket?.id, epicId: epic ? ticket.id : null, source: ticket?.source };
     },
 
     mobileAssistantBack() {
@@ -1141,6 +1231,11 @@ export function kabanMobile() {
       const focused = changed && this.isMobile && mobile ? document.activeElement : null;
       const list = this.$refs?.mobileCardList;
       if (changed && list && this.mobileBoardListVisible()) duoListPosition = this.mobileCaptureList();
+      if (this.isMobile !== mobile && this.selectedEpic && this.epicEditingBrief) {
+        this.epicEditingBrief = false;
+        void this.epicFlushBrief();
+      }
+      if (!mobile && this.selectedEpic && this.epicTab === 'brief') this.epicTab = 'children';
       this.isMobile = mobile;
       this.mobileLayout = layout;
       this.mobileRailSide = side;
@@ -1241,7 +1336,10 @@ export function kabanMobile() {
             this.$nextTick(() => {
               if (lifecycle !== owner || this._appDestroyed) return;
               this.syncDetailCoverage();
-              if (key === 'currentView' && this.currentView === 'board') this.restoreDetailScroll();
+              if (key === 'currentView' && this.currentView === 'board') {
+                if (this._applyingRoute == null) this.resumeSuspendedOutput?.();
+                this.restoreDetailScroll();
+              }
             });
           });
           if (typeof stop === 'function') owner.watches.push(stop);
@@ -1363,8 +1461,10 @@ export function kabanMobile() {
     mobileBeforeNavigate(view) {
       if (view === this.currentView) return;
       this.resetTicketInputDraft?.();
+      this.cancelTicketDocument?.();
       this.closeRunSettings?.();
       if (this.moveRunTicket) this.closeMoveRun(false);
+      if (this.runConfirmOpen) this.closeRunConfirm(false);
       if (this.currentView === 'assistant') this.mobileAssistantLeave();
       if (this.currentView === 'more') moreRequest?.abort();
       this.rememberDetailView();
@@ -1508,9 +1608,9 @@ export function kabanMobile() {
     // A ticket "has a run" once it leaves the draft/queued states; that's when
     // the terminal/logs tabs and the detail tab bar appear.
     mobileHasRun(t) {
-      if (!t || this.isSecondary(t) || (t.kind === 'epic' && !this.epicIsAgent(t))) return false;
+      if (!t || this.isFolder(t) || (t.kind === 'epic' && !this.epicIsAgent(t))) return false;
       if (!['open', 'todo'].includes(t.status) || (t.history || []).length > 0) return true;
-      return this.selectedTicket?.id === t.id && (this.ticketCost?.tracked_runs || 0) > 0;
+      return this.sameTicket(this.selectedTicket, t) && (this.currentTicketCost()?.tracked_runs || 0) > 0;
     },
     mobileFirstTab() {
       if (!this.executionActive(this.selectedTicket)) return 'logs';
@@ -1518,6 +1618,23 @@ export function kabanMobile() {
     },
     mobileFirstTabLabel() {
       return { terminal: 'Terminal', activity: 'Activity', logs: 'Logs' }[this.mobileFirstTab()];
+    },
+
+    mobileTicketTabsStyle() {
+      if (!this.isMobile || !this.selectedTicket) return {};
+      const plugins = this.boardDetailOpen() && this.pluginTabs().length;
+      if (!plugins && !this.artifactGroups().length) return {};
+      return { gridTemplateColumns: 'none', gridAutoFlow: 'column', gridAutoColumns: 'minmax(84px, max-content)', overflowX: 'auto' };
+    },
+
+    // Workflow links and saved panes can select a tab outside the visible strip.
+    revealMobileTab(nav, tab) {
+      if (!tab) return;
+      this.$nextTick(() => {
+        if (nav.scrollWidth > nav.clientWidth) {
+          nav.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      });
     },
 
     mobilePanel() {
@@ -1550,6 +1667,7 @@ export function kabanMobile() {
       // full ticket selectTicket fetched.
       if (this.detailTab === 'logs' && this.summaryFirst(this.selectedTicket)) {
         this.detailTab = 'ticket';
+        this._activateTicketPane('ticket');
       }
       // selectTicket() applies the desktop tab heuristics, which only fetch logs
       // when the ticket carries history. The mobile logs tab needs them either
@@ -1561,8 +1679,11 @@ export function kabanMobile() {
     },
 
     mobileSwitchTab(tab, { logStage = null } = {}) {
-      if (!this.selectedTicket || !['ticket', 'notes', 'diff', 'terminal', 'activity', 'logs'].includes(tab) ||
-          (this.isSecondary(this.selectedTicket) && ['terminal', 'logs'].includes(tab))) return;
+      if (!this.selectedTicket || (!['ticket', 'notes', 'diff', 'terminal', 'activity', 'logs', 'artifacts'].includes(tab) && !this.pluginTabAvailable?.(tab)) ||
+          (tab === 'artifacts' && !this.artifactGroups().length) ||
+          (this.isFolder(this.selectedTicket) && ['terminal', 'logs'].includes(tab)) ||
+          (this.serverOffline(this.selectedTicket) && ['terminal', 'logs', 'activity', 'diff'].includes(tab))) return;
+      if (tab === 'artifacts' && this.detailTab === tab) return;
       if (tab === 'terminal' && !this.hasLiveTerminal(this.selectedTicket)) {
         if (this.executionActive(this.selectedTicket)) {
           this._resetActivity();
@@ -1573,6 +1694,7 @@ export function kabanMobile() {
       if (tab !== this.detailTab) this.rememberDetailView();
       if (tab !== 'ticket' && this.editing) this.mobileFinishDescriptionEdit();
       if (tab !== this.detailTab) {
+        if (this.detailTab === 'artifacts') this.closeArtifact();
         this._invalidateStageLogs();
         this._invalidateRawLog();
       }
@@ -1583,8 +1705,8 @@ export function kabanMobile() {
       this._stopActivityPoll();
       this.detailTab = tab;
       this.activeTab = tab === 'terminal' ? 'session' : tab;
-      if (tab === 'ticket' && !this.editing && this.editorCanEdit(this.selectedTicket)) this.startEditing();
-      if (tab === 'diff') this.fetchChanges(this.selectedTicket.id);
+      this._activateTicketPane(tab);
+      if (tab === 'diff') this.fetchChanges(this.ticketKey(this.selectedTicket));
       this.restoreDetailScroll();
       if (tab === 'terminal') {
         this.logViewContent = null;
@@ -1594,10 +1716,10 @@ export function kabanMobile() {
         if (this.terminalOpen) this.closeTerminal();
         if (tab === 'logs') {
           var t = this.selectedTicket;
-          var stage = logStage ?? t.stage;
+          var stage = logStage ?? (this._activityExplicit ? this.activityStage : t.stage);
           if (!stage && t.history && t.history.length) stage = t.history[t.history.length - 1].stage;
-          this.fetchStageLogs(t.id, stage);
-        } else if (tab === 'activity' && !this.isSecondary(this.selectedTicket)) {
+          this.fetchStageLogs(this.ticketKey(t), stage);
+        } else if (tab === 'activity' && !this.isFolder(this.selectedTicket)) {
           var target = this._activityExplicit && this.activityStage !== null
             ? { stage: this.activityStage, run: this.activityRun } : this.activityTarget();
           if (target && !this.activityLoading && (!this.activity || target.stage !== this.activityStage || target.run !== this.activityRun)) {
@@ -1675,24 +1797,33 @@ export function kabanMobile() {
     mobileOpenTicketSubSheet(type) {
       if (!this.selectedTicket || this.detailLoading) return;
       this.sheet = { type, ticket: this.selectedTicket };
+      if (type === 'run-settings') this._activateTicketPane(type);
       this._syncMobileSheet();
     },
 
     mobileDescriptionPreview() {
-      let observer;
+      let observer, frame = null;
       return {
         expanded: false,
         clipped: false,
         init() {
           const update = () => {
+            frame = null;
             const { prose, preview } = this.$refs;
             if (prose && preview) this.clipped = prose.scrollHeight > preview.clientHeight + 1;
           };
-          observer = new ResizeObserver(update);
+          // Changing the Show more button can reflow the observed preview.
+          // Measure and publish once outside the current resize delivery.
+          observer = new ResizeObserver(() => {
+            if (frame === null) frame = requestAnimationFrame(update);
+          });
           observer.observe(this.$refs.prose);
           observer.observe(this.$refs.preview);
         },
-        destroy() { observer?.disconnect(); },
+        destroy() {
+          observer?.disconnect();
+          if (frame !== null) cancelAnimationFrame(frame);
+        },
       };
     },
 
@@ -1751,18 +1882,18 @@ export function kabanMobile() {
 
     mobilePrimaryAction(t) {
       const key = this.ticketKey(t);
-      const command = t?.status === 'human_review' && !this.executionActive(t)
+      const command = !this.isSecondary(t) && t?.status === 'human_review' && !this.executionActive(t)
         ? this.lifecycleCommand(key, 'move:done') : this.lifecycleActions(key)[0];
       if (!command || command.id === 'pause') return { hidden: true };
-      const reviewRun = command.id === 'start' && this.lifecycleCanQueueSaved(key);
-      return { label: command.id === 'move:done' ? 'Approve' : reviewRun ? 'Run…' : command.label, play: command.id === 'start',
+      const reviewRun = command.id === 'start' && (this.lifecycleCanQueueSaved(key) || this.transferChoices(t).length);
+      return { label: command.id === 'move:done' ? 'Approve' : reviewRun && !this.isServer(t) ? 'Run…' : command.label, play: command.id === 'start',
         disabled: this.lifecycleBusy(key) || this.lifecycleNeedsReconciliation(key) ||
           (['start', 'retry'].includes(command.id) && !!this.ticketRunInputBlock?.(t)),
         run: () => reviewRun ? this.openMobileRun(t) : this.dispatchLifecycle(key, command) };
     },
 
     openMobileRun(t, fromList = false) {
-      if (!this.lifecycleCanQueueSaved(t) || this.lifecycleBusy(t) || this.ticketRunInputBlock?.(t) ||
+      if ((!this.lifecycleCanQueueSaved(t) && !this.transferChoices(t).length) || this.lifecycleBusy(t) || this.ticketRunInputBlock?.(t) ||
           (!fromList && (!this.sameTicket(t, this.selectedTicket) || this.detailLoading))) return;
       this.closeAgentPicker(false);
       this.sheet = { type: 'run', ticket: t };
@@ -1806,21 +1937,15 @@ export function kabanMobile() {
     },
 
     mobileRunningOverview() {
-      return !this.detailLoading && !!this.selectedTicket && !this.isSecondary(this.selectedTicket) &&
+      return !this.detailLoading && !!this.selectedTicket && !this.isFolder(this.selectedTicket) && !this.serverOffline(this.selectedTicket) &&
         this.selectedTicket.kind !== 'epic' && this.executionActive(this.selectedTicket);
     },
 
-    mobileQuestionIdentity(ticket) {
-      if (!this.needsLiveInput(ticket)) return null;
-      return JSON.stringify([this.ticketKey(ticket), ticket.invocation_id || '', ticket.stage || '', ticket.attempt || 0,
-        ticket.started_at || '', ticket.waiting_since || '', ticket.waiting_tool || '', ticket.waiting_question || '']);
-    },
-
     async mobileReply(ticket) {
-      const question = this.mobileQuestionIdentity(ticket);
+      const question = this.questionIdentity(ticket);
       if (!question) return false;
       const ticketKey = this.ticketKey(ticket);
-      const epic = this.epicIsAgent(ticket);
+      const epic = !this.isSecondary(ticket) && this.epicIsAgent(ticket);
       let navigation = this._navigationSeq;
       if (ticketKey !== this.ticketKey(this.outputSubject())) {
         navigation = ++this._navigationSeq;
@@ -1830,7 +1955,7 @@ export function kabanMobile() {
       if (navigation !== this._navigationSeq || this._appDestroyed || !this.isMobile || this.currentView !== 'board' ||
           this.ticketKey(this.outputSubject()) !== ticketKey || this.detailLoading) return false;
       const key = this.outputSubjectKey();
-      if (this.mobileQuestionIdentity(this.outputSubject()) !== question) {
+      if (!this.hasLiveTerminal(this.outputSubject()) || this.questionIdentity(this.outputSubject()) !== question) {
         this.showToast('The question changed. Check the ticket before replying.');
         return false;
       }
@@ -1844,7 +1969,7 @@ export function kabanMobile() {
       let frames = 0;
       const focus = () => {
         if (navigation !== this._navigationSeq || detail !== this._ticketDetailSeq || key !== this.outputSubjectKey() ||
-            this.mobileQuestionIdentity(this.outputSubject()) !== question || !this.mobileCanCompose() || blockingInteraction(this)) return;
+            this.questionIdentity(this.outputSubject()) !== question || !this.mobileCanCompose() || blockingInteraction(this)) return;
         // Switching panels removes the Reply button and its Alpine scope.
         const composer = document.getElementById(epic ? 'mobile-epic-terminal-compose' : 'mobile-terminal-compose');
         if (focusAvailable(composer)) composer.focus({ preventScroll: true });
@@ -1861,11 +1986,11 @@ export function kabanMobile() {
       const isCurrent = () => this.mobileReplyIntents[key] === intent && this.mobileCanCompose() &&
         this.mobileTerminalInputTarget === 'composer' && this.outputSubjectKey() === key &&
         this._navigationSeq === intent.navigation && this._ticketDetailSeq === intent.detail &&
-        this.mobileQuestionIdentity(this.outputSubject()) === intent.question;
+        this.questionIdentity(this.outputSubject()) === intent.question;
       intent.sending = true;
       try {
         const result = await this.sendGuardedTerminalCompose(draft, { subjectKey: key, isCurrent });
-        if (this._appDestroyed) return result === 'sent';
+        if (this._appDestroyed || this.mobileReplyIntents[key] !== intent) return result === 'sent';
         if (result === 'partial') {
           intent.partial = true;
           this.mobileReplyMessages[key] = 'Enter wasn’t sent. Your draft was kept. Check Terminal before opening Reply again.';
@@ -2009,7 +2134,7 @@ export function kabanMobile() {
     mobileNavigationCount(view) {
       if (view === 'board') return this.boardScoped ? this.scopedBoard?.source_counts?.primary ?? '' : (this.tickets || []).length;
       if (view === 'automations') return (this.automations || []).length;
-      if (view === 'archive') return (this.archiveRows || []).length;
+      if (view === 'archive') return this._archivePage ? this.archiveView().total : this.mobileArchiveCount ?? (this.archiveRows || []).length;
       if (view === 'settings' && (this.settingsDirty() || this._settingsHasDrafts())) return 'Unsaved changes';
       if (view === 'new' && this.createSubmitting) return 'Creating…';
       return '';
@@ -2138,16 +2263,23 @@ export function kabanMobile() {
       if (!this.sheet?.ticketMenu && this.sameTicket(t, this.selectedTicket || this.selectedEpic)) add('Assistant', 'default', () => this.mobileOpenAssistant(t));
       if (t.kind === 'epic' && !this.sameTicket(t, this.selectedEpic) && !this.isSecondary(t)) add('Epic overview', 'default', () => this.openEpic(t.id));
       const current = this.lifecycleResolve(key) || t;
-      if (this.isSecondary(current) && !refreshRequired && this.lifecycleDestinations(key).length) {
+      if (this.isFolder(current) && !refreshRequired && this.lifecycleDestinations(key).length) {
         add('Set status', 'default', () => this.openMoveSheet(t));
       }
       if (this.ticketCanControl(current) && !refreshRequired) {
+        const transfers = this.transferChoices(current);
+        const reviewRun = transfers.length || ((this.sheet?.ticketMenu || this.isServer(t)) && this.lifecycleCanQueueSaved(key));
         this.lifecycleActions(key).forEach(command => {
-          if (command.id === 'start' && this.sheet?.ticketMenu && this.lifecycleCanQueueSaved(key)) {
-            add('Run…', 'default', () => this.openMobileRun(t));
+          if (command.id === 'start' && reviewRun) {
+            add(this.isServer(t) ? command.label : 'Run…', 'default', () => this.openMobileRun(t, !this.sameTicket(t, this.selectedTicket)));
             add('Set up and run…', 'default', () => this.dispatchLifecycle(key, command));
           } else addCommand(command);
         });
+        for (const { destination, label } of this.transferMenuChoices(current)) rows.push({ label, kind: 'default', run: () => {
+          const origin = sheetFocus?.returnFocus;
+          this.closeSheet(false);
+          return this.openMoveRun(current, { destination, origin, fromBoard: !this.sameTicket(current, this.selectedTicket) });
+        } });
         if (this.lifecycleDestinations(key).length) add('Set status', 'default', () => this.openMoveSheet(t));
         for (const id of ['cancel', 'skip', 'review', 'annotate', 'archive', 'delete']) {
           const command = this.lifecycleCommand(key, id);
@@ -2164,6 +2296,9 @@ export function kabanMobile() {
           return this.openMoveRun(t, { origin });
         },
       });
+      for (const command of this.pluginCommands?.(current) || []) {
+        add(command.label, 'default', () => this.pluginOpenCommand(command.id, current));
+      }
       if (t.branch) add('Copy branch', 'default', () => this.copyBranch(t.branch));
       addCommand(this.lifecycleCommand(key, 'copy-id'));
       addCommand(this.lifecycleCommand(key, 'copy-link'));

@@ -11,10 +11,10 @@ When investigating issues, do NOT fabricate answers. If search results or tool o
 ## Build & Test
 
 ```bash
-make build          # Build binary to ./kaban
-make install        # go install ./cmd/kaban
+make build          # Prebuild web assets and build ./kaban
+make install        # Prebuild web assets and install the binary
 make dev            # Build and run the daemon against a throwaway board in .dev/; UI served from the working copy
-make test           # Run Go tests with the daemon package split across four processes
+make test           # Run Go tests with the daemon package split across processes
 make test-race      # Run the same suite with the race detector
 make test-scripts   # Run shell script tests
 make lint           # golangci-lint + go mod tidy -diff + govulncheck + deadcode
@@ -22,6 +22,8 @@ make fmt            # golangci-lint fmt (gofmt + goimports)
 make css            # Rebuild static/app.css after changing Tailwind classes
 make assets         # Re-download vendored web assets + rebuild app.css
 ```
+
+`make test` and `make test-race` use eight daemon processes on machines with at least eight logical CPUs and four otherwise. Set `KABAN_DAEMON_SHARDS=4` to limit CPU and memory use on larger machines. CI splits the eight processes between two runners and runs the other packages on a third.
 
 Single package: `go test ./internal/process/...`
 Single test: `go test ./internal/pipeline/... -run TestEvaluate/advance_on_exit_0`
@@ -38,6 +40,10 @@ KABAN_BROWSER_TEST_FILTER='^phone home previews' make test-browser BROWSER_ENGIN
 ```
 
 Replace `KABAN_BROWSER_TEST_FILTER` with a test name or regex. Browser tests use a loopback fixture server and do not need a daemon.
+
+Local runs use up to three workers per engine. Set `KABAN_BROWSER_SHARDS=1` to run each engine in one worker. To repeat one CI job, use `KABAN_BROWSER_SHARD=2 KABAN_BROWSER_SHARDS=5 make test-browser BROWSER_ENGINE=chromium`. The first shard also runs the tooltip tests and, in Chromium, the frame tests.
+
+Run the affected browser tests locally in Chromium and WebKit. If the local environment or sandbox prevents WebKit from starting or opening a page, defer WebKit verification to PR CI. Do not retry in the same environment or pause the workflow for this startup failure. Report WebKit as pending in the PR and check the WebKit job for the changed code before merging. Investigate test failures as usual.
 
 ## Architecture
 
@@ -65,13 +71,16 @@ Do not create an orchestrator authority registry on a live board. Daemon startup
 
 The web UI is a single-page Alpine app served by the daemon: markup and vendored assets in `internal/web/static/`, component sources in `internal/web/ui/`. Both are embedded into the binary (`//go:embed static`, `//go:embed ui` in `internal/web/server.go`), so the page makes no external CDN requests at runtime. This keeps the localhost UI fast and fully offline.
 
-- **The JS is bundled, not served file by file.** `internal/web/ui/*.js` are ES modules; `bundle.go` compiles them with esbuild (linked as a Go library, so `go build` stays offline) into one IIFE that `buildAssets` inserts as the synthetic `/app.js`. Nothing under `ui/` is served raw. The output must stay an IIFE: `index.html` loads `/app.js` as a plain non-deferred tag and Alpine is `defer`, so a `type="module"` bundle would run after Alpine started. The bundle links a sourcemap served as `/app.js.map`, so a DevTools stack trace points back at the module it came from. It is linked, not inline, because the map is twice the size of the script and a browser fetches a linked map only while DevTools is open. Set `KABAN_WEB_DIR=<repo root>` to serve the UI from that working copy on every request instead of from the embed: `/app.js` is recompiled, and every other asset is re-read from `internal/web/static/`, so a markup edit or a `make css` run shows up on the same reload. Only names the embedded table already carries are overlaid. A dev build that fails answers 500 and writes the esbuild message to the daemon log.
+- **The JS is bundled, not served file by file.** `internal/web/ui/*.js` are ES modules; `bundle.go` compiles the startup modules with esbuild (linked as a Go library, so `go build` stays offline) into the IIFE that `buildAssets` inserts as the synthetic `/app.js`. Nothing under `ui/` is served raw. The output must stay an IIFE: `index.html` loads `/app.js` as a plain non-deferred tag and Alpine is `defer`, so a `type="module"` bundle would run after Alpine started. The server minifies the embedded bundle and preloads its versioned URL with a `Link` header. The bundle links `/app.js.map` so DevTools can show the original modules without adding the map to every page load. Set `KABAN_WEB_DIR=<repo root>` to serve the UI from that working copy on every request instead of from the embed: `/app.js` is recompiled without minification, and every other asset is re-read from `internal/web/static/`, so a markup edit or a `make css` run shows up on the same reload. The overlay only serves files listed in the embedded asset table. A dev build that fails answers 500 and writes the esbuild message to the daemon log.
 - **The component is a set of mixins.** Each `ui/*.js` exports a factory returning part of one flat Alpine object; `ui/index.js` merges them and assigns `kaban`, `termState` and `statsDerive` to `globalThis`. No two mixins may define the same key — `merge()` throws on a repeat, and `testdata/ui_mixins.test.mjs` names both owners. A key repeated inside one mixin is an esbuild warning, which fails the build. The assistant pane is `ui/assistant.js`; every key it defines is prefixed `assistant*` or `_assistant*`, because `ui/activity.js` already owns the unprefixed tool-row helpers (`toolKey`, `toolExpanded`, `toolFailed`, `toggleTool`, `eventTime`) for the ticket transcript.
-- **Vendored libs** live under `static/vendor/<name>@<version>/`. The version sits in the path so a bump is an obvious diff. `static/index.html` and the dynamic `import()`s in `ui/terminal.js` (xterm) and `ui/settings.js` (yaml) reference these local paths. Only a dynamic `import()` reaches them: `bundle.go` rejects a static one, which esbuild would compile into a `__require()` call that throws in the browser, and it rejects a path with no embedded file behind it.
+- **Vendored libs** live under `static/vendor/<name>@<version>/`. The version sits in the path so a bump is an obvious diff. `static/index.html` and the dynamic `import()`s in `ui/terminal.js` (xterm) and `ui/screens.js` (yaml) reference these local paths. Only a dynamic `import()` reaches them: `bundle.go` rejects a static one, which esbuild would compile into a `__require()` call that throws in the browser, and it rejects a path with no embedded file behind it.
 - **Tailwind is precompiled**, not loaded from the Play CDN. `make css` runs the standalone Tailwind 4 CLI against `hack/tailwind.css` and writes the committed `static/app.css`. The browser does no runtime JIT compile. Run `make css` after changing Tailwind classes in `index.html` or `ui/`, otherwise the new classes have no styles.
-- **Fonts** (DM Sans, JetBrains Mono) are self-hosted woff2 under `static/vendor/fonts/`, wired up with local `@font-face` in `fonts.css`.
+- `startup_assets.go` combines tips and the deferred scripts into `/bundle/runtime.js`. Keep Alpine last. Settings, Stats, Automations and Bots keep their outer templates in the document. The router loads their contents as separate modules before switching views. Navigation intent may preload static modules, never private data. Production builds bundle `ui/settings_codec.js` with the Settings template and link its own source map. Keep routing and edit guards in the startup bundle. Close each outer template at its opening indentation, with nested templates indented further. Development pages keep all four templates and the codec inline.
+- **Stylesheets** stay separate in `static/index.html` for live reload with `KABAN_WEB_DIR`. `buildAssets` combines the embedded stylesheets into `/bundle/app.css` in link order, before the first inline style. Keep the original links in the document and use root-relative URLs in new stylesheets.
+- `make build`, `make install`, GoReleaser and Docker generate `internal/web/assets.bin` before building with `prebuilt_web`. The pack includes the original bytes, gzip and Brotli. Run `make prebuild-assets` before testing this tag. Plain Go builds ignore the pack, generate gzip at startup and prepare Brotli in the background. The server uses Brotli when the client accepts it and the result is smaller than gzip. Asset URLs use the original content hash. Each encoding has its own ETag. `KABAN_WEB_DIR` keeps development reloads independent of the worker.
+- **Fonts** (DM Sans, JetBrains Mono) are self-hosted woff2 under `static/vendor/fonts/`, wired up with local `@font-face` in `fonts.css`. The stylesheet bundle uses root-relative font URLs. Production lets CSS request the fonts so the initial scripts and configuration can load first.
 
-Build inputs (Tailwind config, vendoring scripts) live in `hack/`; the downloaded Tailwind CLI is written to `bin/` (gitignored). To bump a version: edit `hack/vendor-assets.sh` (or `hack/build-css.sh` for the Tailwind CLI), run `make assets` to re-download and rebuild, then update the matching `/vendor/<name>@<version>/` paths in `index.html`, `ui/terminal.js` and `ui/settings.js`.
+Build inputs (Tailwind config, vendoring scripts) live in `hack/`; the downloaded Tailwind CLI is written to `bin/` (gitignored). To bump a version: edit `hack/vendor-assets.sh` (or `hack/build-css.sh` for the Tailwind CLI), run `make assets` to re-download and rebuild, then update the matching `/vendor/<name>@<version>/` paths in `index.html`, `ui/terminal.js` and `ui/screens.js`.
 
 These regeneration steps are NOT part of `go build`: the outputs are committed and embedded, so `go build` and `go install` stay offline and reproducible.
 

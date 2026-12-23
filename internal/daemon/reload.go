@@ -21,6 +21,7 @@ import (
 	"github.com/kewtree1408/kaban/internal/configload"
 	"github.com/kewtree1408/kaban/internal/plugin/catalog"
 	"github.com/kewtree1408/kaban/internal/plugin/registry"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/kewtree1408/kaban/internal/ticket/app"
 	"github.com/kewtree1408/kaban/internal/watcher"
@@ -79,20 +80,35 @@ func validateLivePipelineKinds(cur, next *config.Config) error {
 	return nil
 }
 
+func validateRemoteMutation(cur, next *config.Config) error {
+	if !slices.Equal(cur.RemoteServers, next.RemoteServers) {
+		return errors.New("edit remote_servers in the config file and restart the daemon")
+	}
+	if cur.RemoteAccess.ID != next.RemoteAccess.ID || !slices.Equal(cur.RemoteAccess.Clients, next.RemoteAccess.Clients) {
+		return errors.New("edit remote_access in the config file and restart the daemon")
+	}
+	return nil
+}
+
+func (d *Daemon) reloadContext() context.Context {
+	if d.reloadCtx != nil {
+		return d.reloadCtx
+	}
+	return context.Background()
+}
+
 func (d *Daemon) reloadConfigLocked() (_ *config.Config, err error) {
 	if d.configPath == "" {
 		return nil, errNoConfigPath
 	}
 
-	ctx := d.reloadCtx
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx := d.reloadContext()
+	started := time.Now()
 	loader := d.configLoader()
 	loader.WatchScripts = func(paths []string) { d.refreshConfigWatch(paths, true) }
 	defer func() {
 		if err != nil && ctx.Err() == nil {
-			d.pluginReloadFailed(err)
+			d.pluginReloadFailed(started, err)
 		}
 	}()
 	d.refreshConfigWatch(nil, false)
@@ -113,29 +129,44 @@ func (d *Daemon) reloadConfigLocked() (_ *config.Config, err error) {
 		return nil, err
 	}
 
+	if err := validateRemoteMutation(cur, next); err != nil {
+		return nil, err
+	}
 	if err := d.validatePocketIDMutation(cur, next); err != nil {
 		return nil, err
 	}
 	d.pinRestartOnly(cur, next)
 	// Clock adjustments must not move revisions backwards within a daemon.
 	next.RuntimeRevision = max(d.configRevision(cur)+1, time.Now().UnixMicro())
+	var specs map[string]registry.Spec
+	var previous []pluginwire.PluginDiagnostics
+	if r := d.pluginRuntime.Load(); r != nil {
+		specs = pluginSpecs(next, plugins)
+		previous = r.Diagnostics()
+	}
+	var pluginsChanged bool
 	// Plugin wait probes must select and validate against the same published config and runtime.
 	workflowEventsMu.Lock()
-	if err := d.applyReloadConfig(next); err != nil {
+	err = d.publishReloadConfig(next, specs, func() {
+		// Linearize generation replacement with job claims and checkpoint commits.
+		d.pluginJobs.mu.Lock()
+		pluginsChanged = d.applyNotifications(next, specs)
+		if pluginsChanged {
+			d.pluginJobs.signal()
+		}
+		d.pluginJobs.mu.Unlock()
+		d.pluginSubscriptions.Store(d.installedSubscriptions())
+		d.applyEventConsumers(next)
+		d.scriptPaths = scriptPaths(plugins)
+		if specs != nil {
+			plugins = nil
+		}
+	})
+	if err != nil {
 		workflowEventsMu.Unlock()
 		return nil, err
 	}
-	var specs map[string]registry.Spec
-	if d.pluginRuntime.Load() != nil {
-		specs = pluginSpecs(next, plugins)
-	}
-	pluginsChanged := d.applyNotifications(next, specs)
 	d.mu.Lock()
-	d.applyEventConsumers(next)
-	d.scriptPaths = scriptPaths(plugins)
-	if specs != nil {
-		plugins = nil
-	}
 	if !*cur.AutoPickUp && *next.AutoPickUp {
 		for _, ts := range d.tickets {
 			if ts.ticket.Status == ticket.StatusTodo {
@@ -171,22 +202,77 @@ func (d *Daemon) reloadConfigLocked() (_ *config.Config, err error) {
 	// — and nothing else would tell it either one went stale.
 	if d.broker != nil {
 		d.broker.Broadcast(web.TicketEvent{Type: "config_reloaded"})
-		if pluginsChanged {
-			d.broker.Broadcast(web.TicketEvent{Type: "plugins_updated"})
-		}
+	}
+	if pluginsChanged {
+		d.recordPluginReload(started, previous)
+		d.pluginCatalogChanged()
 	}
 	return next, nil
+}
+
+// InitializePluginState serializes only the first rename with publication.
+// A legacy call can finish after retirement, and a cancelled worker may still
+// have a write pending. Neither may establish an incompatible on-disk version.
+func (h *pluginHost) InitializePluginState(ctx context.Context, version int, commit func() error) error {
+	h.d.mu.Lock()
+	defer h.d.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if r := h.d.pluginRuntime.Load(); r != nil {
+		active := 0 // Legacy scripts have no state_version.
+		for _, plugin := range r.Interactive() {
+			if plugin.Name == h.name {
+				active = plugin.Descriptor.StateVersion
+				break
+			}
+		}
+		if active != version {
+			return fmt.Errorf("plugin %q state version changed from %d to %d during reload", h.name, version, active)
+		}
+	}
+	return commit()
+}
+
+func (d *Daemon) applyReloadConfig(next *config.Config) error {
+	return d.publishReloadConfig(next, nil, nil)
 }
 
 // Keep the runtime snapshot and automation admission in step while validating
 // the candidate. A rejected automation change must not retire any live bot IDs,
 // and a retired ID must be rejected before we change any automation definitions.
-func (d *Daemon) applyReloadConfig(next *config.Config) error {
+func (d *Daemon) publishReloadConfig(next *config.Config, specs map[string]registry.Spec, installPlugins func()) (err error) {
 	if err := d.reconcileBotProfiles(next, true); err != nil {
 		return err
 	}
 	d.automationMu.Lock()
 	defer d.automationMu.Unlock()
+	if installPlugins != nil {
+		// Exclude record commits from the check through publication, but read
+		// the snapshots before taking the scheduler lock.
+		d.pluginRecords.publication.Lock()
+		defer d.pluginRecords.publication.Unlock()
+		if err := d.checkRecordSnapshots(specs); err != nil {
+			return err
+		}
+	}
+	// Ticket observers must use the same routes from reconciliation through publication.
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if installPlugins != nil {
+		// Check before any durable changes. InitializePluginState holds this
+		// same lock for the rename that establishes a file's version.
+		if err := configload.CheckPluginStates(d.reloadContext(), next.PluginsDir, specs); err != nil {
+			return err
+		}
+		finish, prepareErr := d.prepareSubscriptionReload(specs)
+		if prepareErr != nil {
+			return fmt.Errorf("reconciling plugin subscriptions; repair storage and restart: %w", prepareErr)
+		}
+		if finish != nil {
+			defer func() { err = errors.Join(err, finish(err == nil)) }()
+		}
+	}
 	if d.automationStore != nil && d.automationErr == nil {
 		if err := d.reconcileAutomationConfigLocked(next); err != nil {
 			if !errors.Is(err, automation.ErrUnavailable) {
@@ -211,32 +297,72 @@ func (d *Daemon) applyReloadConfig(next *config.Config) error {
 		}
 		return err
 	}
-	d.mu.Lock()
 	cur := d.config()
 	d.resizePoolsLocked(next.MaxConcurrentAgents, next.MaxConcurrentEpicSupervisors)
+	if installPlugins != nil {
+		installPlugins()
+	}
+	d.pluginViews.publication.Lock()
 	d.cfg.Store(next)
+	d.pluginViews.publication.Unlock()
+	d.retirePluginTools()
 	for _, ts := range d.tickets {
 		t := ts.ticket
 		d.warnWorkflowMismatch(t, app.WorkflowAssignmentMismatch(cur, t), app.WorkflowAssignmentMismatch(next, t))
 	}
-	d.mu.Unlock()
 	return nil
 }
 
-func (d *Daemon) pluginReloadFailed(err error) {
+func (d *Daemon) recordPluginReload(started time.Time, previous []pluginwire.PluginDiagnostics) {
+	old := make(map[string]pluginwire.PluginDiagnostics, len(previous))
+	for _, p := range previous {
+		old[p.Name] = p
+	}
+	for _, p := range d.pluginRuntime.Load().Diagnostics() {
+		if old[p.Name].InstallID != p.InstallID {
+			d.pluginHistory.Reload(started, p.Name, p.InstallID, p.Version, pluginwire.Applied)
+		}
+		delete(old, p.Name)
+	}
+	for _, p := range old {
+		d.pluginHistory.Reload(started, p.Name, p.InstallID, p.Version, pluginwire.Removed)
+	}
+}
+
+func (d *Daemon) pluginReloadFailed(started time.Time, err error) {
 	r := d.pluginRuntime.Load()
 	if r == nil {
 		return
 	}
 	var changed bool
+	var name string
 	if failure, ok := errors.AsType[*catalog.ScriptError](err); ok {
-		changed = r.ReloadFailed(failure.Name, failure.Path, err)
+		name = failure.Name
+		changed = r.ReloadFailed(name, failure.Path, err)
 	} else if candidate, ok := errors.AsType[*config.PluginCandidateError](err); ok {
-		changed = r.CandidateValidationFailed(candidate.Name, candidate.Path, err)
+		name = candidate.Name
+		changed = r.CandidateValidationFailed(name, candidate.Path, err)
 	} else {
 		changed = r.ReloadFailed("", "", err)
 	}
-	if changed && d.broker != nil {
+	var installID, version string
+	if name != "" {
+		for _, p := range r.Diagnostics() {
+			if p.Name == name {
+				installID, version = p.InstallID, p.Version
+				break
+			}
+		}
+	}
+	d.pluginHistory.Reload(started, name, installID, version, pluginwire.Failed)
+	if changed {
+		d.pluginCatalogChanged()
+	}
+}
+
+func (d *Daemon) pluginCatalogChanged() {
+	d.pluginViews.invalidate()
+	if d.broker != nil {
 		d.broker.Broadcast(web.TicketEvent{Type: "plugins_updated"})
 	}
 }
@@ -278,6 +404,11 @@ func (d *Daemon) pinRestartOnly(cur, next *config.Config) {
 		warn("logs_dir", cur.LogsDir, next.LogsDir)
 		next.LogsDir = cur.LogsDir
 	}
+	// A change would strand every attached file, like logs_dir.
+	if next.AttachmentsDir != cur.AttachmentsDir {
+		warn("attachments_dir", cur.AttachmentsDir, next.AttachmentsDir)
+		next.AttachmentsDir = cur.AttachmentsDir
+	}
 	if next.PluginsDir != cur.PluginsDir {
 		warn("plugins_dir", cur.PluginsDir, next.PluginsDir)
 		next.PluginsDir = cur.PluginsDir
@@ -303,6 +434,9 @@ func (d *Daemon) pinRestartOnly(cur, next *config.Config) {
 	if next.Web.Host != cur.Web.Host {
 		warn("web.host", cur.Web.Host, next.Web.Host)
 	}
+	if !slices.Equal(next.Web.ListenHosts, cur.Web.ListenHosts) {
+		warn("web.listen_hosts", cur.Web.ListenHosts, next.Web.ListenHosts)
+	}
 	if next.Web.Port != cur.Web.Port {
 		warn("web.port", cur.Web.Port, next.Web.Port)
 	}
@@ -314,6 +448,9 @@ func (d *Daemon) pinRestartOnly(cur, next *config.Config) {
 	}
 	if next.Web.BBOrigin != cur.Web.BBOrigin {
 		warn("web.bb_origin", cur.Web.BBOrigin, next.Web.BBOrigin)
+	}
+	if next.Web.TrustLoopback != cur.Web.TrustLoopback {
+		warn("web.trust_loopback", cur.Web.TrustLoopback, next.Web.TrustLoopback)
 	}
 	theme := next.Web.Theme
 	next.Web = cur.Web
@@ -424,7 +561,7 @@ func (d *Daemon) startReloadTriggers(ctx context.Context, wg *sync.WaitGroup, hu
 
 type configWatcher struct {
 	watcher *watcher.Watcher
-	paths   atomic.Pointer[map[string]bool]
+	filter  atomic.Pointer[configWatchPlan]
 	dirs    map[string]os.FileInfo
 	sources []string
 	plan    configWatchPlan
@@ -436,8 +573,9 @@ func (d *Daemon) openConfigWatcher() func() {
 	}
 	watch := &configWatcher{}
 	match := func(path string) bool {
-		paths := watch.paths.Load()
-		return paths != nil && (*paths)[configWatchPathKey(path)]
+		plan := watch.filter.Load()
+		path = configWatchPathKey(path)
+		return plan != nil && (plan.paths[path] || plan.packageDirs[filepath.Dir(path)])
 	}
 	w, err := watcher.NewBatch(d.debounce, match)
 	if err != nil {
@@ -469,7 +607,7 @@ func (d *Daemon) runConfigWatcher(ctx context.Context, wg *sync.WaitGroup, start
 	wg.Go(func() {
 		// Confirm the scripts read before startup still match after attaching the watches.
 		for _, script := range startupScripts {
-			if ctx.Err() == nil && configload.ScriptChanged(ctx, script.path, script.hash) {
+			if ctx.Err() == nil && script.changed(ctx) {
 				w.Signal()
 				break
 			}
@@ -499,9 +637,10 @@ func (d *Daemon) runConfigWatcher(ctx context.Context, wg *sync.WaitGroup, start
 }
 
 type configWatchPlan struct {
-	paths   map[string]bool
-	targets map[string]string
-	dirs    map[string]os.FileInfo
+	paths       map[string]bool
+	packageDirs map[string]bool
+	targets     map[string]string
+	dirs        map[string]os.FileInfo
 }
 
 func configWatchPathKey(path string) string {
@@ -514,9 +653,10 @@ func configWatchPathKey(path string) string {
 
 func planConfigWatch(sources []string) configWatchPlan {
 	plan := configWatchPlan{
-		paths: make(map[string]bool), targets: make(map[string]string), dirs: make(map[string]os.FileInfo),
+		paths: make(map[string]bool), packageDirs: make(map[string]bool),
+		targets: make(map[string]string), dirs: make(map[string]os.FileInfo),
 	}
-	for _, source := range sources {
+	for i, source := range sources {
 		paths := configWatchPaths(source)
 		if len(paths) == 0 {
 			continue
@@ -526,6 +666,11 @@ func planConfigWatch(sources []string) configWatchPlan {
 		}
 		target := paths[len(paths)-1]
 		plan.targets[source] = target
+		if i > 0 && !plan.packageDirs[configWatchPathKey(target)] {
+			if info, err := os.Lstat(source); err == nil && info.IsDir() {
+				plan.addPackage(target, info)
+			}
+		}
 		dir := filepath.Dir(target)
 		plan.paths[configWatchPathKey(dir)] = true // The watched directory itself can move or disappear.
 		if _, ok := plan.dirs[dir]; !ok {
@@ -537,8 +682,16 @@ func planConfigWatch(sources []string) configWatchPlan {
 	return plan
 }
 
+// Watch directories even when a missing or invalid module prevents the package from loading.
+func (p configWatchPlan) addPackage(root string, info os.FileInfo) {
+	for path, dir := range watcher.PackageDirs(root, info) {
+		p.dirs[path] = dir
+		p.packageDirs[configWatchPathKey(path)] = true
+	}
+}
+
 func (p configWatchPlan) same(next configWatchPlan) bool {
-	return maps.Equal(p.targets, next.targets) && maps.Equal(p.paths, next.paths) && maps.EqualFunc(p.dirs, next.dirs, os.SameFile)
+	return maps.Equal(p.targets, next.targets) && maps.Equal(p.paths, next.paths) && maps.Equal(p.packageDirs, next.packageDirs) && maps.EqualFunc(p.dirs, next.dirs, os.SameFile)
 }
 
 func (p configWatchPlan) retainedMoved(next configWatchPlan) bool {
@@ -549,6 +702,12 @@ func (p configWatchPlan) retainedMoved(next configWatchPlan) bool {
 		}
 		dir := filepath.Dir(target)
 		if target != old || !sameWatchDir(p.dirs[dir], next.dirs[dir]) {
+			return true
+		}
+	}
+	// A package directory can be replaced without moving its parent or changing its name.
+	for dir, info := range p.dirs {
+		if next.packageDirs[configWatchPathKey(dir)] && !sameWatchDir(info, next.dirs[dir]) {
 			return true
 		}
 	}
@@ -574,7 +733,7 @@ func (d *Daemon) refreshConfigWatch(attempted []string, duringLoad bool) {
 
 func (d *Daemon) installConfigWatchPlan(watch *configWatcher, plan configWatchPlan) bool {
 	watch.plan = plan
-	watch.paths.Store(&plan.paths)
+	watch.filter.Store(&plan)
 
 	registered := make(map[string]os.FileInfo)
 	for _, dir := range watch.watcher.Dirs() {

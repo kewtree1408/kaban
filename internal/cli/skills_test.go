@@ -139,7 +139,7 @@ func TestSkills(t *testing.T) {
 		{
 			name:    "plugin headings are discoverable",
 			args:    []string{"list", "plugins"},
-			want:    []string{"Choose a plugin", "Develop a plugin", "Validate and enable", "References and examples"},
+			want:    []string{"Choose a plugin", "Build an API 2 package", "Test a workflow action", "Develop a plugin", "Validate and enable", "References and examples"},
 			notWant: []string{"kaban plugin new"},
 		},
 		{
@@ -247,6 +247,7 @@ func TestSkills(t *testing.T) {
 				"KABAN_TICKET_ID", "Handoff submission", "exit 0", "non-zero",
 				"`done`, `cancel`, `move`, `pause`, `retry`", "`skip`, `set-stage`, `schedule`",
 				"`workflow-restart`, and `release` are refused", "`archive` and deployment `release`",
+				"`plugin run` and `plugin redeliver`", "Graph agents normally require a result",
 			},
 			notWant: []string{"## Handoff submission"},
 		},
@@ -540,7 +541,7 @@ func TestSkills(t *testing.T) {
 			want: []string{
 				"require invocation-bound results by default", "`completion: exit_code`",
 				"confirmed normal stop of a live run", "previously observed report prevents fallback",
-				"`blocked` report follows the\nstep's `on_failure` policy",
+				"later disappeared, the stage pauses regardless of exit code", "legacy step's `on_failure`",
 				"decision, access,\nor evidence you need", "within the stage deadline",
 				"If no live reply is possible or the obstacle remains", "work resume in `next_step`",
 			},

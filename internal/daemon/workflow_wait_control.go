@@ -197,6 +197,10 @@ func (d *Daemon) replayControlTransition(repo app.MutationRepository, j *workflo
 	if err := d.validateWaitProgress(t, w); err != nil {
 		return nil, err
 	}
+	graph := d.config().Pipelines[t.Pipeline].Graph
+	if err := validateWaitReplayInputs(graph, t, j.After, j.AfterStage, j.Status); err != nil {
+		return nil, err
+	}
 	if err := t.SetField("graph_state", j.After.Clone()); err != nil {
 		return nil, err
 	}

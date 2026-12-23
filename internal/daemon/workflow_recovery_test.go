@@ -47,7 +47,7 @@ func newWorkflowRecoveryFixture(t *testing.T) *resultFixture {
 	f.rec.RepoCommonDir = common
 	f.write(t)
 	require.NoError(t, saveExecution(f.h.cfg, f.rec))
-	f.d.tickets[f.tkt.ID] = newTicketState(f.tkt, f.path)
+	f.d.installTicketLocked(f.tkt.ID, newTicketState(f.tkt, f.path))
 	return f
 }
 
@@ -80,6 +80,7 @@ func TestWorkflowOrdinaryInvocationJournal(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, session.GraphResultVersion, inv.Version)
 			assert.Equal(t, rec.Invocation, inv)
+			assert.Equal(t, kind == "agent", inv.AllowStageFailure)
 			loaded, err := loadExecution(f.h.cfg, f.tkt.ID)
 			require.NoError(t, err)
 			assert.Equal(t, rec, loaded)
@@ -91,10 +92,15 @@ func TestWorkflowOrdinaryInvocationJournal(t *testing.T) {
 
 func TestWorkflowAgentValidationAndEnvironmentClearing(t *testing.T) {
 	f := newWorkflowRecoveryFixture(t)
+	require.NoError(t, saveExecution(f.h.cfg, f.rec))
+	old, err := loadExecution(f.h.cfg, f.tkt.ID)
+	require.NoError(t, err)
+	assert.False(t, old.Invocation.AllowStageFailure)
 	params := RunnerParams{Env: f.rec.Invocation.Env()}
+	params.Env[session.AllowStageFailureEnvVar] = "1"
 	p := spawnAgentParams{cfg: f.h.cfg, ticketID: f.tkt.ID, filePath: f.path, stageName: f.tkt.Stage,
 		agentCfg: config.Agent{Binary: "pi", Args: []string{"--print"}}}
-	_, err := f.d.bindExecution(f.tkt, p, &params, "")
+	_, err = f.d.bindExecution(f.tkt, p, &params, "")
 	require.ErrorContains(t, err, "requires TUI mode")
 
 	// Graph state alone does not turn a legacy definition into a graph run.
@@ -148,6 +154,7 @@ func TestWorkflowResultClassification(t *testing.T) {
 		{name: "blocked beats failure", payload: `{"outcome":"blocked","summary":"need credentials","next_step":"ask operator"}`, exit: 7, failure: "runner failed", outcome: "blocked"},
 		{name: "blocked cannot smuggle verdict", payload: `{"outcome":"blocked","summary":"need credentials","next_step":"ask operator","verdict":"other"}`, outcome: "protocol_error"},
 		{name: "complete cannot hide nonzero", payload: `{"outcome":"complete","summary":"reviewed","verdict":"approve"}`, exit: 7, outcome: "failed"},
+		{name: "older invocation rejects direct failure", payload: failedReport, outcome: "protocol_error"},
 		{name: "missing report", outcome: "protocol_error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -188,6 +195,7 @@ func TestWorkflowRestartRecoveryDisposition(t *testing.T) {
 		{name: "running", kind: "agent", phase: "running", want: ticket.StatusTodo},
 		{name: "running exit-code node with no report", kind: "agent", phase: "running", exitCode: true, want: ticket.StatusTodo},
 		{name: "blocked exit-code node", kind: "agent", phase: "running", exitCode: true, report: "blocked", want: ticket.StatusPaused},
+		{name: "reported failure without finalization", kind: "agent", phase: "running", report: "failed", want: ticket.StatusTodo},
 		{name: "reported complete without finalization", kind: "agent", phase: "running", report: "complete", want: ticket.StatusTodo},
 		{name: "blocked", kind: "agent", phase: "running", report: "blocked", want: ticket.StatusPaused},
 		{name: "malformed report", kind: "agent", phase: "running", report: "malformed", want: ticket.StatusPaused},
@@ -237,8 +245,12 @@ func TestWorkflowRestartRecoveryDisposition(t *testing.T) {
 				require.NoError(t, j.Replace(nil, launchjournal.Record{TicketID: f.tkt.ID, Generation: "stopped-node", State: launchjournal.Stopped,
 					Instance: f.d.instanceName, Invocation: stoppedInvocation, Started: executionOf(f.tkt).started}))
 			}
+			f.rec.Invocation.AllowStageFailure = tc.kind == "agent"
 			require.NoError(t, saveExecution(f.h.cfg, f.rec))
 			switch tc.report {
+			case "failed":
+				_, err := f.rec.Invocation.PublishResult(session.Result{Outcome: "failed", Summary: "Migration failed"})
+				require.NoError(t, err)
 			case "complete", "blocked":
 				result := session.Result{Outcome: tc.report, Summary: "reported before restart"}
 				if tc.report == "complete" {
@@ -275,6 +287,9 @@ func TestWorkflowRestartRecoveryDisposition(t *testing.T) {
 			require.NoFileExists(t, executionPath(f.h.cfg, got.ID))
 			require.Len(t, got.History, 1)
 			switch tc.report {
+			case "failed":
+				assert.Equal(t, workflowRestartReason, got.History[0].OutcomeReason)
+				assert.Equal(t, -1, got.History[0].ExitCode)
 			case "blocked":
 				assert.Equal(t, ticket.RunOutcomeBlocked, got.History[0].RunOutcome)
 				assert.Contains(t, got.LastError, "ask the operator")
@@ -368,6 +383,9 @@ func TestWorkflowRecoveryPreservesOperatorState(t *testing.T) {
 				f := newWorkflowRecoveryFixture(t)
 				if pendingHook {
 					f.rec.HookTermination = "pending"
+					if change == "open" {
+						f.rec.RunnerTermination = process.TerminationProcessGroupGone
+					}
 				}
 				require.NoError(t, saveExecution(f.h.cfg, f.rec))
 				switch change {
@@ -429,6 +447,12 @@ func TestWorkflowRecoveryPreservesOperatorState(t *testing.T) {
 				assert.Equal(t, before.InvocationID, got.InvocationID)
 				assert.Equal(t, before.GraphState, got.GraphState)
 				assert.Empty(t, got.History)
+				if change == "open" {
+					assert.Empty(t, got.LastError)
+					rec, err := loadExecution(f.h.cfg, got.ID)
+					require.NoError(t, err)
+					assert.Equal(t, f.rec, rec, "unconfirmed termination must not become recoverable")
+				}
 				assert.Equal(t, pendingHook || change == "new invocation", f.d.sem.used > 0)
 				if change == "new invocation" {
 					assert.Contains(t, f.d.recoveredReservations, got.ID)
@@ -555,7 +579,7 @@ func TestWorkflowHandoffJournalReplay(t *testing.T) {
 			f.rec.Invocation.DefinitionFingerprint = fingerprint
 			f.rec.Invocation.Verdicts = nil
 			f.write(t)
-			f.d.tickets[f.tkt.ID] = newTicketState(f.tkt, f.path)
+			f.d.installTicketLocked(f.tkt.ID, newTicketState(f.tkt, f.path))
 			path := graphLogPath(f.h.cfg, f.tkt)
 			if mode != "only visit log" {
 				require.NoError(t, os.WriteFile(path, []byte("original check diagnostic"), 0o600))

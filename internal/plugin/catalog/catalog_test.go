@@ -49,6 +49,59 @@ func TestActionCatalog(t *testing.T) {
 	}
 }
 
+func TestWebViewCatalogRejectsInvalidDescriptors(t *testing.T) {
+	const kind = pluginwire.WebViewKindHumanReviewQueue
+	view := pluginwire.WebViewDescriptor{ID: "review", Kind: kind, Label: "Review"}
+	for _, tc := range []struct {
+		name  string
+		views []pluginwire.WebViewDescriptor
+		want  string
+	}{
+		{"invalid slug", []pluginwire.WebViewDescriptor{{ID: "Bad--id", Kind: kind, Label: "Review"}}, "must be a lowercase slug"},
+		{"duplicate ID", []pluginwire.WebViewDescriptor{view, view}, `duplicate id "review"`},
+		{"unknown kind", []pluginwire.WebViewDescriptor{{ID: "review", Kind: "custom", Label: "Review"}}, `unknown kind "custom"`},
+		{"format character", []pluginwire.WebViewDescriptor{{ID: "review", Kind: kind, Label: "Review\u202e outcomes"}}, "plain text"},
+		{"line separator", []pluginwire.WebViewDescriptor{{ID: "review", Kind: kind, Label: "Review\u2028outcomes"}}, "plain text"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resolve := Resolver(t.Context(), func(context.Context, string, string) (pluginwire.Descriptor, error) {
+				return pluginwire.Descriptor{Name: "script-name", WebViews: tc.views}, nil
+			})
+			catalog, err := resolve(&config.Config{Plugins: map[string]config.Plugin{"configured": {}}})
+			require.Nil(t, catalog)
+			require.ErrorContains(t, err, tc.want)
+			var failure *ScriptError
+			require.ErrorAs(t, err, &failure)
+			require.Equal(t, "configured", failure.Name)
+		})
+	}
+}
+
+func TestDiscoverPackageSources(t *testing.T) {
+	cfg := &config.Config{PluginsDir: "/plugins", Plugins: map[string]config.Plugin{
+		"absolute":  {Package: "/opt/checks.lua"},
+		"bundled":   {},
+		"dev":       {Package: "local/dev"},
+		"installed": {Package: "packages/digest"},
+		"legacy":    {Path: "chat.lua"},
+	}}
+	scripts, err := DiscoverScripts(cfg)
+	require.NoError(t, err)
+	require.Equal(t, []string{"/opt/checks.lua", "/plugins/local/dev", "/plugins/packages/digest", "/plugins/chat.lua"}, scripts.DiskPaths())
+	for _, plugin := range []config.Plugin{
+		{Path: "ci.lua", Package: "ci"},
+		{Package: "ci", Grants: []string{"unknown"}},
+		{Grants: []string{"tickets.write"}},
+	} {
+		cfg.Plugins["invalid"] = plugin
+		partial, err := DiscoverScripts(cfg)
+		var failure *config.PluginCandidateError
+		require.ErrorAs(t, err, &failure)
+		require.Equal(t, "invalid", failure.Name)
+		require.Equal(t, scripts.DiskPaths(), partial.DiskPaths())
+	}
+}
+
 func TestResolve(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Chdir(t.TempDir())

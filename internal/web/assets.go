@@ -5,15 +5,18 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"maps"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // assetContentTypes maps the file extensions the embedded UI ships to their
@@ -41,18 +44,15 @@ const (
 	// actually changes, and the reply carries no body either way.
 	cacheRevalidate = "no-cache"
 
-	// uiBundleAsset is the name the compiled UI modules are served under.
-	// It and its sourcemap are the only assets with no file behind them.
+	// These assets have no file of their own under static/.
 	uiBundleAsset    = "app.js"
 	uiSourceMapAsset = "app.js.map"
+	uiStylesAsset    = "bundle/app.css"
 
 	documentTheme = `data-theme-preference="system"`
 )
 
-// staticAsset is one embedded UI file, read into memory once with everything a
-// response needs: the bytes, their ETag, and a gzip copy for clients that take
-// one. Compressing at startup instead of per request makes serving the UI a
-// header write plus one memory copy.
+// Plain Go builds add Brotli in the background. Make builds include it in the binary.
 type staticAsset struct {
 	contentType  string
 	cacheControl string
@@ -65,23 +65,27 @@ type staticAsset struct {
 	// gzipETag is empty when the asset goes out as-is: already-compressed
 	// bytes, or a file gzip does not shrink. gzipBody is then nil too.
 	gzipETag string
-	// gzipBody yields the compressed copy. Table assets hand back bytes
-	// compressed at startup; the dev bundle defers the work, so a 304 or an
-	// identity request does not pay for it.
+	// Dev assets defer compression so a 304 or an identity request does not pay for it.
 	gzipBody func() []byte
+	br       atomic.Pointer[brotliAsset]
 
 	// Prebuilt variants of the embedded document. Each variant keeps the original asset URLs.
 	themeVariants map[string]*staticAsset
 }
 
-// loadAssets builds the table on first use. The daemon calls it at startup, so
-// no request pays for it; keeping it out of package init matters because the
-// CLI commands link this package too and would otherwise gzip the whole UI and
-// compile the bundle on every invocation.
-var loadAssets = sync.OnceValues(buildAssets)
+// CLI commands link this package too. Only the server needs the asset table.
+func loadAssets() (map[string]*staticAsset, error) {
+	if devWebDir() != "" {
+		return developmentAssets()
+	}
+	return productionAssets()
+}
+
+var developmentAssets = sync.OnceValues(buildAssets)
 
 func buildAssets() (map[string]*staticAsset, error) {
 	assets := make(map[string]*staticAsset)
+	var html []byte
 	err := fs.WalkDir(staticFS, "static", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -91,6 +95,11 @@ func buildAssets() (map[string]*staticAsset, error) {
 			return err
 		}
 		name := strings.TrimPrefix(p, "static/")
+		if name == "index.html" {
+			// Wait to compress the document until its asset URLs are final.
+			html = body
+			return nil
+		}
 		assets[name] = newAsset(name, body)
 		return nil
 	})
@@ -98,26 +107,32 @@ func buildAssets() (map[string]*staticAsset, error) {
 		return nil, err
 	}
 
-	// app.js is not a file on disk: it is the UI modules compiled to one
-	// script. Compiling it here is what makes a binary whose embedded JS does
-	// not build fail at startup instead of at the first request. serveAsset
-	// resolves the asset itself, so under KABAN_WEB_DIR the table entry is
-	// left out rather than freezing one reading of a working copy.
+	// Compile app.js before serving any requests so a broken bundle fails
+	// the Make build or daemon startup. Under KABAN_WEB_DIR, serveAsset
+	// compiles the working copy on each request.
 	if devWebDir() == "" {
 		ui, err := embeddedUIAssets()
 		if err != nil {
 			return nil, err
 		}
 		maps.Copy(assets, ui)
+		html, err = bundleStylesheets(assets, html)
+		if err != nil {
+			return nil, err
+		}
+		html, err = optimizeStartupAssets(assets, html)
+		if err != nil {
+			return nil, err
+		}
 		// Only here: under KABAN_WEB_DIR any asset can change on the next
 		// request, so no URL may promise fixed bytes.
-		versionAssetURLs(assets)
+		html = versionAssetURLs(assets, html)
 	}
-	if index := assets["index.html"]; index != nil {
-		index.themeVariants = make(map[string]*staticAsset, 2)
-		for _, mode := range []string{"light", "dark"} {
-			index.themeVariants[mode] = newAsset("index.html", themedDocument(index.body, mode))
-		}
+	index := newAsset("index.html", html)
+	assets["index.html"] = index
+	index.themeVariants = make(map[string]*staticAsset, 2)
+	for _, mode := range []string{"light", "dark"} {
+		index.themeVariants[mode] = newAsset("index.html", themedDocument(html, mode))
 	}
 
 	return assets, nil
@@ -130,20 +145,50 @@ func themedDocument(body []byte, mode string) []byte {
 	return bytes.Replace(body, []byte(documentTheme), []byte(`data-theme-preference="`+mode+`"`), 1)
 }
 
+// bundleStylesheets uses the link order in index.html for the cascade. Stop at
+// the first inline style so no rule moves ahead of a rule it should override.
+func bundleStylesheets(assets map[string]*staticAsset, html []byte) ([]byte, error) {
+	head, _, _ := bytes.Cut(html, []byte("<style>"))
+	link := regexp.MustCompile(`<link rel="stylesheet" href="/([^"]+\.css)">`)
+	links := link.FindAllSubmatch(head, -1)
+	if len(links) < 2 {
+		return html, nil
+	}
+
+	sheets := make([][]byte, len(links))
+	var page bytes.Buffer
+	page.Grow(len(html))
+	for i, match := range links {
+		name := string(match[1])
+		sheet := assets[name]
+		if sheet == nil {
+			return nil, fmt.Errorf("index.html links to missing stylesheet %q", name)
+		}
+		sheets[i] = sheet.body
+		if name == "vendor/fonts/fonts.css" {
+			// hack/build_fonts.py writes filenames relative to fonts.css.
+			// The bundle lives in a different directory.
+			sheets[i] = bytes.ReplaceAll(sheet.body, []byte("url("), []byte("url(/vendor/fonts/"))
+		}
+
+		before, after, _ := bytes.Cut(html, match[0])
+		page.Write(before)
+		if i == 0 {
+			page.WriteString(`<link rel="stylesheet" href="/` + uiStylesAsset + `">`)
+		}
+		html = after
+	}
+	page.Write(html)
+	assets[uiStylesAsset] = newAsset(uiStylesAsset, bytes.Join(sheets, []byte("\n")))
+	return page.Bytes(), nil
+}
+
 // versionAssetURLs points index.html at /<name>?v=<content hash> for each
 // script and stylesheet it loads that would otherwise revalidate. A page load
 // then waits for one revalidation round trip, the document's, instead of the
 // document's and then its subresources'. On a phone talking to a remote daemon
 // that round trip is the slowest part of a reload.
-//
-// Fonts keep their plain URLs: fonts.css names them without a version, and a
-// preload under a different URL would download each font twice.
-func versionAssetURLs(assets map[string]*staticAsset) {
-	index := assets["index.html"]
-	if index == nil {
-		return
-	}
-	html := index.body
+func versionAssetURLs(assets map[string]*staticAsset, html []byte) []byte {
 	for name, a := range assets {
 		ext := path.Ext(name)
 		if a.cacheControl != cacheRevalidate || (ext != ".js" && ext != ".css") {
@@ -154,38 +199,35 @@ func versionAssetURLs(assets map[string]*staticAsset) {
 			continue
 		}
 		a.version = strings.Trim(a.etag, `"`)[:12]
-		html = bytes.ReplaceAll(html, ref, []byte(`"/`+name+`?v=`+a.version+`"`))
+		html = bytes.ReplaceAll(html, ref, []byte(`"`+a.versionedURL(name)+`"`))
 	}
-	assets["index.html"] = newAsset("index.html", html)
+	return html
 }
 
-// embeddedUIAssets is the compiled-in bundle and its sourcemap, packed for
-// serving once. Only DevTools asks for the map, so it is compressed on its
-// first request rather than at startup.
+func (a *staticAsset) versionedURL(name string) string {
+	return "/" + name + "?v=" + a.version
+}
+
+// Only DevTools requests sourcemaps. Plain Go builds defer gzip until
+// the first request to keep that work out of daemon startup.
+func newSourceMapAsset(name string, body []byte) *staticAsset {
+	a := newLazyAsset(name, body)
+	a.gzipBody = sync.OnceValue(a.gzipBody)
+	return a
+}
+
 var embeddedUIAssets = sync.OnceValues(func() (map[string]*staticAsset, error) {
 	bundle, err := embeddedUIBundle()
 	if err != nil {
 		return nil, err
 	}
-	sourceMap := newLazyAsset(uiSourceMapAsset, bundle.sourceMap)
-	sourceMap.gzipBody = sync.OnceValue(sourceMap.gzipBody)
 	return map[string]*staticAsset{
 		uiBundleAsset:    newAsset(uiBundleAsset, bundle.js),
-		uiSourceMapAsset: sourceMap,
+		uiSourceMapAsset: newSourceMapAsset(uiSourceMapAsset, bundle.sourceMap),
 	}, nil
 })
 
-// uiAsset is the /app.js or /app.js.map response: the working copy compiled
-// fresh when KABAN_WEB_DIR is set, and the bundle packed at startup
-// otherwise.
-func uiAsset(name string) (*staticAsset, error) {
-	if devWebDir() == "" {
-		ui, err := embeddedUIAssets()
-		if err != nil {
-			return nil, err
-		}
-		return ui[name], nil
-	}
+func devUIAsset(name string) (*staticAsset, error) {
 	bundle, err := uiBundle()
 	if err != nil {
 		return nil, err
@@ -215,7 +257,7 @@ func devAsset(name string) *staticAsset {
 func newAsset(name string, body []byte) *staticAsset {
 	a := baseAsset(name, body)
 	if gz := gzipAsset(name, body); gz != nil {
-		a.gzipETag = ContentETag(body, "-gz")
+		a.gzipETag = ContentETag(gz, "-gz")
 		a.gzipBody = func() []byte { return gz }
 	}
 	return a
@@ -296,11 +338,14 @@ func gzipAsset(name string, body []byte) []byte {
 	return gz
 }
 
-// gzipBytes compresses body. Neither a bytes.Buffer nor a valid level fails, so
-// there is no error to return.
 func gzipBytes(body []byte) []byte {
+	return gzipBytesAtLevel(body, 6)
+}
+
+// Neither a bytes.Buffer nor a valid level fails, so there is no error to return.
+func gzipBytesAtLevel(body []byte, level int) []byte {
 	var buf bytes.Buffer
-	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	zw, _ := gzip.NewWriterLevel(&buf, level)
 	_, _ = zw.Write(body)
 	_ = zw.Close()
 	return buf.Bytes()
@@ -325,19 +370,20 @@ func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) serveNamedAsset(w http.ResponseWriter, r *http.Request, name string, frameOrigin bbFrameOrigin) {
 	a := s.assets[name]
+	devMode := devWebDir() != ""
 	switch {
-	case name == uiBundleAsset || name == uiSourceMapAsset:
+	case devMode && (name == uiBundleAsset || name == uiSourceMapAsset):
 		// Under KABAN_WEB_DIR this compiles the working copy, which is what
 		// makes a browser reload pick up an edit. A build that fails must not
 		// fall back to the last good bundle; the message goes to the log
 		// rather than the body, because this response needs no auth.
 		var err error
-		if a, err = uiAsset(name); err != nil {
+		if a, err = devUIAsset(name); err != nil {
 			s.log.Error("building the web UI", "err", err)
 			http.Error(w, "the web UI failed to build; see the daemon log", http.StatusInternalServerError)
 			return
 		}
-	case a != nil && devWebDir() != "":
+	case devMode && a != nil:
 		if dev := devAsset(name); dev != nil {
 			a = dev
 		}
@@ -349,10 +395,16 @@ func (s *Server) serveNamedAsset(w http.ResponseWriter, r *http.Request, name st
 
 	h := w.Header()
 	if name == "index.html" {
+		embedded := a == s.assets[name]
+		// The script tag is at the end of the document. Preload its exact
+		// URL so the browser can start the download before parsing the page.
+		if app := s.assets[uiBundleAsset]; embedded && app != nil && app.version != "" {
+			h.Add("Link", "<"+app.versionedURL(uiBundleAsset)+">; rel=preload; as=script")
+		}
 		mode := s.svc.ThemePreference()
 		if variant := a.themeVariants[mode]; variant != nil {
 			a = variant
-		} else if a != s.assets[name] && (mode == "light" || mode == "dark") {
+		} else if !embedded && (mode == "light" || mode == "dark") {
 			a = newLazyAsset(name, themedDocument(a.body, mode))
 		}
 		if frameOrigin == "" {
@@ -369,15 +421,22 @@ func (s *Server) serveNamedAsset(w http.ResponseWriter, r *http.Request, name st
 	} else {
 		h.Set("Cache-Control", a.cacheControl)
 	}
-	body, etag := a.body, a.etag
-	sendGzip := false
-	if a.gzipETag != "" {
-		// Which of the two representations we send depends on the request
-		// header, so any cache in between has to key on it as well.
+	br := a.br.Load()
+	encoding, ok := assetEncoding(r.Header, br != nil, a.gzipETag != "")
+	if a.gzipETag != "" || !ok {
 		h.Set("Vary", "Accept-Encoding")
-		if acceptsGzip(r) {
-			etag, sendGzip = a.gzipETag, true
-		}
+	}
+	if !ok {
+		h.Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNotAcceptable)
+		return
+	}
+	body, etag := a.body, a.etag
+	switch encoding {
+	case "br":
+		body, etag = br.body, br.etag
+	case "gzip":
+		etag = a.gzipETag
 	}
 	if frameOrigin == "" {
 		h.Set("Etag", etag)
@@ -388,11 +447,12 @@ func (s *Server) serveNamedAsset(w http.ResponseWriter, r *http.Request, name st
 	}
 
 	h.Set("Content-Type", a.contentType)
-	if sendGzip {
-		// After the 304 check: an asset that compresses in the request path
-		// would otherwise do the work to send an empty body.
+	if encoding == "gzip" {
+		// Dev assets and sourcemaps need no compression for a 304.
 		body = a.gzipBody()
-		h.Set("Content-Encoding", "gzip")
+	}
+	if encoding != "" {
+		h.Set("Content-Encoding", encoding)
 	}
 	h.Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(http.StatusOK)

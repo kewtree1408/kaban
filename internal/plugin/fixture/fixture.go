@@ -1,7 +1,8 @@
-// Package fixture scripts the Lua hosts for one offline plugin callback.
+// Package fixture scripts the Lua hosts for offline plugin callbacks.
 package fixture
 
 import (
+	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/kewtree1408/kaban/internal/plugin/lua"
+	"github.com/kewtree1408/kaban/internal/pluginwire"
 )
 
 const maxSize = 4 << 20
@@ -22,11 +24,13 @@ type Fixture struct {
 	PluginWith json.RawMessage
 	With       json.RawMessage
 
-	env   map[string]string
-	state *lua.MemoryState
+	version int
+	env     map[string]string
+	state   *lua.MemoryState
 
 	mu     sync.Mutex
 	expect []expectation
+	offset int
 	next   int
 	failed error
 }
@@ -92,6 +96,10 @@ func load(data []byte) (*Fixture, error) {
 	if input.Version != 1 {
 		return nil, errors.New("version must be 1")
 	}
+	return newFixture(input)
+}
+
+func newFixture(input envelope) (*Fixture, error) {
 	if !hasKind(input.Input, '{') {
 		return nil, errors.New("input must be a JSON object")
 	}
@@ -119,17 +127,28 @@ func load(data []byte) (*Fixture, error) {
 	if err != nil {
 		return nil, fmt.Errorf("state: %w", err)
 	}
-	expect, err := parseExpectations(input.Expect)
+	expect, err := parseExpectations(input.Expect, input.Version, 0)
 	if err != nil {
 		return nil, err
 	}
 	return &Fixture{Input: input.Input, PluginWith: input.PluginWith, With: input.With,
-		env: env, state: state, expect: expect}, nil
+		version: input.Version, env: env, state: state, expect: expect}, nil
 }
 
 // Options installs the fixture hosts before the Lua script loads. VM resets reuse the same state and transcript.
 func (f *Fixture) Options() lua.Options {
 	return lua.Options{
+		ProviderHTTP: func(_ context.Context, req pluginwire.ProviderHTTPRequest) (lua.HTTPResult, error) {
+			res, err := f.match("http.request", map[string]any{
+				"method": req.Method, "provider": req.Provider, "path": req.Path, "headers": req.Headers, "body": string(req.Body),
+			})
+			r := res.http
+			return lua.HTTPResult{Status: r.Status, Headers: r.Headers, Body: []byte(r.Body), BodyError: r.BodyError}, err
+		},
+		ProviderExec: func(_ context.Context, req pluginwire.ProviderExecRequest) (lua.ExecResult, error) {
+			res, err := f.match("exec", req)
+			return res.exec, err
+		},
 		HTTPClient:  &http.Client{Transport: fixtureTransport{f}},
 		Host:        fixtureHost{f},
 		LookupEnv:   func(key string) string { return f.env[key] },

@@ -31,6 +31,22 @@ Description saves merge with the current stored tail inside a transaction. They 
 
 The whole body, including notes and later sections, remains available to stage prompts.
 
+## Move between servers
+
+When [ticket transfers](remote.md#move-an-existing-ticket-between-machines) are enabled,
+you can move an idle ticket between the local board and a directly connected server.
+Unqueue it or clear its schedule first. Active runs, workflow waits, pending annotations,
+unresolved launches, managed tickets, archived tickets, epics and tickets with file inputs
+cannot move. A ticket with the same ID on the destination blocks the move.
+
+The ticket keeps its ID, description, notes, reactions, custom fields and history.
+The destination opens it without the old workflow position. Earlier runs appear as
+imported history. The old machine keeps its logs, sessions, worktrees and unpushed
+changes. Moving the ticket back does not resume a previous agent session.
+
+Related tickets stay on the original board. Check dependencies and links: a reference
+can be missing or resolve to a different ticket on the destination.
+
 ## Claim from a secondary folder
 
 Configured [secondary folders](configuration.md#secondary-ticket-folders) appear on
@@ -130,7 +146,7 @@ Set these fields when creating a ticket, manually or with `kaban new`. Both `kab
 
 `deps`, `links` and `parent` name other tickets. On the **Ticket** tab, **Depends on** shows what the ticket is waiting for and how many direct dependencies are done. **Related** shows `links`, and **Unblocks** shows the derived `blocks`. Select a known ticket to open it. On desktop the parent appears in the breadcrumb between **Board** and the open ticket’s ID.
 
-`deps` and `links` are written by [`kaban dep`, `kaban undep`, `kaban link` and `kaban unlink`](cli.md#relations). `parent` is written by `kaban new` with a parent flag, by the epic page, or by hand. Only `deps` controls scheduling, through [dependency-aware scheduling](#dependency-aware-scheduling). `parent` supplies epic context and can select a creation or initialization default; it does not set execution order.
+`deps` and `links` are written by [`kaban dep`, `kaban undep`, `kaban link` and `kaban unlink`](cli.md#relations). Set `parent` with `kaban new --parent`, `kaban ticket reparent` or the epic page. Clear it with `kaban ticket unparent`. Only `deps` controls scheduling, through [dependency-aware scheduling](#dependency-aware-scheduling). `parent` supplies epic context and can select a creation or initialization default; it does not set execution order.
 
 ```yaml
 deps: [kon-a1b2]
@@ -166,7 +182,16 @@ kaban new --kind epic --status open "Add authentication"
 kaban new --parent EPIC_ID --status open "Implement the login API"
 ```
 
-Replace `EPIC_ID` with the ID printed by the first command. To file an existing ticket under an epic, use `POST /api/tickets/{id}/parent`. Both child creation and reparenting require an existing epic. Epics do not nest: setting `parent` on a ticket whose `kind` is `epic` is refused.
+Replace `EPIC_ID` with the ID printed by the first command. In remote mode, add `--path` with the repository path on the daemon host to both commands.
+
+To move an existing ticket into an epic or remove it, use the daemon and full IDs:
+
+```bash
+kaban ticket reparent --source primary TICKET_ID EPIC_ID
+kaban ticket unparent --source primary --expected-parent EPIC_ID TICKET_ID
+```
+
+`unparent` refuses to clear a different parent. Both child creation and reparenting require an existing epic. Epics cannot nest.
 
 An ordinary child of any actual epic can use the matching project's
 `epic_child_pipeline`. This applies under passive and agent epics, independently of
@@ -202,7 +227,7 @@ The daemon rewrites a passive epic's status whenever its children change. Archiv
 
 A passive epic's brief stays editable in every status. Manual status changes, pause, retry, skip and schedule are refused. Archiving stops status derivation; restoring resumes it.
 
-Open the epic from the Board sidebar and select **start epic**, or select **Start epic…** on its ticket page. Submit the setup form with **Start epic**. From the CLI, use `kaban run EPIC_ID` or `kaban init EPIC_ID --status todo`. Activation writes `epic_execution: agent` and queues the epic. Creating an epic, editing its brief or changing its children does not activate it. The epic and every child must name the same Git repository. Linked worktrees and symlink paths to that repository are allowed. Passive epics can group different repositories until activation.
+Open the epic from the Board sidebar and select **start epic**, or select **Start epic…** on its ticket page. Submit the setup form with **Start epic**. From the CLI, use `kaban run EPIC_ID` or `kaban init EPIC_ID --status todo`. Remote `init` also requires `--path` with the repository path on the daemon host. Activation writes `epic_execution: agent` and queues the epic. Creating an epic, editing its brief or changing its children does not activate it. The epic and every child must name the same Git repository. Linked worktrees and symlink paths to that repository are allowed. Passive epics can group different repositories until activation.
 
 Before activation, set `epic_child_pipeline` on the epic's project. Choose a
 pipeline that commits locally without publishing. Activation and the epic's Run
@@ -307,9 +332,10 @@ it verifies. A draft pull request is a verification handoff, not acceptance.
 Missing checks remain unverified until matching results exist.
 
 Supervisor turns submit a version 4 result (`yield`, `complete` or `blocked`).
-Children of activated epics must submit an invocation-bound
-`complete` or `blocked` result for each stage, including resumed and rework
-execution. The requirement is independent of a custom `system_prompt`. Missing
+Children of activated epics must submit a result allowed by the current
+invocation, including on resume and rework. Supervised list steps and graph
+agents can report `failed` to apply the stage’s failure policy. Use `blocked`
+when you need intervention. A custom `system_prompt` does not change the rules. Missing
 or invalid results after a clean run pause the same stage; notes or exit zero do
 not substitute for a report. Non-graph unrelated tickets and passive-epic
 children, annotations, and assistant-only runs retain their existing
@@ -334,8 +360,8 @@ lookups remain allowed.
 Kaban enforces the destination and completion checks only on the `kaban
 supervisor publish` path. The other limits are agent instructions, not runtime
 enforcement or an OS security boundary. The supervisor's worktree still has `git`
-and `gh`, it can edit its own epic file, and with no web token configured it can
-call the publication endpoint.
+and `gh`, and it can edit its own epic file. If no web token is configured or
+`web.trust_loopback` is set, it can also call the publication endpoint.
 
 Supervisors use a separate pool: `max_concurrent_epic_supervisors`, default `4`, in addition to `max_concurrent_agents`. At default settings, epics can add four agent processes beyond the worker limit. The queue chooses the oldest eligible ticket whose pool has capacity.
 
@@ -357,13 +383,13 @@ base_branch: develop
 
 The value must name a branch. Kaban looks it up as a local branch first (`refs/heads/develop`) and then as a remote-tracking branch (`refs/remotes/origin/develop`), so both `develop` and `origin/develop` work. Tags, raw commit SHAs, and revision expressions such as `HEAD~1` are rejected, even when the name looks like a branch: a `v1.0` tag does not resolve unless a `v1.0` branch also exists.
 
-For tickets without a pull request input, Kaban does not run `git fetch`, so `base_branch: develop` uses the local refs. A branch that exists only on the remote does not resolve.
+For tickets without a pull request or branch input, Kaban does not run `git fetch`, so `base_branch: develop` uses the local refs. A branch that exists only on the remote does not resolve.
 
 The base applies once, when the worktree is first created. Changing `base_branch` afterwards does not move, recreate, or rebase the work branch, because that could discard the agent's work. It does change how later human reviews are built: the review diff is measured from the merge-base of the work branch and the resolved base, so a ticket based on `develop` shows only the agent's commits and not `develop`'s.
 
 `base_branch` must not name the ticket's own work branch. That combination fails worktree creation and pauses the ticket. Without the check, git would silently check the base branch out and the agent would commit onto it.
 
-When `base_branch` is set through `kaban new` or `POST /api/tickets` without a pull request input, Kaban checks that the branch exists before writing the ticket file. The check is skipped for a ticket created with `status: open`, which is not ready to run and never reaches the repository check. A hand-written ticket or a value set through `kaban update` is not checked up front either, because the repository at `path` can change afterwards. Such a value surfaces later: `git worktree add` fails, the daemon pauses the ticket, and the resolution error is written to `last_error`.
+When `base_branch` is set through `kaban new` or `POST /api/tickets` without a pull request or branch input, Kaban checks that the branch exists before writing the ticket file. The check is skipped for a ticket created with `status: open`, which is not ready to run and never reaches the repository check. A hand-written ticket or a value set through `kaban update` is not checked up front either, because the repository at `path` can change afterwards. Such a value surfaces later: `git worktree add` fails, the daemon pauses the ticket, and the resolution error is written to `last_error`.
 
 #### Notifications
 
@@ -443,17 +469,86 @@ There is no reset-to-default action in the dashboard. Remove the stored `notify`
 
 #### Create from the web board
 
-**Save draft** creates an Open ticket without running it. Choose a configured project or enter a repository path on the daemon host. On the desktop ticket page, select **Run…** to review the saved settings, then select **Run** or **Queue** if blocked. Imported and scheduled tickets open the setup form instead; submit it with **Set up and run**. To queue at creation even when automatic pickup is off, choose **Queued** and select **Create and queue**. Queuing does not mean an agent is already running.
+**New ticket** opens a dialog over the board, or a full-screen sheet on a phone. Type a title and a description. The **Project**, **Workflow**, **Agent** and **Branch** buttons under them show what the ticket inherits. Select a button to change its value. For **Project**, pick a configured project, or type a repository path on the daemon host and press Enter. **File** shows the Markdown file that Kaban will write.
 
-Choose **Schedule for later** to schedule a ticket. Switching back to **No schedule** clears the time and restores your **Draft (Open)** or **Queued** selection.
+The footer sets when the ticket starts:
+
+- **Draft** saves an Open ticket without running it. On the desktop ticket page, select **Run…** to review the saved settings, then select **Run**, or **Queue** if a dependency blocks it. Imported and scheduled tickets open the setup form instead; submit it with **Set up and run**.
+- **Queue** moves the ticket to Todo and requests pickup, even when automatic pickup is off. If a dependency blocks pickup and automatic pickup is off, request a run again when the ticket is ready.
+- **Schedule** keeps the ticket Open until a time. Pick a preset, or type a date and time or a delay such as `24h`. Choosing **Draft** or **Queue** again clears the time.
+
+Press ⌘Enter or Ctrl+Enter to submit from anywhere in the dialog.
+
+#### Create a ticket from a template
+
+In **New ticket**, select **Blank ticket** in the header or press T. Search for
+a [template](configuration.md#ticket-templates) and fill in its inputs. The
+picker says whether the template's workflow may push. Optional inputs stay
+hidden until you add them with their **+** buttons. The daemon renders the
+preview: the title and brief, the
+workflow, the machine and board, the target and any warnings. Editing an input
+requests a new preview. Kaban ignores an answer to an earlier request.
+**Save draft** or **Queue ticket** creates exactly the previewed ticket. If the
+board, the config or the target changed after the preview, Kaban refuses the
+creation and shows the new preview. Review it and submit again. From a terminal,
+use [`kaban new --template`](cli.md#create-from-a-template). It runs the same
+preview.
+
+The ticket stores its values in `inputs`. A `textarea` value keeps its newlines
+and indentation, a `boolean` keeps an explicit `false`, and a `ticket` input
+keeps only the ID:
+
+```yaml
+template: implement-handoff
+inputs:
+  dry_run: false
+  example: |-
+    def handler():
+        return 1
+  source: kon-abcd
+```
+
+A ticket input is a reference. It does not set `parent`, `deps` or `links`.
+Only a pull request or branch input selects the checkout.
+
+Input edits and workflow switches use the same checks. Switching to a workflow
+that requires an input the ticket lacks fails unless the same edit sets the
+input. Changing an input invalidates an earlier review confirmation.
+
+A `file` input takes a file from your computer. The browser computes its
+SHA-256 for the preview and uploads the bytes only when you create the ticket.
+The ticket stores the file's metadata. The daemon keeps the bytes, and each run
+gets a fresh copy outside the checkout. The ticket detail view offers the file
+as a download. A file cannot be replaced later, so a workflow switch that needs a
+new file fails. See [file inputs](configuration.md#file-inputs).
+
+```yaml
+inputs:
+  handoff:
+    type: file
+    id: 2f0c4e5b8a9d4c1e9b7a6d5c4b3a2f10
+    name: chat-settings.zip
+    size: 48213
+    sha256: 4a1f…
+```
 
 #### Create a ticket from a pull request
 
 In **New ticket**, pick a [template](configuration.md#ticket-templates) or a
-workflow that asks for a pull request. Paste an open GitHub pull request link.
-Kaban fills in the repository path, head branch, and base branch from GitHub.
-Check the preview and save a draft or queue the ticket. If the pull request has
-changed since lookup, review the new values before creating the ticket.
+workflow that asks for a pull request. Paste an open GitHub pull request link,
+or enter `project:branch` or the ID of a ticket that has a pull request. If
+several pull requests match, pick one from the list. Kaban fills in the
+repository path, head branch, and base branch from GitHub. Check the preview
+and save a draft or queue the ticket. If the pull request has changed since
+lookup, review the new values before creating the ticket.
+
+If the branch is checked out in another worktree, or another ticket is queued
+or running on it, the lookup says so. You can save a draft, but queueing it
+fails until the checkout is free. A Done ticket's checkout does not block the
+ticket: the new ticket can [take it over](#take-over-the-checkout-of-a-done-ticket).
+A pull request reference, which a workflow
+declares with `mode: reference`, accepts forks and merged pull requests and
+never changes the ticket's checkout.
 
 A link such as `/?template=inspect-pr&pr=https://github.com/example-org/widget-api/pull/42`
 opens the form with those values. Opening the link does not create a ticket.
@@ -469,6 +564,124 @@ At pickup, Kaban checks that the PR is still open and uses the same head and
 base branches. It fetches the head branch from `origin`. If the branch cannot
 be fetched, the ticket pauses instead of starting from the default branch.
 The Changes view still needs the base branch in your local refs.
+
+#### Continue work from a ticket
+
+Ticket details show **Follow up…** when a [template has
+`sources`](configuration.md#follow-ups). A commit or pull request in
+Deliverables has its own **Follow up…** for templates that accept that
+delivery. Both open **New ticket** with the source fixed. Nothing changes until
+you confirm the daemon's preview.
+
+- **New linked ticket** creates an Open draft. Its `follow_up` field names the
+  source and the selected delivery, and the two tickets are linked. The draft
+  gets its own checkout when it runs. If the link fails part-way, the draft
+  says so; choose **Repair link**. Submitting the same preview again returns
+  the same draft.
+- **Run here** runs one agent in the source ticket's checkout. The preview
+  shows the checkout, branch and HEAD it will use. It refuses a ticket that is
+  not in Human review or Done, a missing or changed checkout, local changes,
+  and a branch another run holds. A missing checkout offers a linked ticket
+  instead.
+
+While an action runs, the ticket's `action_run` field reserves the ticket and
+its checkout, also against offline CLI commands. Retry, moves, review
+completion, archive, deletion and worktree cleanup wait until it ends. The
+action gets its own history entry with `kind: action`, its own invocation, log
+and outputs, and the HEAD and local changes it left. The ticket returns to
+Human review, keeps its checkout, earlier history and final outcome, and
+needs a new review. **Stop action** stops a running action. If the daemon
+restarts, it settles the reservation before it picks up work: it accepts a
+result the agent published, and never starts the agent again. If it cannot
+confirm that the agent stopped, the action shows **needs recovery**; check
+that the agent is gone, then choose **Release action**.
+
+#### Create a ticket from an existing branch
+
+In **New ticket**, pick a template or a workflow that asks for a branch. Choose
+a configured project and type the branch name. Leave **base** empty
+to use the default branch of `origin`. Press Enter or select **Check branch**.
+The summary shows the commit where the checkout starts, whether that commit is
+local or from `origin`, and the base commit. Editing any of the three fields
+clears the result until you check again.
+
+The input is stored like this:
+
+```yaml
+path: ~/projects/widget-api
+branch: feature/widget
+base_branch: main
+inputs:
+  target:
+    type: git_branch
+    project: widget-api
+    branch: feature/widget
+    source: local
+    sha: 1234567890abcdef1234567890abcdef12345678
+    base: main
+    base_sha: abcdef1234567890abcdef1234567890abcdef12
+```
+
+`path`, `branch` and `base_branch` follow the input. To change them, edit the
+input in **Inputs**. Kaban refuses an edit that would move a ticket with a
+checkout to a different branch or project. You can check the same branch again
+after the ticket has a worktree, for example to save its new tip. A valid edit
+regenerates an unchanged template description and keeps notes. Kaban refuses
+a workflow switch between a pull request and a branch input if the template
+cannot render the new input into the brief, unless the same edit replaces the
+description.
+
+Before the first checkout, Kaban repeats the lookup. If the branch moved, was
+deleted, or is now checked out somewhere else, or if the base on `origin` no
+longer contains the saved base commit, the ticket pauses before an agent starts.
+Check and save the input again to continue. If a Done ticket's checkout holds
+the branch, the ticket [takes it over](#take-over-the-checkout-of-a-done-ticket)
+instead of pausing. Kaban never creates the branch from the base and never
+resets an existing branch.
+
+The base commit is fetched into the repository for the merge, but Kaban does
+not move the local base branch or `origin/BASE`. A private ref keeps the base
+commit until the worktree is removed, and a retry fetches it again if it is
+missing. Before each stage, Kaban
+checks that the worktree is the one it recorded for the ticket, is on the saved
+branch and still contains the starting commit. A hook that switches the branch
+or resets past the starting commit pauses the ticket. On retry, Kaban reuses
+the recorded worktree and keeps local commits and an interrupted merge.
+Cleanup removes the worktree and keeps the branch. Kaban does not push the
+branch unless the workflow does. Another ticket without a pull request or
+branch input cannot reuse this worktree for the same branch name; its run
+pauses.
+
+#### Take over the checkout of a Done ticket
+
+A ticket with a pull request or branch input runs in its own checkout of the
+branch, and Git allows only one checkout of a branch. When the worktree of a
+Done ticket holds the branch, the new ticket takes that worktree over when it
+starts. Kaban moves it with `git worktree move` to the new ticket's worktree
+path and records it as the new ticket's checkout. Ignored files, such as
+installed dependencies and build output, move with it. Both tickets get a note
+with the old and the new path. The ticket preview says which checkout moves.
+
+Kaban takes over the checkout only if all of these are true:
+
+- The ticket that holds it is Done, and no run, review, action, workflow wait
+  or board transfer holds that ticket.
+- Kaban recorded the checkout for that ticket.
+- The checkout has no uncommitted changes and no untracked files. No merge or
+  rebase is in progress, and Git does not report the checkout as locked or
+  prunable.
+- Nothing exists at the new ticket's worktree path.
+- The branch passes the checks for a new checkout. For a pull request, the
+  local branch must be at the pull request head on `origin`. For a branch
+  input, the branch must still be at the saved commit.
+
+If a condition is false, the preview gives the reason, and a ticket that
+starts anyway pauses with it. A ticket in Human review keeps its checkout
+until you move it to Done.
+
+The `worktree_created` hooks run for the moved checkout. The `worktree_removed`
+hooks do not run for the Done ticket, and its later cleanup does not remove the
+moved checkout.
 
 #### Scheduled pickup
 
@@ -494,7 +707,7 @@ The daemon rebuilds its wake-ups from the ticket files at startup, so a schedule
 
 A promotion is deferred, not lost, while a run or a Plannotator session owns the ticket; it happens once that ends. A value the RFC 3339 parser rejects is left alone and shown as it stands, so a hand-edited typo leaves the ticket open rather than starting it at an instant nobody asked for.
 
-`kaban run` on a scheduled ticket removes the timestamp and sets `status: todo` in the same save, and queues the ticket even with `auto_pick_up: false`. Every other lifecycle move off `open` drops the timestamp too: `retry`, `skip`, `move`, an `init` that queues the ticket, and parking the ticket for an [annotation run](configuration.md#plannotator). Each of them has already answered the question the schedule was asking. An uploaded `.md` file loses any `scheduled_at` it carries, for the same reason the upload is clamped to `open`: it arrives as a draft, not as a run request.
+`kaban run` on a scheduled ticket removes the timestamp and sets `status: todo` in the same save. The daemon queues a dependency-ready ticket even with `auto_pick_up: false`. Every other lifecycle move off `open` drops the timestamp too: `retry`, `skip`, `move`, an `init` that queues the ticket, and parking the ticket for an [annotation run](configuration.md#plannotator). Each of them has already answered the question the schedule was asking. An uploaded `.md` file loses any `scheduled_at` it carries, for the same reason the upload is clamped to `open`: it arrives as a draft, not as a run request.
 
 #### Automations
 
@@ -526,9 +739,11 @@ These are set and updated by the daemon as the ticket progresses through its pip
 | `branch` | Git worktree branch. Set it before pickup to choose the name. If empty, the default is `<prefix>/<title-slug>-<ticket-id>`; [`branch_naming`](configuration.md#branch-naming) mode `off` uses `<prefix>/<ticket-id>`. The daemon stores a slug name before worktree creation and stores the ID-derived name after worktree creation succeeds. |
 | `history` | List of completed stage records. |
 | `imported_history_count` | Number of history entries imported by Claim. Imported rows never use local artifact or cost enrichment. |
-| `last_error` | Error message from the last failed stage run. |
+| `last_error` | Error message from a failed run or a workflow error, such as a failure to register a deployment wait. |
 | `summary` | Summary of the stage run that ended most recently: the text the agent wrote with `kaban summary`, or its final session message as a fallback. Cleared when a new stage starts; each stage keeps its own copy on its `history` entry. |
 | `final_summary` | Summary of the whole ticket. A successful terminal run with [`final_outcome: true`](configuration.md#final-outcomes) can supply it directly. Otherwise, a background pass can write it after a successful pipeline exit or successful Plannotator rework on a legacy pipeline. A new run clears the field. |
+| `follow_up` | The ticket and delivery a linked follow-up continues, and the key of the confirmed preview. See [Continue work from a ticket](#continue-work-from-a-ticket). |
+| `action_run` | Set while an in-place action reserves the ticket and its checkout: its ID, template, agent, state (`reserved`, `running` or `recovery_required`), checkout and HEAD. Do not remove it while the agent may still run. |
 | `claimed_by` | The daemon [`instance_name`](configuration.md) that last picked up the ticket. The daemon writes it with the execution claim and checks it during default or custom-active execution. Graph Retry and Restart at `entry` also check it on stopped tickets. |
 
 The background pass requires at least two history entries with a nonempty summary
@@ -553,6 +768,63 @@ priority: 2
 tags: [ui, backend]
 ---
 ```
+
+### Plugin ticket fields
+
+An API 2 package can add optional fields to the primary board. The key is the
+configured instance and field name, such as `triage/priority`. The `priority: 2`
+above still belongs to you. Neither it nor `another/priority` supplies a value
+for `triage/priority`. Sorting by priority does not change pickup order.
+
+On desktop or phone, add values under **Ticket fields** when creating an
+ordinary or template ticket, or edit them in ticket detail. A template preview
+includes your choices. The daemon saves them before
+pickup. Leave a field unset to omit it, or clear a saved value to remove it.
+`false`, `0` and an allowed empty string are values, not ways to clear a field.
+Fields are public ticket data. Never put secrets in them.
+
+Connect directly to the owning daemon, not through a peer board or a secondary
+folder. Running and managed tickets cannot take field edits. If another editor
+saves fields or the applied schema changes, the daemon rejects the entire patch.
+Compare your draft with the latest values before reapplying changes. Description
+edits and Notes use separate checks. See [CLI examples](cli.md#plugin-ticket-fields).
+
+In the board filters, choose a field and match a value, presence or absence.
+Add another value for the same key to match either. Choose **Sort by field**
+to order the results. Saved views remember both choices. The package decides
+which fields support each option. Filters apply before counts and paging,
+including in Human review. Within each section, ascending
+order is numeric for integers, `false` before `true` for booleans, declaration
+order for enums and lexical order for other strings. Missing and invalid values
+sort last in either direction. Ties keep the usual order. [Stats](api.md#stats) groups shipped
+tickets by **current** enum or boolean value, including missing values and
+archived tickets in scope. Changing a field can change a breakdown for an earlier period.
+
+Kaban stores the values in Markdown. For example, an instance named `triage`
+of a package named `review-tools` might write:
+
+```yaml
+plugin_fields:
+  format: kaban/v1
+  instances:
+    triage:
+      identity: review-tools
+      version: 1
+      values:
+        priority: urgent
+```
+
+`version` identifies the field format, not the package release. The encoded
+`plugin_fields` block, including inactive instances and comments, is limited to
+64 KiB. Offline edits, upload, archive, restore and transfer preserve the data.
+Disabling the package hides its values. Restoring a compatible declaration under
+the same instance key makes them visible again.
+
+Kaban does not adopt an unmarked `plugin_fields` key or rewrite incompatible
+values on read. The ticket stays readable. Use `kaban view --fields --json ID`
+to identify conflicting storage or invalid keys without exposing invalid values.
+Restore the matching declaration or explicitly migrate the data before editing
+the affected fields. Avoid duplicate keys, anchors, aliases and merges in the block.
 
 ## Body
 
@@ -621,8 +893,8 @@ executable node visit, and `loop_counts` tracks each loop's consumed allowance.
 Saved `node_templates` and `loop_limits` describe the execution's configuration,
 not the latest configuration. Older evidence without saved limits shows `unknown`
 until admission verifies the matching configuration.
-Retry repeats the same executable visit with a fresh physical invocation; it
-keeps execution identity, visit identity and loop counts. To retry from an
+At an executable node, Retry repeats the same visit with a fresh invocation.
+It keeps execution identity, visit identity and loop counts. To retry from an
 `end` node, first use `kaban set-stage TICKET_ID NODE_ID` to select an
 executable node. The selection records a new visit without running it.
 
@@ -648,12 +920,21 @@ Operator pauses stay in effect. Timeouts, unconfirmed stops of checks, actions
 or hooks, and interrupted finalization without a saved transition still pause
 for inspection.
 
+If you move a graph ticket while an agent, check, or action node is running,
+the node stops without applying a result. After a confirmed stop, `last_error`
+explains the move unless you paused or closed the ticket. If a file edit changes
+execution fields while one of these nodes is running, Kaban pauses the ticket
+after the stop and names the fields in `last_error`. Restore the previous values
+before retrying.
+
 `kaban workflow-restart TICKET_ID` starts a new execution at `entry` with fresh
 visit and loop counters. It retains history and the existing worktree. It does
 not undo prior effects.
 
 For **Retry**, **Run again**, and restart at `entry`, the daemon handles cleanup
 and clears eligible recovery records once it confirms the prior work stopped.
+For an `open` graph ticket with a stopped invocation, **Run**, the setup form,
+and `kaban move TICKET_ID todo` apply the same check before saving.
 For an interrupted workflow invocation, a change to `instance_name` does not
 prevent recovery when the local journal matches the old claim and confirms it
 stopped. If work is active or termination is uncertain, the daemon reports the
@@ -690,7 +971,7 @@ confirm with **Restart from NODE**. The daemon refuses the restart while a
 wait, continuation, claim or recovery record still owns the execution. If the
 ticket or config changes after the preview, request a new preview before confirming.
 
-Graph annotations and Plannotator rework are deferred and refused. Upgrade all
+Plannotator refuses both diff review and annotation for graph tickets. Upgrade all
 clients and daemons sharing config or ticket storage together.
 Neither recovery nor restart guarantees exactly-once
 shell effects or containment of arbitrary detached processes.
@@ -716,6 +997,46 @@ The daemon uses `<logs_dir>/<id>/workflow-condition.json` to reconcile interrupt
 evaluations, including saved results. Keep that journal for automatic replay and
 cleanup. An eligible retry reruns the condition with the same producer evidence.
 It does not rerun the agent or check.
+
+### Unattended agent runs
+
+By default, an agent can ask a live question. The agent holds its worker slot
+while it waits, and the stage deadline still applies. To run without live
+questions, set `KABAN_UNATTENDED` to `"1"` in the agent's `environment`:
+
+```yaml
+agents:
+  batch:
+    binary: pi
+    environment:
+      KABAN_UNATTENDED: "1"
+```
+
+Select `batch` for the node or ticket. For an existing agent, add the variable
+to its current `environment`. The agent setting overrides the top-level
+`environment`. Use `"0"` to keep an agent interactive. Choose the setting before
+starting a graph. Changing the environment changes the workflow fingerprint.
+
+Kaban tells the agent to finish independent work, run feasible checks and
+record unavailable checks. The setting grants no approval and changes no
+acceptance requirements. Pi also refuses `ask_user_question` and `question`
+before they can wait. Other agents rely on the prompt.
+
+If a required decision is missing, the graph agent saves a ticket note and
+reports `blocked` with the exact request in `next_step`. Once the run stops,
+the operator can answer without keeping an agent running:
+
+- Without a `blocked` edge, the ticket pauses at the same visit. Record the
+  answer with `kaban note TICKET_ID` and then run `kaban retry TICKET_ID`.
+  The note alone does not restart work. Retry starts a new invocation.
+- If `blocked` leads to a [human wait](#durable-workflow-waits), record the
+  decision and use [release](cli.md#kaban-release). Retry does not release
+  the wait. Other `blocked` edges follow the configured graph.
+
+For interactive Pi stages, the daemon logs `Pi question timing` at runner exit.
+`waiting` counts time with at least one open question. `active` is the rest of
+that invocation's elapsed time, including startup and other tools. If a timeout
+leaves a question open, the pause reason includes both durations and the tool.
 
 ### Durable workflow waits
 
@@ -749,6 +1070,18 @@ If a probe was interrupted, the daemon confirms it stopped before Retry can
 re-arm the wait or Restart can replace the execution. A cancelled wait stays
 cancelled. Neither Pause nor an expired deadline proves that a probe stopped.
 Changed effective configuration blocks progress without resetting saved timestamps.
+
+A detached `HEAD` can prevent Kaban from registering a deployment wait after
+an agent stage completes. If registration fails, the ticket pauses with `stage`
+set to the deployment node. Kaban saves the cause in `last_error` and keeps the
+completed run and its outputs in `history`. `graph_state.pending_deployment`
+identifies the completed invocation, its route and the original checkout.
+There is no `graph_state.wait` or required commit yet.
+
+Restore the expected branch in the ticket's worktree, then use
+[Retry](cli.md#kaban-retry-ticket_id) with the daemon running. The daemon verifies
+the checkout and registers the wait for its `HEAD` commit without rerunning the
+agent. Neither offline retry nor moving the ticket to `todo` can register the wait.
 
 Human release requires the inspected ticket, execution ID, wait ID, revision,
 a stable request ID, and a reason. Both [release forms](cli.md#kaban-release)
@@ -800,7 +1133,8 @@ Readiness is derived on every read. It is not a status and is not written to any
 
 The queue reacts to the whole store, not just to edits of the waiting ticket:
 
-- Closing a dependency queues every ready ticket that waited on it, with no further edit to their files. This includes changes in configured secondary folders.
+- With `auto_pick_up: true`, closing the last dependency queues the waiting ticket. This includes changes in configured secondary folders.
+- With `auto_pick_up: false`, a blocked `kaban run` does not reserve a place in the queue. Run `kaban run TICKET_ID` again after the last blocker clears. Saved graph continuations still queue automatically.
 - Adding a dependency to a queued ticket drops it from the queue again. A ticket that is already running is left alone: an edge added mid-run does not interrupt it.
 - Deleting a resolved dependency blocks its dependents again, because the id now names nothing.
 - Readiness is checked twice, once when the ticket joins the queue and once when the agent is about to be spawned, which closes the gap between the two.
@@ -949,7 +1283,7 @@ the row is read.
 
 ## Notes
 
-Use `kaban note` to append a note under a `## Notes` section in the body. The next stage can read the note through `{{ .Ticket.Description }}`. The web UI also has a `notes` tab on the ticket page.
+Use `kaban note` to append a note under a `## Notes` section in the body. The next stage can read the note through `{{ .Ticket.Description }}`. The web UI also has a `notes` tab on the ticket page. **Copy Markdown** on a note or reply copies its stored Markdown without the byline, also on a read-only ticket. If the browser refuses the clipboard, the Markdown appears in a read-only field to select by hand. Copying sends nothing to the daemon.
 
 Read notes with `kaban view --notes TICKET_ID`, or recent notes with `kaban view --last 5 TICKET_ID`. Both print stored markdown without a pager, locally or remotely, and retain later sections through the end of the body.
 

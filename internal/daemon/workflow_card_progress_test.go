@@ -201,7 +201,7 @@ func TestWorkflowCardProgressProjection(t *testing.T) {
 			d := h.newDaemon(h.cfg)
 			draft := h.taskMD(id, "todo", "graph")
 			path := h.writeTicket(id+".md", draft)
-			d.tickets[id] = newTicketState(h.readTask(id+".md"), path)
+			d.installTicketLocked(id, newTicketState(h.readTask(id+".md"), path))
 			require.NoError(t, d.mutateTicket(id, func(current *ticket.Ticket) error {
 				require.NoError(t, current.SetField("stage", "verify"))
 				return current.SetField("graph_state", &ticket.GraphState{
@@ -233,6 +233,9 @@ func TestWorkflowCardProgressProjection(t *testing.T) {
 			detail, err := d.GetTicket(id)
 			require.NoError(t, err)
 			require.Equal(t, want, detail.WorkflowCardProgress)
+			exact, err := d.GetTicketDetail(id)
+			require.NoError(t, err)
+			require.Equal(t, want, exact.WorkflowCardProgress)
 
 			tc.withdraw(d, ctx, cancel, current, file, branch)
 			event := awaitEvent(t, events, "ticket_updated", id).Ticket

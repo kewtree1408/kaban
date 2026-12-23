@@ -1,17 +1,20 @@
+import { cardStateKey, COLUMN_SECTIONS } from './card_state.js';
 import { normalizeProjectPath } from './create.js';
 import { parsePRLink } from './pr_field.js';
+import { loadScreen } from './screens.js';
 import { storedTicketPR } from './ticket_inputs.js';
-import { buildWorkflowGraph, conditionLabel, isPluginWaitKind, pluginWaitDescription, workflowShortID as shortWorkflowID, workflowWaitOutput } from './workflow_graph.js';
+import { buildWorkflowGraph, conditionLabel, isPluginWaitKind, pluginWaitDescription, workflowExecutable, workflowShortID as shortWorkflowID, workflowWaitOutput } from './workflow_graph.js';
 
 // Ticket store and app lifecycle: the columns, the initial load, the SSE
 // stream that keeps them current, and the per-ticket presentation helpers.
 
-// How long the first load waits for the event stream before taking its
-// snapshots anyway.
+// A proxy can hold the stream headers. Limit the wait on startup and after Back or Forward.
 const SSE_OPEN_WAIT_MS = 1500;
 const TICKET_READ_TIMEOUT_MS = 10000;
 const FOREGROUND_GAP_MS = 15000;
 const BOARD_ACTIVITY_REFRESH_DELAY = 40;
+// A slow board must not hold the global counters until the normal read timeout.
+const EVENT_ACTIVITY_FALLBACK_MS = 250;
 
 function quoteShellArg(s) {
   return "'" + s.replaceAll("'", "'\\''") + "'";
@@ -31,23 +34,166 @@ function projectMembership(config) {
   return JSON.stringify([home, entries]);
 }
 
+// Only reuse reports when the event and the open ticket have the same
+// outputs revision. It covers the producer, index, report and captures.
+export function keepReportedOutputs(previous, next) {
+  if (!Array.isArray(previous) || !Array.isArray(next)) return next;
+  let changed = false;
+  const rows = next.map((row, i) => {
+    const old = previous[i];
+    if (!row || !old || old.invocation_id !== row.invocation_id || (!old.captures && !old.outputs)) return row;
+    if (row.captures === old.captures && row.outputs === old.outputs) return row;
+    changed = true;
+    return { ...row, outputs: old.outputs, captures: old.captures };
+  });
+  return changed ? rows : next;
+}
+
+function keepWaitOutputs(previous, next) {
+  if (!previous || !next || previous.execution_id !== next.execution_id) return;
+  next.transitions?.forEach((edge, i) => {
+    const outputs = previous.transitions?.[i]?.outputs;
+    if (outputs) edge.outputs = outputs;
+  });
+  next.previous_executions?.forEach((execution, i) => keepWaitOutputs(previous.previous_executions?.[i], execution));
+}
+
+function copyWithSelection(text) {
+  const field = document.createElement('textarea');
+  const previous = document.activeElement;
+  field.value = text;
+  field.readOnly = true;
+  field.tabIndex = -1;
+  field.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  document.body.append(field);
+  try {
+    field.focus({ preventScroll: true });
+    field.select();
+    return document.execCommand('copy');
+  } catch (_) {
+    return false;
+  } finally {
+    field.remove();
+    previous?.focus({ preventScroll: true });
+  }
+}
+
 export function kabanTickets() {
   // Resolves the first load's wait for the event stream; null once released.
   let initialSnapshot = null;
+  let startupConfig;
+  let needFreshConfig = false;
+  function readStartupConfig(app, onSnapshot) {
+    startupConfig?.controller.abort();
+    const controller = new AbortController();
+    const promise = app.readTicketColumnConfig({ reportError: true, controller, onSnapshot });
+    startupConfig = { promise, controller };
+    return promise;
+  }
+  async function latestConfig() {
+    let read;
+    do {
+      read = startupConfig;
+      await read.promise;
+    } while (read !== startupConfig);
+  }
+  const startupReads = new Map();
+  let startupEpoch = 0;
+  function startRead(url, current, options = {}) {
+    const controller = new AbortController();
+    const response = fetch(url, { ...options, signal: controller.signal, priority: 'high' }).catch(() => null);
+    startupReads.set(url, { controller, response, current, body: options.body, method: options.method });
+  }
+  function preloadRoute(app) {
+    const route = app.parseHash(location.hash);
+    const href = location.href, epoch = startupEpoch, generation = configGeneration, stream = streamGeneration;
+    const current = () => epoch === startupEpoch && generation === configGeneration && stream === streamGeneration &&
+      !pageHidden && !app.needsAuth && !app._appDestroyed && href === location.href;
+    if (route.view === 'board' && route.ticketId && !route.source) {
+      const ticket = { id: route.ticketId };
+      startRead(app.ticketURL(ticket) + '?view=' + app.ticketOpeningView(ticket), current);
+      return;
+    }
+    if (route.view === 'board' && !route.ticketId && !route.epicId && !app.createLink?.()) {
+      app.mobileColumnKey = route.columnKey || '';
+      app._deriveColumns();
+      const plan = app.scopedBoardPlan({ startup: true });
+      const revision = app.configCache?.revision;
+      if (plan && Number.isSafeInteger(revision)) {
+        const matches = () => current() && revision === app.configCache?.revision &&
+          plan.key === app.scopedBoardPlan({ startup: true })?.key;
+        startRead('/api/bootstrap', matches, app.boardRequestOptions({ config_revision: revision, board: app.boardSnapshotQuery(plan) }));
+        return;
+      }
+    }
+    startRead('/api/board/activity', current);
+  }
+  async function takeBootstrap(app) {
+    const read = startupReads.get('/api/bootstrap');
+    if (!read?.current()) return;
+    try {
+      const result = await app.ticketRead(async signal => {
+        const response = await read.response;
+        if (!response || !read.current() || signal.aborted) return;
+        app.rememberBoardAuthMode(response);
+        if (response.status === 401) app.requireBoardSignIn(response);
+        if (response.status === 409) return { reload: true };
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!read.current() || signal.aborted) return;
+        if (data.config_revision !== app.configCache?.revision) return { reload: true };
+        if (Array.isArray(data.board?.windows)) return { board: data.board, current: read.current };
+      }, read.controller);
+      if (!result?.reload) return result;
+      if (read.current()) await readStartupConfig(app);
+    } catch {
+      // A missed event, timeout or failed early read falls back to fresh queries.
+    } finally {
+      startupReads.delete('/api/bootstrap');
+    }
+  }
+  function discardStartupReads() {
+    startupEpoch++;
+    cancelUnusedReads();
+  }
+  function cancelUnusedReads() {
+    for (const read of startupReads.values()) read.controller.abort();
+    startupReads.clear();
+  }
   let primaryFlight = null;
   let primaryAgain = false;
   let detailFlight = null;
   let detailRefreshSeq = 0;
+  let documentDirty = null;
+  let reviewDirtyID = null;
+  let resumeFlight = null;
   let sourceHealthSeq = 0;
   let dependencyDirtyKey = null;
   let refreshFlight = null;
   let refreshAgain = false;
   let refreshRetrySources = false;
+  let activityGeneration = 0;
   let activityFlight = null;
   let activityAgain = false;
   let activityTimer = null;
+  let eventActivity = null;
+  let boardFlushGeneration = 0;
   let streamGeneration = 0;
-  let initialWaitTimer;
+  let pageHidden = false;
+  let openWaitTimer = null;
+  const clearOpenWait = () => {
+    clearTimeout(openWaitTimer);
+    openWaitTimer = null;
+  };
+  // Columns an event patched since the last flush. Any other flush repaints
+  // the whole board.
+  let patchedColumns = new Set();
+  let repaintEvery = false;
+  // Startup owns the first read of each background resource, so an early
+  // event, a restored route or a saved chat does not send a second one.
+  const backgroundReads = new Map();
+  let backgroundShared = false;
+  let backgroundWait = null;
   let refreshListeners;
   const reads = new Set();
   const plannotatorStarts = new Map();
@@ -62,6 +208,8 @@ export function kabanTickets() {
     ticketsLastLoaded: null,
     ticketsLoadError: null,
     ticketDetailRefreshError: null,
+    _checkingDetailKey: null,
+    _ticketOffline: false,
     ticketColumnConfigFailed: false,
     _runOwnerIdentityStale: false,
     workflowSelectedNode: Object.create(null),
@@ -72,12 +220,12 @@ export function kabanTickets() {
     pocketIDAuth: false,
     pocketIDSigningOut: false,
 
-    ticketRead(run, controller = new AbortController()) {
+    ticketRead(run, controller = new AbortController(), timeout = TICKET_READ_TIMEOUT_MS) {
       reads.add(controller);
       let timer;
       let abort;
       const stopped = new Promise((_, reject) => {
-        timer = setTimeout(() => controller.abort(new Error('Request timed out')), TICKET_READ_TIMEOUT_MS);
+        timer = setTimeout(() => controller.abort(new Error('Request timed out')), timeout);
         abort = () => reject(controller.signal.reason);
         controller.signal.addEventListener('abort', abort, { once: true });
       });
@@ -90,8 +238,21 @@ export function kabanTickets() {
 
     async readTicketJSON(url, signal, message, current = () => !this._appDestroyed, options = {}) {
       signal.throwIfAborted();
-      const response = await fetch(url, { ...options, signal });
+      // A filter or column can change during replay. Only reuse the exact
+      // request the current route would send.
+      const candidate = !initialSnapshot && !options.cache && startupReads.get(url);
+      const early = candidate && candidate.current() && candidate.body === options.body && candidate.method === options.method ? candidate : null;
+      if (early) {
+        startupReads.delete(url);
+        signal.addEventListener('abort', () => early.controller.abort(), { once: true });
+      }
+      const response = (early && await early.response) || await fetch(url, { ...options, signal });
       signal.throwIfAborted();
+      const retry = () => {
+        if (!current() || pageHidden || this.needsAuth || this._appDestroyed) throw new Error('Superseded startup read');
+        return this.readTicketJSON(url, signal, message, current, options);
+      };
+      if (early && !early.current()) return retry();
       if (current()) {
         this.rememberBoardAuthMode(response);
         if (response.status === 401) this.requireBoardSignIn(response);
@@ -99,6 +260,7 @@ export function kabanTickets() {
       if (!response.ok) throw Object.assign(new Error(message), { status: response.status });
       const data = await response.json();
       signal.throwIfAborted();
+      if (early && !early.current()) return retry();
       return stampPluginRelease(data);
     },
 
@@ -126,52 +288,134 @@ export function kabanTickets() {
       clearTimeout(activityTimer);
       activityTimer = null;
       this.needsAuth = true;
-      this.daemonConnected = false;
-      clearTimeout(this._sseReconnect);
-      this._eventSource?.close();
-      this._eventSource = null;
+      discardStartupReads();
+      this._disconnectSSE();
       this._releaseInitialSnapshot();
       for (const controller of reads) controller.abort(new Error('Sign-in required'));
+    },
+
+    get _mobileFreshness() {
+      if (this.currentView !== 'board' || this.loading || this.needsAuth || this._appDestroyed) return '';
+      const selected = this.selectedTicket || this.selectedEpic;
+      const checking = this.ticketsRefreshing || (selected && this._checkingDetailKey === this.ticketKey(selected)) ||
+        (this.reviewQueueOpen && this.reviewQueuePhase === 'loading-ticket');
+      if (this._ticketOffline || !this.daemonConnected) return 'disconnected';
+      if (checking) return 'checking';
+      if (this.reviewQueueOpen) return this.reviewQueuePhase === 'refresh' && !this.reviewQueueTicket ? 'failed' : '';
+      return (selected ? this.ticketDetailRefreshError : this.ticketsLoadError) ? 'failed' : '';
+    },
+
+    get mobileFreshnessMessage() {
+      switch (this._mobileFreshness) {
+      case 'checking': return 'Checking for updates…';
+      case 'disconnected': return 'Disconnected. Tickets may be out of date.';
+      case 'failed': return 'Refresh failed. Tickets may be out of date.';
+      default: return '';
+      }
+    },
+
+    get mobileFreshnessRetry() {
+      return !this.ticketsRefreshing && ['failed', 'disconnected'].includes(this._mobileFreshness);
+    },
+
+    retryMobileFreshness() {
+      if (!this.mobileFreshnessRetry) return;
+      return this.refreshTickets({ retrySources: true });
     },
 
     setupTicketRefresh() {
       let hiddenAt = document.hidden ? Date.now() : null;
       let refreshOnReturn = false;
+      this._ticketOffline = globalThis.navigator?.onLine === false;
+      const offline = () => {
+        this._ticketOffline = true;
+        resumeFlight = null;
+      };
       const resume = () => {
+        if (pageHidden || openWaitTimer !== null) return;
         if (document.hidden) refreshOnReturn = true;
         else {
           refreshOnReturn = false;
+          if (resumeFlight && refreshFlight === resumeFlight) return;
           this.now = Date.now();
-          void this.refreshTickets({ afterEvent: true });
+          if (detailFlight) ++this._selectedTicketUpdateSeq;
+          resumeFlight = this.refreshTickets({ afterEvent: true });
         }
       };
+      const online = () => {
+        this._ticketOffline = false;
+        resume();
+      };
+      const resumeDeferred = () => {
+        if (pageHidden || document.hidden || this.needsAuth || this._appDestroyed) return;
+        if (openWaitTimer === null) this.resumeHiddenBoard?.();
+        this.companionResume?.();
+        this.statsResume?.();
+        this.todayResume?.();
+      };
       const visibility = () => {
-        if (document.hidden) hiddenAt = Date.now();
-        else {
-          if (refreshOnReturn || (hiddenAt !== null && Date.now() - hiddenAt >= FOREGROUND_GAP_MS)) resume();
+        if (document.hidden) {
+          hiddenAt = Date.now();
+          resumeFlight = null;
+        } else {
+          const dirty = documentDirty && documentDirty.detail === this._ticketDetailSeq &&
+            documentDirty.key === this.ticketKey(this.selectedTicket || this.selectedEpic);
+          if (refreshOnReturn || (hiddenAt !== null &&
+              (dirty || this.recheckOnShortReturn() || Date.now() - hiddenAt >= FOREGROUND_GAP_MS))) resume();
           else if (this.boardScoped) this.now = Date.now();
+          resumeDeferred();
           hiddenAt = null;
         }
       };
-      const show = event => { if (event.persisted) resume(); };
-      refreshListeners = { resume, visibility, show };
+      // A page in the back/forward cache can keep an HTTP connection open until eviction.
+      const hide = () => {
+        pageHidden = true;
+        this.clearStatsPlugins?.();
+        this.invalidateConfigReads();
+        if (initialSnapshot) {
+          startupConfig?.controller.abort();
+          needFreshConfig = true;
+        }
+        discardStartupReads();
+        this._disconnectSSE();
+      };
+      const show = event => {
+        if (!event.persisted || !pageHidden) return;
+        pageHidden = false;
+        // Visibility can change on either side of pageshow. The new stream owns the refresh.
+        hiddenAt = null;
+        refreshOnReturn = false;
+        this.connectSSE({ restored: true });
+        if (!document.hidden) {
+          this.statsResume?.();
+          this.todayResume?.();
+        }
+      };
+      refreshListeners = { online, offline, visibility, hide, show };
       document.addEventListener?.('visibilitychange', visibility);
+      window.addEventListener('pagehide', hide);
       window.addEventListener('pageshow', show);
-      window.addEventListener('online', resume);
+      window.addEventListener('online', online);
+      window.addEventListener('offline', offline);
     },
 
     destroyTicketRefresh() {
+      discardStartupReads();
+      this._disconnectSSE();
       clearTimeout(activityTimer);
       activityTimer = null;
       this.destroyScopedBoard?.();
+      this.whatsNewDispose?.();
       this.ticketLookupDispose?.();
       this._releaseInitialSnapshot();
       for (const controller of reads) controller.abort(new Error('App closed'));
       if (!refreshListeners) return;
-      const { resume, visibility, show } = refreshListeners;
+      const { online, offline, visibility, hide, show } = refreshListeners;
       document.removeEventListener?.('visibilitychange', visibility);
+      window.removeEventListener('pagehide', hide);
       window.removeEventListener('pageshow', show);
-      window.removeEventListener('online', resume);
+      window.removeEventListener('online', online);
+      window.removeEventListener('offline', offline);
       refreshListeners = null;
     },
 
@@ -192,7 +436,7 @@ export function kabanTickets() {
 
     // Startup, dialogs and reloads share one request order. A dialog guard alone
     // cannot stop its older response from replacing a newer reload in that dialog.
-    async loadConfigCache({ current = () => true, required = true, signal } = {}) {
+    async loadConfigCache({ current = () => true, required = true, signal, onSnapshot } = {}) {
       const generation = ++configGeneration;
       const previous = this.configCache;
       const fresh = () => !this._appDestroyed && current() && generation === configGeneration && this.configCache === previous;
@@ -214,6 +458,7 @@ export function kabanTickets() {
             config.branch_prefix !== previous.branch_prefix ||
             JSON.stringify(config.projects) !== JSON.stringify(previous.projects));
           this.configCache = config;
+          onSnapshot?.(res.headers?.get?.('X-Kaban-Event-Cursor'));
           this._runOwnerIdentityStale = false;
           this.ticketColumnConfigFailed = false;
           if (this.activeTab === 'workflow' && !this.showWorkflowGraph(this.selectedTicket)) this.switchTab('ticket');
@@ -227,8 +472,8 @@ export function kabanTickets() {
       }
     },
 
-    async readTicketColumnConfig({ reportError = false } = {}) {
-      const read = this.ticketRead(signal => this.loadConfigCache({ required: false, signal, current: () => !signal.aborted }));
+    async readTicketColumnConfig({ reportError = false, onSnapshot, controller } = {}) {
+      const read = this.ticketRead(signal => this.loadConfigCache({ required: false, signal, onSnapshot, current: () => !signal.aborted }), controller);
       const generation = configGeneration;
       const current = () => !this._appDestroyed && generation === configGeneration;
       try {
@@ -325,18 +570,21 @@ export function kabanTickets() {
       }
       for (var status of [...extra].sort()) {
         var archived = status === 'archived';
+        const serverOnly = !archived && this.hasServerSources();
         cols.push({ key: status, statuses: [status],
+          ...(serverOnly && { dropStatus: status, serverOnly }),
           label: archived ? 'Archived' : 'Unknown status (' + status + ')',
           swatch: archived ? 'rgb(var(--surface-600))' : 'rgb(var(--surface-700))',
           color: 'bg-surface-600', emptyText: 'No tickets',
           tip: archived ? 'Archived tickets from another tickets folder. Display only.'
+            : serverOnly ? `Only tickets from servers that declare "${status}" can move here.`
             : 'Unknown status "' + status + '". This daemon\'s config doesn\'t declare it. Display only.' });
       }
       var signature = JSON.stringify(cols);
       if (signature !== this._columnsSignature) {
         this._columns = cols;
         this._columnsSignature = signature;
-        if (![':all', ':attention'].includes(this.mobileStatusFilter) && !cols.some(col => col.key === this.mobileStatusFilter)) {
+        if (![':all', ':attention'].includes(this.mobileStatusFilter) && !this.mobileStatePick?.() && !cols.some(col => col.key === this.mobileStatusFilter)) {
           this.mobileStatusFilter = ':all';
         }
       }
@@ -347,6 +595,7 @@ export function kabanTickets() {
       this.boardScoped = true;
       this.initTheme();
       this.initDialogs?.();
+      this.restoreTransfers?.();
       this.initMobile();
       this.boardFilterRestoreURL();
       this.boardFilterLoadViews();
@@ -364,9 +613,11 @@ export function kabanTickets() {
         this._updateCardTimers();
       }, 30000);
       this.$watch('scopedBoardSignature()', () => this.scopedBoardQueryChanged());
+      this.$watch('reviewScope()', () => this.syncReviewEvidence());
       this.$watch('paletteQuery', () => this.onPaletteQueryChanged({ onlyIfChanged: true }));
       // On desktop, detail covers the board without rebuilding the column DOM.
       const dismissCoveredMenu = () => {
+        this._markSelectedCard();
         if (this.selectedTicket || this.selectedEpic) {
           this._closeCardMenu();
           this.boardFilterCloseMenu();
@@ -374,11 +625,25 @@ export function kabanTickets() {
       };
       this.$watch('selectedTicket', () => {
         dismissCoveredMenu();
-        this._markSelectedCard();
-        if (this.isSecondary(this.selectedTicket) && !this.ticketSourcesLoaded) void this.refreshScopedSourceHealth().catch(() => {});
+        if (this.selectedTicket && !this.ticketSourcesLoaded) void this.refreshScopedSourceHealth().catch(() => {});
+      });
+      this.$watch('ticketSources', (sources, before) => {
+        this.refreshTransferCapabilities?.(sources);
+        for (const source of sources) {
+          if (source.kind !== 'server') continue;
+          const previous = before?.find(s => s.id === source.id);
+          if (previous && previous.available !== source.available) void this.invalidateOwnerConfig(source.id);
+        }
+        const ticket = this.selectedTicket;
+        if (!this.isServer(ticket)) return;
+        const online = list => list?.find(s => s.id === ticket.source)?.available;
+        if (online(sources) === online(before)) return;
+        if (this.serverOffline(ticket)) this.reconcileOutput(ticket);
+        else if (!this.detailLoading) void this.reloadTicketDetail();
       });
       this.$watch('selectedEpic', dismissCoveredMenu);
       this.$watch('activeTicketColumnRouteStatus()', () => this.reconcileMobileColumnRoute());
+      this.$watch('configCache?.ticket_field_revision', () => this.refreshDetailFields?.());
       this.$watch('configCache', () => this.$nextTick(() => {
         this._deriveColumns();
         this.recomputePalette?.();
@@ -413,36 +678,59 @@ export function kabanTickets() {
       this.$watch('automationsEditing', syncAutomationTerminal);
       this._bindGlobalEvents();
       this.setupAgentPicker();
-      // Every startup request is a round trip, which costs most on a phone
-      // talking to a remote daemon, so they overlap. The ticket snapshots wait
-      // for the stream to open: a snapshot taken after the subscription misses
-      // no event, so the first open needs no second copy of every list. A
-      // stream that does not open in time (a proxy holding its headers) must
-      // not hold the board; its late open resynchronizes as any reconnect does.
-      var subscribed = new Promise(resolve => {
-        initialSnapshot = resolve;
-        initialWaitTimer = setTimeout(() => this._releaseInitialSnapshot(), SSE_OPEN_WAIT_MS);
-      });
-      this.connectSSE();
-      const config = this.readTicketColumnConfig({ reportError: true });
-      await subscribed;
-      if (this._appDestroyed) return;
+      this._holdBackgroundReads();
+      const subscribed = new Promise(resolve => { initialSnapshot = resolve; });
       this.setupTicketRefresh();
-      const activity = this.refreshBoardActivity();
+      const entry = this.parseHash(location.hash);
+      // Templates are static. Only the router may activate one after sign-in.
+      void loadScreen(entry.view)?.catch(() => {});
+      const preloaded = document.getElementById?.('startup-config');
+      if (!preloaded) this.connectSSE();
+      let after;
+      const config = readStartupConfig(this, cursor => { after = cursor; });
+      if (preloaded) {
+        await config;
+        if (this._appDestroyed) return;
+        if (initialSnapshot && !pageHidden && !this._eventSource && !this.needsAuth) {
+          // The cursor precedes these reads. An intervening event or a replay
+          // gap discards them before the route can see their contents.
+          this.connectSSE({ after });
+          if (after) preloadRoute(this);
+        }
+      }
+      await subscribed;
+      if (startupConfig.promise !== config) await latestConfig();
+      if (this._appDestroyed) return;
+      const counters = activityGeneration;
+      const initial = await takeBootstrap(this);
+      if (this._appDestroyed) return;
+      const bootstrap = initial?.current() ? initial : null;
+      const activity = bootstrap ? null : this.refreshBoardActivity();
       const initialRoute = this.parseHash(location.hash);
-      const opensBoard = !this.createLink?.() && initialRoute.view === 'board' && !initialRoute.ticketId && !initialRoute.epicId;
+      const boardRoute = !this.createLink?.() && initialRoute.view === 'board';
+      const opensBoard = boardRoute && !initialRoute.ticketId && !initialRoute.epicId;
       this.mobileColumnKey = opensBoard ? initialRoute.columnKey || '' : '';
-      if (initialRoute.columnKey) await config;
+      if (initialRoute.columnKey) await latestConfig();
       this._deriveColumns();
       if (opensBoard) this._boardScopeStarting = false;
-      await Promise.all([opensBoard ? this.refreshTickets() : null, config, activity]);
+      await Promise.all([opensBoard ? this.refreshTickets({ bootstrap }) : null, latestConfig()]);
+      if (bootstrap && !this._appDestroyed && !this.needsAuth && counters === activityGeneration && !activityFlight) {
+        if (bootstrap.accepted && bootstrap.current()) this.applyBoardActivity(bootstrap.board);
+        else await this.refreshBoardActivity();
+      }
+      // These views don't use board counters or join the shared startup reads.
+      // If config failed, the counters still have to confirm access first.
+      let target = this.parseHash(location.hash);
+      const independent = ['archive', 'stats', 'today', 'settings'].includes(target.view);
+      if (!this.configCache || (!independent && !(target.view === 'board' && target.ticketId))) {
+        await activity;
+        target = this.parseHash(location.hash);
+      }
       if (this._appDestroyed) return;
       this.loading = false;
       if (this.needsAuth) {
         // The stream answers 401 too; retrying it would only repeat that.
-        clearTimeout(this._sseReconnect);
-        this._eventSource?.close();
-        this._eventSource = null;
+        this._disconnectSSE();
         // Show the login modal instead of a board with a generic error toast.
         // A leftover ?token= in the URL means the previous attempt's token was
         // rejected (a valid one would have been consumed and stripped by the
@@ -453,24 +741,38 @@ export function kabanTickets() {
         }
         return;
       }
-      this.automationsRefresh();
-      // After the auth check, so a pane on a tokenless session does not fire a
-      // second 401 of its own.
-      this.initAssistant();
-      this.companionInit();
       // Consume a New link once. Later board navigation must not pick up its
       // PR parameters again, but any unrelated query filters still apply.
       const createLink = this.createLink?.();
       if (createLink) history.replaceState(history.state, '', createLink.url);
-      // Wait for the config and ticket reads: a failed read cannot establish
-      // that a column is missing.
-      const routed = await this.applyRoute();
+      const route = this.applyRoute();
+      // Bots and Automations need the shared reads to finish routing.
+      if (target.ticketId) {
+        // SSE leaves five HTTP/1.1 connections. Let the ticket route dispatch
+        // Activity before the five background reads can occupy them all.
+        // Cap the wait, not the route: an Archive redirect can stall.
+        const controller = new AbortController();
+        backgroundWait = { navigation: this._navigationSeq, controller };
+        await this.ticketRead(() => route, controller).catch(() => {});
+        backgroundWait = null;
+      }
+      if (target.ticketId || independent) {
+        // A late 401 from the counters must still stop background reads.
+        void Promise.resolve(activity).then(() => {
+          if (!this.needsAuth && !this._appDestroyed) this._startBackgroundReads();
+        });
+      } else this._startBackgroundReads();
+      void Promise.allSettled([route, backgroundReads.get('assistant').promise]).then(() => { backgroundShared = false; });
+      const routed = await Promise.resolve(route).finally(cancelUnusedReads);
+      if (this._appDestroyed || this.needsAuth) return;
       if (createLink && routed !== false) this.applyCreateLink(createLink);
       this._boardScopeStarting = false;
       this.scopedBoardQueryChanged();
       if (opensBoard) this.epicRefreshLookup?.();
-      void this.whatsNewLoad?.();
-      // The header's today line needs /api/today on every view, not just Today.
+      this.whatsNewInit?.();
+      this.pluginInit?.();
+      this.pluginFormsInit?.();
+      // Keep the notebook header spend current on every screen.
       this.todayStartPoll?.();
       // The board DOM (column containers) is created by Alpine once loading
       // flips false; render cards into it on the next tick, then bind the one
@@ -524,11 +826,14 @@ export function kabanTickets() {
       if (secondary && !this.sourceAvailable(selected)) return;
       var current = tickets.find(t => this.sameTicket(t, selected));
       if (current) {
+        // refreshTickets reads the server document after the card snapshot.
+        if (this.isServer(current)) return;
         // An omitted claim in the list clears the previous owner.
-        const projection = { ...selected, ...current, claimed_by: current.claimed_by };
-        if (!secondary) {
+        const projection = { ...selected, ...current, claimed_by: current.claimed_by, pause_hint: current.pause_hint };
+        if (!this.isFolder(current)) {
+          Object.assign(projection, this.liveWaitFields(current));
           // The list omits empty refs; a missing field clears the stored value.
-          Object.assign(projection, this.liveWaitFields(current), this.changesRefs(current));
+          Object.assign(projection, this.changesRefs(current));
           projection.workflow_card_progress = current.workflow_card_progress;
           if (this.isGraphTicket(selected) || this.isGraphTicket(current)) {
             const before = selected.graph_execution, after = current.graph_execution;
@@ -561,38 +866,151 @@ export function kabanTickets() {
       return { waiting_for_input, waiting_since, waiting_tool, waiting_question };
     },
 
+    _holdBackgroundReads() {
+      backgroundShared = true;
+      for (const [name, run, refresh] of [
+        ['companion', () => this.companionInit(), () => this.companionRefresh()],
+        ['automations', () => this.automationsRefresh(), () => this.automationsRefresh()],
+        ['bots', () => this.botsLoadProfiles?.(), () => this.botsRefreshList?.()],
+        ['threads', () => this.assistantLoadThreads?.(), () => this.assistantLoadThreads?.()],
+        ['assistant', () => this.initAssistant(), () => this._assistantRefreshConfig?.()],
+      ]) {
+        let resolve;
+        const promise = new Promise(done => { resolve = done; });
+        backgroundReads.set(name, { state: 'held', run, refresh, promise, resolve, again: false, starting: false });
+      }
+    },
+
+    // Called before a background read. Returns null to read, or a promise that
+    // replaces the read and resolves to whether the first read succeeded. An
+    // event before the first read starts needs nothing: that read sees the
+    // change. An event during it keeps one follow-up read. A join waits for the
+    // first read, and reuses a finished one while startup restores the route
+    // and the saved chat.
+    _backgroundRead(name, { join = false } = {}) {
+      const read = backgroundReads.get(name);
+      if (!read || read.starting) return null;
+      // A new view can join its first read before it writes the hash and cancels the ticket lookup.
+      if (join && backgroundWait && this._navigationSeq !== backgroundWait.navigation) backgroundWait.controller.abort();
+      if (read.state === 'done') return join && backgroundShared ? read.promise : null;
+      if (!join && read.state === 'running') read.again = true;
+      return read.promise;
+    },
+
+    _startBackgroundReads() {
+      for (const read of backgroundReads.values()) {
+        if (read.state !== 'held') continue;
+        let flight;
+        read.starting = true;
+        try { flight = Promise.resolve(read.run()); } catch (error) { flight = Promise.reject(error); } finally { read.starting = false; }
+        read.state = 'running';
+        void flight.then(() => true, () => false).then(ok => {
+          read.state = 'done';
+          read.resolve(ok);
+          if (read.again && !this._appDestroyed && !this.needsAuth) void read.refresh();
+        });
+      }
+    },
+
     _releaseInitialSnapshot() {
       var release = initialSnapshot;
-      clearTimeout(initialWaitTimer);
       initialSnapshot = null;
+      if (release && needFreshConfig && !this._appDestroyed && !this.needsAuth) {
+        // Subscribe first so another reload cannot fall between recovery and open.
+        needFreshConfig = false;
+        readStartupConfig(this);
+      }
       if (release) release();
     },
 
-    scheduleBoardActivityRefresh() {
+    scheduleBoardActivityRefresh({ ticketEvent = false } = {}) {
       if (!this.boardScoped || this.needsAuth || this._appDestroyed) return;
       if (activityFlight) {
         activityAgain = true;
-      } else if (activityTimer === null) {
+        return;
+      }
+      if (activityTimer === null) {
         activityTimer = setTimeout(() => {
           activityTimer = null;
           void this.refreshBoardActivity();
         }, BOARD_ACTIVITY_REFRESH_DELAY);
       }
+      if (ticketEvent && !this.loading && !document.hidden) {
+        const href = location.href, navigation = this._navigationSeq, generation = configGeneration, stream = streamGeneration;
+        eventActivity = () => href === location.href && navigation === this._navigationSeq && generation === configGeneration &&
+          stream === streamGeneration && !pageHidden && !document.hidden;
+      } else eventActivity = null;
+    },
+
+    // Ticket events queue the board first. If another read delays the board,
+    // the activity timer fires on its own and the board uses its normal query.
+    _eventBoardRead(plan, controller, current) {
+      const revision = this.configCache?.revision;
+      if (activityTimer === null || !eventActivity?.() || !Number.isSafeInteger(revision)) return null;
+      const owner = eventActivity, flush = boardFlushGeneration, stream = streamGeneration;
+      const fresh = () => current() && owner() && flush === boardFlushGeneration && revision === this.configCache?.revision;
+      const counters = ++activityGeneration;
+      clearTimeout(activityTimer);
+      activityTimer = eventActivity = null;
+      const ownsActivity = () => counters === activityGeneration && activityTimer === null &&
+        !pageHidden && stream === streamGeneration && !this.needsAuth && !this._appDestroyed;
+      const fallback = setTimeout(() => {
+        if (ownsActivity()) void this.refreshBoardActivity();
+      }, EVENT_ACTIVITY_FALLBACK_MS);
+      const query = this.boardSnapshotQuery(plan);
+      const options = this.boardRequestOptions({ config_revision: revision, board: query });
+      return this.ticketRead(signal => this.readTicketJSON('/api/bootstrap', signal, 'Failed to load board', fresh, options),
+        controller).catch(error => ({ reload: error.status === 409 })).then(async data => {
+        clearTimeout(fallback);
+        if (pageHidden || stream !== streamGeneration || this.needsAuth || this._appDestroyed) {
+          controller.abort(new Error('Board changed'));
+          return;
+        }
+        const valid = fresh();
+        if (valid && data?.config_revision === revision && Array.isArray(data.board?.windows)) {
+          if (ownsActivity()) this.applyBoardActivity(data.board);
+          return data.board;
+        }
+        if (ownsActivity()) void this.refreshBoardActivity();
+        if (controller.signal.aborted && controller.signal.reason?.message === 'Request timed out') throw controller.signal.reason;
+        if (!current()) return;
+        // A later flush already queued the next board. Do not start a second query for it.
+        if (flush !== boardFlushGeneration || document.hidden) {
+          controller.abort(new Error('Board changed'));
+          if (document.hidden) this.invalidateBoardQuery();
+          return;
+        }
+        if (valid && (data?.reload || (data?.config_revision != null && data.config_revision !== revision))) {
+          await this.readTicketColumnConfig();
+          if (!current()) return;
+          if (this.ticketColumnConfigFailed) throw new Error('Failed to load config');
+          this._deriveColumns();
+          controller.abort(new Error('Board changed'));
+          this.invalidateBoardQuery();
+          return;
+        }
+        return this.readBoardQuery(query, controller, current);
+      });
+    },
+
+    applyBoardActivity(data) {
+      this._statusCounts = data.status_counts || {};
+      this._agentRunning = Object.assign(Object.create(null), data.agent_running);
+      this.runningAgents = data.running_agents ?? 0;
+      this.globalNeedsInputCount = data.global_needs_input ?? 0;
+      this.updateFavicon();
     },
 
     refreshBoardActivity() {
       if (this.needsAuth || this._appDestroyed) return;
+      activityGeneration++;
       clearTimeout(activityTimer);
-      activityTimer = null;
+      activityTimer = eventActivity = null;
       if (activityFlight) return activityFlight;
       activityFlight = this.ticketRead(signal => this.readTicketJSON('/api/board/activity', signal, 'Failed to load activity'))
         .then(data => {
-          if (this._appDestroyed || this.needsAuth) return;
-          this._statusCounts = data.status_counts || {};
-          this._agentRunning = Object.assign(Object.create(null), data.agent_running);
-          this.runningAgents = data.running_agents ?? 0;
-          this.globalNeedsInputCount = data.global_needs_input ?? 0;
-          this.updateFavicon();
+          if (this._appDestroyed || this.needsAuth || activityAgain) return;
+          this.applyBoardActivity(data);
         }).catch(() => {
           // Keep the last metadata until a ticket event or refresh retries it.
         }).finally(() => {
@@ -606,16 +1024,22 @@ export function kabanTickets() {
     },
 
     resyncTickets() {
+      // Until the route lookup finishes, refreshTickets has no selected ticket to reload.
+      if (this._applyingRoute != null) {
+        const { ticketId, source } = this.parseHash(location.hash);
+        if (ticketId) this._touchTicket({ id: ticketId, source });
+      }
       return this.refreshTickets({ afterEvent: true });
     },
 
-    refreshTickets({ afterEvent = false, retrySources = false } = {}) {
+    refreshTickets({ afterEvent = false, retrySources = false, bootstrap } = {}) {
       if (this._appDestroyed || this.needsAuth) return;
       if (this.boardScoped) {
         // A visible board is read below; a hidden board stays dirty until it opens.
         if (afterEvent && !this.scopedBoardPlan()) this.invalidateBoardQuery();
         if (afterEvent || retrySources || (!this.loading && !refreshFlight)) this.scheduleBoardActivityRefresh();
       }
+      if (!this.loading && !afterEvent) this.pluginInvalidate?.(80);
       refreshRetrySources ||= retrySources;
       if (refreshFlight) {
         refreshAgain ||= afterEvent || retrySources;
@@ -629,17 +1053,23 @@ export function kabanTickets() {
           const config = this._runOwnerIdentityStale ? this.readTicketColumnConfig() : null;
           const retry = refreshRetrySources;
           refreshRetrySources = false;
-          const board = this.boardScoped ? this.refreshScopedBoard({ retry }) : this.fetchTasks();
-          const folders = this.boardScoped
-            ? this.isSecondary(this.selectedTicket) ? this.refreshScopedSourceHealth() : null
+          const board = this.boardScoped ? this.refreshScopedBoard({ retry, bootstrap }) : this.fetchTasks();
+          bootstrap = null;
+          const sourceRead = this.boardScoped
+            ? !board && (this.isSecondary(this.selectedTicket) || this.currentView === 'new' || this.sheet?.type === 'new')
+              ? this.refreshScopedSourceHealth({ retry }) : null
             : this.fetchTicketSources();
-          const [primary, sources] = await Promise.allSettled([board, folders, config]);
+          const [primary, sources] = await Promise.allSettled([board, sourceRead, config]);
           if (this._appDestroyed || this.needsAuth) return;
           if (refreshAgain) continue;
           this.ticketsLoadError = primary.status === 'rejected' ? primary.reason.message : null;
           if (this.boardScoped) {
             await Promise.all([...plannotatorStarts].filter(([, start]) => !start.confirmed)
               .map(([id, start]) => this._reconcilePlannotatorStart(id, start)));
+          }
+          if (this.reviewQueueOpen) {
+            reviewDirtyID = null;
+            await this.reviewQueueRecheck();
           }
           const detail = await this.reloadTicketDetail();
           outcome = {
@@ -652,25 +1082,30 @@ export function kabanTickets() {
         return outcome;
       })().finally(() => {
         refreshFlight = null;
+        resumeFlight = null;
         this.ticketsRefreshing = false;
         if (!this.boardScoped && this.secondaryArchivedCount(this.sourceFilter) && !this.isCollapsed('archived')) this.scheduleBoardFlush();
       });
       return refreshFlight;
     },
 
-    async refreshScopedSourceHealth() {
+    async refreshScopedSourceHealth({ retry = false } = {}) {
       const sequence = ++sourceHealthSeq;
       const current = () => sequence === sourceHealthSeq && !this._appDestroyed && !this.needsAuth;
-      const sources = await this.ticketRead(signal => this.readTicketJSON('/api/ticket-sources', signal, 'Failed to load ticket folders', current));
+      const ticket = this.selectedTicket;
+      const sources = retry && this.isServer(ticket)
+        ? (await this.readBoardQuery({ view: 'desktop', source: ticket.source, windows: [], retry: true }, new AbortController(), current)).sources
+        : await this.ticketRead(signal => this.readTicketJSON('/api/ticket-sources', signal, 'Failed to load ticket sources', current));
       if (current() && !this.scopedBoardPlan()) {
         this.ticketSources = sources;
         this.ticketSourcesLoaded = true;
+        this.sourcesError = null;
       }
       return { ok: !this.ticketSourcesFailed() };
     },
 
-    async reloadTicketDetail({ fresh = false } = {}) {
-      if (this.currentView === 'archive') return null;
+    async reloadTicketDetail({ fresh = false, includeArchive = false } = {}) {
+      if (this.currentView === 'archive' && !(includeArchive && this.archiveDetailOpen())) return null;
       const ticket = this.selectedTicket || this.selectedEpic;
       if (!ticket) return null;
       const navigation = this._navigationSeq;
@@ -681,14 +1116,34 @@ export function kabanTickets() {
             this.sameTicket(ticket, this.selectedTicket || this.selectedEpic)) this.ticketDetailRefreshError = message;
         return { ok: false, error };
       };
-      if (!this.sourceAvailable(ticket)) return failed('The ticket folder is unavailable. Return to Tickets and tap Refresh.');
+      this._checkingDetailKey = this.ticketKey(ticket);
+      documentDirty = null;
       try {
+        const unavailable = this.isServer(ticket) ? `${this.sourceName(ticket)} is offline. This ticket is read-only.`
+          : 'The ticket folder is unavailable. Return to Tickets and tap Refresh.';
+        if (!this.sourceAvailable(ticket)) return failed(unavailable);
         if (this.selectedEpic) await this.epicFetchDetail(ticket.id, { refreshing: true });
-        else await this.refreshSelectedTicket({ fresh });
+        else {
+          void this.refreshDetailFields?.();
+          await this.refreshSelectedTicket({ fresh });
+        }
+        if (!this.sourceAvailable(ticket)) return failed(unavailable);
         return { ok: true };
       } catch (e) {
         return failed('Could not refresh this ticket.', e.message);
+      } finally {
+        if (seq === detailRefreshSeq) this._checkingDetailKey = null;
       }
+    },
+
+    adoptTicketDetail(full) {
+      const selected = this.selectedTicket;
+      if (!this.sameTicket(selected, full)) return false;
+      // A background read can update the editor, but it cannot approve a new version for Claim.
+      if (this.isFolder(selected) && !this.detailLoading) full = { ...full, revision: selected.revision };
+      if ((this.editing || this._editorSaves[this.ticketKey(full)]) && !this.reconcileCleanEditor(full)) return false;
+      this.selectedTicket = full;
+      return true;
     },
 
     refreshSelectedTicket({ fresh = false } = {}) {
@@ -705,22 +1160,24 @@ export function kabanTickets() {
         if (this._editorSaves[key]?.pending) await this._waitEditorSaves(key);
         if (this._noteHasTail?.(key)) await this._noteWaitForTail(key);
         while (mine()) {
+          // A queued board refresh includes its own exact read after it checks the source.
+          if (!fresh && refreshAgain) return;
           const update = this._selectedTicketUpdateSeq;
           const ackVersion = this._editorAckVersion(key);
           const superseded = () => update !== this._selectedTicketUpdateSeq || ackVersion !== this._editorAckVersion(key);
           let full;
           try {
             full = await this.readTicketJSON(this.ticketURL(selected), signal, 'Failed to refresh ticket details',
-              () => mine() && !superseded());
+              () => mine() && !superseded(), { cache: 'no-store' });
           } catch (e) {
-            if (this.boardScoped && e.status === 404 && mine() && !superseded() && this._claimKey !== key) {
+            if (!mine()) return;
+            if (superseded()) continue;
+            if (this.boardScoped && e.status === 404 && this._claimKey !== key) {
               this.closeDetail();
               this.error = 'Historical ticket ' + selected.id + ' is missing. It may have been deleted.';
               return;
             }
             if (!(this.isSecondary(selected) && e.status === 404)) throw e;
-            if (!mine()) return;
-            if (superseded()) continue;
             if (this.secondaryArchivedOmitted(selected.source) && this.secondarySlot(selected) < 0 && this._claimKey !== key) {
               this.closeDetail();
               return;
@@ -729,15 +1186,19 @@ export function kabanTickets() {
           }
           if (!mine()) return;
           if (superseded()) continue;
-          if (!this.sameTicket(full, selected)) throw new Error('Invalid ticket detail');
+          if (full?.id !== selected.id || !this.sameTicket(full, selected)) throw new Error('Invalid ticket detail');
           if (this._isPreMoveSnapshot(full)) return;
-          var previous = this.selectedTicket;
+          if (selected.edit_revision && (!full.status || (this.editorCanEdit(full) && !this._validEditorTicket(key, full)))) {
+            throw new Error('Incomplete ticket detail');
+          }
+          // Server cards omit history, so only this read shows that a run finished.
+          if (this.isServer(full) && JSON.stringify(this.selectedTicket.history || []) !== JSON.stringify(full.history || [])) {
+            this._costDirtyKey = key;
+          }
           this.applyTicketUpdate(full, { openTerminal: false });
           if (!this.sameTicket(this.selectedTicket, selected)) return;
-          if (!this.editing) {
-            this.selectedTicket = this.isSecondary(previous) && !this.detailLoading ? { ...full, revision: previous.revision } : full;
-          }
-          if (this.editing) this.selectedTicket.bot_actions = full.bot_actions;
+          if (!this.adoptTicketDetail(full)) this.selectedTicket.bot_actions = full.bot_actions;
+          if (this.ticketDocumentError && this.ticketDescriptionLoaded()) this.ticketDocumentError = null;
           this.supersedeTicketHydration();
           this.scheduleBoardFlush();
           return;
@@ -844,10 +1305,11 @@ export function kabanTickets() {
       return ticket.finished_at || ticket.updated_at || ticket.created_at || '';
     },
 
-    // Sort a column's ticket list in place. `statuses` is the column's status
-    // list; multi-status columns (IN PROGRESS) rank by status first, the
-    // human_review column sorts by finish time, others by activity age.
-    _sortColumn(list, statuses) {
+    // Only the desktop board groups cards by state. The phone and palette sort by status.
+    _sortColumn(list, statuses, desktop = false) {
+      const sections = desktop && (statuses.includes('in_progress') ? COLUMN_SECTIONS.in_progress :
+        statuses.includes('done') ? COLUMN_SECTIONS.done : null);
+      const sectionRank = sections && new Map(sections.map(({ key }, i) => [key, i]));
       var ranked = statuses.length > 1;
       var isReview = statuses.length === 1 && statuses[0] === 'human_review';
       // Rank and timestamp per ticket rather than per comparison: a column of a
@@ -856,12 +1318,15 @@ export function kabanTickets() {
       var keys = new Map();
       for (var i = 0; i < list.length; i++) {
         var t = list[i];
-        var rank = 0;
-        if (ranked) {
-          rank = this._inflightRank[t.status];
-          if (rank === undefined) rank = 99;
-        }
+        const state = sections ? cardStateKey(t, this) : '';
+        const waiting = state === 'waiting';
+        // Equal wait times still use the stored status as a tie-breaker.
+        let rank = ranked ? this._inflightRank[t.status] ?? 99 : 0;
+        if (state && !waiting) rank = sectionRank.get(state) ?? 99;
+        const since = waiting ? Date.parse(t.waiting_since) : NaN;
         keys.set(t, {
+          waiting,
+          since: Number.isFinite(since) ? since : Infinity,
           rank: rank,
           time: isReview
             ? this.reviewFinishedAt(t)
@@ -871,6 +1336,8 @@ export function kabanTickets() {
       return list.sort(function (a, b) {
         var ka = keys.get(a);
         var kb = keys.get(b);
+        if (ka.waiting !== kb.waiting) return ka.waiting ? -1 : 1;
+        if (ka.since !== kb.since) return ka.since < kb.since ? -1 : 1;
         if (ka.rank !== kb.rank) return ka.rank - kb.rank;
         if (ka.time !== kb.time) return ka.time > kb.time ? -1 : 1;
         if (a.title !== b.title) return a.title < b.title ? -1 : 1;
@@ -892,7 +1359,7 @@ export function kabanTickets() {
     },
 
     hasLiveTerminal(ticket) {
-      return this.executionActive(ticket) && !this.isSecondary(ticket) &&
+      return this.executionActive(ticket) && !this.isFolder(ticket) && !this.serverOffline(ticket) &&
         !ticket.graph_definition?.nodes?.some(node => node.id === ticket.stage && node.type === 'action');
     },
 
@@ -904,7 +1371,7 @@ export function kabanTickets() {
     },
 
     showTerminalTab() {
-      if (!this.selectedTicket || this.isSecondary(this.selectedTicket)) return false;
+      if (!this.selectedTicket || this.isFolder(this.selectedTicket) || this.serverOffline(this.selectedTicket)) return false;
       if (this.executionActive(this.selectedTicket)) return true;
       if (this.selectedTicket.history?.length > 0) return true;
       return false;
@@ -919,39 +1386,63 @@ export function kabanTickets() {
     showSummaryTab() {
       var t = this.selectedTicket;
       if (!t) return false;
-      return !!(t.final_summary || t.summary || t.last_error || this.summaryBlocker) ||
-        (t.history || []).some(e => e.summary || e.outcome_reason || (['blocked', 'waiting'].includes(e.run_outcome) && e.next_step));
+      return !!(t.final_summary || t.summary || t.last_error || this.summaryBlocker || (t._outputsPending && t.outputs_revision)) ||
+        (t.history || []).some(e => e.summary || e.outcome_reason || (['blocked', 'waiting'].includes(e.run_outcome) && e.next_step)) ||
+        this.ticketDeliverables(t).length > 0;
     },
 
     showReviewWorktree() {
-      return this.selectedTicket?.status === 'human_review' && !this.isSecondary(this.selectedTicket);
+      return this.selectedTicket?.status === 'human_review' && !this.isFolder(this.selectedTicket) && !this.serverOffline(this.selectedTicket);
     },
 
     showDiffTab() {
-      return !this.isSecondary(this.selectedTicket) && (!!this.selectedTicket?.branch || this.showReviewWorktree());
+      const t = this.selectedTicket;
+      return !this.isFolder(t) && !this.serverOffline(t) && (!!t?.branch || this.showReviewWorktree() ||
+        !!t?.history?.some(h => !h.imported && h.review?.id));
     },
 
     // Board entries omit detail-only data: keeping the body and notes would
     // pin the full text in memory, and Run reviews saved settings from detail.
     boardEntry(ticket) {
-      var { body, notes, description, description_tail, run_preview, bot_actions, ...rest } = ticket;
+      var { body, notes, description, description_tail, edit_revision, document_deferred, note_count, run_preview, bot_actions, _outputsPending, ...rest } = ticket;
       return rest;
     },
 
     _mergeDetailProjection(previous, update) {
       var merged = { ...update };
-      ['body', 'description', 'description_tail'].forEach(key => {
+      ['body', 'description', 'description_tail', 'edit_revision'].forEach(key => {
         if (key in previous) merged[key] = previous[key];
       });
+      if (previous.document_deferred && !this.ticketDescriptionLoaded(update)) {
+        merged.document_deferred = true;
+        merged.note_count = update.note_count ?? update.notes?.filter(note => !note.parent_id).length ?? previous.note_count;
+      }
       if (!('bot_actions' in update) && 'bot_actions' in previous) merged.bot_actions = previous.bot_actions;
       // A secondary revision authorizes Claim of the displayed document, not an unseen SSE update.
-      if (this.isSecondary(previous)) merged.revision = previous.revision;
+      if (this.isFolder(previous)) merged.revision = previous.revision;
       return merged;
     },
 
     applyTicketUpdate(ticket, outputOptions) {
-      if (this.boardScoped && !outputOptions?.optimisticMove) this.patchScopedBoardRow(ticket);
-      if (this.isSecondary(ticket)) { this.applySecondaryUpdate(ticket); return; }
+      if (this.boardScoped && !outputOptions?.optimisticMove) {
+        for (const column of this.patchScopedBoardRow(ticket)) patchedColumns.add(column);
+      }
+      if (this.isSecondary(ticket)) {
+        const previous = this.isServer(ticket) && this.sameTicket(this.selectedTicket, ticket) ? this.selectedTicket : null;
+        const cardOnly = this.isServer(ticket) && outputOptions?.fromEvent;
+        this.applySecondaryUpdate(ticket, { cardOnly });
+        if (this.isServer(ticket) && this.initModal && !this.initSubmitting) void this.refreshInitContext(ticket);
+        if (cardOnly) {
+          // Server cards omit history, notes and text. Keep the active run until
+          // the exact read can select the completed transcript.
+          if (previous && !this.detailLoading) void this.reloadTicketDetail();
+        } else if (previous) {
+          this._reconcileWorkflowReleaseReceipts?.(ticket);
+          this.reconcileChanges(this.changesOwner(previous), this.activeTab === 'summary' && ticket.summary !== previous.summary);
+          this.reconcileOutput(previous, outputOptions);
+        }
+        return;
+      }
       if (!outputOptions?.optimisticMove) this.epicObserveTicket?.(ticket);
       this._reconcileWorkflowReleaseReceipts?.(ticket);
       if (!outputOptions?.optimisticMove) this._touchTicket(ticket);
@@ -1017,8 +1508,8 @@ export function kabanTickets() {
             this.editingBody = false;
           }
           if (this.editing) {
-            this.reconcileTicketInputEditor?.(ticket, outputOptions?.inputSave);
             Object.assign(this.selectedTicket, this.liveWaitFields(ticket), this.changesRefs(ticket));
+            this.selectedTicket.created_at = ticket.created_at;
             this.selectedTicket.pipeline = ticket.pipeline;
             this.selectedTicket.template = ticket.template;
             this.selectedTicket.inputs = ticket.inputs;
@@ -1043,6 +1534,7 @@ export function kabanTickets() {
             this.selectedTicket._pluginReleaseExpiresAt = ticket._pluginReleaseExpiresAt;
             this.selectedTicket._graphDetailPending = ticket._graphDetailPending;
             this.selectedTicket.last_error = ticket.last_error;
+            this.selectedTicket.pause_hint = ticket.pause_hint;
             this.selectedTicket.can_control = ticket.can_control;
             this.selectedTicket.invocation_id = ticket.invocation_id;
             this.selectedTicket.started_at = ticket.started_at;
@@ -1056,16 +1548,18 @@ export function kabanTickets() {
             // is being typed into. Notes are not an edited field.
             this.selectedTicket.notes = ticket.notes;
             this.selectedTicket.history = ticket.history;
+            this.selectedTicket.outputs_revision = ticket.outputs_revision;
+            this.selectedTicket._outputsPending = ticket._outputsPending;
           } else {
             this.selectedTicket = this._mergeDetailProjection(this.selectedTicket, ticket);
           }
-          if (this.runConfirmOpen && !this.lifecycleCanQueueSaved(ticket)) this.closeRunConfirm(false);
-          if (this.logTabActive() && !this.showTerminalTab()) {
-            this.activeTab = 'ticket';
-          }
-          if ((this.activeTab === 'summary' && !this.showSummaryTab()) ||
+          if (this.runConfirmOpen && this.sameTicket(ticket, this.runConfirmTarget()) && !this.lifecycleCanQueueSaved(ticket)) this.closeRunConfirm(false);
+          if ((this.logTabActive() && !this.showTerminalTab()) ||
+              (this.activeTab === 'summary' && !this.showSummaryTab()) ||
               (this.activeTab === 'workflow' && !this.showWorkflowGraph(this.selectedTicket))) {
             this.activeTab = 'ticket';
+            // A status update can reveal Description but must not reopen an editor.
+            if (!this.isMobile && !this.detailLoading) this._activateTicketPane('ticket', { edit: false });
           }
           // A stage that just wrote a new summary usually also committed, so
           // the open summary tab re-reads the commit list.
@@ -1073,24 +1567,50 @@ export function kabanTickets() {
         }
       }
       if (this.createForm.parent === ticket.id && !this.createSubmitting) this.syncCreateInheritedDefaults();
-      if (previousOutput?.id === ticket.id) this.reconcileOutput(previousOutput, outputOptions);
+      if (this.sameTicket(previousOutput, ticket)) this.reconcileOutput(previousOutput, outputOptions);
     },
 
     queueTicketUpdate(ticket, outputOptions) {
       if (this.boardScoped) this.ticketLookupRefresh?.(ticket);
       if (this.isSecondary(ticket) && !this.acceptSecondaryEvent(ticket)) return;
-      if (!this.isSecondary(ticket)) {
-        if (this.sameTicket(this.selectedTicket, ticket) &&
-            JSON.stringify([this.selectedTicket.status, this.executionActive(this.selectedTicket), this.selectedTicket.history || []]) !== JSON.stringify([ticket.status, this.executionActive(ticket), ticket.history || []])) {
-          this._costDirtyKey = this.ticketKey(ticket);
+      const selected = this.selectedTicket;
+      if (outputOptions?.fromEvent && !this.isServer(ticket) && this.sameTicket(selected, ticket)) {
+        // A primary update omits notes when the last one was deleted.
+        if (selected.document_deferred && !ticket.notes) ticket.notes = [];
+        if (selected.outputs_revision !== ticket.outputs_revision || selected._outputsPending) {
+          ticket._outputsPending = true;
+        } else if (ticket.outputs_revision) {
+          ticket.history = keepReportedOutputs(selected.history, ticket.history);
+          keepWaitOutputs(selected.graph_execution, ticket.graph_execution);
         }
+      }
+      if (this.sameTicket(this.selectedTicket, ticket) && !this.isFolder(ticket)) {
+        // Server cards omit history.
+        const runs = t => JSON.stringify([t.status, this.executionActive(t), this.isServer(t) ? null : t.history || []]);
+        if (runs(this.selectedTicket) !== runs(ticket)) this._costDirtyKey = this.ticketKey(ticket);
       }
       this._markTicketRelationsDirty(ticket);
       this.applyTicketUpdate(ticket, outputOptions);
-      this.scheduleBoardFlush();
+      this.scheduleBoardFlush({ patched: !outputOptions?.optimisticMove });
+      // Initial hydration and active detail reads already retry when an event overtakes them.
+      if (!outputOptions?.fromEvent || this.isServer(ticket) || this.detailLoading || this.archiveDetailLoading) return;
+      const visible = this.selectedTicket || this.selectedEpic;
+      if (!this.sameTicket(visible, ticket)) return;
+      if (ticket._outputsPending) {
+        void this.reloadTicketDetail({ includeArchive: true });
+      } else if (!refreshFlight && this.currentView === 'board' && this.ticketDescriptionLoaded(visible) && !this.ticketDescriptionLoaded(ticket)) {
+        const key = this.ticketKey(visible);
+        const reading = this.selectedEpic ? this._checkingDetailKey === key :
+          detailFlight?.detail === this._ticketDetailSeq && this.sameTicket(detailFlight?.selected, visible);
+        if (!reading) documentDirty = { key, detail: this._ticketDetailSeq };
+      }
     },
 
-    scheduleBoardFlush() {
+    // A patched flush repaints only the columns the events patched; the board
+    // query it invalidates repaints every column when it returns.
+    scheduleBoardFlush({ patched = false } = {}) {
+      boardFlushGeneration++;
+      if (!patched) repaintEvery = true;
       this._boardDirty = true;
       if (this.boardScoped) this.invalidateBoardQuery();
       if (this._boardRaf !== null || this._appDestroyed) return;
@@ -1101,12 +1621,15 @@ export function kabanTickets() {
       if (this._boardRaf !== null) cancelAnimationFrame(this._boardRaf);
       this._boardRaf = null;
       if (this._dragging || this._appDestroyed) return;
+      const only = repaintEvery ? null : patchedColumns;
+      patchedColumns = new Set();
+      repaintEvery = false;
       var key = this.ticketKey(this.selectedTicket);
-      if (key && this._costDirtyKey === key && !this.isSecondary(this.selectedTicket)) this.fetchTicketCost(this.selectedTicket.id);
+      if (key && this._costDirtyKey === key && !this.isFolder(this.selectedTicket)) this.fetchTicketCost(key);
       this._costDirtyKey = null;
       this._boardDirty = false;
       this._flushTicketRelations();
-      if (this.boardScoped) this._renderScopedColumns();
+      if (this.boardScoped) this._renderScopedColumns(only);
       else {
         this.recomputeBoard();
         this.updateFavicon();
@@ -1122,12 +1645,21 @@ export function kabanTickets() {
       this._chainDirtyKey = null;
       dependencyDirtyKey = null;
       if (refreshChain) this.fetchChain(selected.id);
-      if (refreshDependencies) void this.reloadTicketDetail();
+      const refreshDocument = documentDirty && !refreshFlight && !globalThis.document?.hidden && this.currentView === 'board' &&
+        documentDirty.key === this.ticketKey(selected || this.selectedEpic) && documentDirty.detail === this._ticketDetailSeq;
+      if (refreshDependencies || refreshDocument) void this.reloadTicketDetail();
+      if (reviewDirtyID && !refreshFlight && !globalThis.document?.hidden) {
+        if (this.ticketKey(this.reviewQueueTicket) === reviewDirtyID) void this.reviewQueueRecheck();
+        reviewDirtyID = null;
+      }
     },
 
     _markTicketRelationsDirty(ticket) {
+      if (!refreshFlight && this.reviewQueuePhase === 'ready' && this.sameTicket(this.reviewQueueTicket, ticket)) {
+        reviewDirtyID = this.ticketKey(ticket);
+      }
       const selected = this.selectedTicket;
-      if (!selected || this.isSecondary(selected)) return;
+      if (!selected || this.isSecondary(selected) || this.isServer(ticket)) return;
       const key = this.ticketKey(selected);
       const affectsDependency = !this.sameTicket(selected, ticket) &&
         (selected.deps || []).some(ref => this._dependencyTouchedBy(ref, ticket));
@@ -1162,40 +1694,86 @@ export function kabanTickets() {
       });
     },
 
-    connectSSE() {
-      if (this._appDestroyed || this.needsAuth) return;
-      if (this._eventSource) this._eventSource.close();
+    _disconnectSSE() {
+      ++streamGeneration;
+      clearOpenWait();
+      clearTimeout(this._sseReconnect);
+      this._sseReconnect = null;
       this.daemonConnected = false;
-      const generation = ++streamGeneration;
-      const es = new EventSource('/api/events');
+      if (!this._eventSource) return;
+      if (!this.loading && !this._appDestroyed) {
+        this.pluginStaleCommand?.();
+        this.pluginCatalogStale?.();
+        for (const owner of Object.keys(this.pluginPeers || {})) this.pluginPeerDisconnected(owner);
+      }
+      this._eventSource.close();
+      this._eventSource = null;
+      // The stream can miss the event that enables the Plannotator button again.
+      this.plannotatorInFlight = {};
+      plannotatorStarts.clear();
+    },
+
+    connectSSE({ restored = false, after } = {}) {
+      if (pageHidden || this._appDestroyed || this.needsAuth) return;
+      this._disconnectSSE();
+      const generation = streamGeneration;
+      const current = () => generation === streamGeneration && !this.needsAuth && !this._appDestroyed;
+      const es = new EventSource(after ? '/api/events?startup=1&after=' + encodeURIComponent(after) : '/api/events');
       this._eventSource = es;
+      const fallback = () => {
+        if (!current() || openWaitTimer === null) return;
+        discardStartupReads();
+        clearOpenWait();
+        if (initialSnapshot) this._releaseInitialSnapshot();
+        else void this.resyncTickets();
+      };
+      if (initialSnapshot || restored) openWaitTimer = setTimeout(() => {
+        fallback();
+        // Never apply delayed replay frames over a newer fallback snapshot.
+        if (after && current()) this.connectSSE();
+      }, SSE_OPEN_WAIT_MS);
       const on = (type, fn) => es.addEventListener(type, event => {
-        if (generation === streamGeneration && !this.needsAuth && !this._appDestroyed) fn(event);
+        if (!current()) return;
+        if (type !== 'caught_up' && type !== 'open' && type !== 'activity_updated') discardStartupReads();
+        fn(event);
       });
-      on('open', () => {
+      if (after) on('reset', () => {
+        this.invalidateConfigReads();
+        this._runOwnerIdentityStale = true;
+        if (initialSnapshot) needFreshConfig = true;
+        this.connectSSE();
+      });
+      on(after ? 'caught_up' : 'open', () => {
+        clearOpenWait();
         this.daemonConnected = true;
-        this.companionRefresh();
-        this.automationsRefresh();
-        void this.botsRefreshActivity?.();
-        this.assistantChatUpdated?.({ bots: false });
+        this._ticketOffline = false;
+        // Invalidate pre-reconnect reads before starting the archive refresh.
+        if (!initialSnapshot) ++this._selectedTicketUpdateSeq;
         if (this.currentView === 'archive') {
           this.archiveLoad();
-          if (this.archiveDetailOpen()) {
-            const row = this.selectedTicket;
-            this._archiveDetailId = null;
-            this.archiveOpenRow(row);
-          }
+          this.archiveReconnectDetail();
         }
+        // The first open only releases the board snapshot. Startup reads the
+        // background resources after the board.
         if (initialSnapshot) this._releaseInitialSnapshot();
         else {
+          this.companionRefresh();
+          this.automationsRefresh();
+          void this.botsRefreshActivity?.();
+          this.assistantChatUpdated?.({ bots: false });
+          if (!this.loading) {
+            void this.pluginLoadCatalog?.(true);
+            for (const owner of Object.keys(this.pluginPeers || {})) this.pluginRefresh(owner, {});
+          }
           // A reconnect may reach a daemon with a different instance name.
           this.invalidateConfigReads();
+          void this.invalidateOwnerConfig?.();
+          void this.refreshTransferCapabilities?.(this.ticketSources);
           this._runOwnerIdentityStale = true;
-          ++this._selectedTicketUpdateSeq;
           this.now = Date.now();
           if (this.boardScoped) this.ticketLookupRefresh?.();
           else this.scheduleBoardFlush();
-          void this.resyncTickets();
+          resumeFlight = this.resyncTickets();
           if (!this.loading) void this.whatsNewLoad?.();
           this._settingsRefreshForm();
         }
@@ -1208,9 +1786,18 @@ export function kabanTickets() {
       on('assistant_chat_updated', () => this.assistantChatUpdated?.());
       on('companion_updated', () => { this.companionRefresh(); });
       on('ticket_sources_changed', () => {
+        boardFlushGeneration++;
         if (this.boardScoped) this.ticketLookupRefresh?.();
-        if (this.boardScoped && this.scopedBoardPlan()) this.invalidateBoardQuery();
-        else this.resyncTickets();
+        // This event replaces the card events after a server reconnects or many cards change.
+        const serverDetail = this.isServer(this.selectedTicket || this.selectedEpic);
+        if (serverDetail) ++this._selectedTicketUpdateSeq;
+        if (this.boardScoped && this.scopedBoardPlan()) {
+          this.invalidateBoardQuery({ sourcesChanged: true });
+          if (!this.ticketSourcesLoaded || this.hasServerSources()) {
+            this.scheduleBoardActivityRefresh({ ticketEvent: true });
+          }
+          if (serverDetail && !this.detailLoading) void this.reloadTicketDetail();
+        } else this.resyncTickets();
       });
       on('ticket_bot_actions_updated', e => {
         const selected = this.selectedTicket || this.selectedEpic;
@@ -1219,13 +1806,45 @@ export function kabanTickets() {
         if (this.currentView === 'archive') void this.refreshSelectedTicket({ fresh: true })?.catch(() => {});
         else void this.reloadTicketDetail({ fresh: true });
       });
+      on('plugins_updated', e => {
+        if (this.loading) return;
+        let change;
+        try { change = JSON.parse(e.data); } catch { /* Refresh the catalog for an unreadable scope. */ }
+        this.pluginRefresh?.('primary', change);
+      });
+      for (const type of ['server_plugins_connected', 'server_plugins_disconnected', 'server_plugins_updated']) {
+        on(type, e => {
+          const { source, change } = JSON.parse(e.data);
+          if (!this.pluginPeers?.[source] || !this.isServer({ source })) return;
+          if (type === 'server_plugins_disconnected') this.pluginPeerDisconnected(source);
+          else this.pluginRefresh(source, type === 'server_plugins_updated' ? change : {});
+        });
+      }
       on('ticket_updated', (e) => {
-        this.queueTicketUpdate(stampPluginRelease(JSON.parse(e.data)));
-        this.scheduleBoardActivityRefresh();
+        const ticket = stampPluginRelease(JSON.parse(e.data));
+        this.pluginTicketChanged?.(ticket.id);
+        this.queueTicketUpdate(ticket, { fromEvent: true });
+        if (this.sameTicket(this.selectedTicket, ticket)) void this.refreshDetailFields?.();
+        this.scheduleBoardActivityRefresh({ ticketEvent: true });
+      });
+      on('server_ticket_invalidated', e => {
+        const ticket = JSON.parse(e.data);
+        if (!this.isServer(ticket) || !ticket.id) return;
+        this.pluginTicketChanged?.(ticket.id, ticket.source);
+        this._touchTicket(ticket);
+        if (!this.sameTicket(this.selectedTicket, ticket)) return;
+        ++this._selectedTicketUpdateSeq;
+        // An unscoped detail refresh would add the epic to the card list.
+        if (this.boardScoped && !this.detailLoading) void this.reloadTicketDetail();
       });
       on('secondary_ticket_updated', (e) => {
         var payload = JSON.parse(e.data);
-        this.queueTicketUpdate(payload.ticket || payload);
+        var ticket = stampPluginRelease(payload.ticket || payload);
+        this.queueTicketUpdate(ticket, { fromEvent: true });
+        if (this.isServer(ticket)) {
+          this.pluginTicketChanged?.(ticket.id, ticket.source);
+          this.scheduleBoardActivityRefresh({ ticketEvent: true });
+        }
       });
       on('secondary_ticket_deleted', (e) => {
         var payload = JSON.parse(e.data);
@@ -1233,15 +1852,24 @@ export function kabanTickets() {
         this._markTicketRelationsDirty(ticket);
         if (this.boardScoped) this.ticketLookupRefresh?.(ticket);
         this.deleteSecondaryTicket(ticket);
+        if (this.isServer(ticket)) {
+          this.pluginTicketChanged?.(ticket.id, ticket.source);
+          if (this.initModal && this.initForm.ticketId === this.ticketKey(ticket)) this.closeInitModal();
+          else this.refreshInitContext(ticket);
+          this.scheduleBoardActivityRefresh({ ticketEvent: true });
+        }
         this._flushTicketRelations();
         if (this.paletteOpen) this.recomputePalette();
       });
       on('ticket_restored', e => {
-        this.archiveDropRow(JSON.parse(e.data).id, true);
+        const { id } = JSON.parse(e.data);
+        this._touchTicket({ id });
+        this.pluginTicketChanged?.(id);
+        this.archiveDropRow(id, true);
       });
       on('ticket_deleted', (e) => {
         const ticket = JSON.parse(e.data);
-        this.scheduleBoardActivityRefresh();
+        this.pluginTicketChanged?.(ticket.id);
         this._touchTicket(ticket);
         if (this.boardScoped) this.ticketLookupRefresh?.(ticket);
         const wasSelected = this.sameTicket(this.selectedTicket, ticket);
@@ -1251,7 +1879,7 @@ export function kabanTickets() {
         if (this.initModal && this.initForm.ticketId === ticket.id) this.closeInitModal();
         else this.refreshInitContext(ticket.id);
         if (this.createForm.parent === ticket.id && !this.createSubmitting) this.syncCreateInheritedDefaults();
-        if (wasSelected) {
+        if (wasSelected && this._claimKey !== ticket.id) {
           this.closeDetail();
           this.error = 'Historical ticket ' + ticket.id + ' is missing. It may have been deleted.';
         } else {
@@ -1260,12 +1888,23 @@ export function kabanTickets() {
           this._flushTicketRelations();
         }
         this.scheduleBoardFlush();
+        this.scheduleBoardActivityRefresh({ ticketEvent: true });
       });
+      on('activity_updated', e => this.activityUpdated(JSON.parse(e.data).id));
       on('terminal_ready', (e) => {
         const ticket = JSON.parse(e.data);
-        this.outputReady(ticket.id);
+        this.outputReady(this.ticketKey(ticket));
+      });
+      on('server_config_reloaded', e => {
+        const { source } = JSON.parse(e.data);
+        if (this.isServer({ source })) {
+          void this.invalidateOwnerConfig(source);
+          void this.refreshTransferCapabilities?.(this.ticketSources);
+          this.pluginRefresh?.(source, {});
+        }
       });
       on('config_reloaded', () => {
+        if (!this.loading) void this.pluginLoadCatalog?.();
         this.scheduleBoardActivityRefresh();
         this._assistantRefreshConfig();
         this.companionRefresh();
@@ -1277,7 +1916,8 @@ export function kabanTickets() {
           this.invalidateBoardQuery();
           this.ticketLookupRefresh?.();
         }
-        if (isPluginWaitKind(this.selectedTicket?.graph_execution?.wait?.kind)) void this.resyncTickets();
+        if (initialSnapshot) readStartupConfig(this);
+        else if (isPluginWaitKind(this.selectedTicket?.graph_execution?.wait?.kind)) void this.resyncTickets();
         else this.refreshConfigCache();
         this._settingsRefreshForm();
       });
@@ -1305,31 +1945,24 @@ export function kabanTickets() {
         }
       });
       es.onerror = async () => {
-        const current = () => generation === streamGeneration && !this.needsAuth && !this._appDestroyed;
         if (!current()) return;
-        es.close();
-        this.daemonConnected = false;
-        // Waiting for a stream that failed only delays the board.
-        this._releaseInitialSnapshot();
-        // Drop any in-flight markers: if a plannotator run completes while SSE
-        // is disconnected, we'll never see the finished event and the button
-        // would stay disabled until a full page refresh.
-        this.plannotatorInFlight = {};
-        plannotatorStarts.clear();
+        fallback();
+        this._disconnectSSE();
+        const disconnected = streamGeneration;
+        const canRetry = () => disconnected === streamGeneration && !this.needsAuth && !this._appDestroyed;
         this.companionDisconnected = true;
         this.companionError = 'Disconnected. Attention may be stale until the daemon reconnects.';
-        clearTimeout(this._sseReconnect);
         if (this.pocketIDAuth) {
           // EventSource does not expose the HTTP status. A dropped connection
           // is not evidence that the session expired.
           try {
             await this.ticketRead(async signal => {
               const response = await fetch('/api/config', { signal, cache: 'no-store' });
-              if (current() && !signal.aborted && response.status === 401) this.requireBoardSignIn(response);
+              if (canRetry() && !signal.aborted && response.status === 401) this.requireBoardSignIn(response);
             });
           } catch { /* Offline or timed out: keep the usual reconnect path. */ }
         }
-        if (current()) this._sseReconnect = setTimeout(() => this.connectSSE(), 3000);
+        if (canRetry()) this._sseReconnect = setTimeout(() => { if (canRetry()) this.connectSSE(); }, 3000);
       };
     },
 
@@ -1346,7 +1979,7 @@ export function kabanTickets() {
     },
 
     async _startPlannotatorTransport(ticket, endpoint, label) {
-      if (!this.ticketCanControl(ticket)) return { outcome: 'refused' };
+      if (this.isSecondary(ticket) || !this.ticketCanControl(ticket)) return { outcome: 'refused' };
       const id = ticket.id;
       if (Object.hasOwn(this.plannotatorInFlight, id)) return { outcome: 'busy' };
       // Optimistically reflect in-flight state; the SSE event confirms it. The
@@ -1444,30 +2077,38 @@ export function kabanTickets() {
         : { label: 'Rearm wait', message: 'The wait is disarmed. Inspect its diagnostics before you select Rearm wait. Retry does not release the wait.' };
     },
 
+    workflowReleaseCommand(t) {
+      const x = t.graph_execution, w = x.wait;
+      if (w.kind === 'deployment') return 'kaban release --repo ' + quoteShellArg(w.worktree) + ' --environment ' + quoteShellArg(w.environment) + ' --rev <full-deployed-commit> --event-id <unique-id>';
+      return 'kaban release ' + t.id + ' --execution-id ' + x.execution_id + ' --wait-id ' + w.id + ' --revision ' + x.revision + ' --request-id <unique-id> --reason <reason>';
+    },
+
     workflowReleaseInstructions(t) {
       const x = t?.graph_execution, w = x?.wait;
       if (!this.workflowWaiting(t)) return '';
       if (w.disarmed) return this.workflowWaitRetry(t).message;
+      const run = this.isServer(t) ? 'On ' + this.sourceName(t) + ', run: ' : '';
       if (w.kind === 'human') {
         if (t._graphDetailPending) return 'Refresh and inspect the current wait before releasing it.';
         if (!Number.isSafeInteger(x.revision)) return 'Use the CLI to inspect the exact revision before releasing this wait.';
         if (w.phase !== 'pending' || t.invocation_id || w.invocation_id) return 'This wait is not ready for release. Inspect its diagnostics.';
-        return 'kaban release ' + t.id + ' --execution-id ' + x.execution_id + ' --wait-id ' + w.id + ' --revision ' + x.revision + ' --request-id <unique-id> --reason <reason>';
+        return run + this.workflowReleaseCommand(t);
       }
-      if (w.kind === 'deployment') return 'Report the actual full deployed commit (required: ' + w.required_commit + '): kaban release --repo ' + quoteShellArg(w.worktree) + ' --environment ' + quoteShellArg(w.environment) + ' --rev <full-deployed-commit> --event-id <unique-id>';
+      if (w.kind === 'deployment') return 'Report the actual full deployed commit (required: ' + w.required_commit + '): ' + run + this.workflowReleaseCommand(t);
       if (isPluginWaitKind(w.kind)) return pluginWaitDescription;
       return 'The daemon resumes this visit automatically when the timer or check is satisfied, or its deadline expires.';
     },
 
     workflowPluginReleaseIdentity(t) {
       const x = t?.graph_execution, w = x?.wait;
-      if (!this.ticketCanControl(t) || !this.workflowWaiting(t) || this.executionActive(t) ||
-          !t.claimed_by || t.claimed_by !== this.localMachineName('') || t.invocation_id ||
+      const config = this.ownerConfig(t);
+      if (this.isFolder(t) || !this.ticketCanControl(t) || !this.workflowWaiting(t) || this.executionActive(t) ||
+          !t.claimed_by || t.claimed_by !== config?.instance_name || t.invocation_id ||
           !isPluginWaitKind(w.kind) || w.phase !== 'pending' || w.disarmed || w.receipt || w.invocation_id ||
           !x.execution_id || !w.id || w.execution_id !== x.execution_id || w.visit_id !== x.visit_id ||
           w.node_id !== x.current_node || w.node_id !== t.stage || !Number.isSafeInteger(x.revision) || x.revision < 0) return '';
       const { plugin_release: release, _pluginReleaseExpiresAt: expiresAt } = t;
-      if (!Number.isSafeInteger(release?.config_revision) || release.config_revision !== this.configCache?.revision ||
+      if (!Number.isSafeInteger(release?.config_revision) || release.config_revision !== config.revision ||
           !Number.isFinite(expiresAt) || expiresAt <= performance.now() ||
           !Number.isFinite(Date.parse(w.deadline)) || w.deadline.startsWith('0001-')) return '';
       return JSON.stringify([x.execution_id, w.id, x.revision, w.kind, w.deadline]);
@@ -1479,13 +2120,13 @@ export function kabanTickets() {
           this.ticketsLoadError || this.ticketDetailRefreshError || this.detailLoading || t?._graphDetailPending ||
           this.currentView === 'archive') return null;
       const inspected = this.workflowPluginReleaseIdentity(t);
-      if (!inspected || inspected !== this.workflowPluginReleaseIdentity(this.tickets.find(row => this.sameTicket(row, t)))) return null;
+      if (!inspected || inspected !== this.workflowPluginReleaseIdentity(this.sourceTicketById(t.id, t))) return null;
       const { execution_id, revision, wait: { id, node_id, kind, deadline } } = t.graph_execution;
       const graph = this.workflowCurrentDefinition(t);
       if (!graph?.nodes.some(n => n.id === node_id && n.type === 'wait' && n.mode === kind)) return null;
       const ports = graph.edges?.filter(e => e.from.node === node_id).map(e => quoteShellArg(e.from.port)) || [];
       if (!ports.length) return null;
-      return { ports, key: JSON.stringify([this.ticketKey(t), execution_id, id, deadline]), expiresAt: t._pluginReleaseExpiresAt,
+      return { ports, machine: this.isServer(t) ? this.sourceName(t) : '', key: JSON.stringify([this.ticketKey(t), execution_id, id, deadline]), expiresAt: t._pluginReleaseExpiresAt,
         command: 'kaban release --execution-id ' + quoteShellArg(execution_id) +
           ' --wait-id ' + quoteShellArg(id) + ' --revision ' + revision +
           ' --request-id REQUEST --reason REASON --port PORT -- ' + quoteShellArg(t.id) };
@@ -1577,18 +2218,20 @@ export function kabanTickets() {
     },
 
     async workflowCopy(text, label) {
-      if (!text) return;
+      if (!text) return false;
+      let copied = true;
       try {
         await navigator.clipboard.writeText(text);
-        this.showToast(label + ' copied.');
       } catch (_) {
-        this.showToast('Could not copy ' + label.toLowerCase() + '.');
+        copied = copyWithSelection(text);
       }
+      this.showToast(copied ? label + ' copied.' : 'Could not copy ' + label.toLowerCase() + '.');
+      return copied;
     },
 
     workflowCurrentDefinition(t) {
-      const infos = this.configCache?.pipeline_infos;
-      if (!t?.pipeline || this.isSecondary(t) || !Array.isArray(infos)) return t?.graph_definition;
+      const infos = this.ownerConfig(t)?.pipeline_infos;
+      if (!t?.pipeline || this.isFolder(t) || !Array.isArray(infos)) return t?.graph_definition;
       return infos.find(p => p.name === t.pipeline)?.graph_definition;
     },
 
@@ -1673,7 +2316,10 @@ export function kabanTickets() {
     workflowConfigText(d) {
       if (!d) return 'No graph is configured for this pipeline.';
       const lines = ['Entry: ' + d.entry];
-      for (const n of d.nodes || []) lines.push(n.id + ' [' + n.type + ']' + (n.template ? ' · template ' + n.template : '') + (n.agent ? ' · ' + n.agent : '') + (n.command ? ' · ' + n.command : '') + (n.when ? ' · ' + conditionLabel(n) : '') + (n.type === 'loop' ? ' · max ' + n.max : '') + (n.mode ? ' · mode ' + n.mode : '') + (n.environment ? ' · environment ' + n.environment : '') + (n.timeout ? ' · timeout ' + n.timeout : '') + (n.wake ? ' · wake max ' + n.wake.max + ' · check timeout ' + n.wake.check_timeout : '') + (n.final_outcome ? ' · final outcome' : '') + (n.status ? ' · ' + n.status : ''));
+      for (const n of d.nodes || []) lines.push(n.id + ' [' + n.type + ']' + (n.title ? ' · ' + n.title : '') +
+        (n.template ? ' · template ' + n.template : '') + (n.style ? ' · style ' + n.style : '') + (n.runtime ? ' · runtime ' + n.runtime : '') +
+        (n.format ? ' · format ' + n.format : '') +
+        (n.agent ? ' · ' + n.agent : '') + (n.command ? ' · ' + n.command : '') + (n.when ? ' · ' + conditionLabel(n) : '') + (n.type === 'loop' ? ' · max ' + n.max : '') + (n.mode ? ' · mode ' + n.mode : '') + (n.environment ? ' · environment ' + n.environment : '') + (n.timeout ? ' · timeout ' + n.timeout : '') + (n.wake ? ' · wake max ' + n.wake.max + ' · check timeout ' + n.wake.check_timeout : '') + (n.final_outcome ? ' · final outcome' : '') + (n.status ? ' · ' + n.status : ''));
       for (const e of d.edges || []) lines.push(e.from.node + '.' + e.from.port + ' -> ' + e.to);
       return lines.join('\n');
     },
@@ -1683,8 +2329,16 @@ export function kabanTickets() {
       return this.historyArtifactRuns(t).filter(({ history }) => history.workflow_execution_id === execution.execution_id && history.node_visit_id && !history.kind);
     },
 
+    workflowRunArtifact(row) {
+      const t = this.selectedTicket;
+      const execution = t?.graph_execution?.execution_id;
+      if (!execution || t._graphDetailPending || !row?.history?.node_visit_id || row.history.workflow_execution_id !== execution ||
+          t.history?.[row.historyIndex] !== row.history) return null;
+      return this.artifactForRun(row);
+    },
+
     workflowCanOpenRun(t, row) {
-      return !!t && !this.isSecondary(t) && t.status !== 'archived' && !row.imported &&
+      return !!t && !this.isFolder(t) && !this.serverOffline(t) && t.status !== 'archived' && !row.imported &&
         !!row.history.completed_at && !row.history.completed_at.startsWith('0001-');
     },
 
@@ -1696,16 +2350,17 @@ export function kabanTickets() {
     },
 
     canRestartGraph(ticket = this.selectedTicket) {
-      return this.isGraphTicket(ticket) && this.ticketCanControl(ticket) && !this.executionActive(ticket) &&
-        ticket.status !== 'archived' && !(ticket.id in (this.plannotatorInFlight || {}) && Object.hasOwn(this.plannotatorInFlight, ticket.id));
+      const key = this.ticketKey(ticket);
+      return this.isGraphTicket(ticket) && !this.isFolder(ticket) && this.ticketCanControl(ticket) && !this.executionActive(ticket) &&
+        ticket.status !== 'archived' && !(key in (this.plannotatorInFlight || {}) && Object.hasOwn(this.plannotatorInFlight, key));
     },
 
     // The daemon refuses a selected start while a wait or continuation owns the
     // next transition, so the control is not offered then.
     workflowCanRestartFrom(node, t = this.selectedTicket) {
       const x = t?.graph_execution;
-      return !!node && ['agent', 'check', 'action', 'loop', 'wait'].includes(node.type) && this.canRestartGraph(t) &&
-        !this.isSecondary(t) && !t._graphDetailPending && !!x?.execution_id && !x.wait_authority && !x.continuation && !t.invocation_id;
+      return !!node && (workflowExecutable(node.type) || ['loop', 'wait'].includes(node.type)) && this.canRestartGraph(t) &&
+        !t._graphDetailPending && !!x?.execution_id && !x.wait_authority && !x.continuation && !t.invocation_id;
     },
 
     workflowRestartNodes(t = this.selectedTicket) {
@@ -1775,7 +2430,7 @@ export function kabanTickets() {
     async restartGraphWorkflow() {
       const t = this.selectedTicket;
       if (!this.canRestartGraph(t)) return;
-      if (!confirm('Restart at the configured graph entry with a new execution and fresh loop counters? History and worktree are retained.')) return;
+      if (!confirm((this.isServer(t) ? 'Restart on ' + this.sourceName(t) : 'Restart') + ' at the configured graph entry with a new execution and fresh loop counters? History and worktree are retained.')) return;
       return this.dispatchLifecycle(this.ticketKey(t), 'workflow-restart');
     },
 
