@@ -1507,6 +1507,31 @@ test('Settings Review resets a modified directory to the saved default', async t
   }, { rawConfig: settingsRaw.replace('  reviews_dir: /fixtures/reviews\n', '') });
 });
 
+test('A wide window gives the description the whole pane and wraps it the same way while editing', async t => {
+  const description = 'A long paragraph that needs several lines. '.repeat(40).trim();
+  await withPage(t, 1920, 'dark', async page => {
+    await openTicket(page, 'kon-wide');
+    const paragraph = page.locator('[x-ref="bodyPreview"]:visible > p');
+    const read = await paragraph.evaluate(el => {
+      let pane = el.parentElement;
+      while (!/auto|scroll/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement;
+      return { width: el.clientWidth, height: el.clientHeight, pane: pane.clientWidth };
+    });
+    assert.ok(read.pane > 1000, `the pane is ${read.pane}px wide`);
+    assert.ok(read.pane - read.width < 100, `${read.width}px of text in a ${read.pane}px pane`);
+    await paragraph.click();
+    const editor = page.locator('[x-ref="bodyEditor"]:visible');
+    await expect(editor).toBeFocused();
+    const edit = await editor.evaluate(el => {
+      const css = getComputedStyle(el);
+      return { width: el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight),
+        height: el.scrollHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom) };
+    });
+    assert.equal(edit.width, read.width);
+    assert.ok(Math.abs(edit.height - read.height) < 2, `${edit.height}px of source, ${read.height}px of text`);
+  }, { onlyRecords: true, records: [ticket('kon-wide', 'Wide ticket', { description, body: description })] });
+});
+
 test('Machine identity distinguishes the board, remote ticket and tab at the compact breakpoint', async t => {
   const name = 'mac-studio-with-a-long-hostname.LOCAL';
   const label = name.slice(0, -6);

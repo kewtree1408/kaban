@@ -15,6 +15,10 @@ const FOREGROUND_GAP_MS = 15000;
 const BOARD_ACTIVITY_REFRESH_DELAY = 40;
 // A slow board must not hold the global counters until the normal read timeout.
 const EVENT_ACTIVITY_FALLBACK_MS = 250;
+// The outline of the header's .boar-mark, then its eye as a hole. index.html
+// repeats both in the icon link, which shows before this script runs.
+const FAVICON_BOAR = 'M3 21 C3 19 5 17.5 9 17 C13 13.5 17 11 23 10.5 L25.5 5.5 L28.5 10 L31.5 4.5 L34.5 10 L37.5 5 L40.5 10 L43.5 6 L46 10.5 C52 11 57 14 58.5 19 L62.5 16.5 L61 21 C61 25 59 28 55 30 L56.5 37 L52.5 37 L50.5 30.5 L44 30.5 L45 37 L41 37 L39.5 30.5 L26 30.5 L27 37 L23 37 L21.5 30.5 L18 30.5 L19 37 L15 37 L13.5 30 C9 29 5 27 3.5 25 Z' +
+  ' M12.5 19.5 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 Z';
 
 function quoteShellArg(s) {
   return "'" + s.replaceAll("'", "'\\''") + "'";
@@ -1284,14 +1288,17 @@ export function kabanTickets() {
       const icon = document.querySelector('link[rel="icon"]');
       if (!icon) return;
       const probe = machine && document.getElementById('machine-favicon-color');
-      let shape = `<circle cx='8' cy='8' r='7' fill='${color}'/>`;
+      const boar = (place) => `<path transform='${place}' fill='${color}' stroke='${color}' stroke-width='1.5' ` +
+        `stroke-linejoin='round' fill-rule='evenodd' d='${FAVICON_BOAR}'/>`;
+      let shape = boar('translate(-1.5 11)');
       if (probe) {
         probe.dataset.pipeColor = this.localMachineHue();
         const hue = this._cssHsl('--pipe-h', getComputedStyle(probe));
-        shape = `<rect width='16' height='16' rx='4' fill='${hue}'/>` +
-          `<circle cx='8' cy='8' r='4.25' fill='${color}' stroke='${v('--surface-950')}' stroke-width='1.75'/>`;
+        shape = `<rect width='64' height='64' rx='16' fill='${hue}'/>` +
+          `<rect x='6' y='6' width='52' height='52' rx='10' fill='${v('--surface-950')}'/>` +
+          boar('translate(6.5 15.5) scale(.78)');
       }
-      icon.href = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'>${shape}</svg>`);
+      icon.href = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>${shape}</svg>`);
     },
 
     // Finish time of a ticket that waits in HUMAN REVIEW: finished_at, when the

@@ -1364,7 +1364,7 @@ test('cold detail initializes activity and coalesces off-page events and deletes
   assert.equal(h.document.title, 'mac-studio · 1 needs input');
   const waitingIcon = h.favicon.href;
   assert.match(decodeURIComponent(waitingIcon), /<rect .*fill='hsl\(261 85% 79%\)'/);
-  assert.match(decodeURIComponent(waitingIcon), /r='4\.25' fill='hsl\(20 80% 50%\)' stroke='rgb\(0 0 0\)' stroke-width='1\.75'/);
+  assert.match(decodeURIComponent(waitingIcon), /<rect [^>]*fill='rgb\(0 0 0\)'\/><path [^>]*fill='hsl\(20 80% 50%\)'/);
 
   runner.waiting_for_input = false;
   for (const id of ['one', 'two']) {
@@ -1388,7 +1388,7 @@ test('cold detail initializes activity and coalesces off-page events and deletes
   assert.equal(h.state.agentRunningCount('constructor'), 2);
   assert.equal(h.state.agentRunningCount('__proto__'), 0);
   assert.equal(h.document.title, 'mac-studio · 2 running');
-  assert.match(decodeURIComponent(h.favicon.href), /r='4\.25' fill='hsl\(110 80% 50%\)'/);
+  assert.match(decodeURIComponent(h.favicon.href), /<path [^>]*fill='hsl\(110 80% 50%\)'/);
   assert.equal(h.count(BOARD), 0);
   assert.equal(h.count(OVERVIEW), 1);
 });
@@ -1437,8 +1437,13 @@ test('config refresh updates the idle tab, and theme changes recolor the favicon
   Object.assign(h.config, { instance_name: 'default', instance_name_synthetic: true });
   await openStartup(h);
   assert.equal(h.document.title, 'kaban');
-  assert.match(decodeURIComponent(h.favicon.href), /<circle cx='8' cy='8' r='7'/);
-  assert.doesNotMatch(decodeURIComponent(h.favicon.href), /<rect/);
+  const html = fs.readFileSync(new URL('../static/index.html', import.meta.url), 'utf8');
+  const logo = html.match(/<svg class="boar-mark"[\s\S]*?<path d="([^"]+)"/)[1];
+  const outline = icon => icon.match(/ d='([^']+)'/)[1];
+  const live = decodeURIComponent(h.favicon.href);
+  assert.ok(outline(live).startsWith(logo), 'the tab shows the header logo');
+  assert.equal(outline(html.match(/<link rel="icon".*/)[0]), outline(live), 'the tab shows the same logo before startup');
+  assert.doesNotMatch(live, /<rect/);
 
   Object.assign(h.config, { revision: 2, instance_name: 'build-station.local', instance_name_synthetic: false, instance_color: 'cyan' });
   h.streams[0].emit('config_reloaded', {});

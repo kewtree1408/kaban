@@ -17623,7 +17623,7 @@ test("desktop ticket panes keep their first row close to the rail's first label"
   // Details shares the compact top inset, with a slightly larger start for the
   // ticket tab's Depends on and Run settings sections.
   assert.match(html, /overflow-y-auto p-4 pb-\[22px\]/);
-  assert.match(html, /max-w-\[960px\] mx-auto px-6 pt-\[18px\] pb-6[^>]*gap-\[22px\]/);
+  assert.match(html, /<div class="px-6 pt-\[18px\] pb-6[^>]*gap-\[22px\]/);
   assert.match(html, /max-w-3xl mx-auto px-6 pt-4 pb-6/);
   // text-xs on the banner wrapper: the inherited strut is taller than the 12px
   // line it holds and would push the first line below the rail's label.

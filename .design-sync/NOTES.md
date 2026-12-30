@@ -25,7 +25,7 @@ This is the documented "tokens-only DS" case in the package sub-skill.
 | `fonts/` | `internal/web/static/vendor/fonts/` (copied as-is) |
 | `README.md` | `.design-sync/conventions.md` plus a file index appended |
 
-`--col-tint`, `--stage-h`, `--line` and `--measure` are set per element in the
+`--col-tint`, `--stage-h` and `--line` are set per element in the
 markup, not globally, so they are deliberately not shipped as tokens.
 
 ## The compiled-CSS limitation

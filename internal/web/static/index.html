@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>kaban</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%235b6078'/></svg>">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><path transform='translate(-1.5 11)' fill='%235b6078' stroke='%235b6078' stroke-width='1.5' stroke-linejoin='round' fill-rule='evenodd' d='M3 21 C3 19 5 17.5 9 17 C13 13.5 17 11 23 10.5 L25.5 5.5 L28.5 10 L31.5 4.5 L34.5 10 L37.5 5 L40.5 10 L43.5 6 L46 10.5 C52 11 57 14 58.5 19 L62.5 16.5 L61 21 C61 25 59 28 55 30 L56.5 37 L52.5 37 L50.5 30.5 L44 30.5 L45 37 L41 37 L39.5 30.5 L26 30.5 L27 37 L23 37 L21.5 30.5 L18 30.5 L19 37 L15 37 L13.5 30 C9 29 5 27 3.5 25 Z M12.5 19.5 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 Z'/></svg>">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="stylesheet" href="/app.css">
@@ -136,22 +136,14 @@
        0.875rem, and --line of vertical space per source line, so a paragraph,
        a list item and a heading keep their y position across the swap. A gap
        between two blocks is one blank source line, never a typographic
-       fraction of one.
-
-       --measure is 42rem counted from the left edge of the box, less the 14px
-       the box indents its text by, which is where .md-editor's padding puts
-       the source; both states then break a line at the same character. The cap
-       sits on the children, not on the container, so code blocks and tables
-       still get the whole width. */
+       fraction of one. Both fill the pane and indent the text by 14px, so they
+       break a line at the same character. */
     .ticket-read {
       font-family: 'JetBrains Mono', monospace;
       font-size: 0.875rem;
       --line: 1.53125rem; /* 0.875rem * 1.75, the editor's line box */
       line-height: var(--line);
-      --measure: calc(42rem - 14px);
     }
-    .ticket-read > * { max-width: var(--measure); }
-    .ticket-read > pre, .ticket-read > table { max-width: none; }
 
     .ticket-read p, .ticket-read ul, .ticket-read ol, .ticket-read blockquote,
     .ticket-read pre, .ticket-read table, .ticket-read hr { margin: 0 0 var(--line); }
@@ -195,11 +187,7 @@
       font-size: 0.875rem;
       line-height: 1.75;
       letter-spacing: 0;
-      /* The right padding, not a narrower box, is what holds the source to the
-         reading measure: both layers keep the full width of the panel, so the
-         swap between the editor and the rendered body does not move anything,
-         and a percentage padding resolves against the same wrapper for both. */
-      padding: 12px max(14px, 100% - 42rem) 12px 14px;
+      padding: 12px 14px;
       margin: 0;
       border: 0;
       white-space: pre-wrap;
@@ -4091,7 +4079,7 @@
             <div x-show="activeTab === 'ticket'"
                  class="h-full flex flex-col bg-surface-frame">
               <div class="flex-1 min-h-0 overflow-y-auto">
-                <div class="max-w-[960px] mx-auto px-6 pt-[18px] pb-6 flex flex-col gap-[22px]">
+                <div class="px-6 pt-[18px] pb-6 flex flex-col gap-[22px]">
                   <div x-show="selectedTicket?.bot_actions?.length" x-html="detailBotActionsMarkup"></div>
                   <template x-if="selectedTicket && !selectedTicket.kaban">
                     <div class="border-l-[3px] border-warn pl-3 text-xs">
