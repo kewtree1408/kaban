@@ -50,15 +50,15 @@ export function registerDiagramTests(test, withPage) {
       const prose = page.locator('[x-ref="bodyPreview"]:visible');
       await expect(diagrams(prose)).toHaveCount(2);
       await expect(sources(prose)).toHaveCount(0);
-      await expect(diagrams(prose).first()).toContainText('ClientContext / ClientConfig');
+      // Long labels wrap into separate SVG lines, which textContent joins without a space.
+      await expect(diagrams(prose).first()).toContainText(/ClientContext \/\s*ClientConfig/);
       await expect(diagrams(prose).last()).toContainText('record batches');
       await capture(page, 'desktop-light');
 
-      const light = await diagrams(prose).first().innerHTML();
-      const lightRoot = await diagrams(prose).first().getAttribute('style');
+      const labelColor = () => diagrams(prose).first().locator('text').first().evaluate(el => getComputedStyle(el).fill);
+      const light = await labelColor();
       await page.emulateMedia({ colorScheme: 'dark' });
-      await expect(diagrams(prose).first()).not.toHaveAttribute('style', lightRoot);
-      assert.notEqual(await diagrams(prose).first().innerHTML(), light);
+      await expect.poll(labelColor).not.toBe(light);
       await capture(page, 'desktop-dark');
 
       await prose.locator('.ticket-diagram').first().click();
