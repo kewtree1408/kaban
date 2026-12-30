@@ -4,11 +4,11 @@
 
 - Draw Mermaid diagrams in ticket descriptions, summaries, notes, and the New ticket preview. A diagram with a syntax error keeps showing its source.
 - Send only changed cards between connected servers, compressed. Each change used to send the whole board. Servers on older versions still work and get the whole board.
-- Release workflow waits, restart workflows, and archive, restore or delete tickets on another server from the combined board. The board also shows the cost and captured result files of server tickets. Upgrade Kontora on both machines to use these.
-- Say why a server connection failed, for example a refused connection, an untrusted certificate or a rejected token. `kontora doctor` now tests every `remote_servers` entry.
+- Release workflow waits, restart workflows, and archive, restore or delete tickets on another server from the combined board. The board also shows the cost and captured result files of server tickets. Upgrade Kaban on both machines to use these.
+- Say why a server connection failed, for example a refused connection, an untrusted certificate or a rejected token. `kaban doctor` now tests every `remote_servers` entry.
 - Report an unknown result when a remote CLI command sends a change and gets no reply. The CLI used to say that the daemon was not reachable, even if the daemon saved the change.
 - Keep the web board and API running when one address in `web.listen_hosts` is unavailable. The daemon serves the other addresses and retries the missing one in the background, so a Tailscale address that appears after startup needs no restart.
-- Read the `web.token` file from the local CLI and TUI when `KONTORA_TOKEN` is not set, so commands on the daemon host need no extra setup.
+- Read the `web.token` file from the local CLI and TUI when `KABAN_TOKEN` is not set, so commands on the daemon host need no extra setup.
 - Add `web.trust_loopback` to open the board and use the API on this machine without the web token. It is off by default. Network clients and plugin commands still need a token, and bots cannot run with it.
 - Connect remote boards over HTTP on Tailscale IPs without a TLS proxy. Set `transport: tailnet-http` on both ends. Owners with native Pocket ID still require loopback.
 - Replace the New ticket page with a dialog over the board. Templates move into a searchable picker that shows whether each one may push. Project, workflow, agent and branch become one row of buttons, and the footer chooses Draft, Queue or Schedule. Optional template inputs stay hidden until you add them.
@@ -16,17 +16,17 @@
 - Filter the desktop board by project from the sidebar. Command-click or Ctrl-click adds or removes a project.
 - Embed a daemon that requires `web.token` in bb Desktop, including a remote daemon over HTTPS. Sign in from the dashboard prompt inside bb.
 - Retry tmux window checks after an uncertain shutdown so eligible workflow agent visits can resume.
-- Let Run, the setup form, and `kontora move ID todo` clear a stopped invocation on an open graph ticket. Explain in `last_error` when a move or execution edit stops a graph run.
-- Let graph Retry and Restart at entry clear a former instance claim when a matching local launch record proves the work stopped or never started. Point legacy-stage refusals to `kontora workflow-restart`.
+- Let Run, the setup form, and `kaban move ID todo` clear a stopped invocation on an open graph ticket. Explain in `last_error` when a move or execution edit stops a graph run.
+- Let graph Retry and Restart at entry clear a former instance claim when a matching local launch record proves the work stopped or never started. Point legacy-stage refusals to `kaban workflow-restart`.
 - Compare legacy pipelines and graphs in the built-in reference and the configuration docs, and show how to convert a legacy pipeline to a graph.
-- Send `KONTORA_TOKEN` from local daemon commands when `web.token` is empty, so a daemon started with `KONTORA_WEB_TOKEN` does not need the token in the config. A refused connection now suggests `kontora start`.
-- Fix and extend the built-in reference for agents: graph node fields and `handoff`, the Lua plugin API, automation event input, default failure patterns, Slack incoming webhooks, and all six hook events in `kontora setup --agent`.
+- Send `KABAN_TOKEN` from local daemon commands when `web.token` is empty, so a daemon started with `KABAN_WEB_TOKEN` does not need the token in the config. A refused connection now suggests `kaban start`.
+- Fix and extend the built-in reference for agents: graph node fields and `handoff`, the Lua plugin API, automation event input, default failure patterns, Slack incoming webhooks, and all six hook events in `kaban setup --agent`.
 - Run plugin actions in workflow graphs and route by the returned port. Interrupted actions pause for inspection.
 - Add asynchronous hooks and automation triggers for ticket creation, status changes, and worktree removal.
-- Let Lua plugins read and change Kontora state, run automations with input, and handle lifecycle events.
+- Let Lua plugins read and change Kaban state, run automations with input, and handle lifecycle events.
 - Reject graph conditions that can run without a compatible result. Verdict comparisons must use declared values, and exit-code comparisons must use integers from 0 to 255. An invalid config prevents startup. If a reload fails, the daemon keeps its previous config.
 
-## [0.45.0](https://github.com/worksonmyai/kontora/compare/v0.44.0...v0.45.0) - 2026-12-21
+## [0.45.0] - 2026-12-21
 
 - Release 0.45.0
 - Group plugin help by task and align agent guidance with daemon behavior
@@ -45,7 +45,7 @@
 - Fix Forge and board checks on main
 - Apply failure policies to dropped Claude streams (#243)
 - Fix ticket scheduling and workflow recovery (#244)
-- Add remote Kontora servers to the web board (#245)
+- Add remote Kaban servers to the web board (#245)
 - Index ticket relations and query board snapshots outside lock (#242)
 - Dim other projects' tickets when hovering a sidebar project
 - Show ticket states and filter by state on the phone board
@@ -99,7 +99,7 @@
 - Let pull request and branch tickets take over a Done ticket's checkout
 - Stop non-ticket notes from blocking worktree cleanup
 
-## [0.42.0](https://github.com/worksonmyai/kontora/compare/v0.41.0...v0.42.0) - 2026-12-08
+## [0.42.0] - 2026-12-08
 
 - Ignore WebKit's cancelled fetch errors in browser tests
 - Recover graph agents after uncertain daemon shutdown
@@ -134,7 +134,7 @@
 - Fix plugin waits, notification retries, and graph diagnostics (#175)
 - Keep the board open after dragging a secondary ticket to In progress
 
-## [0.41.0](https://github.com/worksonmyai/kontora/compare/v0.40.0...v0.41.0) - 2026-12-07
+## [0.41.0] - 2026-12-07
 
 - Remove manual workflow recovery
 - Restart workflows without separate recovery when the prior run stopped
@@ -156,7 +156,7 @@
 - Fix graph workflow bugs from the 2026-12-05 bug hunt (#159)
 - Run epics to one PR without pausing (#158)
 
-## [0.40.0](https://github.com/worksonmyai/kontora/compare/v0.39.0...v0.40.0) - 2026-12-05
+## [0.40.0] - 2026-12-05
 
 - Add an embedded plugin guide for agents (#156)
 - Document plugins and add author example (#155)
@@ -198,11 +198,11 @@
 - Keep mobile ticket controls visible on short screens (#125)
 - Keep mobile ticket controls visible on short screens (#124)
 - Allow 30 minutes per browser test suite (#123)
-- Add kontora ls --attention (#122)
+- Add kaban ls --attention (#122)
 - Separate mobile swipe and button activation in browser tests (#121)
 - Verify the daemon's board in local CLI commands (#120)
-- Deduplicate the kontora skills reference topics (#119)
-- Implement the Kontora mobile design handoff (#118)
+- Deduplicate the kaban skills reference topics (#119)
+- Implement the Kaban mobile design handoff (#118)
 - Fill gaps in the agent reference and verb help (#117)
 - Make graph workflows easier to inspect and run (#112)
 - Document polling for ticket attention (#116)
@@ -256,7 +256,7 @@
 - Bump github.com/charmbracelet/log from 1.0.0 to 1.0.1 (#136)
 - Bump github.com/charmbracelet/x/ansi from 0.11.10 to 0.12.0 (#129)
 
-## [0.39.0](https://github.com/worksonmyai/kontora/compare/v0.38.0...v0.39.0) - 2026-11-12
+## [0.39.0] - 2026-11-12
 
 - web: improve settings configuration workflows (#83)
 - Run pipeline stages in custom status columns (#82)
@@ -264,12 +264,12 @@
 - Fix ticket notes, agent labels, and partial views (#79)
 - Add notification defaults and command-made status notifications (#80)
 - cli: complete automation support (#78)
-- Add kontora view --notes
+- Add kaban view --notes
 - Name unmerged human_review dependencies in the prompt
 - Ask for shorter handoff notes
 - docs: remove standing orchestrator components page
 
-## [0.38.0](https://github.com/worksonmyai/kontora/compare/v0.37.0...v0.38.0) - 2026-11-11
+## [0.38.0] - 2026-11-11
 
 - Restore mobile colors and progress parity (#76)
 - web: keep the mobile supervisor run selector touch-sized
@@ -293,7 +293,7 @@
 - Remove folder selector and secondary-ticket relationship forms
 - Remove large-board stalls and secondary-source refresh amplification
 
-## [0.37.0](https://github.com/worksonmyai/kontora/compare/v0.36.0...v0.37.0) - 2026-11-10
+## [0.37.0] - 2026-11-10
 
 - Allow primary aliases in secondary ticket folders
 - Keep mobile board status selection visible
@@ -330,11 +330,11 @@
 - Add shell-safe ticket handoffs
 - Add epic context to child-agent prompts
 
-## [0.33.0](https://github.com/worksonmyai/kontora/compare/v0.32.0...v0.33.0) - 2026-08-16
+## [0.33.0] - 2026-08-16
 
 - fix linter
 
-## [0.30.0](https://github.com/worksonmyai/kontora/compare/v0.29.0...v0.30.0) - 2026-08-13
+## [0.30.0] - 2026-08-13
 
 - Rebuild start ticket modal on structured design
 - Stop the watcher debounce test from splitting a write burst
@@ -346,9 +346,9 @@
 - Add time/tokens toggle to Stats stage breakdown panel
 - Rebuild landing page on dashboard palette and rewrite copy
 - Split Stats tokens by category and record pi usage
-- Annotate a ticket kontora has not adopted
+- Annotate a ticket kaban has not adopted
 
-## [0.29.0](https://github.com/worksonmyai/kontora/compare/v0.28.0...v0.29.0) - 2026-08-12
+## [0.29.0] - 2026-08-12
 
 - Add a Stats view for throughput, agent quality and live capacity
 - Allow ticket annotation only in open
@@ -369,7 +369,7 @@
 - Put a dragged card back when the Start ticket form is dismissed
 - Show the branch a ticket will run on before the run starts
 
-## [0.28.0](https://github.com/worksonmyai/kontora/compare/v0.27.0...v0.28.0) - 2026-08-10
+## [0.28.0] - 2026-08-10
 
 - Add readable ticket branch names
 - Show the running stage's transcript live in the activity tab
@@ -389,7 +389,7 @@
 - Focus the palette input once its panel is on screen
 - Keep ticket bodies out of the board list
 
-## [0.27.0](https://github.com/worksonmyai/kontora/compare/v0.26.0...v0.27.0) - 2026-08-08
+## [0.27.0] - 2026-08-08
 
 - Cache rendered ticket markdown by its source
 - Filter the board on the frame instead of after a delay
@@ -404,7 +404,7 @@
 - Drop the config reformat advisory from Settings
 - Fix the Settings view failing to load with a clone error
 
-## [0.26.0](https://github.com/worksonmyai/kontora/compare/v0.25.0...v0.26.0) - 2026-08-08
+## [0.26.0] - 2026-08-08
 
 - Add a command palette to the web UI
 - Replace the ticket drawer with a full-page ticket view
@@ -425,7 +425,7 @@
 - Bump golang.org/x/term from 0.44.0 to 0.45.0 (#44)
 - Bump github.com/coder/websocket from 1.8.14 to 1.8.15 (#37)
 
-## [0.25.0](https://github.com/worksonmyai/kontora/compare/v0.24.0...v0.25.0) - 2026-08-07
+## [0.25.0] - 2026-08-07
 
 - Default a new ticket's pipeline and agent from its project
 - Keep the ticket body in place when clicking to edit
@@ -434,12 +434,12 @@
 - Toggle the theme with the c-t key sequence
 - Sort the Human Review column by finish time
 
-## [0.24.0](https://github.com/worksonmyai/kontora/compare/v0.23.0...v0.24.0) - 2026-08-03
+## [0.24.0] - 2026-08-03
 
 - Hot-reload prompts, agents, and pipelines without a restart (#48)
 - Patch board cards instead of rebuilding whole columns (#49)
 
-## [0.23.0](https://github.com/worksonmyai/kontora/compare/v0.22.0...v0.23.0) - 2026-07-24
+## [0.23.0] - 2026-07-24
 
 - Wrap the sleep agent in sh -c in the claim test
 - Bump Go to 1.26.5 for the crypto/tls ECH fix
@@ -448,36 +448,36 @@
 - Guard tickets with per-instance claims for multi-machine safety
 - Pause tickets when a clean agent exit hid a quota/API error
 
-## [0.22.0](https://github.com/worksonmyai/kontora/compare/v0.21.0...v0.22.0) - 2026-06-22
+## [0.22.0] - 2026-06-22
 
 - Persist the web auth cookie and mark it Secure over HTTPS
 - Keep ticket body scroll position when entering edit mode
 
-## [0.21.0](https://github.com/worksonmyai/kontora/compare/v0.20.0...v0.21.0) - 2026-06-21
+## [0.21.0] - 2026-06-21
 
 - Fill remote-CLI gaps: delete, update, init, config edit
 - Add a token login modal to the web UI
 - Add openssh-client to docker image
 
-## [0.20.0](https://github.com/worksonmyai/kontora/compare/v0.19.0...v0.20.0) - 2026-06-21
+## [0.20.0] - 2026-06-21
 
 - Allow to pass web token via env
 - De-Alpine the kanban card list for large-board performance
 
-## [0.19.0](https://github.com/worksonmyai/kontora/compare/v0.18.0...v0.19.0) - 2026-06-21
+## [0.19.0] - 2026-06-21
 
 - Add a phone-width mobile web UI
 
-## [0.18.0](https://github.com/worksonmyai/kontora/compare/v0.17.0...v0.18.0) - 2026-06-20
+## [0.18.0] - 2026-06-20
 
 - Fix remote client edge cases
-- Add remote mode to drive a kontora daemon over the network (#38)
+- Add remote mode to drive a kaban daemon over the network (#38)
 - Bump bundled agent and tool versions
 - Apply the canonical filename guard to foreign tickets too
 - Unify status colors and polish the ticket detail panel
-- Ignore md files which are not matching kontora ticket filenames
+- Ignore md files which are not matching kaban ticket filenames
 
-## [0.17.0](https://github.com/worksonmyai/kontora/compare/v0.16.0...v0.17.0) - 2026-06-10
+## [0.17.0] - 2026-06-10
 
 - Load the xterm.js WebGL renderer in the web terminal
 - Optimize web board for large ticket counts (#35)
@@ -486,16 +486,16 @@
 - Stop the agent when moving a running ticket to open
 - Cache per-column board lists and batch SSE updates
 
-## [0.16.0](https://github.com/worksonmyai/kontora/compare/v0.15.0...v0.16.0) - 2026-05-21
+## [0.16.0] - 2026-05-21
 
 - Highlight drop-target column while dragging a card
 - fix test
 - Add archive command for old closed tickets
 - Sort HUMAN REVIEW column by last update time
-- Hide non-Kontora badge for open tickets on board
+- Hide non-Kaban badge for open tickets on board
 - Bump Go to 1.26.3
 - fix linter
-- Show non-Kontora tickets in lists
+- Show non-Kaban tickets in lists
 - Drop 'in flight' phrasing in empty-state text
 - Add stats bar above the board
 - Auto-fill agent from picked pipeline
@@ -503,7 +503,7 @@
 - Add hideable sidebar and new-ticket page
 - Restyle main board to match design handoff
 - Decouple plannotator review from the branch worktree
-- Improve kontora board UX (#30)
+- Improve kaban board UX (#30)
 - Key worktrees by branch instead of ticket ID (#29)
 - Pass passthrough agent lookup in remaining daemon tests
 - Recognise plannotator approve and cancel markers
@@ -523,9 +523,9 @@
 
 - Bump github.com/mattn/go-isatty from 0.0.20 to 0.0.21 (#25)
 
-## [0.15.0](https://github.com/worksonmyai/kontora/compare/v0.14.0...v0.15.0) - 2026-03-28
+## [0.15.0] - 2026-03-28
 
-- Add auto_pick_up config option and kontora run command
+- Add auto_pick_up config option and kaban run command
 - Add custom pipeline statuses (#23)
 - Use static landing page with MkDocs for docs only
 - Add MkDocs Material docs site with matching theme
@@ -533,7 +533,7 @@
 - Fix stale terminology in docs and testdata
 - Fix formula update workflow for retries and missing auto-merge (#22)
 
-## [0.14.0](https://github.com/worksonmyai/kontora/compare/v0.13.0...v0.14.0) - 2026-03-23
+## [0.14.0] - 2026-03-23
 
 - Kill agent when running ticket moved to open or done (#20)
 - Rename role to stage across codebase (#19)
@@ -544,11 +544,11 @@
 
 - Bump github.com/charmbracelet/log from 0.4.2 to 1.0.0 (#15)
 
-## [0.13.0](https://github.com/worksonmyai/kontora/compare/v0.12.0...v0.13.0) - 2026-03-21
+## [0.13.0] - 2026-03-21
 
 _No changes._
 
-## [0.12.0](https://github.com/worksonmyai/kontora/compare/v0.11.0...v0.12.0) - 2026-03-21
+## [0.12.0] - 2026-03-21
 
 - Add Docker build workflow pushing to GHCR (#16)
 - Configure Dependabot for Go modules with daily updates (#14)
@@ -558,7 +558,7 @@ _No changes._
 - Add Lucide icon license notice
 - Fix config path typo and document set-stage API endpoint
 
-## [0.11.0](https://github.com/worksonmyai/kontora/compare/v0.10.0...v0.11.0) - 2026-03-20
+## [0.11.0] - 2026-03-20
 
 - Dim kanban board when detail sidebar is open
 - Add icons to form labels, replace tooltip buttons with inline hints
@@ -572,17 +572,17 @@ _No changes._
 - Sort tickets by started_at for in-progress, created_at for others
 - Fix web terminal rendering corruption after browser resize
 
-## [0.10.0](https://github.com/worksonmyai/kontora/compare/v0.9.0...v0.10.0) - 2026-03-19
+## [0.10.0] - 2026-03-19
 
 - Set LANG=en_US.UTF-8 on tmux commands to fix Unicode rendering
 - Add header row to ticket tab for consistent layout
 
-## [0.9.0](https://github.com/worksonmyai/kontora/compare/v0.8.0...v0.9.0) - 2026-03-18
+## [0.9.0] - 2026-03-18
 
 - Add fullscreen expand/collapse toggle for ticket details tab (#10)
 - Show branch in detail panel metadata (#9)
 
-## [0.8.0](https://github.com/worksonmyai/kontora/compare/v0.7.0...v0.8.0) - 2026-03-17
+## [0.8.0] - 2026-03-17
 
 - Sort tickets by created date descending, then title, then ID
 - Show confirm dialog instead of error when moving open ticket to running
@@ -592,7 +592,7 @@ _No changes._
 - Load Unicode11Addon in web terminal for correct glyph rendering
 - Remove background tint from paused and done columns
 
-## [0.7.0](https://github.com/worksonmyai/kontora/compare/v0.6.0...v0.7.0) - 2026-03-17
+## [0.7.0] - 2026-03-17
 
 - Add dotted underline to clickable pipeline stage chips
 - Add dashed underline to click-to-copy elements
@@ -605,7 +605,7 @@ _No changes._
 - Improve contrast of surface-600 color for readability
 - Improve visual contrast and distinction across UI
 
-## [0.6.0](https://github.com/worksonmyai/kontora/compare/v0.5.0...v0.6.0) - 2026-03-17
+## [0.6.0] - 2026-03-17
 
 - Make tooltip info buttons slightly more visible
 - Standardize modal close buttons to SVG icons
@@ -633,7 +633,7 @@ _No changes._
 - fix linter
 - Handle SetField error and verify stage forwarding in test
 - Fix lastError preservation condition and error banner overflow
-- Set kontora: true on ticket transitions in web UI
+- Set kaban: true on ticket transitions in web UI
 - Broadcast SSE on pause and preserve lastError across disk refreshes
 - Add set-stage command to move tickets to any pipeline stage
 - Fix Copilot terminal startup review

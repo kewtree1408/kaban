@@ -7,7 +7,7 @@ Kaban runs AI coding agents on tasks you write as Markdown tickets. You can queu
 
 Each ticket gets a branch and a separate checkout, called a Git worktree. Use one agent run per ticket, or a pipeline that implements, reviews, and fixes code in separate steps.
 
-[![Watch the 36-second Kaban demo: follow a sample ticket from the initial request to code review.](docs/kaban-preview.jpg)](https://kewtree1408.github.io/kaban/kaban.mp4)
+[![Watch the 36-second Kaban demo: a boar runs the board while ducklings plan, code, and review a sample ticket.](docs/kaban-preview.jpg)](https://kewtree1408.github.io/kaban/kaban.mp4)
 
 <details>
 <summary>Ticket board</summary>
@@ -117,5 +117,3 @@ See [Getting started](docs/getting-started.md) for monitoring, review, retries, 
 - [Changelog](CHANGELOG.md): release history.
 
 Tickets are Markdown files with YAML frontmatter, inspired by [wedow/ticket](https://github.com/wedow/ticket). No database is required.
-
-Kaban is a fork of [Kontora](https://github.com/worksonmyai/kontora). Changelog entries before the fork describe Kontora releases.
