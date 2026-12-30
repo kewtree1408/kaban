@@ -828,7 +828,7 @@ the affected fields. Avoid duplicate keys, anchors, aliases and merges in the bl
 
 ## Body
 
-Everything after the closing `---` is the ticket body. It's standard markdown.
+Everything after the closing `---` is the ticket body. It's standard markdown. The web UI draws fenced `mermaid` blocks as diagrams, and shows the source of a block it cannot draw.
 
 The first `# Heading` is treated as the ticket title and is available in prompt templates as `{{ .Ticket.Title }}`. The full body is available as `{{ .Ticket.Description }}`.
 

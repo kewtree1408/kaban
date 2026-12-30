@@ -37,6 +37,7 @@ func TestServer_VendoredAssets(t *testing.T) {
 		{"/theme.js", "javascript"},
 		{"/tips.js", "javascript"},
 		{"/vendor/yaml@2.9.1/yaml.mjs", "javascript"},
+		{"/vendor/mermaid@13.0.0/mermaid.min.js", "javascript"},
 		{"/vendor/alpinejs@3.17.6/cdn.min.js", "javascript"},
 		{"/vendor/sortablejs@1.15.7/Sortable.min.js", "javascript"},
 		{"/vendor/marked@18.4.1/marked.umd.js", "javascript"},

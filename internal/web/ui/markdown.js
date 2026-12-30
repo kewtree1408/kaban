@@ -1,3 +1,4 @@
+import { drawDiagrams } from './diagrams.js';
 import { reEscape } from './format.js';
 
 // Rendered markdown, keyed by its source. Module scope rather than component
@@ -181,6 +182,12 @@ export function kabanMarkdown() {
       return cacheMarkdown(md, html);
     },
 
+    // The New ticket preview has no ticket yet, so nothing in it becomes a chip.
+    setPreviewProse(el, md) {
+      el.innerHTML = this.renderMarkdown(md);
+      drawDiagrams(el, md);
+    },
+
     // A qualified relation may name another folder; a bare mention stays in
     // the prose subject's folder. Keep the source on the chip through clicks.
     _proseTicketById(id, subject, attempts) {
@@ -236,6 +243,7 @@ export function kabanMarkdown() {
       el._proseSrc = src;
       el.innerHTML = this.renderMarkdown(md || '');
       this._markTicketIds(el, subject);
+      drawDiagrams(el, md);
     },
 
     setMobileDescription(el) {
@@ -279,6 +287,7 @@ export function kabanMarkdown() {
             } else {
               el.insertAdjacentHTML('beforeend', html);
             }
+            drawDiagrams(el, html);
             complete += html;
             if (last) break;
             if (i + 1 === count || clock.now() >= deadline) {
@@ -290,6 +299,7 @@ export function kabanMarkdown() {
         } catch {
           el.innerHTML = this.renderMarkdown(md);
           this._markTicketIds(el, ticket);
+          drawDiagrams(el, md);
         }
       };
       append();
@@ -317,6 +327,7 @@ export function kabanMarkdown() {
       el._proseSrc = src;
       el.innerHTML = this.renderMarkdown(md || '');
       this._markEntities(el, null, subject);
+      drawDiagrams(el, md);
     },
 
     // Chip the ticket ids in already-sanitised prose and leave every other

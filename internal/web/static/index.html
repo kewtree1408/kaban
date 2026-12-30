@@ -118,6 +118,8 @@
     .ticket-prose code { font-family: 'JetBrains Mono', monospace; font-size: 0.85em; color: rgba(var(--ok), 1); }
     .ticket-prose pre { background: rgba(var(--surface-deep), 1); border: 1px solid rgba(var(--surface-700), 1); border-radius: 6px; padding: 0.75rem 1rem; margin: 0.9rem 0; overflow-x: auto; }
     .ticket-prose pre code { font-size: 0.85em; line-height: 1.55; }
+    .ticket-diagram { background: rgba(var(--surface-deep), 1); border: 1px solid rgba(var(--surface-700), 1); border-radius: 6px; padding: 1rem; margin: 0.9rem 0; overflow-x: auto; }
+    .ticket-diagram svg { display: block; height: auto; margin: 0 auto; }
     .ticket-prose a { color: rgba(var(--accent), 1); text-decoration: underline; text-underline-offset: 2px; }
     .ticket-prose blockquote { border-left: 3px solid rgba(var(--surface-700), 1); padding-left: 1rem; color: rgba(var(--tx-3), 1); margin: 0.9rem 0; }
     .ticket-prose table { width: 100%; border-collapse: collapse; margin: 0.9rem 0; font-size: 0.9em; }
@@ -4756,7 +4758,7 @@
                           x-effect="createForm.body; createForm.descriptionMode; createForm.templateID; $nextTick(() => createAutosize($el, 110, 360))"></textarea>
                 <div id="new-markdown-panel" x-show="createForm.descriptionMode === 'preview'" class="nt-md" tabindex="0" role="region" aria-label="Description preview">
                   <p x-show="!createForm.body.trim()" class="nt-muted">Nothing to preview yet.</p>
-                  <div class="ticket-prose" x-effect="if (createForm.descriptionMode === 'preview') $el.innerHTML = renderMarkdown(createForm.body)"></div>
+                  <div class="ticket-prose" x-effect="if (createForm.descriptionMode === 'preview') setPreviewProse($el, createForm.body)"></div>
                 </div>
                 <div class="nt-desc-bar">
                   <span>Markdown</span>

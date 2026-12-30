@@ -1,5 +1,6 @@
 import { TAPE_WINDOW_SIZE } from './activity.js';
 import { newCreateForm } from './create.js';
+import { redrawDiagrams } from './diagrams.js';
 import { termState } from './terminal.js';
 
 const THEME_MODES = ['system', 'light', 'dark'];
@@ -450,6 +451,7 @@ export function kabanApp() {
       if (root.dataset.theme === palette) return;
       applyTheme(palette);
       if (termState.term) this._applyTerminalTheme();
+      redrawDiagrams();
       this.updateFavicon();
     },
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Draw Mermaid diagrams in ticket descriptions, summaries, notes, and the New ticket preview. A diagram with a syntax error keeps showing its source.
 - Send only changed cards between connected servers, compressed. Each change used to send the whole board. Servers on older versions still work and get the whole board.
 - Release workflow waits, restart workflows, and archive, restore or delete tickets on another server from the combined board. The board also shows the cost and captured result files of server tickets. Upgrade Kontora on both machines to use these.
 - Say why a server connection failed, for example a refused connection, an untrusted certificate or a rejected token. `kontora doctor` now tests every `remote_servers` entry.

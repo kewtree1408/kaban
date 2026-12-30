@@ -6,8 +6,8 @@
 #
 # To bump a library: change its version here, run `make assets`, then update the
 # matching /vendor/<name>@<version>/ paths in static/index.html, ui/terminal.js
-# (xterm and its addons) and ui/settings.js (yaml). The versioned directory
-# makes the old/new swap obvious in the diff.
+# (xterm and its addons), ui/settings.js (yaml) and ui/diagrams.js (mermaid).
+# The versioned directory makes the old/new swap obvious in the diff.
 set -euo pipefail
 
 # --- pinned versions ---------------------------------------------------------
@@ -20,6 +20,7 @@ ADDON_FIT=0.11.0
 ADDON_UNICODE11=0.9.0
 ADDON_WEBGL=0.19.0
 YAML=2.9.1
+MERMAID=13.0.0
 # fonts: DM Sans 400..600 + JetBrains Mono 400..700, latin + latin-ext subsets.
 # Tailwind CLI version lives in hack/build-css.sh.
 
@@ -50,6 +51,9 @@ fetch_xterm_module addon-unicode11 "$ADDON_UNICODE11"
 fetch_xterm_module addon-webgl "$ADDON_WEBGL"
 fetch "$jsd/yaml@$YAML/+esm"                              "$vendor/yaml@$YAML/yaml.mjs"
 fetch "$jsd/yaml@$YAML/LICENSE"                           "$root/LICENSES/yaml.txt"
+for file in dist/mermaid.min.js LICENSE THIRD_PARTY_NOTICES; do
+  fetch "$jsd/mermaid@$MERMAID/$file" "$vendor/mermaid@$MERMAID/${file##*/}"
+done
 
 echo "vendoring fonts..."
 mkdir -p "$vendor/fonts"

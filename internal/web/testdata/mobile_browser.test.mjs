@@ -33,6 +33,7 @@ import { registerReviewQueueTests } from './review_queue_browser.mjs';
 import { registerTransferTests } from './transfers_browser.mjs';
 import { registerRemoteServerTests } from './remote_servers_browser.mjs';
 import { registerPluginTests } from './plugins_browser.mjs';
+import { registerDiagramTests } from './diagrams_browser.mjs';
 import {
   fixtureSession, fixtures as createFixtures, servePocketIDFixture, unloadFixtureDocuments, boardQueryPath, archiveQueryPath, archiveCountPath, ticketLookupPath,
   source, sourcePath, sourceName, secondSource, unavailablePath, longID, tail, stamp, liveTitle, liveBranch, liveAgent,
@@ -144,6 +145,7 @@ registerReviewQueueTests(test, withPage);
 registerRemoteServerTests(test, withPage, pickRun);
 registerTransferTests(test, withPage);
 registerPluginTests(test, withPage);
+registerDiagramTests(test, withPage);
 
 // Bindings are used only to locate existing controls; tests never call mutating
 // component methods or replace application state. :visible excludes x-show's inactive UI.
