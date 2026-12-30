@@ -15,26 +15,26 @@ Each ticket gets a branch and a separate checkout, called a Git worktree. Use on
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/light.png">
-  <img alt="Catalog API and Web SDK board with 19 tickets. Two agents are running, one ticket is queued, and another paused after a test failed twice." src="docs/dark.png">
+  <img alt="Kaban board with 18 tickets about Kaban and its docs. Two agents are running, one ticket is queued, and another paused after a test failed twice. The sidebar shows two ducklings out working and one napping." src="docs/dark.png">
 </picture>
 </details>
 
 <details>
 <summary>Live agent terminal</summary>
 <br>
-<img alt="Pi edits the catalog handler and tests, runs the request logging tests, and checks that the logs omit raw cursors." src="docs/dark-tmux.png">
+<img alt="An agent adds a function that measures worktree size, runs its tests, and lists the two files it changed." src="docs/dark-tmux.png">
 </details>
 
 <details>
 <summary>Changes awaiting human review</summary>
 <br>
-<img alt="The Web SDK page iterator is ready for review. The Changes tab lists two commits and four files with 109 additions and 12 deletions." src="docs/ticket-review.png">
+<img alt="A ticket that starts the oldest ticket first is ready for review. The Changes tab lists two commits and four files with 24 additions and 6 deletions." src="docs/ticket-review.png">
 </details>
 
 <details>
 <summary>Completed ticket summary</summary>
 <br>
-<img alt="Cursor pagination is complete. All 18 catalog tests passed. The plan, code, and review stages each took two minutes. Estimated cost: $1.84." src="docs/ticket-summary.png">
+<img alt="The health check endpoint is done. The summary lists what changed, and the plan, code, and review stages took 13 minutes. Estimated cost: $1.08." src="docs/ticket-summary.png">
 </details>
 
 ## Install
