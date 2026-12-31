@@ -879,6 +879,9 @@ type TicketInfo struct {
 	LastError       string               `json:"last_error,omitempty"`
 	LastLog         string               `json:"last_log,omitempty"`
 	Summary         string               `json:"summary,omitempty"`
+	// Worktree is the ticket's checkout directory, set on detail payloads
+	// only and only while the directory exists.
+	Worktree string `json:"worktree,omitempty"`
 	// FinalSummary is the ticket-level outcome. Like the other detail fields it
 	// is absent from board list payloads, which never render it.
 	FinalSummary     string     `json:"final_summary,omitempty"`

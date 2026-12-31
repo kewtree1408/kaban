@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Show the ticket's worktree path in the ticket header and details, with one click to copy it. The row appears only while the directory exists.
 - Draw Mermaid diagrams in ticket descriptions, summaries, notes, and the New ticket preview. A diagram with a syntax error keeps showing its source.
 - Let the desktop ticket description use the full width of its pane, both when reading and when editing.
 - Show the boar logo in the browser tab. It takes the color of the board's current state, and a frame in the machine's color on a named machine.

@@ -11984,6 +11984,7 @@ describe('kon91cx core detail workflows', { concurrency: 2 }, () => {
     [1280, 'light', 'ticket', 'open'],
   ]) test(`desktop header details stay available / ${tab} / ${width}px`, async t => {
     const branch = 'fixture/sidebar-details', log = '/fixtures/logs/sidebar-details.jsonl';
+    const worktree = '/fixtures/worktrees/repository-with-a-long-name/a-checkout-directory-with-a-long-name/kon-draft';
     await withPage(t, width, theme, async (page, fixture) => {
       await openTicket(page, 'kon-draft');
       await detailPanel(page, tab[0].toUpperCase() + tab.slice(1));
@@ -11998,12 +11999,21 @@ describe('kon91cx core detail workflows', { concurrency: 2 }, () => {
       assert.equal(await page.evaluate(() => window.__fixtureCopied), 'kon-draft');
       await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', { name: '✓ copied', exact: true })).toBeVisible();
       await expect(header).toContainText('/fixtures/repository-with-a-long-name');
+      // The chip's accessible name stays the action while its text ticks.
+      const worktreeChip = header.getByRole('button', { name: 'Copy worktree path', exact: true });
+      await expect(worktreeChip).toHaveAttribute('title', worktree);
+      await worktreeChip.click();
+      assert.equal(await page.evaluate(() => window.__fixtureCopied), worktree);
+      await expect(worktreeChip).toHaveText('✓ copied');
+      // The log chip shares copiedCmd and must not tick with it.
+      assert.equal(await detail.locator('[data-ticket-details]').getByRole('button', { name: 'Copy log path', exact: true }).textContent(), log);
+      await expect(worktreeChip).toHaveText(worktree);
       await expect(header).toContainText('main');
       await expect(header).toContainText('fixture-agent');
       await expect(detail.getByText(`fixture-agent · ${branch}`, { exact: true })).toHaveCount(0);
       // The rail keeps its Details block to copy from on every tab.
       const details = detail.locator('[data-ticket-details]');
-      for (const [label, value] of [['Copy ticket ID', 'kon-draft'], ['Copy branch', branch], ['Copy log path', log]]) {
+      for (const [label, value] of [['Copy ticket ID', 'kon-draft'], ['Copy branch', branch], ['Copy worktree path', worktree], ['Copy log path', log]]) {
         await details.getByRole('button', { name: label, exact: true }).click();
         assert.equal(await page.evaluate(() => window.__fixtureCopied), value);
       }
@@ -12017,9 +12027,10 @@ describe('kon91cx core detail workflows', { concurrency: 2 }, () => {
       await expect(header.getByRole('button', { name: 'Run settings', exact: true })).toBeFocused();
       await header.getByRole('button', { name: 'kon-blocker · paused', exact: true }).click();
       await expect.poll(() => new URL(page.url()).hash).toBe('#/t/kon-blocker');
+      await expect(header.getByRole('button', { name: 'Copy worktree path', exact: true })).toHaveCount(0);
       assert.deepEqual(fixture.mutations, []);
       await noPageOverflow(page);
-    }, { ticket: { status, history: coreHistory(), branch, base_branch: 'main', last_log: log,
+    }, { ticket: { status, history: coreHistory(), branch, base_branch: 'main', last_log: log, worktree,
       deps: [{ id: 'kon-blocker', title: 'Sidebar blocker', status: 'paused', source: 'primary' }] },
       records: [ticket('kon-blocker', 'Sidebar blocker', { status: 'paused' })],
       chains: { 'kon-draft': { verdict: 'blocked', nodes: [

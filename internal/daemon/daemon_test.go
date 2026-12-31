@@ -2255,6 +2255,65 @@ func TestAutoTicketBranch(t *testing.T) {
 	}
 }
 
+// The header shows a checkout path only while the directory exists, and never
+// guesses the managed path for a PR or branch ticket, which may run from another
+// checkout.
+func TestTicketWorktreePath(t *testing.T) {
+	pr := ticket.InputValues{"pr": ticket.GitHubPRInput{URL: "https://github.com/example/api/pull/7", Number: 7}}
+	branch := ticket.InputValues{"branch": ticket.GitBranchInput{Branch: "topic"}}
+	tests := []struct {
+		name       string
+		inputs     ticket.InputValues
+		noPath     bool
+		record     bool
+		removeDir  bool
+		managedDir bool
+		want       string
+	}{
+		{name: "recorded checkout that exists", record: true, want: "recorded"},
+		{name: "recorded checkout whose directory was removed", record: true, removeDir: true, managedDir: true},
+		{name: "no record and no PR falls back to the managed path", managedDir: true, want: "managed"},
+		{name: "no record on a PR ticket trusts no computed path", inputs: pr, managedDir: true},
+		{name: "no record on a branch ticket trusts no computed path", inputs: branch, managedDir: true},
+		{name: "recorded checkout on a PR ticket", inputs: pr, record: true, want: "recorded"},
+		{name: "no record and no repository path", noPath: true, managedDir: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			require.NoError(t, err)
+			cfg := &config.Config{LogsDir: filepath.Join(root, "logs"), WorktreesDir: filepath.Join(root, "worktrees")}
+			d := New(cfg)
+
+			tkt := &ticket.Ticket{ID: "api-1", Path: "/repos/api", Inputs: tt.inputs, Body: "# Title\n"}
+			if tt.noPath {
+				tkt.Path = ""
+			}
+
+			recorded := filepath.Join(root, "elsewhere", "api-1")
+			managed := filepath.Join(cfg.WorktreesDir, "api", "api-1")
+			if tt.managedDir {
+				require.NoError(t, os.MkdirAll(managed, 0o755))
+			}
+			if tt.record {
+				data, err := json.Marshal(worktree.Checkout{Repository: "/repos/api/.git", Path: recorded, Branch: "kaban/api-1"})
+				require.NoError(t, err)
+				require.NoError(t, os.MkdirAll(filepath.Join(cfg.LogsDir, "api-1"), 0o755))
+				require.NoError(t, os.WriteFile(ticketCheckoutPath(cfg, "api-1"), data, 0o644))
+				if !tt.removeDir {
+					require.NoError(t, os.MkdirAll(recorded, 0o755))
+				}
+			}
+
+			want := map[string]string{"recorded": recorded, "managed": managed}[tt.want]
+			ts := &ticketState{ticket: tkt}
+			assert.Equal(t, want, d.buildTicketInfo(cfg, ts, true).Worktree)
+			assert.Empty(t, d.buildTicketInfo(cfg, ts, false).Worktree, "list payloads never carry the path")
+		})
+	}
+}
+
 func TestBranchNamingAtPickup(t *testing.T) {
 	tests := []struct {
 		name               string

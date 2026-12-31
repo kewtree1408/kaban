@@ -2300,6 +2300,7 @@ export function kabanMobile() {
         add(command.label, 'default', () => this.pluginOpenCommand(command.id, current));
       }
       if (t.branch) add('Copy branch', 'default', () => this.copyBranch(t.branch));
+      if (t.worktree) add('Copy worktree path', 'default', () => this.copyCmd(t.worktree));
       addCommand(this.lifecycleCommand(key, 'copy-id'));
       addCommand(this.lifecycleCommand(key, 'copy-link'));
       return rows;

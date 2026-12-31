@@ -17340,6 +17340,12 @@ test("the Overview shows the run picked in the runs rail, and the header shows t
   assert.match(meta, /@click="copyBranch\(ticketMetaCommit\(\)\.sha\)"/);
   assert.match(meta, /copiedBranch === ticketMetaCommit\(\)\.sha/);
   assert.match(meta, /@click="switchTab\('diff'\)"/);
+  // The worktree path shares copiedCmd with the log chip, which also stores the
+  // copied string, and truncates from the left like the repo path.
+  assert.match(meta, /<template x-if="selectedTicket\?\.worktree">/);
+  assert.match(meta, /<button type="button" class="copyable ticket-meta-path" aria-label="Copy worktree path"/);
+  assert.match(meta, /@click="copyCmd\(selectedTicket\.worktree\)"><bdi dir="ltr"/);
+  assert.match(meta, /copiedCmd === selectedTicket\.worktree \? '✓ copied' : selectedTicket\.worktree/);
   // The old centered card and its details disclosure are gone.
   assert.equal(/earlierSummaries|max-w-3xl mx-auto px-6 py-6[\s\S]{0,80}last_error/.test(tab), false);
 });

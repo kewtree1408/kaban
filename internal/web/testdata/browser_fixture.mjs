@@ -251,7 +251,7 @@ export function editRevision(record) {
 
 function listProjection(record) {
   const result = structuredClone(record);
-  for (const field of ['body', 'description', 'description_tail', 'history', 'notes', 'last_error', 'last_log', 'summary', 'final_summary', 'review_revision', 'run_preview']) delete result[field];
+  for (const field of ['body', 'description', 'description_tail', 'history', 'notes', 'last_error', 'last_log', 'worktree', 'summary', 'final_summary', 'review_revision', 'run_preview']) delete result[field];
   if (record.source !== 'primary') {
     for (const field of ['blocks', 'children']) delete result[field];
   }

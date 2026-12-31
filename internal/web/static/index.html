@@ -3693,6 +3693,12 @@
             <template x-if="selectedTicket?.path">
               <div class="ticket-meta-item"><dt>repo</dt><dd><span class="ticket-meta-path" :title="selectedTicket.path"><bdi dir="ltr" x-text="selectedTicket.path"></bdi></span></dd></div>
             </template>
+            <template x-if="selectedTicket?.worktree">
+              <div class="ticket-meta-item"><dt>worktree</dt><dd>
+                <button type="button" class="copyable ticket-meta-path" aria-label="Copy worktree path" :title="selectedTicket.worktree"
+                        @click="copyCmd(selectedTicket.worktree)"><bdi dir="ltr" x-text="copiedCmd === selectedTicket.worktree ? '✓ copied' : selectedTicket.worktree"></bdi></button>
+              </dd></div>
+            </template>
             <template x-if="selectedTicket?.created_at">
               <div class="ticket-meta-item"><dt>created</dt><dd x-text="formatAbsDate(selectedTicket.created_at)"></dd></div>
             </template>
@@ -4326,6 +4332,14 @@
                 </template>
                 <span class="text-tx-log">repo</span>
                 <span class="text-tx-2 truncate" x-text="selectedTicket?.path" :title="selectedTicket?.path"></span>
+                <template x-if="selectedTicket?.worktree">
+                  <span class="contents">
+                    <span class="text-tx-log">worktree</span>
+                    <button type="button" class="copyable text-tx-2 hover:text-tx-hi text-left truncate max-w-full justify-self-start"
+                            aria-label="Copy worktree path" :title="selectedTicket?.worktree" @click.stop="copyCmd(selectedTicket?.worktree)"
+                            x-text="copiedCmd === selectedTicket?.worktree ? '✓ copied' : selectedTicket?.worktree"></button>
+                  </span>
+                </template>
                 <template x-if="!isFolder(selectedTicket) && selectedTicket?.last_log">
                   <span class="contents">
                     <span class="text-tx-log">log</span>

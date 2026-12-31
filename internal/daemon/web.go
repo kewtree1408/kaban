@@ -2932,8 +2932,32 @@ func (d *Daemon) projectTicketInfo(cfg *config.Config, ts *ticketState, v app.Vi
 		}
 		d.resolveRefLocked(info.Parent)
 		info.Blocks, info.Children = d.relatedLocked(cfg, ts.ticket.ID)
+		info.Worktree = d.ticketWorktreePath(cfg, ts.ticket)
 	}
 	return info
+}
+
+// ticketWorktreePath returns the ticket's checkout directory while it exists.
+// Only the recorded checkout is trusted for tickets with a pull request or
+// branch input, which can run from a checkout outside worktrees_dir.
+func (d *Daemon) ticketWorktreePath(cfg *config.Config, t *ticket.Ticket) string {
+	checkout, err := readTicketCheckout(cfg, t.ID)
+	if err != nil {
+		return ""
+	}
+	var path string
+	switch {
+	case checkout != nil:
+		path = checkout.Path
+	case !t.HasCheckoutInput() && t.Path != "":
+		path = launchWorktreePath(d.worktrees.Path(filepath.Base(expandTilde(t.Path)), t.ID))
+	default:
+		return ""
+	}
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return ""
+	}
+	return path
 }
 
 func (d *Daemon) workflowCardProgressLocked(ts *ticketState) *web.WorkflowCardProgress {
