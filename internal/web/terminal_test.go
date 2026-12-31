@@ -563,6 +563,8 @@ func isolateTmux(t *testing.T) {
 	require.NoError(t, err)
 	t.Setenv("TMUX", "")
 	t.Setenv("TMUX_TMPDIR", dir)
+	// Killing a developer's login shell mid-startup can leave stale locks, such as zsh-abbr's.
+	t.Setenv("SHELL", "/bin/sh")
 	t.Cleanup(func() {
 		_ = exec.Command("tmux", "-N", "kill-server").Run()
 		require.NoError(t, os.RemoveAll(dir))
