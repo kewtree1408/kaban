@@ -48,7 +48,7 @@ func TestServer_VendoredAssets(t *testing.T) {
 		{"/vendor/addon-unicode11@0.9.0/addon-unicode11.mjs", "javascript"},
 		{"/vendor/addon-webgl@0.19.0/addon-webgl.mjs", "javascript"},
 		{"/vendor/fonts/fonts.css", "text/css"},
-		{"/kotik.png", "image/png"},
+		{"/duckling.png", "image/png"},
 		{"/vendor/fonts/dm-sans-latin.woff2", "font/woff2"},
 		{"/vendor/fonts/jetbrains-mono-latin.woff2", "font/woff2"},
 	}
@@ -174,7 +174,7 @@ func TestServer_StartupStylesheet(t *testing.T) {
 	body := gunzip(t, bundle.body)
 	assert.Equal(t, "/bundle/app.css?v="+strings.Trim(ContentETag(body, ""), `"`)[:12], link[1])
 	css := string(body)
-	assert.Contains(t, css, "url(/kotik.png)")
+	assert.Contains(t, css, "url(/duckling.png)")
 	for _, family := range []string{"dm-sans", "jetbrains-mono"} {
 		font := "/vendor/fonts/" + family + "-latin"
 		assert.NotContains(t, html, `href="`+font+`.woff2" crossorigin`)

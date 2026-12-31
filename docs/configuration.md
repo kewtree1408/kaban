@@ -2889,7 +2889,7 @@ assistant:
   stream: true           # optional; unset means on
   companion:
     enabled: false       # optional; observation needs no model
-    name: Kotik
+    name: Duckling
 ```
 
 | Field | Required | Default | Description |
@@ -2903,7 +2903,7 @@ assistant:
 | `prompt` | no | built-in | Replaces the ordinary chat brief, mode paragraph included. Does not replace the companion brief. |
 | `stream` | no | `true` | Whether a turn asks for the message as it is written, so the pane renders prose before the message completes. |
 | `companion.enabled` | no | `false` | Observe ticket attention independently of model configuration and open browsers. |
-| `companion.name` | no | `Kotik` | Display name, limited to 64 Unicode characters. Blank names and control characters are rejected. An empty value uses `Kotik`. |
+| `companion.name` | no | `Duckling` | Display name, limited to 64 Unicode characters. Blank names and control characters are rejected. An empty value uses `Duckling`. |
 
 The built-in assistant prompt uses file-to-stdin submission for notes and
 summaries, as described under [stage handoffs](#stage-handoffs). The dashboard
@@ -2912,7 +2912,7 @@ The submission method does not change the assistant's approval rules.
 
 The built-in prompt directs ordinary chat to `kaban skills` for explanations
 and to `kaban config get KEY` for supported running values. These lookups work
-in read-only chat. Kotik cannot run either command. A custom `assistant.prompt`
+in read-only chat. Duckling cannot run either command. A custom `assistant.prompt`
 replaces the ordinary chat brief, including its lookup and submission guidance.
 Kaban does not update custom text.
 
@@ -3007,7 +3007,7 @@ from the history removes its transcript with it.
 
 ### Companion inbox and requested explanations
 
-Set `assistant.companion.enabled: true` to enable Kotik. Kaban validates the
+Set `assistant.companion.enabled: true` to enable Duckling. Kaban validates the
 companion name even without an assistant agent or when observation is disabled.
 The daemon maintains one shared inbox, including read state across devices. The inbox shows current
 questions, paused tickets and tickets awaiting human review. It also records
@@ -3022,7 +3022,7 @@ follow-up requires an explicit user request and uses the assistant's configured
 agent. Requested turns have the same model costs, timeouts and concurrency
 limits as ordinary chats.
 
-Kotik uses server-built evidence from recorded ticket details, summaries and
+Duckling uses server-built evidence from recorded ticket details, summaries and
 activity. Each request accepts at most five selected tickets and 32 KiB of
 evidence. Kaban saves the evidence before starting the model. Capture times,
 source revisions, observation windows and omissions remain available when the
@@ -3033,7 +3033,7 @@ code changes; commit and file statistics are not patch evidence.
 
 Companion chats use a separate built-in brief. They deny all tool calls and
 reject autonomy escalation, regardless of `assistant.autonomy` or
-`assistant.prompt`. Kotik cannot run commands, inspect arbitrary source files,
+`assistant.prompt`. Duckling cannot run commands, inspect arbitrary source files,
 mutate tickets, answer agents or execute approvals. It sends no outbound
 messages and does not change existing notifications. These restrictions rely on
 Kaban's runtime hooks and the trusted configured agent. They are not an OS
@@ -3046,12 +3046,12 @@ same scope, separate from ordinary chats. The inbox retains all active items
 plus the latest 500 inactive records, with inactive records kept for at most
 30 days. Retention never prunes active attention.
 
-If the store is corrupt, unsupported or unavailable, Kotik reports degraded
+If the store is corrupt, unsupported or unavailable, Duckling reports degraded
 health. Kaban preserves the existing file and refuses read-state updates it
 cannot save. Ordinary task execution and notifications continue.
 
 The `assistant` block reloads live. Disabling the companion stops observation
-and prevents new companion requests. The dashboard hides Kotik's controls,
+and prevents new companion requests. The dashboard hides Duckling's controls,
 Inbox and saved companion conversations, including any selected transcript and
 evidence. It does not restore a remembered companion conversation while observation
 is disabled. Ordinary Chat and History navigation remain available.
@@ -3061,8 +3061,8 @@ Re-enable observation in Assistant settings to show the inbox and saved companio
 conversations again.
 A requested turn already running remains stoppable through the existing Stop action.
 
-Kotik is not a complete audit log. Polling and combined wake signals can miss
-short-lived transitions. Kotik cannot reconstruct every event while the daemon
+Duckling is not a complete audit log. Polling and combined wake signals can miss
+short-lived transitions. Duckling cannot reconstruct every event while the daemon
 was offline. A question that disappears is only no longer observed, not proven
 answered. Missing source identifiers can also limit question tracking.
 

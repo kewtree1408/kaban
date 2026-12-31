@@ -9435,7 +9435,7 @@ test("the assistant block writes only the field that changed", async () => {
   assert.deepEqual(vmValue(state.settingsConfig.assistant), {
     agent: "claude", model: "opus", effort: "", workdir: "~/org",
     timeout: "10m", autonomy: "ask", prompt: "Answer from the board.\n",
-    companion: { enabled: false, name: "Kotik" },
+    companion: { enabled: false, name: "Duckling" },
   });
   assert.deepEqual([...state.settingsChangedPaths()], []);
 
@@ -24720,7 +24720,7 @@ for (const stored of [undefined, []]) {
 
 // No refresh path may POST a message.
 const COMPANION_SNAPSHOT = {
-  enabled: true, name: "Kotik", ai_available: false, hint: "Set assistant.agent for explanations.",
+  enabled: true, name: "Duckling", ai_available: false, hint: "Set assistant.agent for explanations.",
   health: "ok", revision: 7, caught_up: 0, observed_at: "2026-11-03T10:00:00Z",
   items: [
     { id: "q/1", ticket_id: "kon-1", condition: "question", title: "A question", detail: "Continue?", revision: 3, active: true, read: false },
@@ -25451,7 +25451,7 @@ test("desktop and mobile reuse the companion inbox, state text, evidence, and mi
   const css = fs.readFileSync(path.join(dirname, "../../../hack/tailwind.css"), "utf8");
   assert.match(css, /prefers-reduced-motion:reduce/);
   assert.match(css, /image-rendering:pixelated/);
-  const sprite = fs.readFileSync(path.join(dirname, "../static/kotik.png"));
+  const sprite = fs.readFileSync(path.join(dirname, "../static/duckling.png"));
   assert.equal(sprite.subarray(1, 4).toString(), "PNG");
   assert.equal(sprite.readUInt32BE(16), 96);
   assert.equal(sprite.readUInt32BE(20), 32);

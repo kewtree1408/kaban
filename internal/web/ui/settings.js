@@ -2075,7 +2075,7 @@ export function kabanSettings() {
       if (key === 'projects') return plural(this.settingsProjectIDs().length, 'repository', 'repositories');
       if (key === 'assistant') {
         const agent = cfg.assistant.agent;
-        const inbox = cfg.assistant.companion.enabled ? (cfg.assistant.companion.name.trim() || 'Kotik') + ' inbox' : '';
+        const inbox = cfg.assistant.companion.enabled ? (cfg.assistant.companion.name.trim() || 'Duckling') + ' inbox' : '';
         if (!agent) return inbox || 'disabled';
         const mode = cfg.assistant.autonomy.trim() || 'ask';
         const row = this.assistantAutonomies().find(a => a.key === mode);

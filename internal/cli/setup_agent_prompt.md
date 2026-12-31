@@ -82,7 +82,7 @@ it and the user does not want it changed.
 - How many agents may run at once?
 - Where must automation stop and wait for a human?
 - May a stage commit? May a stage push or open a pull request?
-- Should Kotik observe ticket attention? It is off by default and shares one
+- Should Duckling observe ticket attention? It is off by default and shares one
   inbox and read state across devices. Model explanations run only when requested.
 
 Kaban resolves `binary` as an executable and passes `args` literally.
@@ -280,17 +280,17 @@ until compatible binaries are installed.
 
 ## Optional companion
 
-Configure Kotik under `assistant`, not as a pipeline or notification channel:
+Configure Duckling under `assistant`, not as a pipeline or notification channel:
 
 ```yaml
 assistant:
   companion:
     enabled: false
-    name: Kotik
+    name: Duckling
 ```
 
 Enable observation only if the user wants it. `enabled` defaults to `false`;
-`name` defaults to `Kotik`, including when explicitly empty.
+`name` defaults to `Duckling`, including when explicitly empty.
 
 The daemon maintains one shared inbox without an open browser or configured
 model. Reading an item does not answer a question, complete a review or mutate
@@ -395,7 +395,7 @@ The config fails to load when any of these does not hold:
 - `branch_naming.mode`, at the top level and inside a project, is `off` or
   `slug`.
 - `assistant.companion.name` is at most 64 Unicode characters, not whitespace-only,
-  and contains no control characters. An empty value defaults to `Kotik`.
+  and contains no control characters. An empty value defaults to `Duckling`.
   Validation does not depend on `assistant.agent` or `companion.enabled`.
 - Give each `timeout` a unit: `60m`, `2h`, `90s`. A bare number does not
   parse.

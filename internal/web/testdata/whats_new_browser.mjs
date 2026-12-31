@@ -38,7 +38,7 @@ export function registerWhatsNewTests(test, withPage) {
         const dialog = popup(page);
         await expect(dialog).toBeVisible();
         await expect(dialog.getByText('0.39.0 → 0.42.0 · 3 releases')).toBeVisible();
-        await expect(dialog.locator('.companion-cat')).toBeVisible();
+        await expect(dialog.locator('.companion-duckling')).toBeVisible();
         await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['0.42.0', '0.41.0', '0.40.0']);
         await expect(dialog.getByRole('button', { name: 'got it' })).toBeFocused();
         await capture(page, 'desktop-dark.png');
@@ -83,7 +83,7 @@ export function registerWhatsNewTests(test, withPage) {
         await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(count);
         if (count === 1) {
           await expect(dialog.getByText('Kaban was updated to 0.42.0.', { exact: false })).toBeVisible();
-          await expect(dialog.locator('.companion-cat')).toBeHidden();
+          await expect(dialog.locator('.companion-duckling')).toBeHidden();
         } else {
           await expect(dialog.getByText('You missed three releases.', { exact: false })).toBeVisible();
         }

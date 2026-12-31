@@ -1555,7 +1555,7 @@ func (d *Daemon) AskAssistantGate(req web.AssistantGateAskRequest) (web.Assistan
 		return web.AssistantGateAskResponse{Allow: true}, nil
 	}
 	if thread.Purpose == assistant.PurposeCompanion {
-		return web.AssistantGateAskResponse{Reason: "Kotik is observational: all tools are denied."}, nil
+		return web.AssistantGateAskResponse{Reason: "Duckling is observational: all tools are denied."}, nil
 	}
 	return web.AssistantGateAskResponse{Reason: assistant.DenyReason(kind, thread.Autonomy)}, nil
 }

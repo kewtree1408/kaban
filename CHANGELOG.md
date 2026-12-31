@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Rename the observational companion from Kotik to Duckling and draw it as a pixel duckling. Configs that set `name: Kotik` keep that name.
 - Show the ticket's worktree path in the ticket header and details, with one click to copy it. The row appears only while the directory exists.
 - Draw Mermaid diagrams in ticket descriptions, summaries, notes, and the New ticket preview. A diagram with a syntax error keeps showing its source.
 - Let the desktop ticket description use the full width of its pane, both when reading and when editing.

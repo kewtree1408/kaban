@@ -1078,7 +1078,7 @@ func (c *Config) applyServiceDefaults() {
 		c.Assistant.Timeout.Duration = 10 * time.Minute
 	}
 	if c.Assistant.Companion.Name == "" {
-		c.Assistant.Companion.Name = "Kotik"
+		c.Assistant.Companion.Name = "Duckling"
 	}
 
 	if c.Metrics.Enabled == nil {

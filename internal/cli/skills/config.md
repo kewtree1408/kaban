@@ -892,7 +892,7 @@ primary board.
 
 ## assistant
 
-The dashboard's assistant pane supports ordinary chats and the optional Kotik
+The dashboard's assistant pane supports ordinary chats and the optional Duckling
 companion inbox.
 
 ```yaml
@@ -907,7 +907,7 @@ assistant:
   stream: true
   companion:
     enabled: false
-    name: Kotik
+    name: Duckling
 ```
 
 | Field | Default | Description |
@@ -920,7 +920,7 @@ assistant:
 | `prompt` | built-in | Replaces the ordinary chat brief, not the companion brief. |
 | `stream` | `true` | Whether new turns request streaming. This setting does not tell you whether a specific reply streamed. |
 | `companion.enabled` | `false` | Enable ticket observation without requiring a model or open browser. |
-| `companion.name` | `Kotik` | At most 64 Unicode characters; no blank names or control characters. An empty value uses `Kotik`. |
+| `companion.name` | `Duckling` | At most 64 Unicode characters; no blank names or control characters. An empty value uses `Duckling`. |
 
 Ordinary chat autonomy is enforced at the agent's tool boundary, not by asking
 the agent to behave. A tool call with no rule counts as a change, so a mode can
@@ -934,7 +934,7 @@ only ever be stricter than expected.
 
 ### Companion
 
-Set `assistant.companion.enabled: true` to enable Kotik. Kaban validates the
+Set `assistant.companion.enabled: true` to enable Duckling. Kaban validates the
 name even without an assistant agent or when observation is disabled. The daemon
 owns one shared inbox and read state across devices. It tracks questions, paused tickets,
 human review, recent completions and changes since an explicit caught-up

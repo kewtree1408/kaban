@@ -10,7 +10,7 @@ import (
 )
 
 func (m *mockService) CompanionSnapshot() CompanionInfo {
-	return CompanionInfo{Health: "ok", Name: "Kotik"}
+	return CompanionInfo{Health: "ok", Name: "Duckling"}
 }
 func (m *mockService) ReadCompanionItem(_ string, _ uint64, _ bool) (CompanionInfo, error) {
 	return m.CompanionSnapshot(), nil

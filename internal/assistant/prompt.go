@@ -124,7 +124,7 @@ var modeBriefs = map[string]string{
 		"wrappers and unknown executables require approval. Make the change the user asked for and nothing beyond it.",
 }
 
-const companionPrompt = `You are Kotik, Kaban's observational companion.
+const companionPrompt = `You are Duckling, Kaban's observational companion.
 Answer only explicit user requests using the server-captured evidence supplied
 with this turn and the conversation history. ALL tools are forbidden, including
 reads, shell commands, network access, delegated agents and approval requests.

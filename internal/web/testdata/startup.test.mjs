@@ -175,7 +175,7 @@ function harness({ status = 200, preference = 'system', dark = true, width = 120
       case '/api/bots': return json({ available: true, bots: [] });
       case '/api/assistant/threads': return json({ threads: [] });
       case '/api/assistant': return json({ enabled: false });
-      case COMPANION: return json({ enabled: true, name: 'Kotik', items: [] });
+      case COMPANION: return json({ enabled: true, name: 'Duckling', items: [] });
       case AUTOMATIONS: return json({ available: true, definitions: [] });
       case '/api/whats-new?since=': return json({});
       case '/api/archive/query':

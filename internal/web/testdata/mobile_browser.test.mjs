@@ -6079,7 +6079,7 @@ describe('initial board and mobile detail loading', { timeout: 120000 }, () => {
 
 function observationOptions(options = {}) {
   return {
-    companionSnapshot: { enabled: false, name: 'Kotik', health: 'ok', ai_available: true, revision: 1,
+    companionSnapshot: { enabled: false, name: 'Duckling', health: 'ok', ai_available: true, revision: 1,
       items: [{ id: 'attention-1', ticket_id: 'kon-draft', title: 'Saved attention', condition: 'needs_review',
         active: true, read: false, revision: 1, first_seen: stamp }] },
     assistantThreads: [
@@ -6096,7 +6096,7 @@ function observationOptions(options = {}) {
 }
 
 async function observationHidden(page) {
-  for (const selector of ['.companion-header', '.companion-cat', '.companion-status', '.companion-count',
+  for (const selector of ['.companion-header', '.companion-duckling', '.companion-status', '.companion-count',
     '.companion-inbox', '.companion-evidence', '.companion-chat-hint']) {
     await expect(page.locator(`${selector}:visible`), `${selector} must be hidden without observation`).toHaveCount(0);
   }
@@ -6223,7 +6223,7 @@ test('assistant phone Inbox reports unread and routes to the observed ticket', a
 
 for (const width of [390, 1280]) {
   for (const delayed of [false, true]) {
-    test(`Kotik observation disabled at startup${delayed ? ' after an unknown snapshot' : ''} / ${width}px`, async t => {
+    test(`Duckling observation disabled at startup${delayed ? ' after an unknown snapshot' : ''} / ${width}px`, async t => {
       let release;
       const options = observationOptions({ savedThread: companionThreadID, assistantOpen: true,
         companionWait: delayed ? new Promise(resolve => { release = resolve; }) : null });
@@ -6270,7 +6270,7 @@ for (const width of [390, 1280]) {
     });
   }
 
-  test(`Kotik observation live disable hides a running chat but retains header Stop / ${width}px`, async t => {
+  test(`Duckling observation live disable hides a running chat but retains header Stop / ${width}px`, async t => {
     const options = observationOptions();
     options.companionSnapshot.enabled = true;
     options.assistantThreads[0].running = true;
@@ -6283,8 +6283,8 @@ for (const width of [390, 1280]) {
       await visible(surface.getByText('An explanation is still running.', { exact: true }));
       await surface.locator('.companion-evidence > summary').click();
       await visible(surface.getByText('Source revisions: {"tickets":"saved-revision"}', { exact: true }));
-      await visible(surface.locator('.companion-header .companion-cat:visible'));
-      assert.equal(await surface.locator('.companion-status:visible').innerText(), 'Kotik\nthinking');
+      await visible(surface.locator('.companion-header .companion-duckling:visible'));
+      assert.equal(await surface.locator('.companion-status:visible').innerText(), 'Duckling\nthinking');
       assert.equal(await surface.locator('.companion-count:visible').textContent(), '1 active / 1 unread');
       const launcher = page.locator('#assistant-launcher');
       if (width === 1280) {
@@ -6330,7 +6330,7 @@ for (const width of [390, 1280]) {
   });
 
   for (const state of ['missing agent', 'degraded', 'disconnected']) {
-    test(`Kotik observation enabled with ${state} retains controls / ${width}px`, async t => {
+    test(`Duckling observation enabled with ${state} retains controls / ${width}px`, async t => {
       const options = observationOptions();
       Object.assign(options.companionSnapshot, { enabled: true, ai_available: state !== 'missing agent',
         health: state === 'degraded' ? 'degraded' : 'ok', hint: 'Configure an assistant agent for explanations.' });
@@ -6347,8 +6347,8 @@ for (const width of [390, 1280]) {
           await page.evaluate(() => window.dispatchEvent(new Event('focus')));
           await page.waitForFunction(() => Alpine.$data(document.body).companionDisconnected);
         }
-        await visible(surface.locator('.companion-header .companion-cat'));
-        assert.equal(await surface.locator('.companion-status').innerText(), `Kotik\n${state === 'missing agent' ? 'needs you' : state}`);
+        await visible(surface.locator('.companion-header .companion-duckling'));
+        assert.equal(await surface.locator('.companion-status').innerText(), `Duckling\n${state === 'missing agent' ? 'needs you' : state}`);
         assert.equal(await surface.locator('.companion-count').textContent(), '1 active / 1 unread');
         for (const name of ['Inbox', 'Chat', 'History']) await inViewport(tabs.getByRole('button', { name, exact: true }));
         await visible(surface.getByRole('region', { name: 'Shared companion inbox', exact: true }));
@@ -6371,7 +6371,7 @@ for (const width of [390, 1280]) {
           await expect(launcher).toHaveAccessibleName('Open chat');
           await launcher.click();
           await visible(surface.getByRole('region', { name: 'Shared companion inbox', exact: true }));
-          assert.equal(await surface.locator('.companion-status').innerText(), `Kotik\n${state === 'missing agent' ? 'needs you' : state}`);
+          assert.equal(await surface.locator('.companion-status').innerText(), `Duckling\n${state === 'missing agent' ? 'needs you' : state}`);
           assert.equal(await surface.locator('.companion-count').textContent(), '1 active / 1 unread');
         }
         fixture.behavior.companionFailure = null;

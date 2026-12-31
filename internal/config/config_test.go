@@ -2803,7 +2803,7 @@ pipelines:
 			name: "absent section is disabled and still defaulted",
 			check: func(t *testing.T, a Assistant) {
 				assert.False(t, a.Enabled())
-				assert.Equal(t, Companion{Enabled: false, Name: "Kotik"}, a.Companion)
+				assert.Equal(t, Companion{Enabled: false, Name: "Duckling"}, a.Companion)
 				assert.Equal(t, "/tmp/tasks", a.Workdir)
 				assert.Equal(t, AutonomyAsk, a.Autonomy)
 				assert.Equal(t, 10*time.Minute, a.Timeout.Duration)
@@ -2924,12 +2924,12 @@ func TestLoadCompanion(t *testing.T) {
 		want      Companion
 		wantErr   string
 	}{
-		{name: "absent", want: Companion{Name: "Kotik"}},
-		{name: "empty section", companion: "{}", want: Companion{Name: "Kotik"}},
-		{name: "enabled without model", companion: "{enabled: true}", want: Companion{Enabled: true, Name: "Kotik"}},
+		{name: "absent", want: Companion{Name: "Duckling"}},
+		{name: "empty section", companion: "{}", want: Companion{Name: "Duckling"}},
+		{name: "enabled without model", companion: "{enabled: true}", want: Companion{Enabled: true, Name: "Duckling"}},
 		{name: "explicitly disabled", companion: "{enabled: false, name: Cat}", want: Companion{Name: "Cat"}},
 		{name: "custom name", companion: "{enabled: true, name: Котик}", want: Companion{Enabled: true, Name: "Котик"}},
-		{name: "empty name defaults", companion: `{name: ""}`, want: Companion{Name: "Kotik"}},
+		{name: "empty name defaults", companion: `{name: ""}`, want: Companion{Name: "Duckling"}},
 		{name: "unknown field", companion: "{enabeld: true}", wantErr: "field enabeld not found"},
 		{name: "invalid enabled type", companion: "{enabled: sometimes}", wantErr: "cannot unmarshal"},
 	}
@@ -2967,7 +2967,7 @@ func TestLoadCompanionNameValidation(t *testing.T) {
 		{name: "one character", value: "K"},
 		{name: "64 characters", value: strings.Repeat("k", 64)},
 		{name: "64 Unicode characters", value: strings.Repeat("猫", 64)},
-		{name: "spaces within name", value: "Kotik the cat"},
+		{name: "spaces within name", value: "Duckling the duck"},
 		{name: "65 characters", value: strings.Repeat("k", 65), wantErr: "1-64 characters"},
 		{name: "65 Unicode characters", value: strings.Repeat("猫", 65), wantErr: "1-64 characters"},
 		{name: "blank", value: "   ", wantErr: "not blank"},

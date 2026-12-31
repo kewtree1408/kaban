@@ -252,7 +252,7 @@ func (d *Daemon) companionInfoLocked() web.CompanionInfo {
 	cfg := d.config()
 	name := cfg.Assistant.Companion.Name
 	if name == "" {
-		name = "Kotik"
+		name = "Duckling"
 	}
 	info := web.CompanionInfo{Enabled: cfg.Assistant.Companion.Enabled, Name: name, Health: "ok", Revision: c.state.Revision, CaughtUp: c.state.CaughtUp, ObservedAt: c.state.ObservedAt, Items: slices.Clone(c.state.Items)}
 	if info.Items == nil {

@@ -2156,8 +2156,8 @@
             <svg x-show="!isMobile" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
           </button>
         </div>
-        <div class="whats-new-intro" :data-kotik="companionEnabled()">
-          <span x-show="companionEnabled()" class="companion-cat" aria-hidden="true"></span>
+        <div class="whats-new-intro" :data-duckling="companionEnabled()">
+          <span x-show="companionEnabled()" class="companion-duckling" aria-hidden="true"></span>
           <p x-text="whatsNewIntro()"></p>
         </div>
       </header>
@@ -7941,7 +7941,7 @@
                     <div class="settings-row">
                       <div><label for="companion-name" class="settings-label">Name</label><code class="settings-key">assistant.companion.name</code></div>
                       <div>
-                        <input id="companion-name" class="settings-input" type="text" x-model="settingsConfig.assistant.companion.name" placeholder="Kotik" :aria-invalid="!!settingsFieldIssue('companion-name')" :aria-describedby="settingsFieldID(['assistant', 'companion', 'name'], 'issue')">
+                        <input id="companion-name" class="settings-input" type="text" x-model="settingsConfig.assistant.companion.name" placeholder="Duckling" :aria-invalid="!!settingsFieldIssue('companion-name')" :aria-describedby="settingsFieldID(['assistant', 'companion', 'name'], 'issue')">
                         <p :id="settingsFieldID(['assistant', 'companion', 'name'], 'issue')" class="settings-field-issue" x-text="settingsFieldIssue('companion-name')"></p>
                       </div>
                     </div>

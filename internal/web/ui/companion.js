@@ -1,7 +1,7 @@
 // Attention is daemon-owned. Opening the inbox and refreshing it never starts a model turn.
 const COMPANION_STATUS = `
 <div class="companion-header" x-show="companionEnabled()" x-cloak>
-  <span class="companion-cat" :data-state="companionState()" aria-hidden="true"></span>
+  <span class="companion-duckling" :data-state="companionState()" aria-hidden="true"></span>
   <div class="companion-status">
     <span x-text="companionName()"></span>
     <span role="status" x-text="companionState()"></span>
@@ -160,7 +160,7 @@ export function kabanCompanion() {
       this.companionSnapshot = snapshot;
       if (!this.companionEnabled() && this.assistantView === 'inbox' && this.currentView !== 'assistant') this.assistantView = 'thread';
     },
-    companionName() { return this.companionSnapshot?.name || 'Kotik'; },
+    companionName() { return this.companionSnapshot?.name || 'Duckling'; },
     companionThread() { return this.assistantThread?.purpose === 'companion'; },
     companionItems() {
       return [...(this.companionSnapshot?.items || [])].sort((a, b) =>

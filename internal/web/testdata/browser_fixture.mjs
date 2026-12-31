@@ -466,7 +466,7 @@ export function fixtures({ base, assets, engine }, options = {}) {
     rawConfigUnavailable: options.rawConfigUnavailable || false, rawReadWait: null, configRefreshWait: null,
     saveWait: null, saveResponse: null, conflictOnSave: false, themeWait: null, themeFailure: null,
     assistantConfig: options.assistantConfig || { enabled: true, hint: '', autonomy: 'ask' },
-    companionSnapshot: structuredClone(options.companionSnapshot || { enabled: true, name: 'Kotik', health: 'ok', ai_available: false, items: [], revision: 1 }),
+    companionSnapshot: structuredClone(options.companionSnapshot || { enabled: true, name: 'Duckling', health: 'ok', ai_available: false, items: [], revision: 1 }),
     companionWait: options.companionWait || null, companionFailure: null, assistantStopFailure: null };
   const fires = ['2026-11-10T08:00:00Z', '2026-11-11T08:00:00Z', '2026-11-12T08:00:00Z', '2026-11-13T08:00:00Z'];
   const runs = Array.from({ length: 29 }, (_, i) => ({ automation_id: 'auto-review', key: 'repository-review', n: 29 - i, revision: 3,

@@ -402,7 +402,7 @@ func TestCompanionEnablement(t *testing.T) {
 	defer stop()
 	require.False(t, d.CompanionSnapshot().Enabled)
 	enabled := *cfg
-	enabled.Assistant.Companion = config.Companion{Enabled: true, Name: "Kotik"}
+	enabled.Assistant.Companion = config.Companion{Enabled: true, Name: "Duckling"}
 	d.cfg.Store(&enabled)
 	d.wakeCompanion()
 	require.Eventually(t, func() bool { return !d.CompanionSnapshot().ObservedAt.IsZero() }, time.Second, 10*time.Millisecond)

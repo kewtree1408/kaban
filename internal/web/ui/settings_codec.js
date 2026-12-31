@@ -280,7 +280,7 @@ Apply the changes and continue the work.`;
         prompt: str(raw.assistant?.prompt),
         companion: {
           enabled: raw.assistant?.companion?.enabled === true,
-          name: str(raw.assistant?.companion?.name) || 'Kotik',
+          name: str(raw.assistant?.companion?.name) || 'Duckling',
         },
       },
       auto_pick_up: raw.auto_pick_up === undefined || raw.auto_pick_up === null ? true : !!raw.auto_pick_up,
