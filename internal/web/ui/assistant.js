@@ -993,9 +993,14 @@ export function kabanAssistant(botID = '', floating = false) {
           if (line) lines.push(String(line));
         }
       }
-      // The API rejects anything longer, and the tail is the least specific.
-      // Measured in bytes, because the handler caps len(req.Context): counting
-      // UTF-16 units would let non-ASCII text through and cost the message a 400.
+      return this._assistantCapContext(lines);
+    },
+
+    // The API rejects anything longer, and the tail is the least specific.
+    // Measured in bytes, because the handler caps len(req.Context): counting
+    // UTF-16 units would let non-ASCII text through and cost the message a 400.
+    _assistantCapContext(lines) {
+      lines = lines.filter(Boolean).map(String);
       const encoder = new TextEncoder();
       let out = lines.join('\n');
       while (encoder.encode(out).length > ASSISTANT_CONTEXT_MAX && lines.length) {
@@ -1094,24 +1099,28 @@ export function kabanAssistant(botID = '', floating = false) {
       return !botID && this.isSecondary(this.currentView === 'assistant' ? this.mobileAssistantContext : this.selectedTicket);
     },
 
-    async sendAssistantMessage() {
-      if (this.assistantSending) return;
+    // A handoff is a message another view composed, { text, context } with
+    // context as lines. It replaces the draft and the page context, and the
+    // draft stays as the user left it.
+    async sendAssistantMessage(handoff) {
+      if (this.assistantSending || (handoff && botID)) return;
       const mobilePage = this.currentView === 'assistant';
       if (this.assistantSecondaryContext() && !(mobilePage && this.companionThread())) {
         this.assistantError = 'The assistant is unavailable for secondary tickets. Claim the ticket into primary first.';
         return;
       }
-      const raw = this.assistantDraft || '';
+      const raw = handoff ? handoff.text || '' : this.assistantDraft || '';
       const revision = this._assistantDraftRevision;
       const text = raw.trim();
-      if (this.companionThread()) return this.companionSend('followup', text, []);
+      if (!handoff && this.companionThread()) return this.companionSend('followup', text, []);
       if (!text || !this.assistantEnabled() || this.assistantStreaming) return;
       // Identical retyping is a newer draft; text equality cannot authorize clearing.
       const autonomy = this.assistantEffectiveAutonomy();
       const payload = { text, autonomy };
       const prepared = botID ? assistantRaw(this.botsChatContext) || null : null;
       const runContext = botMessageContext(prepared?.context);
-      if (!botID) payload.context = this._assistantPageContext();
+      if (handoff) payload.context = this._assistantCapContext(handoff.context || []);
+      else if (!botID) payload.context = this._assistantPageContext();
       else if (runContext) {
         payload.context = { automation_id: runContext.automation_id, run: runContext.run };
         if (prepared.question) payload.question = prepared.question;
@@ -1137,7 +1146,7 @@ export function kabanAssistant(botID = '', floating = false) {
           this._assistantResetBotScrollPadding();
           this._assistantStick = true;
         }
-        this._assistantClearSubmittedDraft(raw, revision);
+        if (!handoff) this._assistantClearSubmittedDraft(raw, revision);
         this.assistantNewDivider = null;
         this._assistantStick = true;
         this.assistantError = null;
@@ -1189,6 +1198,16 @@ export function kabanAssistant(botID = '', floating = false) {
       } finally {
         this._assistantFinishSend(sending);
       }
+    },
+
+    // A new chat at the pane's chosen autonomy, with the prepared message as
+    // its first turn.
+    async assistantHandoff(text, contextLines) {
+      if (botID || !this.assistantEnabled() || this.assistantSending || !text?.trim()) return false;
+      const thread = await this.assistantNewThread(this.assistantFutureAutonomy);
+      if (!thread || this.assistantThread?.id !== thread.id) return false;
+      await this.sendAssistantMessage({ text, context: contextLines });
+      return true;
     },
 
     async stopAssistantTurn() {

@@ -6097,7 +6097,7 @@ function observationOptions(options = {}) {
 
 async function observationHidden(page) {
   for (const selector of ['.companion-header', '.companion-duckling', '.companion-status', '.companion-count',
-    '.companion-inbox', '.companion-evidence', '.companion-chat-hint']) {
+    '.companion-inbox', '.companion-evidence', '.companion-chat-hint', '.companion-brief', '.companion-options']) {
     await expect(page.locator(`${selector}:visible`), `${selector} must be hidden without observation`).toHaveCount(0);
   }
   // The phone keeps the Inbox destination but it must not reveal disabled
@@ -6217,6 +6217,31 @@ test('assistant phone Inbox reports unread and routes to the observed ticket', a
     await expect(surface).toHaveCount(0);
     await page.goBack();
     await expect(inbox).toHaveAttribute('aria-pressed', 'true');
+    assert.deepEqual(fixture.mutations, []);
+  }, options);
+});
+
+test('assistant phone Inbox brief shows why a ticket stopped and its options without writing', async t => {
+  const options = observationOptions({ ticket: { status: 'paused', stage: 'code', attempt: 2,
+    last_error: 'exit status 1: go test failed' } });
+  options.companionSnapshot.enabled = true;
+  await withPage(t, 390, 'dark', async (page, fixture) => {
+    await openAssistantControl(page);
+    const surface = assistantPage(page);
+    await surface.getByRole('button', { name: 'Inbox', exact: true }).click();
+    await surface.getByRole('button', { name: 'Brief', exact: true }).click();
+    const brief = surface.getByRole('region', { name: 'Brief for kon-draft', exact: true });
+    await visible(brief.getByText(/^Paused at code, attempt 2, /));
+    await visible(brief.getByText('exit status 1: go test failed', { exact: true }));
+    const labels = await brief.locator('.companion-option-label').allTextContents();
+    assert.deepEqual(labels, ['Run again from code', 'Run again from an earlier stage', 'Ask the agent to change something', 'Cancel']);
+    await visible(brief.getByText('kaban retry kon-draft', { exact: true }));
+    const send = brief.getByRole('button', { name: 'Send to Assistant', exact: true }).last();
+    await send.scrollIntoViewIfNeeded();
+    await inViewport(send);
+    assert.equal(await brief.getByRole('button', { name: 'Explain', exact: true }).isVisible(), true);
+    await surface.getByRole('button', { name: 'Hide brief', exact: true }).click();
+    await expect(brief).toHaveCount(0);
     assert.deepEqual(fixture.mutations, []);
   }, options);
 });

@@ -25248,6 +25248,201 @@ for (const change of ["chat", "draft", "view", "roundtrip", "pending selection",
   });
 }
 
+const BRIEF_NOW = Date.parse("2026-11-03T13:00:00Z");
+const BRIEF_STOPPED = "2026-11-03T10:00:00Z";
+const BRIEF_SUMMARY = "Implemented the brief. ".repeat(20);
+const BRIEF_TICKETS = {
+  "kon-1": { id: "kon-1", title: "A question", status: "in_progress", execution_active: true, kaban: true, stage: "code",
+    stages: ["plan", "code"], attempt: 1, updated_at: BRIEF_STOPPED, can_control: true },
+  "kon-2": { id: "kon-2", title: "Review work", status: "human_review", kaban: true, stage: "review", stages: ["plan", "code", "review"],
+    attempt: 1, finished_at: BRIEF_STOPPED, can_control: true, final_summary: BRIEF_SUMMARY, branch: "kaban/review-work" },
+  "kon-3": { id: "kon-3", title: "Paused", status: "paused", kaban: true, stage: "test", stages: ["plan", "code", "test"], attempt: 2,
+    finished_at: BRIEF_STOPPED, can_control: true, last_error: "exit status 1: go test failed",
+    history: [{ stage: "test", run_outcome: "failed", exit_code: 1 }] },
+};
+
+function briefState(opts = {}) {
+  const routes = {};
+  for (const [id, ticket] of Object.entries(opts.tickets || BRIEF_TICKETS)) {
+    routes["/api/tickets/" + id] = ticket;
+    for (const action of ["retry", "move"]) routes[`/api/tickets/${id}/${action}`] = { ...ticket, status: "todo" };
+  }
+  const harness = companionState({ ...opts, routes: { ...routes, ...opts.routes } });
+  harness.state.now = BRIEF_NOW;
+  harness.state.companionSnapshot = { ...COMPANION_SNAPSHOT, ...opts.snapshot };
+  return harness;
+}
+const briefItem = id => COMPANION_SNAPSHOT.items.find(i => i.ticket_id === id);
+const writes = requests => requests.filter(r => r.init?.method && r.init.method !== "GET");
+
+for (const [name, id, status, why] of [
+  ["a paused ticket shows its last error", "kon-3", "Paused at test, attempt 2, 3h ago.", "exit status 1: go test failed"],
+  ["a review ticket shows the summary excerpt", "kon-2", "Human review at review, attempt 1, 3h ago.", BRIEF_SUMMARY.slice(0, 300) + "…"],
+  ["a question item shows the question", "kon-1", "In progress at code, attempt 1, 3h ago.", "Continue?"],
+]) {
+  test(`inbox brief: ${name} without a model turn or a read change`, async () => {
+    const { state, requests } = briefState();
+    const item = briefItem(id);
+    await state.companionToggleBrief(item);
+    assert.equal(state.companionBriefItem, item.id);
+    assert.deepEqual(vmValue(state.companionBrief(item)), { status, why });
+    assert.deepEqual(requests.filter(r => r.url.startsWith("/api/tickets/")).map(r => r.url), ["/api/tickets/" + id]);
+    assert.deepEqual(writes(requests), []);
+    assert.equal(state.companionSnapshot.items.find(i => i.id === item.id).read, item.read);
+    await state.companionToggleBrief(item);
+    assert.equal(state.companionBriefItem, null);
+    state.destroy();
+  });
+}
+
+test("inbox brief: a failed ticket read shows the error and offers nothing", async () => {
+  const { state } = briefState({ routes: { "/api/tickets/kon-3": { __status: 404, error: "not found" } } });
+  const item = briefItem("kon-3");
+  await state.companionToggleBrief(item);
+  assert.equal(state.companionBrief(item), null);
+  assert.equal(state.companionBriefState(item).error, "kon-3 no longer exists.");
+  assert.deepEqual(vmValue(state.companionOptions(item)), []);
+  state.destroy();
+});
+
+test("inbox brief: options stay empty until the ticket arrives", async () => {
+  const read = deferred();
+  const { state } = briefState({ fetch: async url => url === "/api/tickets/kon-3" ? read.promise : { ok: true, json: async () => ({}) } });
+  const item = briefItem("kon-3");
+  const pending = state.companionToggleBrief(item);
+  assert.equal(state.companionBriefState(item).loading, true);
+  assert.deepEqual(vmValue(state.companionOptions(item)), []);
+  read.resolve({ ok: true, status: 200, json: async () => BRIEF_TICKETS["kon-3"] });
+  await pending;
+  assert.ok(state.companionOptions(item).length > 0);
+  state.destroy();
+});
+
+for (const [name, ticket, expected] of [
+  ["paused legacy ticket", BRIEF_TICKETS["kon-3"], ["retry", "earlier-stage", "ask-agent", "cancel"]],
+  ["review legacy ticket", BRIEF_TICKETS["kon-2"], ["retry", "earlier-stage", "rework", "ask-agent", "done", "cancel"]],
+  ["review graph ticket", { ...BRIEF_TICKETS["kon-2"], graph_definition: { nodes: [] } }, ["retry", "ask-agent", "done", "cancel"]],
+  ["running ticket", BRIEF_TICKETS["kon-1"], ["cancel"]],
+]) {
+  test(`inbox brief options follow the lifecycle rules: ${name}`, async () => {
+    const { state } = briefState({ tickets: { [ticket.id]: ticket } });
+    const item = briefItem(ticket.id);
+    await state.companionToggleBrief(item);
+    const options = state.companionOptions(item);
+    assert.deepEqual(vmValue(options.map(o => o.id)), expected);
+    const cli = Object.fromEntries(options.map(o => [o.id, o.cli]));
+    if (cli.retry) assert.equal(cli.retry, `kaban retry ${ticket.id}`);
+    if (cli.done) assert.equal(cli.done, `kaban done ${ticket.id}`);
+    assert.equal(cli.cancel, `kaban move ${ticket.id} cancelled`);
+    if (cli["earlier-stage"]) assert.equal(cli["earlier-stage"], `kaban set-stage ${ticket.id} code && kaban retry ${ticket.id}`);
+    state.destroy();
+  });
+}
+
+for (const [option, endpoint, body] of [["retry", "retry", undefined], ["cancel", "move", { status: "cancelled" }]]) {
+  test(`inbox brief Run dispatches one lifecycle write: ${option}`, async () => {
+    const { state, requests } = briefState();
+    const item = briefItem("kon-3");
+    await state.companionToggleBrief(item);
+    await state.companionRunOption(item, state.companionOptions(item).find(o => o.id === option));
+    const sent = writes(requests);
+    assert.deepEqual(vmValue(sent.map(r => r.init.method + " " + r.url)), ["POST /api/tickets/kon-3/" + endpoint]);
+    assert.deepEqual(sent[0].init.body === undefined ? undefined : JSON.parse(sent[0].init.body), body);
+    assert.equal(state.error, null);
+    assert.ok(requests.filter(r => r.url === "/api/tickets/kon-3").length >= 2, "the brief rereads the ticket after the command");
+    state.destroy();
+  });
+}
+
+for (const ai of [false, true]) {
+  test(`inbox brief Explain asks one companion question only when an agent exists: ${ai}`, async () => {
+    const { state, requests } = briefState({ snapshot: { ai_available: ai }, routes: {
+      "/api/assistant/companion/messages": { id: "kexplain", purpose: "companion", running: false },
+    } });
+    const item = briefItem("kon-3");
+    await state.companionToggleBrief(item);
+    await state.companionExplain(item);
+    const sent = writes(requests);
+    if (!ai) {
+      assert.deepEqual(sent, []);
+    } else {
+      assert.deepEqual(sent.map(r => r.url), ["/api/assistant/companion/messages"]);
+      const body = JSON.parse(sent[0].init.body);
+      assert.equal(body.kind, "investigation");
+      assert.deepEqual(body.ticket_ids, ["kon-3"]);
+      assert.match(body.text, /^Why did kon-3 stop at test, what does the recorded evidence show, and which of these options fits: Run again from test; Run again from an earlier stage; Ask the agent to change something; Cancel\?/);
+      assert.match(body.text, /Recorded brief:\nPaused at test, attempt 2, 3h ago\.\nWhy: exit status 1: go test failed$/);
+    }
+    state.destroy();
+  });
+}
+
+test("inbox brief markup gates Explain on an agent and keeps the brief inside the item", () => {
+  const { state } = companionState();
+  assert.match(state.companionInboxMarkup, /x-show="companionSnapshot\?\.ai_available">\s*<button[^>]*@click="companionExplain\(item\)" :disabled="!companionCanAsk\(\)"/);
+  assert.match(state.companionInboxMarkup, /<template x-if="companionBriefItem === item\.id">\s*<div class="companion-brief"/);
+  assert.match(state.companionInboxMarkup, /@click="companionBriefClick\(\$event, item\)"/);
+});
+
+function handoffState(opts = {}) {
+  const thread = { id: "abc123", running: false, autonomy: "auto" };
+  const harness = briefState({ ...opts, fetch: async (url, init) => {
+    if (url === "/api/assistant/threads" && init?.method === "POST") return { ok: true, json: async () => ({ ...thread, ...JSON.parse(init.body) }) };
+    if (url.startsWith("/api/assistant/threads/abc123")) return { ok: true, headers: { get: () => "" }, json: async () => (init?.method ? {} : { running: false }) };
+    if (url === "/api/assistant/threads") return { ok: true, json: async () => ({ threads: [] }) };
+    if (url === "/api/assistant") return { ok: true, json: async () => opts.agent || { enabled: true, autonomy: "ask" } };
+    const ticket = BRIEF_TICKETS[url.replace("/api/tickets/", "")];
+    return { ok: true, status: 200, json: async () => ticket || {} };
+  } });
+  return harness;
+}
+
+for (const [option, instruction, text] of [
+  ["ask-agent", "rebase onto origin/main first", "For kon-2: add a note for the agent, then retry. Instruction for the agent: rebase onto origin/main first"],
+  ["earlier-stage", "", "For kon-2: set stage to code and retry."],
+]) {
+  test(`Send to Assistant opens a new chat at the selected autonomy and posts one message: ${option}`, async () => {
+    const { state, requests } = handoffState();
+    await state.initAssistant();
+    state.assistantFutureAutonomy = "auto";
+    state.assistantDraft = "An unsent general question";
+    const item = briefItem("kon-2");
+    await state.companionToggleBrief(item);
+    state.companionBriefInstruction = instruction;
+    await state.companionRunOption(item, state.companionOptions(item).find(o => o.id === option));
+    const sent = writes(requests);
+    assert.deepEqual(sent.map(r => r.url), ["/api/assistant/threads", "/api/assistant/threads/abc123/messages"]);
+    assert.deepEqual(JSON.parse(sent[0].init.body), { autonomy: "auto" });
+    const body = JSON.parse(sent[1].init.body);
+    assert.equal(body.text, text);
+    assert.equal(body.autonomy, "auto");
+    assert.equal(body.context, "Ticket: kon-2 (human_review, stage review)\nTitle: Review work\nBranch: kaban/review-work");
+    assert.equal(state.assistantView, "thread");
+    assert.equal(state.assistantThread.id, "abc123");
+    assert.equal(state.assistantDraft, "An unsent general question");
+    state.destroy();
+  });
+}
+
+for (const [name, agent, instruction] of [
+  ["an empty instruction", { enabled: true }, ""],
+  ["no assistant agent", { enabled: false, hint: "No agent" }, "rebase first"],
+]) {
+  test(`Send to Assistant does nothing with ${name}`, async () => {
+    const { state, requests } = handoffState({ agent });
+    await state.initAssistant();
+    const item = briefItem("kon-2");
+    await state.companionToggleBrief(item);
+    state.companionBriefInstruction = instruction;
+    const option = state.companionOptions(item).find(o => o.id === "ask-agent");
+    assert.equal(state.companionOptionReady(item, option), false);
+    await state.companionRunOption(item, option);
+    await state.companionHandoff(item, option);
+    assert.deepEqual(writes(requests), []);
+    state.destroy();
+  });
+}
+
 test("an inbox investigation preserves an unrelated draft", async () => {
   const { state } = companionState({ routes: {
     "/api/assistant/companion/messages": { id: "kinvestigation", purpose: "companion", running: false },

@@ -20,6 +20,56 @@ const companionTabs = stopWhen => `
 const COMPANION_CHAT_HINT = `
 <p class="companion-chat-hint companion-note" x-show="companionEnabled() && companionThread() && !companionSnapshot?.ai_available" x-cloak x-text="companionSnapshot?.hint || 'Configure an assistant agent to ask for an explanation.'"></p>`;
 
+// Built from the ticket payload alone, so it works without an agent. Explain
+// and Send to Assistant are the only paths to a model turn, and both are clicks.
+const COMPANION_BRIEF = `
+<div class="companion-brief" role="region" :aria-label="'Brief for ' + (item.ticket_id || item.title || 'item')">
+  <p x-show="!item.ticket_id" x-text="item.detail || 'This item names no ticket.'"></p>
+  <p class="companion-note" x-show="companionBriefState(item).loading && !companionBrief(item)" role="status">Loading the ticket…</p>
+  <p class="companion-brief-error" x-show="companionBriefState(item).error" role="status" x-text="companionBriefState(item).error"></p>
+  <template x-if="companionBrief(item)">
+    <div>
+      <p class="companion-brief-status" x-text="companionBrief(item).status"></p>
+      <p class="companion-brief-why" x-show="companionBrief(item).why"><span class="companion-brief-label">Why: </span><span x-text="companionBrief(item).why"></span></p>
+      <div class="companion-brief-evidence">
+        <span class="companion-brief-label">Evidence:</span>
+        <button type="button" @click="companionOpenTicketEvidence(item, 'activity')">Activity</button>
+        <button type="button" @click="companionOpenTicketEvidence(item, 'notes')">Notes</button>
+        <button type="button" @click="companionOpenTicketEvidence(item, 'diff')">Changes</button>
+      </div>
+      <div class="companion-actions" x-show="companionSnapshot?.ai_available">
+        <button type="button" class="companion-explain" @click="companionExplain(item)" :disabled="!companionCanAsk()">Explain</button>
+      </div>
+      <p class="companion-note" x-show="!companionOptions(item).length">No action is available for this ticket in its current state.</p>
+      <label class="companion-brief-instruction" x-show="companionOptions(item).some(o => o.kind === 'assistant')">
+        <span>Instruction for the agent</span>
+        <textarea rows="2" x-model="companionBriefInstruction" placeholder="For example: rebase onto origin/main first."></textarea>
+      </label>
+      <ol class="companion-options">
+        <template x-for="option in companionOptions(item)" :key="option.id">
+          <li class="companion-option" :data-option="option.id">
+            <span class="companion-option-label" x-text="option.label"></span>
+            <label class="companion-option-stage" x-show="option.stages">
+              <span>Stage</span>
+              <select @change="companionBriefStage = $event.target.value">
+                <template x-for="stage in option.stages || []" :key="stage"><option :value="stage" :selected="stage === companionBriefStageFor(item)" x-text="stage"></option></template>
+              </select>
+            </label>
+            <code class="companion-option-cli" x-text="option.cli"></code>
+            <p class="companion-option-message" x-show="option.kind === 'assistant'" x-text="companionHandoffText(item, option) ? 'Sends: ' + companionHandoffText(item, option) : 'Write the instruction first.'"></p>
+            <div class="companion-actions">
+              <button type="button" class="companion-option-run" @click="companionRunOption(item, option)" :disabled="!companionOptionReady(item, option)" x-text="option.button"></button>
+              <button type="button" @click="companionCopyOption(option)" x-text="companionCopied === option.cli ? 'Copied' : 'Copy'"></button>
+            </div>
+            <p class="companion-note" x-show="option.kind === 'assistant' && !assistantEnabled()" x-text="assistantAgent?.hint || 'Configure an assistant agent to hand this off.'"></p>
+            <p class="companion-note" x-show="option.kind === 'assistant'">Opens a new Assistant chat at its autonomy setting. Commands other than kaban, such as git, still wait for your approval.</p>
+          </li>
+        </template>
+      </ol>
+    </div>
+  </template>
+</div>`;
+
 const COMPANION_INBOX = `
 <section class="companion-inbox" aria-label="Shared companion inbox">
   <p class="companion-note">Reading an item does not answer a question or change a ticket. Read state is shared.</p>
@@ -39,7 +89,7 @@ const COMPANION_INBOX = `
   <p x-show="companionSnapshot && !companionItems().length">No recorded attention. This is an observation history, not a complete activity log.</p>
   <ol class="companion-items">
     <template x-for="item in companionItems()" :key="item.id">
-      <li :class="item.read ? 'companion-read' : ''">
+      <li :class="item.read ? 'companion-read' : ''" @click="companionBriefClick($event, item)">
         <div class="companion-item-meta">
           <span x-text="companionCondition(item)"></span>
           <span x-text="item.read ? 'Read' : 'Unread'"></span>
@@ -51,8 +101,12 @@ const COMPANION_INBOX = `
         <time class="companion-note" x-text="companionTime(item.changed_at || item.first_seen)"></time>
         <div class="companion-actions">
           <button type="button" @click="companionRead(item, !item.read)" :disabled="!companionCanWrite()" x-text="item.read ? 'Mark unread' : 'Mark read'"></button>
+          <button type="button" class="companion-brief-toggle" @click="companionToggleBrief(item)" :aria-expanded="String(companionBriefItem === item.id)" x-text="companionBriefItem === item.id ? 'Hide brief' : 'Brief'"></button>
           <button type="button" @click="companionSend('investigation', 'Explain the recorded work and current attention for this ticket.', [item.ticket_id])" :disabled="!item.ticket_id || !companionCanAsk()">Investigate</button>
         </div>
+        <template x-if="companionBriefItem === item.id">
+          ${COMPANION_BRIEF}
+        </template>
       </li>
     </template>
   </ol>
@@ -75,6 +129,10 @@ const COMPANION_EVIDENCE = `
   </template>
 </details>`;
 
+function shellQuote(value) {
+  return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
 export function kabanCompanion() {
   return {
     companionHeaderMarkup: COMPANION_STATUS + companionTabs('companionThread() && assistantStreaming') + COMPANION_CHAT_HINT,
@@ -94,6 +152,13 @@ export function kabanCompanion() {
     companionFetchAgain: false,
     companionSeq: 0,
     companionDestroyed: false,
+    companionBriefItem: null,
+    companionBriefTickets: {},
+    companionBriefInstruction: '',
+    companionBriefStage: '',
+    companionCopied: '',
+    companionHandingOff: false,
+    _companionBriefSeq: 0,
 
     async companionInit() {
       this.companionDestroyed = false;
@@ -247,6 +312,188 @@ export function kabanCompanion() {
     },
     companionCatchUp() {
       return this.companionPatch('/api/assistant/companion', { revision: this.companionSnapshot?.revision });
+    },
+
+    // --- triage brief ------------------------------------------------------
+
+    // Read state is untouched: opening a brief reads the ticket and nothing else.
+    companionToggleBrief(item) {
+      if (this.companionBriefItem === item.id) {
+        this.companionBriefItem = null;
+        return;
+      }
+      this.companionBriefItem = item.id;
+      this.companionBriefInstruction = '';
+      this.companionBriefStage = '';
+      return this._companionLoadBrief(item);
+    },
+    companionBriefClick(event, item) {
+      if (event.target?.closest?.('button, a, input, select, textarea, label, .companion-brief')) return;
+      return this.companionToggleBrief(item);
+    },
+    async _companionLoadBrief(item) {
+      if (!item.ticket_id) return;
+      const seq = ++this._companionBriefSeq;
+      const prior = this.companionBriefTickets[item.id];
+      const set = entry => { this.companionBriefTickets = { ...this.companionBriefTickets, [item.id]: entry }; };
+      set({ ticket: prior?.ticket || null, error: '', loading: true });
+      try {
+        const ticket = await this.ticketRead(signal => this.readTicketJSON(this.ticketURL({ id: item.ticket_id }), signal,
+          'Could not load ' + item.ticket_id + '.'));
+        if (seq !== this._companionBriefSeq) return;
+        if (ticket?.id !== item.ticket_id) throw new Error('The ticket lookup returned a different ticket.');
+        set({ ticket, error: '', loading: false });
+      } catch (e) {
+        if (seq !== this._companionBriefSeq) return;
+        set({ ticket: null, loading: false,
+          error: e?.status === 404 ? item.ticket_id + ' no longer exists.' : String(e?.message || e) });
+      }
+    },
+    companionBriefState(item) {
+      return this.companionBriefTickets[item.id] || { ticket: null, error: '', loading: false };
+    },
+    companionBriefTicket(item) {
+      return this.companionBriefState(item).ticket;
+    },
+    companionBrief(item) {
+      const t = this.companionBriefTicket(item);
+      if (!t) return null;
+      const label = this.statusLabel(t.status);
+      const ago = this.timeAgo(t.finished_at || t.updated_at);
+      const status = label.charAt(0).toUpperCase() + label.slice(1) +
+        (t.stage ? ' at ' + t.stage : '') + (t.attempt ? ', attempt ' + t.attempt : '') +
+        (ago ? ', ' + (ago === 'just now' ? ago : ago + ' ago') : '') + '.';
+      return { status, why: this._companionBriefWhy(item, t) };
+    },
+    _companionBriefWhy(item, t) {
+      if (t.last_error) return t.last_error;
+      if (item.condition === 'question' && item.detail) return item.detail;
+      const last = t.history?.length ? t.history[t.history.length - 1] : null;
+      if (t.status === 'human_review') {
+        const summary = (t.final_summary || last?.summary || '').trim();
+        if (summary) return summary.length > 300 ? summary.slice(0, 300) + '…' : summary;
+      }
+      if (!last) return '';
+      const outcome = [last.run_outcome, last.outcome_reason, last.exit_code ? 'exit code ' + last.exit_code : '']
+        .filter(Boolean).join(', ');
+      return 'Last run of ' + last.stage + ': ' + (outcome || 'no outcome recorded') + '.';
+    },
+    async companionOpenTicketEvidence(item, tab) {
+      await this.companionOpenTicket(item);
+      if (this.selectedTicket?.id !== item.ticket_id) return;
+      if (this.isMobile) this.mobileSwitchTab(tab);
+      else this.switchTab(tab);
+    },
+
+    // Rules come from the lifecycle helpers, evaluated on the fetched ticket.
+    companionOptions(item) {
+      const t = this.companionBriefTicket(item);
+      if (!t) return [];
+      const id = t.id;
+      const key = this.ticketKey(t);
+      const action = this._lifecycleActionID(t);
+      const moves = this._lifecycleMoveStatuses(t);
+      const options = [];
+      if (action === 'retry') {
+        options.push({ id: 'retry', kind: 'run', command: 'retry', button: 'Run',
+          label: this.lifecycleCommand(key, 'retry', t).label, cli: 'kaban retry ' + id });
+      }
+      const index = t.stages?.indexOf(t.stage) ?? -1;
+      if (action === 'retry' && !this.isGraphTicket(t) && this.canSetStage(t) && index > 0) {
+        const stages = t.stages.slice(0, index);
+        options.push({ id: 'earlier-stage', kind: 'assistant', button: 'Send to Assistant', stages,
+          label: 'Run again from an earlier stage',
+          cli: 'kaban set-stage ' + id + ' ' + this.companionBriefStageFor(item, stages) + ' && kaban retry ' + id });
+      }
+      if (t.status === 'human_review' && this._lifecycleAllowed(t, this.lifecycleCommand(key, 'review', t))) {
+        options.push({ id: 'rework', kind: 'run', command: 'review', button: 'Review diff in Plannotator',
+          label: 'Rework with instructions', cli: 'kaban review ' + id });
+      }
+      if (action === 'retry' || action === 'start') {
+        const instruction = this.companionBriefInstruction.trim();
+        options.push({ id: 'ask-agent', kind: 'assistant', button: 'Send to Assistant',
+          label: 'Ask the agent to change something',
+          cli: 'kaban note ' + id + ' ' + (instruction ? shellQuote(instruction) : '"..."') +
+            ' && kaban ' + (action === 'retry' ? 'retry' : 'run') + ' ' + id });
+      }
+      if (t.status === 'human_review' && moves.includes('done')) {
+        options.push({ id: 'done', kind: 'run', command: 'move:done', button: 'Run', label: 'Mark done', cli: 'kaban done ' + id });
+      }
+      if (moves.includes('cancelled')) {
+        options.push({ id: 'cancel', kind: 'run', command: 'cancel', button: 'Run', label: 'Cancel', cli: 'kaban move ' + id + ' cancelled' });
+      }
+      return options;
+    },
+    companionBriefStageFor(item, stages) {
+      if (!stages) {
+        const t = this.companionBriefTicket(item);
+        const index = t?.stages?.indexOf(t.stage) ?? -1;
+        stages = index > 0 ? t.stages.slice(0, index) : [];
+      }
+      return stages.includes(this.companionBriefStage) ? this.companionBriefStage : stages[stages.length - 1] || '';
+    },
+    companionHandoffText(item, option) {
+      const t = this.companionBriefTicket(item);
+      if (!t) return '';
+      const instruction = this.companionBriefInstruction.trim();
+      if (option.id === 'earlier-stage') {
+        return 'For ' + t.id + ': set stage to ' + this.companionBriefStageFor(item) + ' and retry.' +
+          (instruction ? ' Instruction for the agent: ' + instruction : '');
+      }
+      if (option.id === 'ask-agent' && instruction) {
+        const run = this._lifecycleActionID(t) === 'retry' ? 'retry' : 'run it';
+        return 'For ' + t.id + ': add a note for the agent, then ' + run + '. Instruction for the agent: ' + instruction;
+      }
+      return '';
+    },
+    companionOptionReady(item, option) {
+      if (option.kind !== 'assistant') return !this.lifecycleBusy(this.companionBriefTicket(item));
+      return this.assistantEnabled() && !this.assistantSending && !this.companionHandingOff &&
+        !!this.companionHandoffText(item, option);
+    },
+    async companionRunOption(item, option) {
+      const t = this.companionBriefTicket(item);
+      if (!t || !this.companionOptionReady(item, option)) return;
+      if (option.kind === 'assistant') return this.companionHandoff(item, option);
+      await this.dispatchLifecycle(this.ticketKey(t), option.command, { reviewedTicket: t });
+      // Success changed the ticket and any refusal means the brief was stale.
+      if (this.companionBriefItem === item.id) await this._companionLoadBrief(item);
+    },
+    async companionHandoff(item, option) {
+      const t = this.companionBriefTicket(item);
+      const text = this.companionHandoffText(item, option);
+      if (!t || !text || this.companionHandingOff) return;
+      this.companionHandingOff = true;
+      try {
+        await this.assistantHandoff(text, [
+          'Ticket: ' + t.id + ' (' + t.status + (t.stage ? ', stage ' + t.stage : '') + ')',
+          t.title ? 'Title: ' + t.title : null,
+          t.branch ? 'Branch: ' + t.branch : null,
+        ]);
+      } finally {
+        this.companionHandingOff = false;
+      }
+    },
+    async companionCopyOption(option) {
+      try {
+        await navigator.clipboard.writeText(option.cli);
+        this.companionCopied = option.cli;
+        setTimeout(() => { if (this.companionCopied === option.cli) this.companionCopied = ''; }, 1200);
+      } catch (e) {
+        this.companionError = 'Could not copy the command. ' + String(e?.message || e);
+      }
+    },
+    // The question carries the brief so the model and the user read the same facts.
+    companionExplain(item) {
+      const t = this.companionBriefTicket(item);
+      const brief = this.companionBrief(item);
+      if (!t || !brief) return;
+      const labels = this.companionOptions(item).map(o => o.label);
+      const text = 'Why did ' + t.id + ' stop' + (t.stage ? ' at ' + t.stage : '') +
+        ', what does the recorded evidence show, and which of these options fits: ' +
+        (labels.length ? labels.join('; ') : 'none are available') + '?\n\nRecorded brief:\n' + brief.status +
+        (brief.why ? '\nWhy: ' + brief.why : '');
+      return this.companionSend('investigation', text, [t.id]);
     },
 
     async companionSend(kind, text, ticketIDs) {

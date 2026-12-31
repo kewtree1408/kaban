@@ -3039,6 +3039,27 @@ messages and does not change existing notifications. These restrictions rely on
 Kaban's runtime hooks and the trusted configured agent. They are not an OS
 sandbox against malicious agent binaries or installed extensions.
 
+Click an inbox item, or its **Brief** button, to open a triage brief. The
+browser builds it from the ticket's recorded state and needs no agent. It shows
+the status, stage, attempt and time since the ticket stopped. It also shows why:
+the last error, the question, the review summary or the last run outcome. Links
+open the ticket's Activity, Notes and Changes tabs. Opening a brief does not
+change read state or start a model turn.
+
+The brief lists the actions the ticket's state allows, each with its CLI command
+and a Copy button. Run again, Mark done and Cancel run directly with the usual
+confirmations. Rework opens the diff in Plannotator. Running again from an
+earlier stage, or asking the agent to change something, takes more than one
+command, so **Send to Assistant** opens a new ordinary Assistant chat. The chat
+uses the autonomy selected in the pane, and the button sends the message shown
+above it, with the ticket as context. In `ask` the Assistant holds each
+`kaban` change for approval; in `auto` it runs them. Commands other than
+`kaban`, such as `git`, still wait for approval. Duckling itself stays read-only.
+
+**Explain** sends one requested investigation to Duckling. The question includes
+the brief and the available actions. The button is hidden without an assistant
+agent.
+
 Kaban stores attention at
 `<logs_dir>/companion/<daemon-scope>/state.json`. The scope comes from normalized
 daemon-lock and ticket-directory paths. Companion chats and evidence use the
