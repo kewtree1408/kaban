@@ -14,9 +14,9 @@ import (
 	"github.com/kewtree1408/kaban/internal/config"
 )
 
-// scheduledLocal is the schedule case's instant as the reader's zone renders
-// it, so the assertion holds wherever the suite runs.
-var scheduledLocal = time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC).Local().Format("Jan 02 15:04")
+// scheduledAt is in the current year because other years print the year too.
+// The reader's zone renders it, so the assertion holds wherever the suite runs.
+var scheduledAt = time.Date(time.Now().Year(), 9, 1, 9, 0, 0, 0, time.UTC)
 
 func TestViewRendersFrontmatterFields(t *testing.T) {
 	cases := []struct {
@@ -98,8 +98,8 @@ func TestViewRendersFrontmatterFields(t *testing.T) {
 		},
 		{
 			name:   "a schedule prints in the reader's own zone",
-			fields: "scheduled_at: \"2026-09-01T09:00:00Z\"\n",
-			want:   []string{"starts:    " + scheduledLocal},
+			fields: "scheduled_at: \"" + scheduledAt.Format(time.RFC3339) + "\"\n",
+			want:   []string{"starts:    " + scheduledAt.Local().Format("Jan 02 15:04")},
 		},
 		{
 			// A wrong time would hide the typo instead of pointing at it.

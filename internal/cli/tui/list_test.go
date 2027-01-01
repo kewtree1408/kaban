@@ -202,7 +202,7 @@ func TestListModel_UpdateTicket(t *testing.T) {
 // The board's fourth card line carries either the schedule or the not-managed
 // marker; a scheduled ticket is always managed, so the two never compete.
 func TestListModel_ScheduledCardLine(t *testing.T) {
-	at := time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC)
+	at := time.Date(time.Now().Year(), 9, 1, 9, 0, 0, 0, time.UTC)
 	m := newListModel()
 	m.width = 100
 	m.height = 30

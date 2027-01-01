@@ -27,7 +27,7 @@ func testDetailTicket() web.TicketInfo {
 }
 
 func TestDetailModel_Schedule(t *testing.T) {
-	at := time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC)
+	at := time.Date(time.Now().Year(), 9, 1, 9, 0, 0, 0, time.UTC)
 	info := testDetailTicket()
 	info.Status = "open"
 
