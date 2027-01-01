@@ -119,11 +119,7 @@ func TestTicketLookupServerSearchAndRefs(t *testing.T) {
 	assert.Equal(t, "Studio match", waiting.Tickets[0].Title)
 	q.Filters.Is = nil
 	q.Filters.Machine[0].Value = "unlisted"
-	drafts := lookup(q).Tickets
-	require.Len(t, drafts, 3)
-	for _, row := range drafts {
-		assert.Equal(t, "open", row.Status)
-	}
+	assert.Empty(t, lookup(q).Tickets, "an unknown machine matches no ticket, open or not")
 	assert.Equal(t, 1, lookup(web.TicketLookupRequest{Mode: "aggregates"}).Aggregates.Agents["builder"])
 
 	refs := web.TicketLookupRequest{Mode: "refs", Refs: []web.TicketLookupRef{

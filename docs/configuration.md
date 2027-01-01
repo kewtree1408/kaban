@@ -166,11 +166,12 @@ Kaban picks the tag color based on the resolved name. If the other daemon sets
 The folder does not report the other daemon’s settings.
 
 On desktop, hover over a tag to see the folder path. On phone, open the ticket to
-see the folder path. On desktop, click a board-card tag or an available Machines
-sidebar row to toggle an exact match. On desktop or phone, type `machine:stu` for
-a partial match or `machine:=studio` for an exact match. The local sidebar row uses
-`instance_name`. The same name can represent more than one folder. Machine filters
-leave open tickets visible from all folders. Other filters still apply.
+see the folder path. On desktop, click a board-card tag or a **Machines** sidebar
+row to show only that machine. Command-click or Ctrl-click a row to add or remove
+a machine. On desktop or phone, type `machine:stu` for a partial match or
+`machine:=studio` for an exact match. `host:` means the same as `machine:`. The
+local sidebar row uses `instance_name`. The same name can represent more than one
+folder. Machine filters apply to every status.
 
 Primary execution and agent counts still use only `tickets_dir`.
 Links, parents, and children resolve within each folder. Primary dependencies also

@@ -2947,7 +2947,7 @@ test('board filters persist in the URL, including search and a hidden bar', asyn
     const remoteRow = page.getByRole('checkbox', { name: /^studio\b/ });
     await localRow.click();
     await expect(localRow).toHaveAttribute('aria-checked', 'true');
-    await expect(titles).toHaveCount(2);
+    await expect(titles).toHaveText([local.title]);
     await remoteRow.click();
     await expect(titles).toHaveCount(2);
     await expect(remoteRow).toHaveAttribute('aria-checked', 'true');
@@ -8083,8 +8083,7 @@ describe('embedded responsive browser UI', { concurrency: shards === 1 ? 4 : 2 }
           await expect(titles).toHaveCount(3);
           await expect(titles.filter({ hasText: 'Completed fixture' })).toHaveCount(0);
           await search.fill('machine:' + sourceName);
-          await expect(titles).toHaveCount(3);
-          await expect(titles).toContainText(['Primary draft', 'Secondary namesake']);
+          await expect(titles).toHaveText(['Secondary namesake']);
           await search.fill('');
           await page.setViewportSize({ width: 1280, height: 900 });
           await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
@@ -8102,7 +8101,15 @@ describe('embedded responsive browser UI', { concurrency: shards === 1 ? 4 : 2 }
           await chip.click();
           await expect(boardFilterBar(page).getByRole('button', { name: 'machine ' + sourceName })).toBeVisible();
           await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toHaveCount(0);
-          await expect(page.locator('#board-cols .kt-card')).toHaveCount(3);
+          await expect(page.locator('#board-cols .kt-card')).toHaveCount(1);
+          const sidebarMachines = page.getByRole('group', { name: 'Show tickets on', exact: true }).getByRole('button');
+          await expect(sidebarMachines).toHaveText([/^mbp\s+this machine\s+\d+$/, /^studio\s+1$/, /^frost\s+offline$/], { useInnerText: true });
+          await expect(sidebarMachines.nth(1)).toHaveAttribute('aria-pressed', 'true');
+          await expect(sidebarMachines.nth(2)).toBeDisabled();
+          await sidebarMachines.nth(1).click();
+          await expect(page.locator('#board-cols .kt-card')).toHaveCount(6);
+          await sidebarMachines.nth(1).click();
+          await expect(page.locator('#board-cols .kt-card')).toHaveCount(1);
           await card.locator('.card-title').click();
           const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' }).locator('.machine-tag');
           await expect(breadcrumb).toHaveText(sourceName);

@@ -3246,6 +3246,7 @@ test("parseFilterQuery splits the box into tokens and free text", () => {
     { name: "an unknown prefix", q: "foo:bar", want: { text: "foo:bar", project: [], agent: [], epic: [] } },
     { name: "an epic token", q: "epic:kon-e7c1", want: { text: "", project: [], agent: [], epic: [tok("kon-e7c1")] } },
     { name: "a machine token", q: "machine:Stu", want: { text: "", project: [], agent: [], epic: [], machine: [tok("stu")] } },
+    { name: "the host key", q: "host:Stu", want: { text: "", project: [], agent: [], epic: [], machine: [tok("stu")] } },
     { name: "an exact machine token", q: 'machine:="Studio Box"', want: { text: "", project: [], agent: [], epic: [], machine: [tok("studio box", true)] } },
     { name: "time and flag", q: 'active:now-6h..now is:scheduled', want: { text: '', project: [], agent: [], epic: [], active: [tok('now-6h..now')], is: [tok('scheduled')] } },
     { name: "an empty box", q: "  ", want: { text: "", project: [], agent: [], epic: [] } },
@@ -3320,14 +3321,15 @@ test("recomputeBoard narrows the board by project, agent and machine tokens", ()
     { name: "a name that contains another name", q: "project:kaban", want: ["kon-1", "kon-4"] },
     { name: "an agent, exactly", q: "agent:=claude", want: ["kon-1"] },
     { name: "an agent, as a substring", q: "agent:claude", want: ["kon-1", "kon-4"] },
-    { name: "a machine, exactly", q: "machine:=STUDIO", want: ["kon-1", "kon-2"], open: bothOpen },
-    { name: "a machine, as a substring", q: "machine:stu", want: ["kon-1", "kon-2", "kon-4"], open: bothOpen },
-    { name: "the local machine", q: "machine:=mbp", want: ["kon-3", "kon-5"], open: bothOpen },
-    { name: "an unknown machine", q: "machine:=unknown", want: [], open: bothOpen },
+    { name: "a machine, exactly", q: "machine:=STUDIO", want: ["kon-1", "kon-2"], open: [remoteOpen.id] },
+    { name: "a machine by the host key", q: "host:=studio", want: ["kon-1", "kon-2"], open: [remoteOpen.id] },
+    { name: "a machine, as a substring", q: "machine:stu", want: ["kon-1", "kon-2", "kon-4"], open: [remoteOpen.id] },
+    { name: "the local machine", q: "machine:=mbp", want: ["kon-3", "kon-5"], open: [localOpen.id] },
+    { name: "an unknown machine", q: "machine:=unknown", want: [] },
     { name: "machine and agent", q: "machine:=studio agent:codex", want: ["kon-2"] },
-    { name: "an open ticket matches the agent but not the machine", q: "machine:=studio agent:writer", want: [], open: [localOpen.id] },
-    { name: "machine and project", q: "machine:=studio project:=drafts", want: [], open: [localOpen.id] },
-    { name: "machine and free text", q: "machine:=studio Local draft", want: [], open: [localOpen.id] },
+    { name: "an open ticket matches the agent but not the machine", q: "machine:=studio agent:writer", want: [] },
+    { name: "machine and project", q: "machine:=mbp project:=drafts", want: [], open: [localOpen.id] },
+    { name: "machine and free text", q: "machine:=mbp Local draft", want: [], open: [localOpen.id] },
     { name: "both keys at once", q: "project:kaban agent:codex", want: [] },
     { name: "a token and free text", q: "project:kaban fonts", want: ["kon-1"] },
     { name: "free text alone", q: "fonts", want: ["kon-1", "kon-2"] },
@@ -3437,6 +3439,33 @@ test('project filters distinguish all, case variants, and quoted names', () => {
   assert.equal(new URLSearchParams(state.statsQuery()).has('project'), false);
 });
 
+test('sidebar machines filter every status, combine, and mark the local and offline machines', async () => {
+  const state = loadKabanState();
+  state.configCache = { instance_name: 'MBP', instance_color: 'indigo' };
+  state.tickets = [{ id: 'here', status: 'open' }, { id: 'done-here', status: 'done' }];
+  state.secondaryTickets = [{ id: 'there', status: 'open', source: 'server-ec2' }];
+  assert.deepEqual(vmValue(state.sidebarMachines()), [], 'one machine needs no filter');
+  state.ticketSources = [
+    { id: 'server-cloud', kind: 'server', name: 'Cloud desktop', instance_color: 'mauve', available: false },
+    { id: 'server-ec2', kind: 'server', name: 'EC2', instance_color: 'green', available: true },
+  ];
+  assert.deepEqual(vmValue(state.sidebarMachines()), [
+    { value: 'mbp', label: 'MBP', count: 2, checked: false, local: true, available: true, hue: 'indigo' },
+    { value: 'cloud desktop', label: 'Cloud desktop', count: 0, checked: false, local: false, available: false, hue: 'mauve' },
+    { value: 'ec2', label: 'EC2', count: 1, checked: false, local: false, available: true, hue: 'green' },
+  ]);
+  const matched = () => state.allBoardTickets().filter(t => state.ticketMatchesQuery(t, state.boardQuery())).map(t => t.id);
+  const ec2 = () => state.sidebarMachines()[2];
+  await state.sidebarPick('machine', ec2(), {});
+  assert.deepEqual(vmValue(matched()), ['there']);
+  assert.equal(state.sidebarTip('machine', ec2()), 'Showing only EC2 · click to show all machines');
+  await state.sidebarPick('machine', state.sidebarMachines()[0], { metaKey: true });
+  assert.equal(state.boardFilterTokens, 'machine:=ec2 machine:=mbp');
+  assert.deepEqual(vmValue(matched()), ['here', 'done-here', 'there']);
+  state.sidebarFilter('machine', '');
+  assert.equal(state.boardFilterTokens, '');
+});
+
 test('sidebar project choices share the board facets and keep a selected idle project visible', async () => {
   const state = loadKabanState();
   state.configCache = { projects: [{ name: 'the "mobile" tools', path: '/mobile' }] };
@@ -3451,7 +3480,7 @@ test('sidebar project choices share the board facets and keep a selected idle pr
   assert.deepEqual(vmValue(state.sidebarProjectEpics(state.boardProjectSelection())).map(e => e.id), ['api-epic']);
   const api = state.boardProjectRows().find(row => row.value === 'api');
   assert.equal(api.checked, false);
-  await state.sidebarPickProject(api, {});
+  await state.sidebarPick('project', api, {});
   assert.equal(state.searchQuery, 'docs');
   assert.equal(state.boardFilterTokens, 'project:=api is:retry');
   state.boardFilterEdit('is', 'retry');
@@ -3462,15 +3491,15 @@ test('sidebar project choices share the board facets and keep a selected idle pr
   assert.equal(rows[0].running, true);
   assert.equal(rows[0].count, 1);
 
-  await state.sidebarPickProject(rows.at(-1), { metaKey: true });
+  await state.sidebarPick('project', rows.at(-1), { metaKey: true });
   assert.match(state.boardFilterTokens, /project:="the \\"mobile\\" tools"/);
   assert.equal(state.boardFilterBadge(), 1);
   assert.deepEqual(vmValue(state.sidebarProjects()).map(row => row.value), ['api', 'sdk', 'the "mobile" tools']);
-  state.boardProjectFilter('');
+  state.sidebarFilter('project', '');
   assert.equal(state.boardFilterTokens, '');
   assert.equal(state.searchQuery, 'docs');
-  await state.sidebarPickProject(api, {});
-  await state.sidebarPickProject(state.sidebarProjects()[0], {});
+  await state.sidebarPick('project', api, {});
+  await state.sidebarPick('project', state.sidebarProjects()[0], {});
   assert.equal(state.boardFilterTokens, '');
 
   state.boardScoped = true;
@@ -12608,7 +12637,7 @@ test('project values share the board filter and open the list with the value hig
   assert.equal(state.boardFilterTokens, 'project:="Clear tools"');
 });
 
-test('machine choices mark availability and keep open tickets; epic choices search title and ID', async () => {
+test('machine choices mark availability and filter every status; epic choices search title and ID', async () => {
   const state = paletteState([
     { id: 'm-open', title: 'Unclaimed ticket', status: 'open' },
     { id: 'm-other', title: 'Remote run', source: 'other', status: 'done' },
@@ -12624,8 +12653,7 @@ test('machine choices mark availability and keep open tickets; epic choices sear
   assert.equal(offline.meta, 'offline');
   await state.paletteRun(offline);
   assert.equal(state.boardFilterTokens, 'machine:="old mac"');
-  assert.equal(state.ticketMatchesQuery(state.tickets[0], state.boardQuery()), true);
-  assert.equal(state.ticketMatchesQuery(state.tickets[1], state.boardQuery()), false);
+  for (const row of state.tickets.slice(0, 2)) assert.equal(state.ticketMatchesQuery(row, state.boardQuery()), false);
 
   state.openPalette();
   paletteQuery(state, 'lugin');
@@ -19440,7 +19468,7 @@ test("waitingLabel names the tool, and falls back to it when there is no questio
   assert.equal(state.waitingFor({ id: "x" }), "");
 });
 
-test('phone machine selection keeps the other search terms and the Open exception on Home and in a list', () => {
+test('phone machine selection keeps the other search terms on Home and in a list', () => {
   const state = loadKabanState();
   const server = { id: 'server-studio', kind: 'server', name: 'Studio Mac', available: true, path: '' };
   state.ticketSources = [server, { id: 'team', path: '/team', available: true }];
@@ -19452,7 +19480,7 @@ test('phone machine selection keeps the other search terms and the Open exceptio
   assert.equal(state.searchQuery, 'Blocked machine:="Studio Mac"');
   assert.equal(state.mobileMachineOptions().find(option => option.selected).value, server.name);
   assert.deepEqual(vmValue(state.mobileScopedBoardRequest().textQuery.machine), [{ value: 'studio mac', exact: true }]);
-  assert.deepEqual(Array.from(state.mobileMatchedRows(state.searchQuery), row => state.ticketKey(row)), ['open', 'server-studio/kon-wait']);
+  assert.deepEqual(Array.from(state.mobileMatchedRows(state.searchQuery), row => state.ticketKey(row)), ['server-studio/kon-wait']);
   state.mobileColumnKey = 'in_progress';
   state.mobileColumnQuery('is:needs-input');
   state.mobilePickMachine(server.name);

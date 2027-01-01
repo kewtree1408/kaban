@@ -208,7 +208,7 @@ func matchesTicketLookup(info web.TicketInfo, machine, query string, filters web
 	}
 	if !matchesLookupTerms(filters.Project, project, true) || !matchesLookupTerms(filters.Agent, info.Agent, false) ||
 		!matchesLookupTerms(filters.Epic, ticketQueryEpicID(info), false) ||
-		(info.Status != string(ticket.StatusOpen) && !matchesLookupTerms(filters.Machine, machine, false)) {
+		!matchesLookupTerms(filters.Machine, machine, false) {
 		return false
 	}
 	if len(filters.Active) > 0 && (activity.IsZero() || !slices.ContainsFunc(filters.Active, func(bounds web.TicketLookupTimeRange) bool {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- List connected machines in the desktop sidebar and filter the board by machine. The filter now applies to **Open** tickets too. `host:` works like `machine:` in the search box.
 - Open a triage brief from a companion inbox item: why the ticket stopped, links to its evidence, and the actions its state allows with their CLI commands. Run simple actions directly, send multi-step ones to a new Assistant chat, or ask Duckling to explain.
 - Rename the observational companion from Kotik to Duckling and draw it as a pixel duckling. Configs that set `name: Kotik` keep that name.
 - Show the ticket's worktree path in the ticket header and details, with one click to copy it. The row appears only while the directory exists.

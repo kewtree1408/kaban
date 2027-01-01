@@ -299,10 +299,10 @@ export function kabanBoardFilters() {
       return this.boardFilterRows('project', withStatus).filter(row => row.exact);
     },
 
-    boardProjectFilter(value, toggle = false) {
+    sidebarFilter(key, value, toggle = false) {
       if (value) this.boardFilterBarOpen = true;
-      if (toggle) this.boardFilterEdit('project', value);
-      else this.boardFilterOnly('project', value);
+      if (toggle) this.boardFilterEdit(key, value);
+      else this.boardFilterOnly(key, value);
     },
 
     sidebarProjects() {
@@ -322,26 +322,38 @@ export function kabanBoardFilters() {
       try { localStorage.setItem(SIDEBAR_IDLE_KEY, this.sidebarIdleProjectsOpen ? '1' : '0'); } catch { /* Browser storage is optional. */ }
     },
 
-    sidebarProjectOnlySelected(row) {
-      return row.checked && this.boardProjectSelection().length === 1;
+    // Machines stay in config order. A name without tickets still gets a row,
+    // so you can see that a server is connected or offline.
+    sidebarMachines() {
+      const machines = this.machineRows();
+      if (machines.length < 2) return [];
+      const rows = new Map(this.boardFilterRows('machine').filter(row => row.exact).map(row => [row.value, row]));
+      return machines.map(({ name, local, hue, available }) => {
+        const { value, label, count, checked } = rows.get(name.toLowerCase());
+        return { value, label, count, checked, local, available, hue: local ? this.localMachineHue() : hue };
+      });
     },
 
-    sidebarProjectTip(row) {
-      if (this.sidebarProjectOnlySelected(row)) return `Showing only ${row.label} · click to show all projects`;
+    sidebarOnlySelected(key, row) {
+      return row.checked && this.parseFilterQuery(this.boardFilterEffective())[key].length === 1;
+    },
+
+    sidebarTip(key, row) {
+      if (this.sidebarOnlySelected(key, row)) return `Showing only ${row.label} · click to show all ${key}s`;
       const modifier = this.isMac ? '⌘' : 'Ctrl';
       return `Show only ${row.label} · ${modifier}-click to ${row.checked ? 'remove' : 'add'} it`;
     },
 
-    sidebarPickProject(row, event) {
+    sidebarPick(key, row, event) {
       const toggle = event.metaKey || event.ctrlKey;
-      this.boardProjectFilter(!toggle && this.sidebarProjectOnlySelected(row) ? '' : row.value, toggle);
+      this.sidebarFilter(key, !toggle && this.sidebarOnlySelected(key, row) ? '' : row.value, toggle);
       if (this.currentView !== 'board') return this.gotoView('board');
     },
 
-    sidebarProjectEnter(row, event) {
+    sidebarEnter(key, row, event) {
       if (!(event.metaKey || event.ctrlKey) || event.isComposing || event.keyCode === 229) return;
       event.preventDefault();
-      if (!event.repeat) return this.sidebarPickProject(row, event);
+      if (!event.repeat) return this.sidebarPick(key, row, event);
     },
 
     sidebarProjectEpics(projects) {

@@ -177,7 +177,7 @@ export function kabanPaletteFilters() {
         ((key === 'epic' || key === 'active') && row.value.includes(query)));
       const hints = {
         project: 'counts are tickets on the board', agent: 'counts are tickets on the board',
-        machine: 'open tickets always show', epic: 'titles and IDs', active: ACTIVITY_HINT, is: 'pick several to see any of them',
+        machine: 'counts are tickets on the board', epic: 'titles and IDs', active: ACTIVITY_HINT, is: 'pick several to see any of them',
       };
       const narrowed = query && !typed;
       const hint = [narrowed && `${shown.length} of ${rows.length}`,

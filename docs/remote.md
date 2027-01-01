@@ -182,8 +182,11 @@ and delete a ticket on Studio. Confirmations name Studio. The changes never
 affect a MacBook ticket with the same ID. If Studio runs an older version
 without one of these actions, the board asks you to upgrade Kaban on Studio.
 
-Use `machine:=Studio` to filter cards. The filter leaves **Open** tickets from
-all machines visible. **Needs input** includes Studio runs.
+To see the tickets of one machine, select it under **Machines** in the sidebar.
+Command-click or Ctrl-click adds or removes a machine. You can also use
+**Filter** or type `machine:=Studio` or `host:=Studio` in the search box. On a
+phone, pick the machine in the ticket filters. The filter applies to every
+status. **Needs input** includes Studio runs.
 
 Studio runs use no MacBook workers and cannot satisfy MacBook dependencies.
 To change machines, [move the ticket](#move-an-existing-ticket-between-machines). Bulk actions, the review queue,

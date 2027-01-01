@@ -103,7 +103,7 @@ func TestBoardQueryServerActivity(t *testing.T) {
 	res := d.QueryBoard(t.Context(), q)
 	assert.Equal(t, activity, res.BoardActivity)
 	assert.Equal(t, []string{"building"}, res.Statuses)
-	assert.Equal(t, 2, res.Columns["open"].Total, "machine filters leave all drafts visible")
+	assert.Equal(t, 1, res.Columns["open"].Total, "machine filters apply to drafts")
 	assert.Equal(t, 1, res.Columns["in_progress"].Total)
 	assert.Equal(t, map[string]int{"waiting": 1}, res.Columns["in_progress"].States)
 	assert.Equal(t, 2, res.NeedsInput)
@@ -646,9 +646,9 @@ func TestBoardQueryAcrossSources(t *testing.T) {
 		exact               bool
 		open, done          int
 	}{
-		{name: "exact machine", machine: "remote machine", exact: true, open: 2, done: 5},
-		{name: "partial machine", machine: "remote", open: 2, done: 5},
-		{name: "unknown machine", machine: "unknown", exact: true, open: 2},
+		{name: "exact machine", machine: "remote machine", exact: true, open: 1, done: 5},
+		{name: "partial machine", machine: "remote", open: 1, done: 5},
+		{name: "unknown machine", machine: "unknown", exact: true},
 		{name: "text still applies", machine: "remote", text: "match", done: 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

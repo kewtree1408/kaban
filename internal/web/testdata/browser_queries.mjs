@@ -82,7 +82,7 @@ function lastActivity(ticket) {
 
 function matches(ticket, query, facetValue, omit = '', extra = []) {
   if (!includesText([ticket.id, ticket.title, posix.basename(ticket.path || ''), ticket.pipeline, ...extra], query.text)) return false;
-  if (!facetKeys.every(key => key === omit || (key === 'machine' && ticket.status === 'open') ||
+  if (!facetKeys.every(key => key === omit ||
       matchesTerms(query[key], facetValue(ticket, key), key === 'project'))) return false;
   if (omit !== 'is' && query.flags?.length && !query.flags.some(flag => flagMatch(ticket, flag))) return false;
   if (omit !== 'active' && query.activity?.length) {

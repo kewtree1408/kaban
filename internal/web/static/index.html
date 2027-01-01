@@ -3079,7 +3079,31 @@
                x-data="{ projectRows: [] }" x-effect="if (!sidebarHidden) projectRows = sidebarProjects()" x-show="projectRows.length">
         <div class="flex items-baseline justify-between gap-2 px-2 pb-1.5">
           <h2 id="sidebar-projects-label" class="sidebar-project-muted font-mono text-[10px] font-semibold text-tx-log uppercase tracking-widest">Projects</h2>
-          <button type="button" x-show="boardProjectSelection().length" @click="boardProjectFilter('')"
+          <button type="button" x-show="boardProjectSelection().length" @click="sidebarFilter('project', '')"
+      <section class="p-2.5 pt-2" aria-labelledby="sidebar-machines-label"
+               x-data="{ sidebarMachineRows: [] }" x-effect="if (!sidebarHidden) sidebarMachineRows = sidebarMachines()" x-show="sidebarMachineRows.length">
+        <div class="flex items-baseline justify-between gap-2 px-2 pb-1.5">
+          <h2 id="sidebar-machines-label" class="sidebar-project-muted font-mono text-[10px] font-semibold text-tx-log uppercase tracking-widest">Machines</h2>
+          <button type="button" x-show="sidebarMachineRows.some(row => row.checked)" @click="sidebarFilter('machine', '')"
+                  class="font-mono text-[10.5px] text-accent-bright hover:underline" aria-label="Clear the machine filter">clear</button>
+        </div>
+        <div role="group" aria-label="Show tickets on" class="flex flex-col gap-0.5">
+          <template x-for="row in sidebarMachineRows" :key="row.value">
+            <button type="button" :aria-pressed="row.checked" :data-machine="row.value" :disabled="!row.available && !row.checked"
+                    :data-tip-t="sidebarTip('machine', row)" @click="sidebarPick('machine', row, $event)" @keydown.enter="sidebarEnter('machine', row, $event)"
+                    class="flex items-center gap-2 h-7 px-2 rounded-[6px] w-full min-w-0 text-left"
+                    :class="row.checked ? 'bg-accent/[.13] shadow-[inset_0_0_0_1px_rgba(var(--accent),.32)]' : 'hover:bg-surface-900'">
+              <span class="w-[3px] h-3 rounded-[2px] shrink-0 bg-[hsl(var(--pipe-h))]" :data-pipe-color="row.hue" aria-hidden="true"></span>
+              <span class="min-w-0 truncate text-[12.5px]" :class="row.checked ? 'text-tx-hi font-medium' : 'text-tx-2'" x-text="row.label"></span>
+              <span x-show="row.local" class="sidebar-project-muted shrink-0 font-mono text-[10px] text-tx-log">this machine</span>
+              <span class="ml-auto shrink-0 font-mono num text-[10px]"
+                    :class="!row.available ? 'text-warn' : row.checked ? 'text-accent-bright' : 'sidebar-project-muted text-tx-log'"
+                    x-text="row.available ? row.count : 'offline'"></span>
+            </button>
+          </template>
+        </div>
+      </section>
+
                   class="font-mono text-[10.5px] text-accent-bright hover:underline" aria-label="Clear the project filter">clear</button>
         </div>
         <div role="group" aria-label="Show tickets from" class="flex flex-col gap-0.5">
@@ -3097,7 +3121,7 @@
                         :data-project="row.value"
                         @pointerenter="if ($event.pointerType !== 'touch') boardHover($el, true)"
                         @pointerleave="if ($event.pointerType !== 'touch') boardHover(null)"
-                        :data-tip-t="sidebarProjectTip(row)" @click="sidebarPickProject(row, $event)" @keydown.enter="sidebarProjectEnter(row, $event)"
+                        :data-tip-t="sidebarTip('project', row)" @click="sidebarPick('project', row, $event)" @keydown.enter="sidebarEnter('project', row, $event)"
                         class="flex items-center gap-2 h-7 px-2 rounded-[6px] w-full min-w-0 text-left"
                         :class="row.checked ? 'bg-accent/[.13] shadow-[inset_0_0_0_1px_rgba(var(--accent),.32)]' : 'hover:bg-surface-900'">
                   <span class="w-[3px] h-3 rounded-[2px] shrink-0 bg-[hsl(var(--pipe-h))]" :data-pipe-color="pipelineColorByName(row.value)" aria-hidden="true"></span>
@@ -9984,12 +10008,11 @@
                 </select>
               </label>
               <label for="mobile-ticket-machine" x-show="machineRows().length > 1">Machine
-                <select id="mobile-ticket-machine" @change="mobilePickMachine($event.target.value)" aria-label="Machine" aria-describedby="mobile-ticket-machine-help">
+                <select id="mobile-ticket-machine" @change="mobilePickMachine($event.target.value)" aria-label="Machine">
                   <template x-for="option in mobileMachineOptions()" :key="option.value">
                     <option :value="option.value" :selected="option.selected" :disabled="option.disabled" x-text="option.label"></option>
                   </template>
                 </select>
-                <span id="mobile-ticket-machine-help" class="text-xs text-tx-3">Open tickets from all machines stay visible.</span>
               </label>
               <label for="mobile-ticket-project">Project
                 <select id="mobile-ticket-project" x-model="mobileProjectFilter">

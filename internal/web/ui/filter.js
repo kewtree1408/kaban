@@ -14,10 +14,13 @@ export const boardFlags = [
   { key: 'running', label: 'Running', shortcut: true },
 ];
 
+const KEY_ALIASES = { host: 'machine' };
+
 export function filterToken(term) {
   const match = /^([a-z]+):(=?)(.*)$/is.exec(term);
   if (!match) return null;
-  const key = match[1].toLowerCase();
+  const typed = match[1].toLowerCase();
+  const key = Object.hasOwn(KEY_ALIASES, typed) ? KEY_ALIASES[typed] : typed;
   const exact = match[2] === '=';
   const value = filterUnquote(match[3]);
   return { key, exact, value: key === 'project' && exact ? value : value.toLowerCase() };
@@ -126,8 +129,7 @@ export function kabanFilter() {
       var parsed = typeof q === 'object' && q !== null ? q : this.parseFilterQuery(q);
       if (skipKey !== 'project' && parsed.project.length && !this._tokenMatches(parsed.project, this.ticketProjectName(ticket), true)) return false;
       if (skipKey !== 'agent' && parsed.agent.length && !this._tokenMatches(parsed.agent, ticket.agent)) return false;
-      if (ticket.status !== 'open' && skipKey !== 'machine' && parsed.machine.length &&
-          !this._tokenMatches(parsed.machine, this.sourceName(ticket))) return false;
+      if (skipKey !== 'machine' && parsed.machine.length && !this._tokenMatches(parsed.machine, this.sourceName(ticket))) return false;
       if (skipKey !== 'epic' && parsed.epic.length && !this._tokenMatches(parsed.epic, ticketEpicID(ticket))) return false;
       if (skipKey !== 'is' && parsed.is.length && !parsed.is.some(({ value }) => this.ticketMatchesBoardFlag(ticket, value))) return false;
       if (skipKey !== 'active' && parsed.active.length) {
