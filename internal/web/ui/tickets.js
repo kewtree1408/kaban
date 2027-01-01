@@ -1839,6 +1839,7 @@ export function kabanTickets() {
         if (!this.isServer(ticket) || !ticket.id) return;
         this.pluginTicketChanged?.(ticket.id, ticket.source);
         this._touchTicket(ticket);
+        if (this.boardScoped) this.ticketLookupRefresh?.(ticket);
         if (!this.sameTicket(this.selectedTicket, ticket)) return;
         ++this._selectedTicketUpdateSeq;
         // An unscoped detail refresh would add the epic to the card list.

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -65,7 +66,12 @@ func (d *Daemon) lookupTicketRefs(refs []web.TicketLookupRef) []web.TicketLookup
 	d.mu.Unlock()
 	boards := d.nonPrimaryBoards()
 	for i, ref := range refs {
-		if info, ok := boards[ref.Source].board[ref.ID]; ok {
+		source := boards[ref.Source]
+		info, ok := source.board[ref.ID]
+		if !ok {
+			info, ok = source.epics[ref.ID]
+		}
+		if ok {
 			hits[i] = lookupTicketRow(ref.Source, info)
 		}
 	}
@@ -190,11 +196,13 @@ func (d *Daemon) visitPrimaryLookup(ctx context.Context, owner string, includeTo
 
 func (d *Daemon) visitNonPrimaryLookup(ctx context.Context, visit func(web.TicketInfo, string, string)) error {
 	for id, b := range d.nonPrimaryBoards() {
-		for _, info := range b.board {
-			if err := ctx.Err(); err != nil {
-				return err
+		for _, tickets := range []map[string]web.TicketInfo{b.board, b.epics} {
+			for _, info := range tickets {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				visit(info, id, b.source.Name)
 			}
-			visit(info, id, b.source.Name)
 		}
 	}
 	return nil
@@ -273,6 +281,10 @@ func (d *Daemon) lookupTicketCounts(ctx context.Context) (*web.TicketLookupCount
 }
 
 func (d *Daemon) lookupTicketEpics(ctx context.Context, id string) (web.TicketLookupResponse, error) {
+	var remote []web.TicketEpicLookup
+	if id == "" {
+		remote = lookupRemoteEpics(d.remoteBoards())
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	cfg := d.config()
@@ -288,7 +300,7 @@ func (d *Daemon) lookupTicketEpics(ctx context.Context, id string) (web.TicketLo
 		epic := d.buildLookupEpic(cfg, id, group, true)
 		return web.TicketLookupResponse{Epic: &epic}, nil
 	}
-	out := web.TicketLookupResponse{Epics: []web.TicketEpicLookup{}}
+	out := web.TicketLookupResponse{Epics: []web.TicketEpicLookup{}, RemoteEpics: remote}
 	for id := range d.ticketIndexes.nonarchived {
 		if err := ctx.Err(); err != nil {
 			return web.TicketLookupResponse{}, err
@@ -310,6 +322,36 @@ func (d *Daemon) lookupTicketEpics(ctx context.Context, id string) (web.TicketLo
 	return out, nil
 }
 
+// The owner sends no child order, so children follow their creation time.
+func lookupRemoteEpics(boards []remoteBoard) []web.TicketEpicLookup {
+	var out []web.TicketEpicLookup
+	for _, b := range boards {
+		children := make(map[string][]*ticket.Ticket)
+		epics := slices.Collect(maps.Values(b.epics))
+		for _, card := range b.board {
+			if card.Kind == string(ticket.KindEpic) {
+				epics = append(epics, card)
+			} else if card.Parent != nil {
+				child := &ticket.Ticket{ID: card.ID, Status: ticket.Status(card.Status), Created: card.CreatedAt}
+				if card.ExecutionActive {
+					child.RunningStatus = child.Status
+				}
+				children[card.Parent.ID] = append(children[card.Parent.ID], child)
+			}
+		}
+		slices.SortFunc(epics, func(a, b web.TicketInfo) int { return cmp.Compare(a.ID, b.ID) })
+		for _, epic := range epics {
+			group := map[string]*ticket.Ticket{epic.ID: {ID: epic.ID, Kind: ticket.KindEpic}}
+			for _, child := range children[epic.ID] {
+				child.Parent = epic.ID
+				group[child.ID] = child
+			}
+			out = append(out, summarizeEpic(epic, ticket.EpicChildren(group, epic.ID), false))
+		}
+	}
+	return out
+}
+
 func (d *Daemon) lookupEpicGroupLocked(ctx context.Context, id string, epic *ticket.Ticket) (map[string]*ticket.Ticket, error) {
 	children := d.ticketIndexes.children[id]
 	group := make(map[string]*ticket.Ticket, len(children)+1)
@@ -327,15 +369,23 @@ func (d *Daemon) lookupEpicGroupLocked(ctx context.Context, id string, epic *tic
 }
 
 func (d *Daemon) buildLookupEpic(cfg *config.Config, id string, group map[string]*ticket.Ticket, expanded bool) web.TicketEpicLookup {
-	const meterCap = 14
 	children := ticket.EpicChildren(group, id)
 	info := d.primaryBoardInfo(cfg, d.tickets[id])
 	info.Source, info.CanEdit = "primary", info.CanControl
-	out := web.TicketEpicLookup{Ticket: info, Counts: make(map[string]int), Meter: make([]string, 0, min(len(children), meterCap))}
+	out := summarizeEpic(info, children, expanded)
 	if expanded {
 		out.Ticket.ChildOrder = slices.Clone(group[id].Children)
 		out.Children = make([]web.TicketEpicChild, 0, len(children))
+		for _, child := range children {
+			out.Children = append(out.Children, d.lookupEpicChild(cfg, child))
+		}
 	}
+	return out
+}
+
+func summarizeEpic(info web.TicketInfo, children []*ticket.Ticket, expanded bool) web.TicketEpicLookup {
+	const meterCap = 14
+	out := web.TicketEpicLookup{Ticket: info, Counts: make(map[string]int), Meter: make([]string, 0, min(len(children), meterCap))}
 	var running, queued, review, paused *ticket.Ticket
 	for _, child := range children {
 		status := string(child.Status)
@@ -356,9 +406,6 @@ func (d *Daemon) buildLookupEpic(cfg *config.Config, id string, group map[string
 			paused = child
 		case child.Status == ticket.StatusHumanReview && review == nil:
 			review = child
-		}
-		if expanded {
-			out.Children = append(out.Children, d.lookupEpicChild(cfg, child))
 		}
 	}
 	if running == nil {

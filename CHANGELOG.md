@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Show the epics of connected servers under **Epics** in the sidebar and on the phone, before and after they start. Both machines need this version.
 - List connected machines in the desktop sidebar and filter the board by machine. The filter now applies to **Open** tickets too. `host:` works like `machine:` in the search box.
 - Change the **Machine** in a ticket's run settings to move the whole ticket there. The dialog warns if earlier runs left code on the old machine.
 - Move tickets directly between two connected servers. A ticket that moved to one server can now also move to another.

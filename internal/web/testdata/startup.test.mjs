@@ -1146,7 +1146,7 @@ test('a remote epic change refreshes its open or cached panel without adding a c
   epic.title = 'Second brief';
   invalidate();
   await h.flushWork();
-  assert.deepEqual(h.requests.slice(before), []);
+  assert.deepEqual(h.requests.slice(before).map(r => r.url ?? r), ['/api/tickets/lookup'], 'only the sidebar epics reload');
   assert.match(h.state.pluginMarkup('ticket'), /Local brief/);
   assert.match(await select(epic), /Second brief/);
   epic.title = 'Third brief';

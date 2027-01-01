@@ -1008,7 +1008,8 @@ with a loopback `Host`.
 
 The peer API uses the relative paths above except for `GET tickets`.
 `GET /api/peer/v1/cards/stream` sends the owner's primary cards as server-sent
-events. The first event replaces the client's board:
+events. Add `?epics=1` to also receive epics that have no supervisor, which have no
+board card. The first event replaces the client's board:
 
 ```text
 data: {"reset":true,"cards":[{"id":"abc"},{"id":"def"}]}
@@ -2720,10 +2721,10 @@ order. If a matching ticket changes groups between pages, the continuation expir
 | `search` | Send `query`, a `limit` from 1 to 40, and `scope`: `all`, `primary`, or `epic_candidates`. The last scope also needs `epic_id`. Returns `tickets` and the matching `total`. |
 | `refs` | Send `refs` with up to 64 `{source, id}` pairs. The source for a local ticket is `primary`. Returns found `tickets` in request order. The API does not look in another source for a missing ID. |
 | `aggregates` | Returns counts by status for managed primary tickets. For each configured project, returns total and running primary tickets. Returns running managed primary tickets by agent. |
-| `epics` | Returns primary epic summaries in `epics`. The meter lists up to 14 child statuses in order. `next` and `holder` include only IDs. |
+| `epics` | Returns primary epic summaries in `epics` and those of connected servers in `remote_epics`. The meter lists up to 14 child statuses in order. `next` and `holder` include only IDs. |
 | `epic` | Send `epic_id`. Returns one `epic` with child membership and the stored child order. |
 
-Search with `scope: "all"` and reference lookups include server cards. Results omit ticket bodies and Claim revisions. Results and totals exclude unavailable sources. A missing reference does not prove that the ticket was deleted. Read the exact ticket for detail and before reviewing a Claim.
+Search with `scope: "all"` and reference lookups include server cards. Results omit ticket bodies and Claim revisions. Results and totals exclude unavailable sources, except that `remote_epics` keeps the last known epics of an offline server. A missing reference does not prove that the ticket was deleted. Read the exact ticket for detail and before reviewing a Claim.
 
 ## Archive
 

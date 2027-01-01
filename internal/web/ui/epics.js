@@ -59,6 +59,8 @@ export function kabanEpics() {
   return {
     // The rail has its own rollups. Only the open epic loads children.
     epics: [],
+    // Epics of connected servers. They open as tickets, not on the epic page.
+    remoteEpics: [],
     epicRailError: false,
     _epicScope: null,
     _epicMembershipSeq: 0,
@@ -331,6 +333,7 @@ export function kabanEpics() {
         if (!railDeferred) {
           railDeferred = true;
           this.epics = [];
+          this.remoteEpics = [];
           this._epicRollup = {};
         }
         return;
@@ -346,8 +349,10 @@ export function kabanEpics() {
             return;
           }
           const before = this._epicRollup;
+          const remote = data.remote_epics || [];
           this.epics = data.epics.map(row => row.ticket);
-          this._epicRollup = Object.fromEntries(data.epics.map(row => [row.ticket.id, this._epicLookupRollup(row)]));
+          this.remoteEpics = remote.map(row => row.ticket);
+          this._epicRollup = Object.fromEntries([...data.epics, ...remote].map(row => [this.ticketKey(row.ticket), this._epicLookupRollup(row)]));
           if (this.paletteOpen && !this.paletteScope) this.recomputePalette();
           // Cards draw only the breadcrumb from the lookup.
           if (!this._sameEpicBreadcrumbs(before, this._epicRollup)) this.renderBoard();
@@ -419,6 +424,12 @@ export function kabanEpics() {
     epicCardInfo(ticket) {
       var id = (ticket && ticket.parent && ticket.parent.id) || '';
       return Object.hasOwn(this._epicRollup, id) ? this._epicRollup[id] : null;
+    },
+
+    epicRailNote(epic) {
+      const note = this.epicNote(this.ticketKey(epic));
+      if (!this.isServer(epic)) return note;
+      return this.sourceLabel(epic) + ' · ' + (this.serverOffline(epic) ? 'offline' : note);
     },
 
     // The rail's note line, one sentence about why the epic is not finished.

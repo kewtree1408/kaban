@@ -3143,36 +3143,36 @@
 
       <!-- The meter is capped; the count carries the true child total. -->
       <div class="sidebar-epics p-2.5 pt-2" x-data="{ get projects() { return boardProjectSelection() }, get visibleEpics() { return sidebarProjectEpics(this.projects) } }"
-           x-show="epics.length || projects.length">
+           x-show="sidebarEpics().length || projects.length">
         <div class="sidebar-epics-label flex items-baseline justify-between gap-2 font-mono text-[10px] font-semibold text-tx-log px-2 pb-1.5">
           <span class="uppercase tracking-widest">epics</span>
-          <span x-show="projects.length" class="sidebar-project-muted font-normal num" x-text="visibleEpics.length + ' of ' + epics.length"></span>
+          <span x-show="projects.length" class="sidebar-project-muted font-normal num" x-text="visibleEpics.length + ' of ' + sidebarEpics().length"></span>
         </div>
         <p x-show="projects.length && !visibleEpics.length" class="px-2 py-1 text-[12px] text-tx-3">No epics in these projects</p>
         <div class="sidebar-epics-list flex flex-col gap-0.5">
-          <template x-for="e in visibleEpics" :key="e.id">
-            <button type="button" @click="openEpic(e.id)" :data-epic-id="e.id"
+          <template x-for="e in visibleEpics" :key="ticketKey(e)">
+            <button type="button" @click="openEpic(ticketKey(e))" :data-epic-id="ticketKey(e)"
                     @pointerenter="if ($event.pointerType !== 'touch') boardHover($el, true)"
                     @pointerleave="if ($event.pointerType !== 'touch') boardHover(null)"
                     class="sidebar-epic flex flex-col gap-1 px-2 py-[7px] w-full text-left rounded-[6px] min-w-0 transition-colors hover:bg-surface-900"
-                    :class="{ 'bg-surface-850': selectedEpic?.id === e.id, 'is-epic-match': boardHoveredEpic === e.id }"
-                    :aria-current="selectedEpic?.id === e.id ? 'page' : null"
+                    :class="{ 'bg-surface-850': sameTicket(isServer(e) ? selectedTicket : selectedEpic, e), 'is-epic-match': boardHoveredEpic === ticketKey(e) }"
+                    :aria-current="sameTicket(isServer(e) ? selectedTicket : selectedEpic, e) ? 'page' : null"
                     :title="e.title || e.id">
               <span class="flex items-baseline gap-2 min-w-0 w-full">
                 <span class="sidebar-epic-title flex-1 min-w-0 truncate text-[12.5px] leading-4"
-                      :class="selectedEpic?.id === e.id ? 'text-tx-hi' : 'text-tx-2'"
+                      :class="sameTicket(isServer(e) ? selectedTicket : selectedEpic, e) ? 'text-tx-hi' : 'text-tx-2'"
                       x-text="e.title || e.id"></span>
                 <span class="shrink-0 font-mono num text-[10px] text-tx-log"
-                      :title="epicRollup(e.id).done + ' of ' + epicRollup(e.id).total + ' children done'"
-                      x-text="epicRollup(e.id).done + '/' + epicRollup(e.id).total"></span>
+                      :title="epicRollup(ticketKey(e)).done + ' of ' + epicRollup(ticketKey(e)).total + ' children done'"
+                      x-text="epicRollup(ticketKey(e)).done + '/' + epicRollup(ticketKey(e)).total"></span>
               </span>
               <span class="flex items-center gap-[7px] min-w-0 font-mono text-[10px] leading-[14px]">
-                <span class="flex gap-[2px] shrink-0" x-show="epicRollup(e.id).segs.length" aria-hidden="true">
-                  <template x-for="seg in epicRollup(e.id).segs" :key="seg.id">
+                <span class="flex gap-[2px] shrink-0" x-show="epicRollup(ticketKey(e)).segs.length" aria-hidden="true">
+                  <template x-for="seg in epicRollup(ticketKey(e)).segs" :key="seg.id">
                     <span class="size-[6px] rounded-[1.5px]" :style="{ backgroundColor: seg.fill }"></span>
                   </template>
                 </span>
-                <span class="truncate" :class="epicNoteClass(e.id)" x-text="epicNote(e.id)"></span>
+                <span class="truncate" :class="epicNoteClass(ticketKey(e))" x-text="epicRailNote(e)"></span>
               </span>
             </button>
           </template>
@@ -9068,10 +9068,10 @@
         <section aria-label="Epics" class="mobile-ios-section">
           <header class="mobile-ios-section-header"><h2 id="mobile-section-epics" tabindex="-1">Epics</h2></header>
           <ul class="mobile-ios-inset">
-            <template x-for="e in mobileTicketList().epics.filter(epic => !mobileHomeFiltered() || !epicIsAgent(epic))" :key="e.id">
-              <li><button type="button" @click="openEpic(e.id)" :data-mobile-ticket-key="ticketKey(e)" :data-mobile-list-key="':epic:' + e.id" data-mobile-epic-opener class="mobile-ios-list-link">
+            <template x-for="e in mobileTicketList().epics.filter(epic => !mobileHomeFiltered() || !epicIsAgent(epic))" :key="ticketKey(e)">
+              <li><button type="button" @click="openEpic(ticketKey(e))" :data-mobile-ticket-key="ticketKey(e)" :data-mobile-list-key="':epic:' + ticketKey(e)" data-mobile-epic-opener class="mobile-ios-list-link">
                 <span x-text="e.title || e.id"></span>
-                <small class="mobile-ios-count" x-text="epicRollup(e.id).done + ' of ' + epicRollup(e.id).total + ' done'"></small>
+                <small class="mobile-ios-count" x-text="epicRollup(ticketKey(e)).done + ' of ' + epicRollup(ticketKey(e)).total + ' done' + (isServer(e) ? ' · ' + sourceLabel(e) : '')"></small>
               </button></li>
             </template>
           </ul>

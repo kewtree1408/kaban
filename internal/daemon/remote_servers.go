@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kewtree1408/kaban/internal/config"
+	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/kewtree1408/kaban/internal/web"
 )
 
@@ -16,7 +17,9 @@ import (
 type remoteBoard struct {
 	source web.TicketSourceInfo
 	board  map[string]web.TicketInfo
-	retry  chan struct{}
+	// Passive epics have no card, so board consumers must not see them.
+	epics map[string]web.TicketInfo
+	retry chan struct{}
 }
 
 // PrimaryCards captures the board under d.mu and builds the cards after releasing it.
@@ -29,6 +32,33 @@ func (d *Daemon) PrimaryCards() []web.TicketInfo {
 		cards = append(cards, s.card(&boardRow{primary: entry.record, updatedAt: entry.modTime()}))
 	}
 	return cards
+}
+
+func (d *Daemon) PassiveEpics() []web.TicketInfo {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	cfg := d.config()
+	var epics []web.TicketInfo
+	for id := range d.ticketIndexes.nonarchived {
+		if ts := d.tickets[id]; ts.ticket.IsPassiveEpic() {
+			info := d.primaryBoardInfo(cfg, ts)
+			info.CanEdit = info.CanControl
+			epics = append(epics, info)
+		}
+	}
+	return epics
+}
+
+func splitPassiveEpics(cards map[string]web.TicketInfo) (board, epics map[string]web.TicketInfo) {
+	board, epics = make(map[string]web.TicketInfo, len(cards)), make(map[string]web.TicketInfo)
+	for id, card := range cards {
+		if card.Kind == string(ticket.KindEpic) && card.EpicExecution != ticket.EpicExecutionAgent {
+			epics[id] = card
+		} else {
+			board[id] = card
+		}
+	}
+	return board, epics
 }
 
 func (d *Daemon) remoteBoards() []remoteBoard {
@@ -76,6 +106,25 @@ func (d *Daemon) retryRemote(source string) {
 	}
 }
 
+// Passive epics have no card, but the sidebar and cached plugin panels show them.
+func invalidatedEpics(old, current map[string]web.TicketInfo, changes web.PeerChanges) map[string]bool {
+	ids := make(map[string]bool)
+	for id := range changes.Tickets {
+		ids[id] = true
+	}
+	for id, epic := range current {
+		if !reflect.DeepEqual(old[id], epic) {
+			ids[id] = true
+		}
+	}
+	for id := range old {
+		if _, ok := current[id]; !ok {
+			ids[id] = true
+		}
+	}
+	return ids
+}
+
 // The browser replay buffer holds 64 events. A larger burst makes every browser reload.
 const maxRemoteCardEvents = 32
 
@@ -83,7 +132,8 @@ func (d *Daemon) publishRemote(source web.TicketSourceInfo, board map[string]web
 	d.publishRemoteChanges(source, board, web.PeerChanges{})
 }
 
-func (d *Daemon) publishRemoteChanges(source web.TicketSourceInfo, board map[string]web.TicketInfo, changes web.PeerChanges) {
+func (d *Daemon) publishRemoteChanges(source web.TicketSourceInfo, cards map[string]web.TicketInfo, changes web.PeerChanges) {
+	board, epics := splitPassiveEpics(cards)
 	d.remoteMu.Lock()
 	if d.remote == nil {
 		d.remote = make(map[string]remoteBoard)
@@ -93,9 +143,9 @@ func (d *Daemon) publishRemoteChanges(source web.TicketSourceInfo, board map[str
 		old.retry = make(chan struct{}, 1)
 	}
 	if !source.Available {
-		board = old.board
+		board, epics = old.board, old.epics
 	}
-	d.remote[source.ID] = remoteBoard{source: source, board: board, retry: old.retry}
+	d.remote[source.ID] = remoteBoard{source: source, board: board, epics: epics, retry: old.retry}
 	d.remoteMu.Unlock()
 	if d.broker == nil {
 		return
@@ -117,8 +167,7 @@ func (d *Daemon) publishRemoteChanges(source web.TicketSourceInfo, board map[str
 			events = append(events, web.TicketEvent{Type: "secondary_ticket_deleted", Ticket: card})
 		}
 	}
-	// Browsers can cache plugin panels for passive epics even though neither snapshot includes a card.
-	for id := range changes.Tickets {
+	for id := range invalidatedEpics(old.epics, epics, changes) {
 		_, visible := board[id]
 		_, wasVisible := old.board[id]
 		if id != "" && !visible && !wasVisible {

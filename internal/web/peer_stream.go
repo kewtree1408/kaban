@@ -27,6 +27,8 @@ const (
 
 type remoteService interface {
 	PrimaryCards() []TicketInfo
+	// PassiveEpics returns the epics that PrimaryCards leaves out.
+	PassiveEpics() []TicketInfo
 	RemoteSources() []TicketSourceInfo
 	RemoteCards(source string) ([]TicketInfo, bool)
 }
@@ -164,9 +166,15 @@ func (s *Server) handlePeerCardStream(w http.ResponseWriter, r *http.Request) {
 		_, err := io.WriteString(out, frame+"\n\n")
 		return err == nil && flush() == nil && controller.Flush() == nil
 	}
+	// Older clients do not ask for passive epics and would show them as cards.
+	withEpics := r.URL.Query().Get("epics") == "1"
 	var diff peerCardDiff
 	sendCards := func(changes PeerChanges) bool {
-		update, err := diff.next(svc.PrimaryCards(), changes)
+		cards := svc.PrimaryCards()
+		if withEpics {
+			cards = append(cards, svc.PassiveEpics()...)
+		}
+		update, err := diff.next(cards, changes)
 		if err != nil {
 			return false
 		}
@@ -355,7 +363,7 @@ func (p *PeerClient) Watch(ctx context.Context, retry <-chan struct{}, publish f
 func (p *PeerClient) watchCards(ctx context.Context, retry <-chan struct{}, opening PeerChanges, publish func(map[string]TicketInfo, PeerChanges)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := p.get(ctx, "cards/stream") //nolint:bodyclose // Closed below. The reading goroutine hides it from the linter.
+	stream, err := p.get(ctx, "cards/stream?epics=1") //nolint:bodyclose // Closed below. The reading goroutine hides it from the linter.
 	if err != nil {
 		return err
 	}

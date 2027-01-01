@@ -285,7 +285,7 @@ export function kabanMobile() {
       if (this.mobileStatePick() || this.boardFieldCount?.()) return [];
       const query = this.parseFilterQuery(this.searchQuery);
       const statuses = this.columns.find(col => col.key === this.mobileStatusFilter)?.statuses;
-      return (this.epics || []).filter(epic => (!this.sourceFilter || this.sourceFilter === 'primary') &&
+      return [...(this.epics || []), ...(this.remoteEpics || [])].filter(epic => (!this.sourceFilter || this.sourceFilter === (epic.source || 'primary')) &&
         (!statuses || statuses.includes(epic.status)) && (!this.needsInputOnly || this.needsLiveInput(epic)) &&
         (!this.mobileProjectFilter || this.ticketProjectName(epic) === this.mobileProjectFilter) &&
         (!this.mobileAgentFilter || epic.agent?.toLowerCase() === this.mobileAgentFilter.toLowerCase()) &&
@@ -325,7 +325,7 @@ export function kabanMobile() {
 
     mobileBoardEmpty() {
       if (!this.boardScoped) return this.ticketBoardEmpty();
-      return !!this.scopedBoard && !this.ticketsLoadError && !this.ticketSourcesFailed() && !(this.epics || []).length &&
+      return !!this.scopedBoard && !this.ticketsLoadError && !this.ticketSourcesFailed() && !(this.epics || []).length && !(this.remoteEpics || []).length &&
         !(this.scopedBoard.total > 0) && !Object.values(this.scopedBoard.source_counts || {}).some(count => count > 0) &&
         !Object.values(this.scopedBoard.columns || {}).some(column => column.unfiltered > 0);
     },

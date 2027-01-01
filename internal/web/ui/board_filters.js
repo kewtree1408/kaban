@@ -356,8 +356,13 @@ export function kabanBoardFilters() {
       if (!event.repeat) return this.sidebarPick(key, row, event);
     },
 
+    sidebarEpics() {
+      return [...this.epics, ...this.remoteEpics];
+    },
+
     sidebarProjectEpics(projects) {
-      return projects.length ? this.epics.filter(epic => this._tokenMatches(projects, this.ticketProjectName(epic), true)) : this.epics;
+      const epics = this.sidebarEpics();
+      return projects.length ? epics.filter(epic => this._tokenMatches(projects, this.ticketProjectName(epic), true)) : epics;
     },
 
     boardFilterToggleRow(row) {

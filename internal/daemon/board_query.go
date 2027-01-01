@@ -490,6 +490,7 @@ func (d *Daemon) ConfigRevision() int64 {
 type nonPrimaryBoard struct {
 	source web.TicketSourceInfo
 	board  map[string]web.TicketInfo
+	epics  map[string]web.TicketInfo // passive epics of a server; they have no card
 }
 
 // Queries and lookups can read the immutable maps after releasing the locks.
@@ -498,18 +499,18 @@ func (d *Daemon) nonPrimaryBoards() map[string]nonPrimaryBoard {
 	servers := d.remoteBoards()
 	d.secondaryMu.Lock()
 	boards := make(map[string]nonPrimaryBoard, len(d.secondary)+len(servers))
-	add := func(id string, source web.TicketSourceInfo, board map[string]web.TicketInfo) {
+	add := func(id string, source web.TicketSourceInfo, board, epics map[string]web.TicketInfo) {
 		if !source.Available {
-			board = nil
+			board, epics = nil, nil
 		}
-		boards[id] = nonPrimaryBoard{source, board}
+		boards[id] = nonPrimaryBoard{source, board, epics}
 	}
 	for id, catalog := range d.secondary {
-		add(id, catalog.source, catalog.board)
+		add(id, catalog.source, catalog.board, nil)
 	}
 	d.secondaryMu.Unlock()
 	for _, b := range servers {
-		add(b.source.ID, b.source, b.board)
+		add(b.source.ID, b.source, b.board, b.epics)
 	}
 	return boards
 }

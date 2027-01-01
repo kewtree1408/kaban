@@ -21995,10 +21995,10 @@ test("the epics rail row opens the page and draws one block per child", () => {
   assert.ok(at >= 0, 'the sidebar has an Epics section');
   const rail = elementAt(html, at);
 
-  assert.match(rail, /epicRollup\(e\.id\)\.done \+ '\/' \+ epicRollup\(e\.id\)\.total/);
-  assert.match(rail, /x-for="seg in epicRollup\(e\.id\)\.segs"/);
-  assert.match(rail, /:class="epicNoteClass\(e\.id\)" x-text="epicNote\(e\.id\)"/);
-  assert.match(rail, /@click="openEpic\(e\.id\)"/);
+  assert.match(rail, /epicRollup\(ticketKey\(e\)\)\.done \+ '\/' \+ epicRollup\(ticketKey\(e\)\)\.total/);
+  assert.match(rail, /x-for="seg in epicRollup\(ticketKey\(e\)\)\.segs"/);
+  assert.match(rail, /:class="epicNoteClass\(ticketKey\(e\)\)" x-text="epicRailNote\(e\)"/);
+  assert.match(rail, /@click="openEpic\(ticketKey\(e\)\)"/);
   assert.doesNotMatch(rail, /data-pipe-color/);
   const projects = html.indexOf('class="sidebar-projects ');
   assert.ok(projects >= 0 && projects < at, 'Projects precedes Epics in the sidebar');

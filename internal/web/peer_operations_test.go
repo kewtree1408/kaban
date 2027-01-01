@@ -236,6 +236,7 @@ type peerBoardService struct {
 }
 
 func (s *peerBoardService) PrimaryCards() []TicketInfo              { return nil }
+func (s *peerBoardService) PassiveEpics() []TicketInfo              { return nil }
 func (s *peerBoardService) RemoteCards(string) ([]TicketInfo, bool) { return nil, s.available }
 func (s *peerBoardService) RemoteSources() []TicketSourceInfo {
 	return []TicketSourceInfo{{ID: "server-studio", Available: s.available}}

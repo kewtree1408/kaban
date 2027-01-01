@@ -225,6 +225,30 @@ test('unchanged prose retries invalidated identities and cached misses after a g
   assert.equal(requests.length, 3);
 });
 
+test('the sidebar lists epics of connected servers and opens them as tickets', async t => {
+  const opened = [];
+  const { state, requests } = lookupApp(t, kabanBoardQuery(), kabanEpics(), kabanBoardFilters(), kabanSources(), {
+    renderBoard() {}, statusLabel: status => status, _paletteOpenTicket: async ticket => { opened.push(ticket); },
+  });
+  state.ticketSources = [{ id: 'server-ec2', kind: 'server', name: 'EC2', available: true }, { id: 'server-down', kind: 'server', name: 'Studio', available: false }];
+  const epic = (source, title) => row('same', { kind: 'epic', source, title });
+  state._epicRefreshRail();
+  requests[0].reply({
+    epics: [{ ticket: epic('primary', 'Local'), counts: { done: 2 } }],
+    remote_epics: [
+      { ticket: epic('server-ec2', 'Rewrite'), counts: { done: 1, open: 2 } },
+      { ticket: epic('server-down', 'Old board'), counts: {} },
+    ],
+  });
+  await setImmediate();
+  const rail = state.sidebarProjectEpics([]);
+  assert.deepEqual(rail.map(e => e.title), ['Local', 'Rewrite', 'Old board']);
+  assert.deepEqual(rail.map(e => state.epicRollup(state.ticketKey(e)).total), [2, 3, 0]);
+  assert.deepEqual(rail.map(e => state.epicRailNote(e)), ['ready to close', 'EC2 · nothing running', 'Studio · offline']);
+  await state.openEpic(state.ticketKey(rail[1]));
+  assert.deepEqual(opened.map(({ id, source }) => ({ id, source })), [{ id: 'same', source: 'server-ec2' }]);
+});
+
 test('palette search and recent refs stay separate from the current page', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   const { state, requests } = lookupApp(t, kabanPalette(), kabanPaletteFilters(), kabanBoardFilters(), {

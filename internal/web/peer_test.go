@@ -397,6 +397,8 @@ func (s *peerCardsService) PrimaryCards() []TicketInfo {
 	defer s.mu.Unlock()
 	return slices.Clone(s.cards)
 }
+func (s *peerCardsService) PassiveEpics() []TicketInfo { return nil }
+
 func (s *peerCardsService) RemoteCards(string) ([]TicketInfo, bool) { return nil, false }
 func (s *peerCardsService) RemoteSources() []TicketSourceInfo       { return nil }
 

@@ -615,3 +615,77 @@ func TestRemoteServerBulkChange(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoteServerEpicsInSidebarLookup(t *testing.T) {
+	laptop, studio := remoteActionHarnesses(t)
+	studio.writeTicket("epc-a.md", studio.epicMD("epc-a", "open"))
+	studio.writeTicket("epc-empty.md", studio.epicMD("epc-empty", "open"))
+	child := func(id, status string) {
+		doc := studio.taskMD(id, status, "one-stage")
+		studio.writeTicket(id+".md", strings.Replace(doc, "kaban: true", "kaban: true\nparent: epc-a", 1))
+	}
+	child("kid-1", "done")
+	child("kid-2", "human_review")
+	board, owner, _ := startRemoteActions(t, laptop, studio)
+	lookup := func(q web.TicketLookupRequest) web.TicketLookupResponse {
+		out, err := board.LookupTickets(t.Context(), q)
+		require.NoError(t, err)
+		return out
+	}
+	rail := func() []web.TicketEpicLookup { return lookup(web.TicketLookupRequest{Mode: "epics"}).RemoteEpics }
+	require.Eventually(t, func() bool { return len(rail()) == 2 }, 5*time.Second, 20*time.Millisecond)
+
+	epics := rail()
+	require.Equal(t, "epc-a", epics[0].Ticket.ID)
+	require.Equal(t, "server-studio", epics[0].Ticket.Source)
+	require.NotEmpty(t, epics[0].Ticket.Title)
+	require.Equal(t, map[string]int{"done": 1, "human_review": 1}, epics[0].Counts)
+	require.Equal(t, &web.TicketRef{ID: "kid-2"}, epics[0].Holder)
+	require.Equal(t, "epc-empty", epics[1].Ticket.ID)
+	require.Empty(t, epics[1].Counts)
+
+	cards, live := board.RemoteCards("server-studio")
+	require.True(t, live)
+	for _, card := range cards {
+		require.NotContains(t, card.ID, "epc-", "a passive epic must not become a card")
+	}
+	found := lookup(web.TicketLookupRequest{Mode: "search", Scope: "all", Query: "epc-empty", Limit: 5}).Tickets
+	require.Len(t, found, 1)
+	require.Equal(t, "server-studio", found[0].Source)
+
+	events, stop := board.Subscribe()
+	defer stop()
+	require.NoError(t, owner.UpdateTicket("epc-empty", web.UpdateTicketRequest{Body: new("# Renamed epic\n\nBrief.")}))
+	require.Eventually(t, func() bool { return rail()[1].Ticket.Title == "Renamed epic" }, 5*time.Second, 20*time.Millisecond)
+	require.Eventually(t, func() bool {
+		for len(events) > 0 {
+			if event := <-events; event.Type == "server_ticket_invalidated" && event.Ticket.ID == "epc-empty" {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 10*time.Millisecond, "open sidebars must refresh")
+}
+
+// A client from before epics were shared would draw a passive epic as a card.
+func TestPeerCardStreamSendsEpicsOnlyOnRequest(t *testing.T) {
+	laptop, studio := remoteActionHarnesses(t)
+	studio.writeTicket("epc-a.md", studio.epicMD("epc-a", "open"))
+	_, owner, _ := startRemoteActions(t, laptop, studio)
+	token, err := os.ReadFile(studio.cfg.RemoteAccess.Clients[0].TokenFile)
+	require.NoError(t, err)
+	for query, want := range map[string]bool{"": false, "?epics=1": true} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+*owner.webAddr.Load()+"/api/peer/v1/cards/stream"+query, nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
+		req.Header.Set("X-Kaban-Board", "studio")
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		frame, err := bufio.NewReader(resp.Body).ReadString('\n')
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		require.Equal(t, want, strings.Contains(frame, `"epc-a"`), "query %q", query)
+		require.Contains(t, frame, `"same"`)
+	}
+}

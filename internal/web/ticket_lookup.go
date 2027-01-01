@@ -99,7 +99,9 @@ type TicketLookupResponse struct {
 	Total      *int                `json:"total,omitempty"`
 	Aggregates *TicketLookupCounts `json:"aggregates,omitempty"`
 	Epics      []TicketEpicLookup  `json:"epics,omitzero"`
-	Epic       *TicketEpicLookup   `json:"epic,omitempty"`
+	// RemoteEpics lists epics of connected servers, including servers that are offline.
+	RemoteEpics []TicketEpicLookup `json:"remote_epics,omitzero"`
+	Epic        *TicketEpicLookup  `json:"epic,omitempty"`
 }
 
 type TicketLookupCounts struct {
