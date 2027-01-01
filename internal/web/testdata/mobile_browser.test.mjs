@@ -3008,8 +3008,8 @@ test('desktop project filter shares the sidebar, board pills, and project palett
   await withPage(t, 1280, 'light', async page => {
     const sidebar = page.getByRole('group', { name: 'Show tickets from' });
     const rail = page.getByRole('complementary').filter({ has: sidebar });
-    const astra = sidebar.getByRole('button', { name: 'astra 1', exact: true });
-    const kaban = sidebar.getByRole('button', { name: 'kaban 1', exact: true });
+    const astra = sidebar.getByRole('button', { name: 'astra 2', exact: true });
+    const kaban = sidebar.getByRole('button', { name: 'kaban 2', exact: true });
     const website = sidebar.getByRole('button', { name: 'website 0', exact: true });
     const clear = rail.getByRole('button', { name: 'Clear the project filter' });
     const titles = page.locator('#board-cols .card-title');
@@ -3020,7 +3020,7 @@ test('desktop project filter shares the sidebar, board pills, and project palett
     await rail.getByRole('button', { name: 'Stats', exact: true }).click();
     await astra.click();
     assert.equal(filter(), 'project:=astra');
-    await expect(titles).toHaveText(['Astra draft']);
+    await expect(titles).toHaveText(['Astra draft', 'Astra epic']);
     await expect(bar.getByRole('button', { name: 'project astra' })).toBeVisible();
     await expect(boardFilterToggle(page)).toHaveText('Filter 1', { useInnerText: true });
     await expect(astra).toHaveAttribute('aria-pressed', 'true');
@@ -3065,7 +3065,7 @@ test('desktop project filter shares the sidebar, board pills, and project palett
     await expect(dialog.getByRole('option').first()).toContainText('astra');
     await input.press('Tab');
     await expect(input).toHaveAttribute('placeholder', 'Show only a project…');
-    await expect(dialog.getByRole('option', { name: /astra/ })).toContainText('1 on board · 1 open');
+    await expect(dialog.getByRole('option', { name: /astra/ })).toContainText('2 on board · 2 open');
     await input.press(`${modifier}+Enter`);
     await expect(input).toHaveValue('');
     assert.equal(filter(), 'project:=astra');
@@ -3073,7 +3073,7 @@ test('desktop project filter shares the sidebar, board pills, and project palett
     await input.fill('kab');
     await input.press('Enter');
     await expect(dialog).toBeHidden();
-    await expect(titles).toHaveText(['Kaban project draft']);
+    await expect(titles).toHaveText(['Kaban epic', 'Kaban project draft']);
     assert.equal(filter(), 'project:=kaban');
     await page.keyboard.press(`${modifier}+k`);
     await input.fill('project ');
@@ -8107,7 +8107,7 @@ describe('embedded responsive browser UI', { concurrency: shards === 1 ? 4 : 2 }
           await expect(sidebarMachines.nth(1)).toHaveAttribute('aria-pressed', 'true');
           await expect(sidebarMachines.nth(2)).toBeDisabled();
           await sidebarMachines.nth(1).click();
-          await expect(page.locator('#board-cols .kt-card')).toHaveCount(6);
+          await expect(page.locator('#board-cols .kt-card')).toHaveCount(7);
           await sidebarMachines.nth(1).click();
           await expect(page.locator('#board-cols .kt-card')).toHaveCount(1);
           await card.locator('.card-title').click();

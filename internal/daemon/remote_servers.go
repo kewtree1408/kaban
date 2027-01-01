@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/kewtree1408/kaban/internal/config"
-	"github.com/kewtree1408/kaban/internal/ticket"
 	"github.com/kewtree1408/kaban/internal/web"
 )
 
@@ -52,7 +51,7 @@ func (d *Daemon) PassiveEpics() []web.TicketInfo {
 func splitPassiveEpics(cards map[string]web.TicketInfo) (board, epics map[string]web.TicketInfo) {
 	board, epics = make(map[string]web.TicketInfo, len(cards)), make(map[string]web.TicketInfo)
 	for id, card := range cards {
-		if card.Kind == string(ticket.KindEpic) && card.EpicExecution != ticket.EpicExecutionAgent {
+		if passiveEpicCard(&card) {
 			epics[id] = card
 		} else {
 			board[id] = card

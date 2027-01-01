@@ -391,9 +391,13 @@ func (p *boardPartitions) boardGroup(c *boardCandidate) web.BoardGroup {
 	return web.BoardGroup{Key: "older"}
 }
 
+func passiveEpicCard(t *web.TicketInfo) bool {
+	return t.Kind == string(ticket.KindEpic) && t.EpicExecution != ticket.EpicExecutionAgent
+}
+
 func boardEligible(c *boardCandidate) bool {
 	t := &c.info
-	if t.Source != "" || !t.Kaban || !t.CanControl || t.ExecutionActive {
+	if t.Source != "" || !t.Kaban || !t.CanControl || t.ExecutionActive || passiveEpicCard(t) {
 		return false
 	}
 	if t.Status == "human_review" {
@@ -435,7 +439,7 @@ func countBoardActivity(res *web.BoardActivity, status, agent string, active, wa
 }
 
 func countBoardCardActivity(res *web.BoardActivity, source string, t *web.TicketInfo) {
-	if !t.Kaban || !boardExecutionSource(source) {
+	if !t.Kaban || !boardExecutionSource(source) || passiveEpicCard(t) {
 		return
 	}
 	// The agent picker and Settings show only sessions on this machine.
@@ -724,6 +728,9 @@ func countBoardActivityFacets(counts map[string]int, ranges map[string]web.Milli
 }
 
 func (f *boardRowFilter) matchAndCountFlags(counts map[string]int, row *boardCandidate, count bool) bool {
+	if passiveEpicCard(&row.info) {
+		return len(f.query.Flags) == 0
+	}
 	// Only compute Today facets for requested flags, notably to avoid
 	// scanning ticket history whenever the ordinary Board is refreshed.
 	if count {

@@ -63,7 +63,7 @@ func TestBoardQueryActivityParity(t *testing.T) {
 		query web.BoardQueryRequest
 		total int
 	}{
-		{"all sources", web.BoardQueryRequest{View: "desktop", Windows: []web.BoardWindow{{Column: "in_progress", Limit: 1}}}, 9},
+		{"all sources and the passive epic card", web.BoardQueryRequest{View: "desktop", Windows: []web.BoardWindow{{Column: "in_progress", Limit: 1}}}, 10},
 		{"secondary only", web.BoardQueryRequest{View: "desktop", Source: "team"}, 1},
 		{"waiting", web.BoardQueryRequest{View: "phone-home", NeedsInput: true}, 2},
 		{"custom column", web.BoardQueryRequest{View: "phone-column", Column: "building", GroupBy: "project"}, 1},

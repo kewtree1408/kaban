@@ -97,7 +97,10 @@ export function deriveCardState(ticket, colKey, h, colLabel = '') {
     case 'merged': detail = (t.merge_via_epic ? 'via epic ' : '') + '→ ' + t.merge_target; break;
     default: detail = '';
   }
-  const label = key === 'other' ? (colLabel || t.status || '') : meta.label;
+  // An epic without a supervisor runs nothing. Its status and progress come from its tickets.
+  const epic = h.epicCardProgress?.(t);
+  if (epic) detail = epic;
+  const label = key === 'other' ? (colLabel || t.status || '') : epic && key === 'idle' ? 'In progress' : meta.label;
   // Retries stay visible on any card that can still run again.
   const retry = t.attempt > 0 && t.status !== 'done' && t.status !== 'cancelled' ? t.attempt : 0;
   const inSections = COLUMN_SECTIONS[colKey];

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Show epics without a supervisor as cards on the desktop board, in the column their tickets put them in. A card shows how many tickets are done, and its menu starts the epic. These cards do not count as queued or running work.
 - Show the epics of connected servers under **Epics** in the sidebar and on the phone, before and after they start. Both machines need this version.
 - List connected machines in the desktop sidebar and filter the board by machine. The filter now applies to **Open** tickets too. `host:` works like `machine:` in the search box.
 - Change the **Machine** in a ticket's run settings to move the whole ticket there. The dialog warns if earlier runs left code on the old machine.

@@ -193,7 +193,8 @@ export function scopedQueries({ records, sources, config, projectName, projectFo
       checkActivityRange(range);
     }
     const menuStatuses = [...new Set([...builtinStatuses, ...(config.custom_statuses || [])])];
-    const all = inventory().filter(t => !passive(t));
+    // Phones list passive epics in their own section.
+    const all = inventory().filter(t => query.view === 'desktop' || !passive(t));
     const extra = [...new Set(all.filter(t => !menuStatuses.includes(t.status) && (!primary(t) || active(t))).map(t => t.status))].sort();
     const columnKey = status => progressStatuses.includes(status) ? 'in_progress' : status;
     const columns = [...new Set(['open', 'in_progress', 'human_review', ...(config.custom_statuses || []), 'done', 'cancelled', ...extra])];
@@ -204,7 +205,7 @@ export function scopedQueries({ records, sources, config, projectName, projectFo
     const inColumn = all.filter(t => !primary(t) || active(t) || menuStatuses.includes(t.status));
     for (const t of inColumn) {
       inc(sourceCounts, folderOf(t));
-      if (executionSource(t) && t.kaban) {
+      if (executionSource(t) && t.kaban && !passive(t)) {
         if (active(t)) { inc(statusCounts, 'in_progress'); if (primary(t) && t.agent) inc(agentRunning, t.agent); }
         else if (['todo', 'paused', 'done'].includes(t.status)) inc(statusCounts, t.status);
         if (t.waiting_for_input) inc(statusCounts, 'needsInput');

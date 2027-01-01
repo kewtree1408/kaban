@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -688,4 +689,35 @@ func TestPeerCardStreamSendsEpicsOnlyOnRequest(t *testing.T) {
 		require.Equal(t, want, strings.Contains(frame, `"epc-a"`), "query %q", query)
 		require.Contains(t, frame, `"same"`)
 	}
+}
+
+func TestDesktopBoardShowsPassiveEpicCards(t *testing.T) {
+	laptop, studio := remoteActionHarnesses(t)
+	laptop.writeTicket("epc-local.md", laptop.epicMD("epc-local", "open"))
+	studio.writeTicket("epc-a.md", studio.epicMD("epc-a", "open"))
+	board, _, _ := startRemoteActions(t, laptop, studio)
+	query := func(q web.BoardQueryRequest) (ids []string, res web.BoardQueryResponse) {
+		q.Windows = []web.BoardWindow{{Column: "open", Limit: 20}}
+		res = board.QueryBoard(t.Context(), q)
+		for _, window := range res.Windows {
+			for _, card := range window.Tickets {
+				ids = append(ids, card.Source+"/"+card.ID)
+			}
+		}
+		return ids, res
+	}
+	require.Eventually(t, func() bool {
+		ids, _ := query(web.BoardQueryRequest{View: "desktop"})
+		return slices.Contains(ids, "server-studio/epc-a")
+	}, 5*time.Second, 20*time.Millisecond)
+
+	ids, res := query(web.BoardQueryRequest{View: "desktop"})
+	require.ElementsMatch(t, []string{"/epc-local", "/same", "server-studio/epc-a", "server-studio/same"}, ids)
+	require.Equal(t, 4, res.Columns["open"].Total, "the column count matches its cards")
+	require.Equal(t, board.BoardActivity().StatusCounts, res.StatusCounts, "epics are not counted as work")
+
+	flagged, _ := query(web.BoardQueryRequest{View: "desktop", Flags: []string{"needs-input"}})
+	require.Empty(t, flagged)
+	phone, _ := query(web.BoardQueryRequest{View: "phone-column", Column: "open"})
+	require.ElementsMatch(t, []string{"/same", "server-studio/same"}, phone, "phones list epics in their own section")
 }

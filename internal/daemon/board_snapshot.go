@@ -110,8 +110,14 @@ func (e boardEntry) modTime() *time.Time {
 	return resolveTicketModTime(time.Time{}, e.record.filePath)
 }
 
+// Only the desktop board draws passive epics. Phones list them separately, and
+// other readers count work, which a passive epic only groups.
 func (r *boardRecord) visible(cfg *config.Config) bool {
 	return !r.card.PassiveEpic && (r.card.ExecutionActive || cfg.IsBoardStatus(r.card.Status))
+}
+
+func (r *boardRecord) epicCard(cfg *config.Config) bool {
+	return r.card.PassiveEpic && cfg.IsBoardStatus(r.card.Status)
 }
 
 type boardSecondarySnapshot struct {
@@ -156,15 +162,9 @@ type boardPathProject struct {
 
 func (d *Daemon) captureBoard(ctx context.Context, q *web.BoardQueryRequest, reviewsOnly bool) boardSnapshot {
 	s := boardSnapshot{machine: d.boardMachineName(), pluginSnapshot: q.PluginSnapshot}
+	withEpics := q.View == "desktop" && !reviewsOnly
 	if !reviewsOnly {
-		for id, catalog := range d.nonPrimaryBoards() {
-			s.sources = append(s.sources, catalog.source)
-			if catalog.source.Available {
-				// Publication replaces the whole map, including its values.
-				s.secondary = append(s.secondary, boardSecondarySnapshot{id, catalog.source.Name, catalog.board})
-				s.visible += len(catalog.board)
-			}
-		}
+		s.captureNonPrimary(d.nonPrimaryBoards(), withEpics)
 	}
 
 	d.mu.Lock()
@@ -205,7 +205,8 @@ func (d *Daemon) captureBoard(ctx context.Context, q *web.BoardQueryRequest, rev
 			break
 		}
 		r := entry.record
-		if !r.visible(s.cfg) || reviewsOnly && !entry.isReview() {
+		drawn := r.visible(s.cfg) || withEpics && r.epicCard(s.cfg)
+		if !drawn || reviewsOnly && !entry.isReview() {
 			continue
 		}
 		s.primary = append(s.primary, entry)
@@ -215,6 +216,22 @@ func (d *Daemon) captureBoard(ctx context.Context, q *web.BoardQueryRequest, rev
 	}
 	s.visible += len(s.primary)
 	return s
+}
+
+// Publication replaces each whole map, including its values, so the snapshot can share them.
+func (s *boardSnapshot) captureNonPrimary(boards map[string]nonPrimaryBoard, withEpics bool) {
+	for id, b := range boards {
+		s.sources = append(s.sources, b.source)
+		if !b.source.Available {
+			continue
+		}
+		s.secondary = append(s.secondary, boardSecondarySnapshot{id, b.source.Name, b.board})
+		s.visible += len(b.board)
+		if withEpics && len(b.epics) != 0 {
+			s.secondary = append(s.secondary, boardSecondarySnapshot{id, b.source.Name, b.epics})
+			s.visible += len(b.epics)
+		}
+	}
 }
 
 func (s *boardSnapshot) captureMergeStates(ctx context.Context, d *Daemon) {

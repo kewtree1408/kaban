@@ -21989,6 +21989,41 @@ test("a sibling finishing changes the card signature of every other child", () =
   }
 });
 
+test("an epic without a supervisor draws a card that only opens or starts it", () => {
+  const state = loadKabanState();
+  state.ticketSources = [{ id: "server-ec2", kind: "server", name: "EC2", available: true }];
+  state._epicRollup = { "epc-1": { id: "epc-1", done: 2, total: 5, segs: [], counts: {}, children: [] } };
+  const epic = { id: "epc-1", title: "Port it", kind: "epic", status: "open", kaban: true, execution_active: false, can_control: true, can_edit: true };
+  const html = (ticket) => state._cardHTML(ticket, state._columnForStatus(ticket.status));
+
+  assert.match(html(epic), /epic · 2 of 5 done/);
+  assert.match(html(epic), /data-no-drag="true"/, "its status follows its tickets, so it cannot be dragged");
+  assert.match(html(epic), /aria-label="Epic epc-1, Open, epic · 2 of 5 done: Port it"/);
+  assert.match(html({ ...epic, status: "in_progress" }), /In progress/);
+  assert.doesNotMatch(html({ ...epic, status: "in_progress" }), /no agent attached/);
+  assert.match(html({ ...epic, source: "server-ec2" }), /epic · no tickets/, "a remote namesake has its own progress");
+  assert.doesNotMatch(html({ ...epic, epic_execution: "agent" }), /data-no-drag/);
+
+  const before = state._cardSig(epic, state._columnForStatus("open"));
+  state._epicRollup["epc-1"].done = 3;
+  assert.notEqual(state._cardSig(epic, state._columnForStatus("open")), before);
+
+  state.tickets = [epic];
+  const menu = state._cardMenuHTML(epic);
+  assert.match(menu, /Epic overview/);
+  assert.match(menu, /Start epic…/);
+  assert.doesNotMatch(menu, /Set status|Move to/);
+
+  const opened = [];
+  state.openEpic = (key) => { opened.push(["epic", key]); };
+  state.selectTicket = (ticket) => { opened.push(["ticket", ticket.id]); };
+  state.openCard(epic);
+  state.openCard({ ...epic, source: "server-ec2" });
+  state.openCard({ ...epic, epic_execution: "agent" });
+  state.openCard({ id: "abc-1", status: "open" });
+  assert.deepEqual(opened, [["epic", "epc-1"], ["epic", "server-ec2/epc-1"], ["ticket", "epc-1"], ["ticket", "abc-1"]]);
+});
+
 test("the epics rail row opens the page and draws one block per child", () => {
   const html = fs.readFileSync(htmlPath, "utf8");
   const at = html.indexOf('class="sidebar-epics ');

@@ -229,6 +229,11 @@ For a child ticket, Kaban adds the epic id, title and a brief-reading command to
 
 The daemon rewrites a passive epic's status whenever its children change. Archived children are ignored. Any child in `todo`, `in_progress`, `paused` or `human_review`, or active in a custom status, gives `in_progress`. Otherwise, terminal children with at least one `done` or legacy `closed` give `done`. All remaining children `cancelled` gives `cancelled`; anything else, including no children, gives `open`.
 
+On the desktop board, a passive epic is a card in the column of its derived status. The card
+shows how many children are done. You cannot drag it, and it does not count as queued or
+running work. Select it to open the epic page, or select **Start epic…** in its menu. Phones
+list epics in their own section.
+
 A passive epic's brief stays editable in every status. Manual status changes, pause, retry, skip and schedule are refused. Archiving stops status derivation; restoring resumes it.
 
 Open the epic from the Board sidebar and select **start epic**, or select **Start epic…** on its ticket page. Submit the setup form with **Start epic**. From the CLI, use `kaban run EPIC_ID` or `kaban init EPIC_ID --status todo`. Remote `init` also requires `--path` with the repository path on the daemon host. Activation writes `epic_execution: agent` and queues the epic. Creating an epic, editing its brief or changing its children does not activate it. The epic and every child must name the same Git repository. Linked worktrees and symlink paths to that repository are allowed. Passive epics can group different repositories until activation.

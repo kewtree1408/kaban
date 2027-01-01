@@ -501,7 +501,7 @@ export function kabanPlugins() {
         }
         const badges = catalog.views.filter(view => view.kind === 'card_badge' && supportedView(view));
         if (badges.length) {
-          const ids = [...new Set(this.pluginVisibleCards().filter(t => ownerOf(t) === owner).map(t => t.id))];
+          const ids = [...new Set(this.pluginVisibleCards().filter(t => ownerOf(t) === owner && !this.epicIsPassive?.(t)).map(t => t.id))];
           for (const view of badges) for (let i = 0; i < ids.length; i += 100) add(view, ids.slice(i, i + 100));
         }
       } else if (owner !== 'primary') return jobs;

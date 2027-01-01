@@ -19,7 +19,7 @@ const CARD_DUCK_SVG = '<svg class="card-duck" viewBox="0 0 32 32" aria-hidden="t
 const REPLY_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>';
 
 function cardLabel(ticket, state, supervisor) {
-  return (supervisor ? 'Supervisor ' : 'Ticket ') + ticket.id + ', ' + state.spoken + ': ' + (ticket.title || '') +
+  return (supervisor ? 'Supervisor ' : ticket.kind === 'epic' ? 'Epic ' : 'Ticket ') + ticket.id + ', ' + state.spoken + ': ' + (ticket.title || '') +
     (ticket.status === 'paused' && ticket.pause_hint ? '. ' + ticket.pause_hint : '');
 }
 
@@ -472,7 +472,7 @@ export function kabanBoard() {
         + (remoteOwner ? ' data-remote' : '')
         + (this.isServer(ticket) ? ' data-server' : '')
         + (this.isFolder(ticket) ? ' data-source-drops="' + esc(sourceDrops.join(' ')) + '"' : '')
-        + (canControl || sourceDrops.length ? '' : ' data-no-drag="true"')
+        + ((canControl && !this.epicIsPassive(ticket)) || sourceDrops.length ? '' : ' data-no-drag="true"')
         + ' data-pipe-color="' + esc(this.ticketPipeColor(ticket)) + '"'
         + ' role="listitem" tabindex="0"'
         + ' aria-label="' + esc(cardLabel(ticket, st, supervisor)) + '"'
@@ -538,7 +538,7 @@ export function kabanBoard() {
               (ticket.stages || []).join('>'), JSON.stringify(ticket.graph_execution || null), !!ticket.graph_definition,
               ticket.graph_definition && this.hasLiveTerminal(ticket), progress?.index, progress?.total, progress?.segments.join(','),
               this._cardRelationSummary(ticket), prSig, this.pluginCardMarkup?.(ticket), this.boardCardFields(ticket),
-              ticket.kind, ticket.epic_execution, epicSig,
+              ticket.kind, ticket.epic_execution, epicSig, this.epicCardProgress(ticket),
               this.configCache ? (this.projectDefaultsFor(ticket.path, !!ticket.epic_child).pipeline || '') : null,
               this.showPipelineBadges ? 1 : 0, this.showAgentMeta ? 1 : 0].join('\u0001');
     },
@@ -572,7 +572,8 @@ export function kabanBoard() {
       const item = this._cardMenuItem.bind(this);
       var items = '';
       var supervisor = this.epicIsAgent(ticket);
-      if (canControl && supervisor && !this.isSecondary(ticket)) items += item('epic-overview', 'Epic overview');
+      var passive = this.epicIsPassive(ticket);
+      if (canControl && (supervisor || passive) && !this.isSecondary(ticket)) items += item('epic-overview', 'Epic overview');
       if (canControl && !ticket.kaban) items += item('init', 'Set up and run…', '', true);
       var moves = this.ticketMoves(ticket);
       moves.filter(mv => mv.kind !== 'move').forEach((mv) => {
@@ -584,7 +585,7 @@ export function kabanBoard() {
         }
         items += item(mv.endpoint, label, mv.status);
       });
-      for (const choice of this.transferMenuChoices(ticket)) items += item('transfer', choice.label, choice.destination);
+      for (const choice of passive ? [] : this.transferMenuChoices(ticket)) items += item('transfer', choice.label, choice.destination);
       // Archive uses its own endpoint and isn't a status override.
       if (canControl && ['done', 'cancelled'].includes(ticket.status)) items += item('archive', 'Archive…');
       var dests = moves.filter(mv => mv.kind === 'move');
@@ -894,6 +895,10 @@ export function kabanBoard() {
       return true;
     },
 
+    openCard(ticket) {
+      return this.epicIsPassive?.(ticket) ? this.openEpic(this.ticketKey(ticket)) : this.selectTicket(ticket);
+    },
+
     // One delegated click/keydown handler for the whole board: menu toggle, menu
     // action, card select. Bound on #board-cols, a descendant of .board-scroll,
     // so stopPropagation here pre-empts the board background's closeDetail
@@ -976,7 +981,7 @@ export function kabanBoard() {
           self._closeCardMenu();
           var t = self.allBoardTickets().find(x => self.ticketKey(x) === card.dataset.ticketId);
           if (t && e.target.closest('.card-ask-reply')) self.boardReply(t);
-          else if (t) self.selectTicket(t);
+          else if (t) self.openCard(t);
           return;
         }
         // Click in the board gutter (not a card): close any menu and let the
@@ -990,7 +995,7 @@ export function kabanBoard() {
           e.preventDefault();
           e.stopPropagation();
           var t = self.allBoardTickets().find(x => self.ticketKey(x) === card.dataset.ticketId);
-          if (t) self.selectTicket(t);
+          if (t) self.openCard(t);
         } else if (e.key === 'Escape' && self._openMenuId) {
           e.preventDefault();
           e.stopPropagation();

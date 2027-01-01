@@ -191,8 +191,8 @@ status. **Needs input** includes Studio runs.
 Studio runs use no MacBook workers and cannot satisfy MacBook dependencies.
 To change machines, [move the ticket](#move-an-existing-ticket-between-machines). Bulk actions, the review queue,
 Plannotator, Settings, Bots and Automations stay local.
-**Epics** in the sidebar also lists Studio's epics, with the machine name. Select one
-to read its brief or start it on Studio. To answer its supervisor's questions, open
+Studio's epics appear as cards on the desktop board and under **Epics** in the sidebar,
+with the machine name. Select one to read its brief or start it on Studio. To answer its supervisor's questions, open
 Studio's own board. Both machines need a version of Kaban that shares epics.
 
 Only the web board combines servers. Connect the CLI or terminal user

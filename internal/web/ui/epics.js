@@ -530,6 +530,16 @@ export function kabanEpics() {
       return ticket?.kind === 'epic' && ticket.epic_execution === 'agent';
     },
 
+    epicIsPassive(ticket) {
+      return ticket?.kind === 'epic' && !this.epicIsAgent(ticket);
+    },
+
+    epicCardProgress(ticket) {
+      if (!this.epicIsPassive(ticket)) return '';
+      const { done, total } = this.epicRollup(this.ticketKey(ticket));
+      return total ? 'epic · ' + done + ' of ' + total + ' done' : 'epic · no tickets';
+    },
+
     epicCanStart(ticket) {
       return this.ticketCanControl(ticket) && ticket.kind === 'epic' && ticket.status !== 'archived' && (!ticket.epic_execution ||
         (this.epicIsAgent(ticket) && ticket.status === 'open'));
