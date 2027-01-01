@@ -779,7 +779,7 @@ export function kabanSources() {
         ['starts', verified && runCheckoutStart(reviewed), 'starts'],
         ['notify', draft.notifyFollowsDefaults ? 'inherit' : this.formSettings(config).notifyLabel(draft), 'notify'],
       ].filter(([, value]) => value) : [];
-      return { settings, changes, storedOption, missing, stages, rows, error, setup, epic,
+      return { settings, changes, storedOption, leavesWork: transfer && !!reviewed?.history?.length, missing, stages, rows, error, setup, epic,
         kind: setup ? '' : previewChanged ? runPreviewKind({ stages, kind: info?.graph_definition ? 'graph' : '' }) : runPreviewKind(preview),
         canMove: !!reviewed && !this.moveRunError && !this.moveRunLoading && (transfer
           ? verified && !this.moveRunEditing && this.canTransferTo(this.moveRunTicket, this.transferTarget)

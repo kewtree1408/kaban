@@ -28,6 +28,9 @@ type PeerPacket struct {
 type peerJournal struct {
 	Current    map[string]string
 	Operations map[string]*peerReceipt
+	// Exchanged maps a client and ticket ID to their last operation once
+	// Current belongs to another client. Each peer only knows its own chain.
+	Exchanged map[string]map[string]string `json:",omitempty"`
 }
 
 type peerReceipt struct {
@@ -71,7 +74,7 @@ func (s PeerStore) Apply(action string, p PeerPacket, validate func(*ticket.Tick
 		return PeerPacket{}, "", errors.New("invalid peer transfer identity")
 	}
 	switch action {
-	case "snapshot", "preview":
+	case "snapshot", "preview", "previous":
 	case "stage", "withdraw", "status", "publish", "abort", "cancel":
 		if !peerOperationID.MatchString(p.Operation) {
 			return PeerPacket{}, "", errors.New("invalid peer transfer operation")
@@ -83,6 +86,9 @@ func (s PeerStore) Apply(action string, p PeerPacket, validate func(*ticket.Tick
 	create := action == "stage" || action == "withdraw" || action == "cancel" || action == "abort"
 	if err := x.open(create); err != nil {
 		return PeerPacket{}, "", err
+	}
+	if action == "previous" {
+		return PeerPacket{ID: p.ID, Previous: x.lastExchange()}, "", nil
 	}
 	if action == "snapshot" || action == "preview" {
 		err := x.prepare(action == "snapshot", validate)
@@ -121,12 +127,23 @@ func (s PeerStore) Apply(action string, p PeerPacket, validate func(*ticket.Tick
 	return x.PeerPacket, state, err
 }
 
+// lastExchange is the operation the client also recorded last for this ticket.
+func (x *peerTxn) lastExchange() string {
+	current := x.Current[x.ID]
+	if r := x.Operations[current]; r != nil && r.Client == x.Client {
+		return current
+	}
+	return x.Exchanged[x.Client][x.ID]
+}
+
 func (x *peerTxn) prepare(source bool, validate func(*ticket.Ticket) error) error {
 	previous := x.Current[x.ID]
 	if previous != "" {
+		// A ticket that arrived here can leave for any client. One that left
+		// can only come back from the client that received it.
 		prior := x.Operations[previous]
-		if prior == nil || prior.ID != x.ID || prior.Client != x.Client ||
-			source && prior.State != "completed" || !source && prior.State != "withdrawn" {
+		if prior == nil || prior.ID != x.ID || source && prior.State != "completed" ||
+			!source && (prior.Client != x.Client || prior.State != "withdrawn") {
 			return errors.New("ticket belongs to another transfer")
 		}
 	}
@@ -143,7 +160,7 @@ func (x *peerTxn) prepare(source bool, validate func(*ticket.Ticket) error) erro
 		return fmt.Errorf("ticket %s has a pending transfer", x.ID)
 	}
 	if source {
-		x.Previous = previous
+		x.Previous = x.lastExchange()
 		if err := x.snapshot(); err != nil {
 			return err
 		}
@@ -169,8 +186,10 @@ func (x *peerTxn) validateTicket(source bool, validate func(*ticket.Ticket) erro
 	if t.Created != nil {
 		x.created = t.Created.UTC().Format(time.RFC3339Nano)
 	}
-	if prior := x.Operations[x.Previous]; prior != nil && prior.Created != x.created {
-		return errors.New("ticket creation time differs from the previous transfer")
+	for _, operation := range []string{x.Previous, x.Current[x.ID]} {
+		if prior := x.Operations[operation]; prior != nil && prior.Created != x.created {
+			return errors.New("ticket creation time differs from the previous transfer")
+		}
 	}
 	if err := ticket.RejectImportedOwnership(t); err != nil {
 		return err
@@ -210,6 +229,12 @@ func (x *peerTxn) reserve(source bool) error {
 		return err
 	}
 	x.receipt.Hash = digest(data)
+	// An abort sets Current to this client's previous operation, so keep the
+	// other client's even if this move does not finish.
+	current := x.Current[x.ID]
+	if r := x.Operations[current]; r != nil && r.Client != x.Client {
+		x.setExchanged(r.Client, current)
+	}
 	x.Current[x.ID] = x.Operation
 	x.Operations[x.Operation] = x.receipt
 	if err := x.save("reserving"); err != nil {
@@ -222,6 +247,16 @@ func (x *peerTxn) reserve(source bool) error {
 		return x.save("withdrawing")
 	}
 	return x.save("staged")
+}
+
+func (x *peerTxn) setExchanged(client, operation string) {
+	if x.Exchanged == nil {
+		x.Exchanged = make(map[string]map[string]string)
+	}
+	if x.Exchanged[client] == nil {
+		x.Exchanged[client] = make(map[string]string)
+	}
+	x.Exchanged[client][x.ID] = operation
 }
 
 // The other daemon may still be sending the original request. Persist the

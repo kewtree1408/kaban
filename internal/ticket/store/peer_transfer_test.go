@@ -110,6 +110,81 @@ func TestPeerStoreRoundTrip(t *testing.T) {
 	applyPeer(t, b, "stage", third, "staged")
 }
 
+// The hub talks to each server under a different client name. The servers do
+// not know about each other, so each one checks only its own last exchange.
+func TestPeerStoreMovesBetweenSeveralPeers(t *testing.T) {
+	hub, _ := peerFixture(t)
+	facing := func(server string) PeerStore { return PeerStore{hub.Dir, hub.LogsDir, server} }
+	servers := map[string]PeerStore{
+		"cloud": {t.TempDir(), t.TempDir(), "client-hub"},
+		"ec2":   {t.TempDir(), t.TempDir(), "client-hub"},
+	}
+	last := map[string]string{}
+	op := 0
+	move := func(server string, leave bool) {
+		t.Helper()
+		op++
+		source, dest := servers[server], facing(server)
+		if leave {
+			source, dest = dest, source
+		}
+		require.Equal(t, last[server], applyPeer(t, facing(server), "previous", PeerPacket{ID: transferID}, "").Previous)
+		p := peerSnapshot(t, source, op)
+		require.Equal(t, last[server], p.Previous)
+		applyPeer(t, dest, "stage", p, "staged")
+		applyPeer(t, source, "withdraw", p, "withdrawn")
+		applyPeer(t, dest, "publish", p, "completed")
+		require.FileExists(t, filepath.Join(dest.Dir, transferID+".md"))
+		require.NoFileExists(t, filepath.Join(source.Dir, transferID+".md"))
+		last[server] = p.Operation
+	}
+	for _, server := range []string{"cloud", "ec2", "cloud", "ec2", "ec2"} {
+		move(server, true)
+		stranger := "ec2"
+		if server == "ec2" {
+			stranger = "cloud"
+		}
+		// Only the server that holds the ticket can return it.
+		held := peerSnapshot(t, servers[server], 90)
+		_, _, err := facing(stranger).Apply("stage", held, nil)
+		require.ErrorContains(t, err, "another transfer")
+		move(server, false)
+	}
+	// An aborted departure leaves the ticket ready to go to the other server.
+	op++
+	p := peerSnapshot(t, facing("cloud"), op)
+	applyPeer(t, servers["cloud"], "stage", p, "staged")
+	applyPeer(t, facing("cloud"), "cancel", PeerPacket{ID: p.ID, Operation: p.Operation}, "aborted")
+	applyPeer(t, servers["cloud"], "abort", p, "aborted")
+	move("ec2", true)
+	move("ec2", false)
+	move("cloud", true)
+}
+
+func TestPeerStoreRestoresAnotherPeersReceipt(t *testing.T) {
+	hub, cloud := peerFixture(t)
+	first := peerSnapshot(t, hub, 1)
+	applyPeer(t, cloud, "stage", first, "staged")
+	applyPeer(t, hub, "withdraw", first, "withdrawn")
+	applyPeer(t, cloud, "publish", first, "completed")
+	back := peerSnapshot(t, cloud, 2)
+	applyPeer(t, hub, "stage", back, "staged")
+	applyPeer(t, cloud, "withdraw", back, "withdrawn")
+	applyPeer(t, hub, "publish", back, "completed")
+
+	facing := PeerStore{hub.Dir, hub.LogsDir, "server-ec2"}
+	next := peerSnapshot(t, facing, 3)
+	// Stop after the journal entry and before the marker, as a crash would.
+	markers := filepath.Join(hub.Dir, ".kaban-peer-admission")
+	require.NoError(t, os.Chmod(markers, 0o500))
+	_, _, err := facing.Apply("withdraw", next, nil)
+	require.NoError(t, os.Chmod(markers, 0o700))
+	require.Error(t, err)
+	applyPeer(t, facing, "status", PeerPacket{ID: next.ID, Operation: next.Operation}, "unknown")
+	require.Equal(t, back.Operation, peerSnapshot(t, hub, 4).Previous)
+	applyPeer(t, facing, "withdraw", next, "withdrawn")
+}
+
 func TestPeerStoreReturnRequiresMatchingExport(t *testing.T) {
 	a, b := peerFixture(t)
 	p := peerSnapshot(t, a, 1)

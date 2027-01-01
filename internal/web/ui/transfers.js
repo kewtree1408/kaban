@@ -42,7 +42,28 @@ export function kabanTransfers() {
         try { return (await this.transferRequest('capabilities', route)).enabled === true; }
         catch { return false; }
       }));
-      if (read === capabilityRead && !this._appDestroyed) this.transferRoutes = routes.filter((_, i) => supported[i]);
+      if (read !== capabilityRead || this._appDestroyed) return;
+      const direct = routes.filter((_, i) => supported[i]);
+      const arrivals = direct.filter(route => route.destination === 'primary');
+      const departures = direct.filter(route => route.source === 'primary');
+      // Two servers exchange a ticket through this board.
+      this.transferRoutes = direct.concat(arrivals.flatMap(({ source }) => departures
+        .filter(({ destination }) => destination !== source).map(({ destination }) => ({ source, destination }))));
+    },
+
+    pickTicketMachine(event) {
+      const destination = event.target.value;
+      // The ticket moves only after the review, so keep showing its machine.
+      event.target.value = '';
+      if (!destination) return;
+      const origin = this.isMobile ? undefined : this.$refs.runSettingsTrigger;
+      this.closeRunSettings();
+      if (this.sheet) this.closeSheet();
+      return this.openMoveRun(this.selectedTicket, { destination, origin });
+    },
+
+    transferRelayed() {
+      return this.isServer(this.moveRunTicket) && this.isServer(this.moveRunDestination());
     },
 
     transferBlockReason(ticket) {
@@ -135,12 +156,13 @@ export function kabanTransfers() {
       this.checkingTransfer = operation;
       try {
         const reply = await this.transferRequest('status', { source, destination, id, operation });
-        if (reply.state !== 'completed') {
+        if (!['completed', 'stopped'].includes(reply.state)) {
           query.error = reply.error || 'Waiting for both machines to confirm the move.';
           return;
         }
         this.forgetTransfer(query);
-        this.showToast(id + ': Moved to ' + this.sourceName({ source: destination }));
+        if (reply.state === 'stopped') this.error = id + ': ' + reply.error;
+        else this.showToast(id + ': Moved to ' + this.sourceName({ source: destination }));
         await this.refreshTickets({ afterEvent: true });
       } catch (e) {
         if (e.refused) this.forgetTransfer(query);
@@ -157,7 +179,7 @@ export function kabanTransfers() {
       catch { throw new Error('Enable browser storage so you can check the move after a reload.'); }
       try {
         const reply = await this.transferRequest('confirm', { ...request, revision, review, operation });
-        if (reply.state !== 'completed') throw new Error(reply.error || 'Waiting for both machines to confirm the move.');
+        if (!['completed', 'stopped'].includes(reply.state)) throw new Error(reply.error || 'Waiting for both machines to confirm the move.');
         this.forgetTransfer(query);
         return reply;
       } catch (e) {
@@ -198,6 +220,11 @@ export function kabanTransfers() {
         }
         if (!reply) return;
         delete this._editorSaves[key];
+        if (reply.state === 'stopped') {
+          this.error = id + ': ' + reply.error;
+          void this.refreshTickets({ afterEvent: true });
+          return;
+        }
         const moved = id + ': Moved to ' + this.sourceName({ source: destination }) + '.';
         try {
           if (!valid) {

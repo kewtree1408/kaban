@@ -90,6 +90,9 @@ func (d *Daemon) peerTransferLocked(cfg *config.Config, board store.PeerStore, a
 		return web.TransferResult{}, err
 	}
 	result.Reply.State = state
+	if action == "previous" {
+		result.Packet = &web.TransferPacket{Request: r, Previous: out.Previous}
+	}
 	if action == "snapshot" {
 		r.Revision = out.Revision
 		result.Packet = &web.TransferPacket{Request: r, Previous: out.Previous, Markdown: out.Markdown, Reactions: out.Reactions}

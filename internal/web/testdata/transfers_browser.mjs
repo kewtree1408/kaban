@@ -4,20 +4,21 @@ import { detailPath, openTicket, ticket } from './browser_fixture.mjs';
 
 const id = 'kon-transfer';
 const peer = 'server-macbook';
+const cloud = 'server-ec2';
 const remote = `${peer}/${id}`;
 const local = `primary/${id}`;
 const route = { source: 'primary', destination: peer, id };
 const title = 'Move the deployment ticket';
 const button = (parent, name) => parent.getByRole('button', { name, exact: true });
 
-function transferFixture({ reverse, pending, changed } = {}) {
+function transferFixture({ reverse, pending, changed, stopped } = {}) {
   const requests = [];
   const starting = ticket(id, title, { source: reverse ? peer : 'primary', branch: 'deploy' });
   const options = {
     onlyRecords: true, records: [starting], config: { instance_name: 'Studio' },
     ticketSources: [{ id: peer, kind: 'server', name: 'MacBook', available: true }],
     async beforeNavigation(page, fixture) {
-      await page.route(`**/api/servers/${peer}/config`, r => r.fulfill({ json: {
+      await page.route('**/api/servers/*/config', r => r.fulfill({ json: {
         ...fixture.config, instance_name: 'MacBook', supports_init_base_branch: true, agents: ['mac-agent'], channels: ['laptop'],
         pipelines: ['deploy', 'standard'], pipeline_infos: [{ name: 'deploy', stages: ['ship'] }],
       } }));
@@ -40,11 +41,16 @@ function transferFixture({ reverse, pending, changed } = {}) {
           preview = { revision: 'source-revision', review: 'review-' + requests.length, ticket: moved };
           return r.fulfill({ json: preview });
         }
+        if (stopped) {
+          fixture.records.delete(remote);
+          fixture.records.set(local, { ...structuredClone(preview.ticket), source: 'primary' });
+          return r.fulfill({ json: { state: 'stopped', error: 'The ticket is on this machine now and stays Open.' } });
+        }
         if (pending && action === 'confirm') return r.fulfill({ json: { state: 'pending', error: 'Connection lost' } });
         fixture.records.delete(reverse ? remote : local);
         const record = structuredClone(preview.ticket);
         if (changed) record.run_preview.agent = 'replacement';
-        fixture.records.set(reverse ? local : remote, record);
+        fixture.records.set(`${body.destination}/${id}`, record);
         return r.fulfill({ json: { state: 'completed', ticket: preview.ticket } });
       });
     },
@@ -126,6 +132,35 @@ export function registerTransferTests(test, withPage) {
       if (width === 390) await expect.poll(() => new URL(page.url()).hash).toBe(`#/t/${id}`);
       else await expect(page.locator(`[data-ticket-id="${id}"]`)).toBeVisible();
       assert.deepEqual(requests[0], { action: 'preview', body: { source: peer, destination: 'primary', id } });
+      assert.deepEqual(fixture.mutations, []);
+    }, options);
+  });
+
+  for (const width of [390, 1440]) for (const stopped of [false, true]) test(`Studio: change the machine from MacBook to EC2 in Run settings at ${width}px, then ${stopped ? 'keep the ticket here' : 'arrive'}`, async t => {
+    const { requests, options } = transferFixture({ reverse: true, stopped });
+    options.ticketSources.push({ id: cloud, kind: 'server', name: 'EC2', available: true });
+    options.records[0].history = [{ stage: 'code', summary: 'Started on MacBook' }];
+    await withPage(t, width, 'dark', async (page, fixture) => {
+      await page.waitForFunction(() => Alpine.$data(document.body).transferRoutes.length === 6);
+      await openTicket(page, id, peer);
+      await page.getByRole('button', { name: /^Run settings/ }).click();
+      const machine = page.getByRole('combobox', { name: 'Machine', exact: true });
+      await expect(machine.locator('option')).toHaveText(['MacBook', 'Move to Studio…', 'Move to EC2…']);
+      await expect(machine).toHaveValue('');
+      await machine.selectOption({ label: 'Move to EC2…' });
+      const dialog = page.getByRole('dialog', { name: `Move ${id} to EC2` });
+      await expect(dialog.getByText(/^The ticket goes through this machine\./)).toBeVisible();
+      await expect(dialog.getByText('The code stays on MacBook', { exact: true })).toBeVisible();
+      await button(dialog, 'Move only').click();
+      await expect(dialog).toBeHidden();
+      const direction = { source: peer, destination: cloud, id };
+      assert.deepEqual(requests.map(r => r.action), ['preview', 'confirm']);
+      assert.deepEqual(requests[0].body, direction);
+      assert.deepEqual({ ...requests[1].body, ...direction }, requests[1].body);
+      if (stopped) await expect(page.getByRole('alert').filter({ hasText: `${id}: The ticket is on this machine now` })).toBeVisible();
+      else await expect.poll(() => new URL(page.url()).hash).toBe(`#/s/${cloud}/t/${id}`);
+      assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('kaban.transfer.'))), []);
+      assert.ok(fixture.records.has(stopped ? local : `${cloud}/${id}`));
       assert.deepEqual(fixture.mutations, []);
     }, options);
   });

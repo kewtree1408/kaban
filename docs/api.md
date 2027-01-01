@@ -970,8 +970,9 @@ After the reply starts, the rest of it must arrive within 2 minutes.
 
 #### Ticket transfers
 
-Send JSON to `POST /api/transfers/{action}` on the dashboard. Use `primary` for
-one of `source` and `destination`, and a configured `server-<id>` for the other.
+Send JSON to `POST /api/transfers/{action}` on the dashboard. Set `source` and
+`destination` to `primary` or a configured `server-<id>`. With two servers, the
+ticket passes through the primary board.
 A [transfer](remote.md#move-an-existing-ticket-between-machines) changes ownership.
 The ticket `move` endpoint only changes status.
 
@@ -985,7 +986,9 @@ The ticket `move` endpoint only changes status.
 
 A `pending` result is not proof of failure. Status can finish publication after
 the source has withdrawn the ticket. If withdrawal never started, status cancels
-the reservation and returns `409`. A `completed` move does not start a run.
+the reservation and returns `409`. `stopped` applies only to a move between two
+servers: the ticket is Open on the primary board and did not reach the
+destination. Start a new move from `primary`. A `completed` move does not start a run.
 Read the destination again before sending a separate run request.
 
 #### Peer API

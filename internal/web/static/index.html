@@ -2813,7 +2813,7 @@
         <div class="run-confirm-head">
           <h2 id="move-run-title" class="text-[14px] font-semibold text-tx-hi"
               x-text="transferTarget ? 'Move ' + moveRunTicket.id + ' to ' + sourceName(moveRunDestination()) : (moveRunTicket.kind === 'epic' ? 'Move ' : 'Run ') + moveRunTicket.id + ' here'"></h2>
-          <p class="text-[12.5px] leading-[1.45] text-tx-3" x-text="transferTarget ? 'The ticket keeps its notes, reactions and history. Move &amp; run starts the workflow from the beginning. Unpushed changes stay on the original machine.' : moveRunView().settings && !moveRunView().setup ? 'Move the ticket file here. Move &amp; run uses the settings below.' : 'Move the ticket file into this daemon’s tickets folder.'"></p>
+          <p class="text-[12.5px] leading-[1.45] text-tx-3" x-text="transferTarget ? 'The ticket keeps its notes, reactions and history. Move &amp; run starts the workflow from the beginning.' : moveRunView().settings && !moveRunView().setup ? 'Move the ticket file here. Move &amp; run uses the settings below.' : 'Move the ticket file into this daemon’s tickets folder.'"></p>
         </div>
         <div class="px-4 py-3 flex flex-col gap-2.5">
           <div class="flex items-center gap-2 flex-wrap">
@@ -2822,6 +2822,7 @@
             <span class="machine-tag" :data-pipe-color="machineHue(moveRunDestination())"><span x-html="machineIcon()"></span><span x-text="sourceName(moveRunDestination())"></span></span>
             <span x-show="!isServer(moveRunDestination()) && localMachineName() !== 'this machine'" class="font-mono text-[10px] text-tx-4">this machine</span>
           </div>
+          <p x-show="transferRelayed()" class="text-[12.5px] leading-[1.45] text-tx-3" x-text="'The ticket goes through this machine. If ' + sourceName(moveRunDestination()) + ' cannot take it, it stays here, Open.'"></p>
           <p x-show="transferReview?.ticket.title" class="text-sm text-tx-2" x-text="transferReview?.ticket.title"></p>
           <p x-show="moveRunInvocation && !moveRunError" class="text-sm text-tx-2">Select <strong>Prepare move</strong> to verify that the previous run stopped and clear its record. The ticket stays Open until you confirm the move.</p>
           <p x-show="moveRunLoading" role="status" class="text-sm text-tx-3" x-text="moveRunInvocation ? 'Checking the previous run…' : 'Reading saved run settings…'"></p>
@@ -2921,6 +2922,10 @@
           <div x-show="moveRunView().warnings.length" class="flex flex-col gap-[3px] px-[11px] py-[9px] rounded-[7px] bg-warn/[.08] border border-warn/[.28] text-[12.5px] leading-[1.45] text-tx-2">
             <span class="text-warn font-semibold">Related tickets aren’t moved</span>
             <template x-for="warning in moveRunView().warnings" :key="warning"><span x-text="warning"></span></template>
+          </div>
+          <div x-show="moveRunView().leavesWork" class="flex flex-col gap-[3px] px-[11px] py-[9px] rounded-[7px] bg-warn/[.08] border border-warn/[.28] text-[12.5px] leading-[1.45] text-tx-2">
+            <span class="text-warn font-semibold" x-text="'The code stays on ' + sourceName(moveRunTicket)"></span>
+            <span x-text="'Commits and uncommitted files from earlier runs are not copied. ' + sourceName(moveRunDestination()) + ' does not fetch the branch, even if you pushed it.'"></span>
           </div>
           <p x-show="moveRunView().blockers.length" class="text-[12.5px] leading-[1.45] text-warn" x-text="'The run waits for: ' + moveRunView().blockers.join(', ')"></p>
           <p class="text-[12.5px] leading-[1.45] text-tx-3" x-text="'Worktrees, logs and sessions stay on ' + sourceName(moveRunTicket) + '.'"></p>
@@ -3075,11 +3080,6 @@
         </template>
       </nav>
 
-      <section class="sidebar-projects p-2.5 pt-2" aria-labelledby="sidebar-projects-label"
-               x-data="{ projectRows: [] }" x-effect="if (!sidebarHidden) projectRows = sidebarProjects()" x-show="projectRows.length">
-        <div class="flex items-baseline justify-between gap-2 px-2 pb-1.5">
-          <h2 id="sidebar-projects-label" class="sidebar-project-muted font-mono text-[10px] font-semibold text-tx-log uppercase tracking-widest">Projects</h2>
-          <button type="button" x-show="boardProjectSelection().length" @click="sidebarFilter('project', '')"
       <section class="p-2.5 pt-2" aria-labelledby="sidebar-machines-label"
                x-data="{ sidebarMachineRows: [] }" x-effect="if (!sidebarHidden) sidebarMachineRows = sidebarMachines()" x-show="sidebarMachineRows.length">
         <div class="flex items-baseline justify-between gap-2 px-2 pb-1.5">
@@ -3104,6 +3104,11 @@
         </div>
       </section>
 
+      <section class="sidebar-projects p-2.5 pt-2" aria-labelledby="sidebar-projects-label"
+               x-data="{ projectRows: [] }" x-effect="if (!sidebarHidden) projectRows = sidebarProjects()" x-show="projectRows.length">
+        <div class="flex items-baseline justify-between gap-2 px-2 pb-1.5">
+          <h2 id="sidebar-projects-label" class="sidebar-project-muted font-mono text-[10px] font-semibold text-tx-log uppercase tracking-widest">Projects</h2>
+          <button type="button" x-show="boardProjectSelection().length" @click="sidebarFilter('project', '')"
                   class="font-mono text-[10.5px] text-accent-bright hover:underline" aria-label="Clear the project filter">clear</button>
         </div>
         <div role="group" aria-label="Show tickets from" class="flex flex-col gap-0.5">

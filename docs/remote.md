@@ -220,7 +220,8 @@ the other machine's folder from `secondary_tickets_dirs` first. Check for
 dependencies that rely on that folder before removing it. Do not edit synced
 replicas or use older clients to write tickets during a transfer.
 
-1. Open **More actions** on the card or ticket page and select **Move to…**.
+1. Open the ticket, select **Run settings** and pick another **Machine**.
+   **Move to…** under **More actions** on the card or ticket page opens the same dialog.
    Both daemons must be online. If the ticket cannot move, the dialog explains why.
 2. If the ticket still lists an interrupted run, select **Prepare move**.
    The owner clears the run record only after it verifies that the run stopped.
@@ -232,6 +233,14 @@ replicas or use older clients to write tickets during a transfer.
 The [transfer rules](tickets.md#move-between-servers) explain what stays behind.
 If the connection drops, reconnect and select **Check status**. Do not copy the
 file or start another transfer. Checking the move never requests a run.
+
+You can also move a ticket between two servers of the same board, for example
+from Studio to a cloud server that MacBook also lists. The servers do not need
+to know about each other, and only MacBook needs this version of Kaban. The
+ticket arrives on MacBook first and leaves from there, so a MacBook ticket with
+the same ID blocks the move. If the second server refuses the ticket or the
+connection drops between the two steps, the ticket stays on MacBook, Open. The
+board tells you, and you can move it on from there.
 
 ### Use Studio's plugins on MacBook
 

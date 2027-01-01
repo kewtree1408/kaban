@@ -87,10 +87,10 @@ func reviewTransfer(t *testing.T, api remoteActionAPI, from, to transferBoard, o
 	require.NotNil(t, preview.Ticket.RunPreview)
 	require.Empty(t, preview.Ticket.RunPreview.Error)
 	require.Equal(t, to.repoDir, preview.Ticket.RunPreview.Repo)
-	if to.source == transferLaptop {
-		require.Equal(t, to.source, preview.Ticket.Source)
-	} else {
+	if to.source == "primary" {
 		require.Empty(t, preview.Ticket.Source)
+	} else {
+		require.Equal(t, to.source, preview.Ticket.Source)
 	}
 	require.FileExists(t, from.taskPath("trip.md"))
 	require.NoFileExists(t, to.taskPath("trip.md"))
@@ -186,6 +186,87 @@ func TestPeerTransferRoundTrip(t *testing.T) {
 		require.Equal(t, "run-on-"+to.cfg.InstanceName+"\n", log)
 		from, to = to, from
 	}
+}
+
+// Studio connects to both servers. Laptop and cloud do not know each other.
+func startRelayBoards(t *testing.T) (hub, laptop, cloud transferBoard, api remoteActionAPI) {
+	t.Helper()
+	laptopHarness, studio := remoteActionHarnesses(t)
+	cloudHarness := remoteHarness(t, "cloud")
+	cloudHarness.cfg.AttachmentsDir = t.TempDir()
+	cloudHarness.cfg.TmuxSession += "-cloud"
+	boards := map[string]*transferBoard{"laptop": &laptop, "cloud": &cloud}
+	for i, h := range []*testHarness{laptopHarness, cloudHarness} {
+		connectRemote(t, studio, h, "")
+		peer := h.newDaemon(h.cfg)
+		runDaemon(t, peer)
+		studio.cfg.RemoteServers[i].URL = "http://" + *peer.webAddr.Load()
+		*boards[h.cfg.InstanceName] = transferBoard{h, peer, "server-" + h.cfg.InstanceName}
+	}
+	studio.writeTicket("trip.md", studio.taskMD("trip", "done", "one-stage"))
+	hub = transferBoard{studio, studio.newDaemon(studio.cfg), "primary"}
+	runDaemon(t, hub.daemon)
+	require.Eventually(t, func() bool {
+		_, laptopLive := hub.daemon.RemoteCards(laptop.source)
+		_, cloudLive := hub.daemon.RemoteCards(cloud.source)
+		return laptopLive && cloudLive
+	}, 5*time.Second, 20*time.Millisecond)
+	return hub, laptop, cloud, remoteActionAPI{base: "http://" + *hub.daemon.webAddr.Load() + "/api/", token: studio.cfg.Web.Token.Literal}
+}
+
+func TestPeerTransferBetweenServers(t *testing.T) {
+	hub, laptop, cloud, api := startRelayBoards(t)
+	at := hub
+	for i, to := range []transferBoard{laptop, cloud, laptop, hub, cloud, laptop, cloud, hub} {
+		direction := web.TransferRequest{Source: at.source, Destination: to.source}
+		require.True(t, transferPOST(t, api, "capabilities", direction, http.StatusOK).Enabled)
+		req := reviewTransfer(t, api, at, to, i+1)
+		stale := req
+		stale.Review = "other"
+		transferPOST(t, api, "confirm", stale, http.StatusConflict)
+		require.FileExists(t, at.taskPath("trip.md"), "a refused review must not move the ticket to this board")
+		for range 2 {
+			moved := transferPOST(t, api, "confirm", req, http.StatusOK)
+			require.Equal(t, "completed", moved.State, moved.Error)
+		}
+		direction.ID, direction.Operation = req.ID, req.Operation
+		require.Equal(t, "completed", transferPOST(t, api, "status", direction, http.StatusOK).State)
+		for _, board := range []transferBoard{hub, laptop, cloud} {
+			if board.source == to.source {
+				arrived := board.readTask("trip.md")
+				require.Equal(t, ticket.StatusOpen, arrived.Status)
+				require.Equal(t, to.repoDir, arrived.Path)
+			} else {
+				require.NoFileExists(t, board.taskPath("trip.md"))
+			}
+		}
+		at = to
+	}
+}
+
+func TestPeerTransferBetweenServersStopsOnThisBoard(t *testing.T) {
+	hub, laptop, cloud, api := startRelayBoards(t)
+	out := reviewTransfer(t, api, hub, laptop, 1)
+	require.Equal(t, "completed", transferPOST(t, api, "confirm", out, http.StatusOK).State)
+
+	// The daemon stopped after the first leg.
+	req := reviewTransfer(t, api, laptop, cloud, 2)
+	first := reviewTransfer(t, api, laptop, hub, 2)
+	require.Equal(t, "completed", transferPOST(t, api, "confirm", first, http.StatusOK).State)
+	for _, action := range []string{"status", "confirm"} {
+		q := req
+		if action == "status" {
+			q = web.TransferRequest{Source: req.Source, Destination: req.Destination, ID: req.ID, Operation: req.Operation}
+		}
+		reply := transferPOST(t, api, action, q, http.StatusOK)
+		require.Equal(t, "stopped", reply.State)
+		require.Contains(t, reply.Error, "did not reach cloud")
+		require.Equal(t, ticket.StatusOpen, hub.readTask("trip.md").Status)
+		require.NoFileExists(t, cloud.taskPath("trip.md"))
+	}
+	next := reviewTransfer(t, api, hub, cloud, 3)
+	require.Equal(t, "completed", transferPOST(t, api, "confirm", next, http.StatusOK).State)
+	require.FileExists(t, cloud.taskPath("trip.md"))
 }
 
 func TestPeerTransferRequiresFreshReview(t *testing.T) {

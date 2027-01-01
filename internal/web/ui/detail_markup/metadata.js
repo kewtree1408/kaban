@@ -7,6 +7,17 @@ export const DETAIL_METADATA = `
     <span role="status" class="text-xs text-tx-3" x-text="!editing || !editorCanEdit(selectedTicket) ? '' : editSubmitting ? 'Saving…' : editSaved ? 'Saved' : ''"></span>
   </div>
   <fieldset :disabled="detailLoading || lifecycleBusy(selectedTicket) || editorClaimLocked()" class="min-w-0">
+    <div class="detail-metadata-primary mb-3" x-show="machineRows().length > 1">
+      <label class="detail-field"><span>Machine</span>
+        <template x-if="transferMenuChoices(selectedTicket).length">
+          <select aria-label="Machine" @change="pickTicketMachine($event)">
+            <option value="" selected x-text="sourceName(selectedTicket)"></option>
+            <template x-for="choice in transferMenuChoices(selectedTicket)" :key="choice.destination"><option :value="choice.destination" x-text="choice.label"></option></template>
+          </select>
+        </template>
+        <span x-show="!transferMenuChoices(selectedTicket).length" class="detail-value" x-text="sourceName(selectedTicket)"></span>
+      </label>
+    </div>
     <div class="detail-metadata-primary" x-data="editSettingsScope()">
       <label class="detail-field"><span>Workflow</span>
         <template x-if="editing && editorCanEdit(selectedTicket) && selectedTicket?.kind !== 'epic'">

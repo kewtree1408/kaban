@@ -7,6 +7,13 @@ import (
 	"reflect"
 )
 
+type transferRoute interface {
+	checkAccess(context.Context) error
+	prepare(context.Context) error
+	preview(context.Context) (TransferReply, error)
+	move(ctx context.Context, confirm bool) (TransferReply, error)
+}
+
 type transferCoordinator struct {
 	local   transferService
 	peer    *PeerClient
@@ -23,7 +30,12 @@ func (s *Server) handleTransfer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var q TransferRequest
-	if !decodeTransfer(w, r, templateRequestLimit, &q) || !q.valid(action) || s.peers[q.peer()] == nil {
+	if !decodeTransfer(w, r, templateRequestLimit, &q) || !q.valid(action) {
+		writeJSONError(w, http.StatusBadRequest, "invalid transfer request")
+		return
+	}
+	source, destination, direct := s.peers[q.Source], s.peers[q.Destination], s.peers[q.peer()]
+	if direct == nil && (source == nil || destination == nil || source == destination) {
 		writeJSONError(w, http.StatusBadRequest, "invalid transfer request")
 		return
 	}
@@ -32,7 +44,10 @@ func (s *Server) handleTransfer(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotImplemented, "Ticket transfers require the daemon.")
 		return
 	}
-	c := transferCoordinator{local, s.peers[q.peer()], q}
+	var c transferRoute = transferCoordinator{local, direct, q}
+	if direct == nil {
+		c = newTransferRelay(local, q, source, destination)
+	}
 	ctx := r.Context()
 	var reply TransferReply
 	var err error
@@ -41,12 +56,7 @@ func (s *Server) handleTransfer(w http.ResponseWriter, r *http.Request) {
 		err = c.checkAccess(ctx)
 		reply.Enabled = err == nil
 	case "prepare":
-		if q.Source == "primary" {
-			err = c.checkAccess(ctx)
-		}
-		if err == nil {
-			_, err = c.call(ctx, q.Source, "prepare", TransferPacket{Request: q})
-		}
+		err = c.prepare(ctx)
 	case "preview":
 		reply, err = c.preview(ctx)
 	case "confirm", "status":
@@ -110,6 +120,16 @@ func (c transferCoordinator) checkAccess(ctx context.Context) error {
 	return nil
 }
 
+func (c transferCoordinator) prepare(ctx context.Context) error {
+	if c.request.Source == "primary" {
+		if err := c.checkAccess(ctx); err != nil {
+			return err
+		}
+	}
+	_, err := c.call(ctx, c.request.Source, "prepare", TransferPacket{Request: c.request})
+	return err
+}
+
 func (c transferCoordinator) preview(ctx context.Context) (TransferReply, error) {
 	// Verify the board ID and permission before sending the document. The
 	// browser may skip the capability check or have an outdated answer.
@@ -122,6 +142,10 @@ func (c transferCoordinator) preview(ctx context.Context) (TransferReply, error)
 	if err != nil {
 		return TransferReply{}, err
 	}
+	return c.previewPacket(ctx, packet)
+}
+
+func (c transferCoordinator) previewPacket(ctx context.Context, packet TransferPacket) (TransferReply, error) {
 	result, err := c.call(ctx, c.request.Destination, "preview", packet)
 	if err != nil {
 		return TransferReply{}, err
